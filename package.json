@@ -9,11 +9,11 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
-    "@eslint/js": "9.39.5",
+    "@eslint/js": "10.0.1",
     "@types/node": "24.19.4",
-    "eslint": "9.39.5",
+    "eslint": "10.16.0",
     "globals": "16.5.0",
-    "html-validate": "9.7.2",
+    "html-validate": "11.24.0",
     "prettier": "3.10.1",
     "stylelint": "16.26.1",
     "stylelint-config-standard": "36.0.1",
