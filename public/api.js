@@ -110,16 +110,55 @@ const chunksOf = (stream) => ({
  *
  * @param {string} sessionId
  * @param {string} text
+ * @param {import('./conversation.js').WireImage[]} [images] base64 photo attachments
  * @returns {Promise<void>}
- * @throws {Error} when the session is unknown or a run is already in flight
+ * @throws {Error} when the session is unknown, a run is already in flight,
+ *   or the session's model cannot see photos
  */
-export const sendPrompt = async (sessionId, text) => {
+export const sendPrompt = async (sessionId, text, images = []) => {
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/messages`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify(images.length === 0 ? { text } : { text, images }),
   })
-  if (!res.ok) throw new Error(`prompt failed: ${res.status}`)
+  if (!res.ok) {
+    const body = /** @type {{ error?: string }} */ (await res.json().catch(() => ({})))
+    throw new Error(body.error ?? `prompt failed: ${res.status}`)
+  }
+}
+
+/**
+ * List the chat models a provider offers.
+ *
+ * @param {string} provider
+ * @returns {Promise<import('./state.js').ModelInfo[]>}
+ */
+export const fetchModels = async (provider) => {
+  const res = await fetch(`/api/models?provider=${encodeURIComponent(provider)}`)
+  if (!res.ok) throw new Error(`models: status ${res.status}`)
+  return /** @type {{ models: import('./state.js').ModelInfo[] }} */ (await res.json()).models
+}
+
+/**
+ * Switch the model a session runs with.
+ *
+ * @param {string} sessionId
+ * @param {string} modelId
+ * @returns {Promise<import('./state.js').ModelInfo>} the adopted model
+ * @throws {Error} when the session or model is unknown
+ */
+export const setSessionModel = async (sessionId, modelId) => {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/model`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: modelId }),
+  })
+  const body = /** @type {{ model?: import('./state.js').ModelInfo, error?: string }} */ (
+    await res.json().catch(() => ({}))
+  )
+  if (!res.ok || body.model === undefined)
+    throw new Error(body.error ?? `model switch failed: ${res.status}`)
+  return body.model
 }
 
 /**

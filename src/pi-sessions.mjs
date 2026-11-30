@@ -7,7 +7,8 @@
  * @typedef {import('../public/conversation.js').WireMessage} WireMessage
  * @typedef {import('../public/conversation.js').WireBlock} WireBlock
  * @typedef {import('../public/conversation.js').WireEvent} WireEvent
- * @typedef {{ type?: unknown, text?: unknown, thinking?: unknown, id?: unknown, name?: unknown, arguments?: unknown }} PiBlock
+ * @typedef {import('../public/conversation.js').WireImage} WireImage
+ * @typedef {{ type?: unknown, text?: unknown, thinking?: unknown, id?: unknown, name?: unknown, arguments?: unknown, data?: unknown, mimeType?: unknown }} PiBlock
  */
 
 /**
@@ -28,6 +29,21 @@ const textOf = (content) =>
         .filter((part) => part.type === 'text' && typeof part.text === 'string')
         .map((part) => String(part.text))
         .join('')
+
+/**
+ * Image attachments a user message carries, with malformed blocks dropped.
+ *
+ * @param {unknown} content a string, or an array of content blocks
+ * @returns {WireImage[]}
+ */
+const imagesOf = (content) =>
+  blocksOf(content)
+    .filter((part) => part.type === 'image')
+    .flatMap((part) => {
+      const data = typeof part.data === 'string' ? part.data : null
+      const mimeType = typeof part.mimeType === 'string' ? part.mimeType : null
+      return data !== null && mimeType !== null ? [{ data, mimeType }] : []
+    })
 
 /**
  * @param {PiBlock} block
@@ -57,7 +73,13 @@ const wireBlock = (block) => {
  * @returns {WireMessage | null}
  */
 export const wireMessage = (message) => {
-  if (message.role === 'user') return { role: 'user', text: textOf(message.content) }
+  if (message.role === 'user') {
+    /** @type {WireMessage} */
+    const out = { role: 'user', text: textOf(message.content) }
+    const images = imagesOf(message.content)
+    if (images.length > 0) out.images = images
+    return out
+  }
   if (message.role === 'assistant') {
     /** @type {WireMessage} */
     const out = {
@@ -141,12 +163,31 @@ export const wireEvent = (event) => {
 }
 
 /**
+ * Map a pi Model to the wire shape the UI reasons about.
+ *
+ * @param {any} model
+ * @returns {{ provider: string, id: string, name: string, input: string[] } | null}
+ */
+const modelInfo = (model) => {
+  if (model === null || typeof model !== 'object') return null
+  return {
+    provider: String(model.provider ?? ''),
+    id: String(model.id ?? ''),
+    name: String(model.name ?? model.id ?? ''),
+    input: Array.isArray(model.input)
+      ? model.input.map((/** @type {any} */ each) => String(each))
+      : [],
+  }
+}
+
+/**
  * Wrap a pi AgentSession in the pitalk session-handle contract.
  *
- * @param {{ sessionId: string, subscribe(fn: (e: unknown) => void): () => void, prompt(text: string): Promise<void>, abort(): Promise<void>, messages: Array<{ role: string, content: unknown }> }} session
+ * @param {{ sessionId: string, subscribe(fn: (e: unknown) => void): () => void, prompt(text: string, options?: { images?: WireImage[] }): Promise<void>, abort(): Promise<void>, messages: Array<{ role: string, content: unknown }>, model?: unknown, setModel(model: unknown): Promise<void>, modelRuntime?: unknown }} session
+ * @param {() => { find(provider: string, id: string): unknown }} registryOf the shared model registry
  * @returns {SessionHandle}
  */
-const wrapHandle = (session) => ({
+const wrapHandle = (session, registryOf) => ({
   id: session.sessionId,
   subscribe(/** @type {import('./server.mjs').SessionListener} */ listener) {
     return session.subscribe((event) => {
@@ -154,7 +195,15 @@ const wrapHandle = (session) => ({
       if (wired !== null) listener(wired)
     })
   },
-  prompt: (/** @type {string} */ text) => session.prompt(text),
+  prompt: (/** @type {string} */ text, /** @type {WireImage[] | undefined} */ images) =>
+    session.prompt(text, images !== undefined && images.length > 0 ? { images } : undefined),
+  model: async () => modelInfo(session.model),
+  async setModel(/** @type {string} */ id) {
+    const provider = modelInfo(session.model)?.provider ?? ''
+    const model = registryOf().find(provider, id)
+    if (model === undefined || model === null) throw new Error(`no such model: ${id}`)
+    await session.setModel(model)
+  },
   abort: () => session.abort(),
   transcript: () =>
     Promise.resolve(session.messages.flatMap((message) => wireMessage(message) ?? [])),
@@ -165,42 +214,70 @@ const wrapHandle = (session) => ({
  * is injected so the release directory is resolved by the caller and the
  * adapter stays testable without the package.
  *
- * @param {{ SessionManager: { create(cwd: string): Promise<{sessionId: string}>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<{sessionId: string}> }, createAgentSession(opts: { sessionManager: unknown }): Promise<{ session: unknown }> }} pi
+ * @param {{ SessionManager: { create(cwd: string): Promise<{sessionId: string}>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<{sessionId: string}> }, createAgentSession(opts: { sessionManager: unknown }): Promise<{ session: unknown }>, ModelRegistry: new (runtime: unknown) => { find(provider: string, id: string): unknown, getAll(): unknown[] } }} pi
  * @returns {SessionsPort}
  */
-export const createPiSessions = (pi) => ({
-  async list(/** @type {string} */ cwd) {
-    const infos = await pi.SessionManager.list(cwd)
-    return infos.map((info) => ({
-      id: info.id,
-      title: info.name ?? info.firstMessage,
-      modified: info.modified.getTime(),
-    }))
-  },
-  async create(/** @type {string} */ cwd) {
-    const sessionManager = await pi.SessionManager.create(cwd)
-    const { session } = await pi.createAgentSession({ sessionManager })
-    return wrapHandle(/** @type {any} */ (session))
-  },
-  async open(/** @type {string} */ id) {
-    const all = await pi.SessionManager.listAll()
-    const info = all.find((entry) => entry.id === id)
-    if (info === undefined) throw new Error(`no session with id ${id}`)
-    const sessionManager = await pi.SessionManager.open(info.path)
-    const { session } = await pi.createAgentSession({ sessionManager })
-    return wrapHandle(/** @type {any} */ (session))
-  },
-  async recent(/** @type {number} */ limit) {
-    const all = await pi.SessionManager.listAll()
-    return all
-      .slice()
-      .sort((a, b) => b.modified.getTime() - a.modified.getTime())
-      .slice(0, limit)
-      .map((info) => ({
+export const createPiSessions = (pi) => {
+  /** @type {{ find(provider: string, id: string): unknown, getAll(): unknown[] } | null} */
+  let registry = null
+  /**
+   * The shared model registry, built from the first live session's model
+   * runtime so it always reflects the settings that session runs with.
+   *
+   * @param {any} session
+   */
+  const registryOf = (session) => {
+    if (registry === null) registry = new pi.ModelRegistry(session.modelRuntime)
+    return registry
+  }
+  return {
+    async list(/** @type {string} */ cwd) {
+      const infos = await pi.SessionManager.list(cwd)
+      return infos.map((info) => ({
         id: info.id,
         title: info.name ?? info.firstMessage,
         modified: info.modified.getTime(),
-        cwd: info.cwd ?? '',
       }))
-  },
-})
+    },
+    async listModels(/** @type {string} */ provider) {
+      if (registry === null) return []
+      return registry
+        .getAll()
+        .filter((/** @type {any} */ model) => model.type === 'chat' && model.provider === provider)
+        .map((/** @type {any} */ model) => modelInfo(model))
+        .flatMap((model) => (model === null ? [] : [model]))
+    },
+    async create(/** @type {string} */ cwd) {
+      const sessionManager = await pi.SessionManager.create(cwd)
+      const { session } = await pi.createAgentSession({ sessionManager })
+      registryOf(/** @type {any} */ (session))
+      return wrapHandle(/** @type {any} */ (session), () =>
+        registryOf(/** @type {any} */ (session)),
+      )
+    },
+    async open(/** @type {string} */ id) {
+      const all = await pi.SessionManager.listAll()
+      const info = all.find((entry) => entry.id === id)
+      if (info === undefined) throw new Error(`no session with id ${id}`)
+      const sessionManager = await pi.SessionManager.open(info.path)
+      const { session } = await pi.createAgentSession({ sessionManager })
+      registryOf(/** @type {any} */ (session))
+      return wrapHandle(/** @type {any} */ (session), () =>
+        registryOf(/** @type {any} */ (session)),
+      )
+    },
+    async recent(/** @type {number} */ limit) {
+      const all = await pi.SessionManager.listAll()
+      return all
+        .slice()
+        .sort((a, b) => b.modified.getTime() - a.modified.getTime())
+        .slice(0, limit)
+        .map((info) => ({
+          id: info.id,
+          title: info.name ?? info.firstMessage,
+          modified: info.modified.getTime(),
+          cwd: info.cwd ?? '',
+        }))
+    },
+  }
+}

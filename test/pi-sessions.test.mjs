@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createPiSessions } from '../src/pi-sessions.mjs'
+import { createPiSessions, wireMessage } from '../src/pi-sessions.mjs'
 
 /**
  * @typedef {Object} FakeAgentSession
@@ -8,8 +8,11 @@ import { createPiSessions } from '../src/pi-sessions.mjs'
  * @property {Array<{role: string, content: unknown}>} messages
  * @property {((event: any) => void) | null} listener
  * @property {(listener: (event: any) => void) => () => void} subscribe
- * @property {(text?: string) => Promise<void>} prompt
+ * @property {(text?: string, options?: unknown) => Promise<void>} prompt
  * @property {() => Promise<void>} abort
+ * @property {unknown} [modelRuntime]
+ * @property {unknown} [model]
+ * @property {(model: unknown) => Promise<void>} [setModel]
  */
 
 /**
@@ -20,6 +23,7 @@ import { createPiSessions } from '../src/pi-sessions.mjs'
  * @property {FakeAgentSession | null} lastSession
  * @property {{ create(cwd: string): Promise<FakeAgentSession>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<FakeAgentSession> }} SessionManager
  * @property {(opts: { sessionManager: unknown }) => Promise<{ session: FakeAgentSession }>} createAgentSession
+ * @property {new (runtime: unknown) => { find(provider: string, id: string): unknown, getAll(): unknown[] }} ModelRegistry
  */
 
 /**
@@ -61,6 +65,17 @@ const makeFakePi = () => {
     openedPath: null,
     builtWith: null,
     lastSession: null,
+    ModelRegistry: class {
+      constructor(/** @type {unknown} */ runtime) {
+        fake.builtWith = runtime
+      }
+      find() {
+        return undefined
+      }
+      getAll() {
+        return []
+      }
+    },
     SessionManager: {
       async create(cwd) {
         fake.createdCwd = cwd
@@ -294,5 +309,158 @@ describe('the pi sessions adapter', () => {
       )
     const handle = await port.open('a2')
     assert.deepEqual(await handle.transcript(), [{ role: 'user', text: 'why is the build red?' }])
+  })
+})
+
+describe('photo attachments through the pi adapter', () => {
+  it('keeps image blocks from user messages as wire images', () => {
+    const message = {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'see this' },
+        { type: 'image', data: 'aGk', mimeType: 'image/png' },
+      ],
+    }
+    assert.deepEqual(wireMessage(message), {
+      role: 'user',
+      text: 'see this',
+      images: [{ data: 'aGk', mimeType: 'image/png' }],
+    })
+  })
+
+  it('drops image blocks without data or a mime type', () => {
+    const message = {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'see' },
+        { type: 'image', data: 'aGk' },
+        { type: 'image', mimeType: 'image/png' },
+      ],
+    }
+    assert.deepEqual(wireMessage(message), { role: 'user', text: 'see' })
+  })
+
+  it('passes images with the prompt', async () => {
+    const pi = makeFakePi()
+    /** @type {unknown[]} */
+    const calls = []
+    const port = createPiSessions(pi)
+    const handle = await port.create('/tmp/demo')
+    const session = /** @type {FakeAgentSession} */ (pi.lastSession)
+    session.prompt = async (
+      /** @type {string | undefined} */ text,
+      /** @type {unknown} */ options,
+    ) => {
+      calls.push([text, options])
+    }
+    await handle.prompt('hi', [{ data: 'aGk', mimeType: 'image/png' }])
+    await handle.prompt('plain')
+    assert.deepEqual(calls, [
+      ['hi', { images: [{ data: 'aGk', mimeType: 'image/png' }] }],
+      ['plain', undefined],
+    ])
+  })
+})
+
+describe('model awareness through the pi adapter', () => {
+  /** @returns {any} */
+  const fakeModel = () => ({
+    provider: 'zai-coding-cn',
+    id: 'glm-5.3',
+    name: 'GLM 5.3',
+    input: ['text'],
+    type: 'chat',
+  })
+
+  /**
+   * A fake pi whose sessions report a model, switch models, and share a
+   * registry over their model runtime.
+   * @returns {FakePi & { registry: any }}
+   */
+  const makeModelAwarePi = () => {
+    const pi = /** @type {any} */ (makeFakePi())
+    const model = fakeModel()
+    /** @type {{ find(provider: string, id: string): any }} */
+    const registry = {
+      find(/** @type {string} */ provider, /** @type {string} */ id) {
+        if (provider === 'zai-coding-cn' && id === 'glm-5.4') {
+          return { ...model, id: 'glm-5.4', name: 'GLM 5.4', input: ['text', 'image'] }
+        }
+        return undefined
+      },
+    }
+    pi.ModelRegistry = class {
+      constructor(/** @type {unknown} */ runtime) {
+        pi.registryRuntime = runtime
+      }
+      find(/** @type {string} */ provider, /** @type {string} */ id) {
+        return registry.find(provider, id)
+      }
+      getAll() {
+        return [
+          model,
+          { ...model, id: 'glm-5.4', name: 'GLM 5.4', input: ['text', 'image'] },
+          { provider: 'anthropic', id: 'claude-opus', name: 'Opus', input: ['text'], type: 'chat' },
+        ]
+      }
+    }
+    pi.SessionManager.create = async (/** @type {string} */ cwd) => {
+      pi.createdCwd = cwd
+      const session = /** @type {any} */ (makeSession('fresh-1', []))
+      session.model = model
+      session.setModel = async (/** @type {unknown} */ next) => {
+        session.model = next
+      }
+      pi.lastSession = session
+      return session
+    }
+    pi.createAgentSession = async (/** @type {{ sessionManager: any }} */ opts) => {
+      pi.builtWith = opts.sessionManager
+      const session = /** @type {any} */ (opts.sessionManager)
+      session.modelRuntime = { runtime: true }
+      return { session }
+    }
+    return pi
+  }
+
+  it('reports the session model in the wire shape', async () => {
+    const port = createPiSessions(makeModelAwarePi())
+    const handle = await port.create('/tmp/demo')
+    assert.deepEqual(await handle.model(), {
+      provider: 'zai-coding-cn',
+      id: 'glm-5.3',
+      name: 'GLM 5.3',
+      input: ['text'],
+    })
+  })
+
+  it('switches the model through the registry and reports it back', async () => {
+    const pi = makeModelAwarePi()
+    const port = createPiSessions(pi)
+    const handle = await port.create('/tmp/demo')
+    await handle.setModel('glm-5.4')
+    const session = /** @type {any} */ (pi.lastSession)
+    assert.equal(session.model.id, 'glm-5.4')
+    assert.equal((await handle.model())?.id, 'glm-5.4')
+  })
+
+  it('refuses to switch to a model it cannot find', async () => {
+    const port = createPiSessions(makeModelAwarePi())
+    const handle = await port.create('/tmp/demo')
+    await assert.rejects(handle.setModel('glm-nope'), /no such model/)
+  })
+
+  it('lists chat models for one provider', async () => {
+    const port = createPiSessions(makeModelAwarePi())
+    await port.create('/tmp/demo')
+    assert.deepEqual(await port.listModels('zai-coding-cn'), [
+      { provider: 'zai-coding-cn', id: 'glm-5.3', name: 'GLM 5.3', input: ['text'] },
+      { provider: 'zai-coding-cn', id: 'glm-5.4', name: 'GLM 5.4', input: ['text', 'image'] },
+    ])
+  })
+
+  it('lists no models before any session exists', async () => {
+    const port = createPiSessions(makeModelAwarePi())
+    assert.deepEqual(await port.listModels('zai-coding-cn'), [])
   })
 })

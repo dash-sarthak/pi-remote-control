@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>photos fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, transcript, HOME, PHOTO, MODEL } from './fixture.js'
+      let state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pitalk`, transcript)
+      state = s.chooseModel(state, MODEL)
+      state = s.addAttachment(state, PHOTO)
+      state = s.addAttachment(state, PHOTO)
+      show(state)
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

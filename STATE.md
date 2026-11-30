@@ -78,16 +78,28 @@ _decisions_, _gotchas_, and _next_.
 - `highlight.js` — small lossless tokenizer (keywords, calls, strings,
   numbers, comments) for python/js/ts/shell/go/rust/c/java/json;
   GitHub-dark token colors in `tokens.css`.
-- `markdown.js` (fences carry `lang`), `format.js` (`relativeTime`),
+- `markdown.js` (fences carry `lang`; GFM tables with per-column
+  alignment, wrapped in a horizontal-scroll shell for narrow screens),
+  `format.js` (`relativeTime`),
   `icons.js` (inline Lucide SVG constants), `scroll.js`, `greeting.js`,
-  `sse-reader.js`, `api.js` (`sendPrompt`, `attachStream` → resolves true
-  only when `settled` arrived).
+  `sse-reader.js`, `api.js` (`sendPrompt` with optional base64 images,
+  `fetchModels`, `setSessionModel`, `attachStream` → resolves true only
+  when `settled` arrived).
+- Composer features: up to four photo attachments (chips with remove,
+  sent as `{data, mimeType}`), blocked client-side for text-only models
+  (`photosBlocked`) and refused 422 server-side; model chip in the
+  composer bar opens a bottom sheet (`state.modelSheet`) backed by
+  `GET /api/models?provider=` and `POST /api/sessions/:id/model`; the
+  session model arrives on every snapshot and is adopted by `applyWire`.
+- Fixture views `tools/visual/photos.html` (photo chips + transcript
+  photo + model chip) and `tools/visual/models.html` (model sheet),
+  shot by `just visual`.
 - `styles/tokens.css` + `styles/app.css` — zinc-dark tokens; app.css
   consumes tokens only.
 
 ### Tests (`test/*.test.mjs`, node:test + assert/strict)
 
-131 specs: conversation, runs (HTTP-level, controllable fake session),
+161 specs: conversation, runs (HTTP-level, controllable fake session),
 state, highlight, format, markdown, server, pi-sessions, workspaces,
 releases, scroll, greeting, sse(-reader), static-files, shell, toolchain,
 Java smoke.
@@ -101,7 +113,7 @@ Java smoke.
   `tools/visual/ui-smoke.mjs`: a **real GLM round trip** (send → attach →
   settled) that also re-attaches and asserts the rebuilt conversation
   equals the streamed one. Fixtures share `tools/visual/fixture.js` (a wire
-  transcript with thinking, failed + long tool output, code block).
+  transcript with thinking, failed + long tool output, table, code block).
 - Screenshot review workflow: fire the shots, then READ each png.
 - After UI/server changes: `pkill -f "[s]rc/main"` **in its own command**,
   then `setsid node src/main.mjs >/dev/null 2>&1 < /dev/null &`.
@@ -141,13 +153,27 @@ Java smoke.
 - Firefox ignores `::-webkit-scrollbar`; scrollbar styling can't be
   verified in `just visual` shots. Fixture pages miss the vendored fonts
   (absolute `/vendor` path), so shots use system fonts.
+- Firefox `--screenshot` can beat a page that renders only after a
+  fetch: `build/shots/product-home.png` captures the raw skeleton
+  (unhidden attach menu, empty header) because boot's first `apply`
+  awaits `/api/workspaces`, which the load event does not track.
+  Verified pre-existing (stash + reshoot shows the same). Fixture pages
+  are immune — they render synchronously at module eval. Real browsers
+  are fine; the fix belongs to the `just shot` health check backlog
+  item, not to product code.
+- Never hand-copy base64 into fixtures — generate it (see
+  `build/photo.b64` recipe in session history) and paste the full
+  string; a truncated string decodes as a broken image and the shot
+  looks empty.
 - pi SDK facts (v1.7.0): content block arrays; `thinking` blocks carry
   `.thinking`; toolCall blocks `{id, name, arguments}`; toolResult
   `{toolCallId, content, isError, durationMs}`; assistant `stopReason`
   `aborted|error` + `errorMessage`; events `message_update` with
   `assistantMessageEvent.{type, contentIndex, delta}`,
   `tool_execution_{start,update,end}` (`partialResult`, `result.content`),
-  `agent_settled`.
+  `agent_settled`; sessions expose `model`, `setModel(model)`,
+  `modelRuntime`; model objects carry `{provider, id, name, input,
+type: 'chat'}`; prompt accepts `(text, { images })`.
 
 ## Environment facts
 
@@ -166,8 +192,9 @@ Java smoke.
 2. **M3 — lifecycle**: boot script, supervisor + log rotation,
    `termux-notification` on settle with no attached client, shell helpers.
 3. **UI backlog**: steer/follow-up while a run is in flight (server returns
-   409 today); scroll-to-bottom button; photo attachments (menu item is a
-   "Soon" placeholder); fixture font path; `just shot` health check.
+   409 today); scroll-to-bottom button; `just shot` health check (the
+   product-home screenshot race); model sheet could show provider grouping
+   once more than one provider exists; fixture font path.
 4. **M4 — voice**: whisper.cpp in Termux, mic in APK, POST audio → text.
 
 ## Definition of done (binding)

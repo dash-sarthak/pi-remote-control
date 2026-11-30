@@ -43,6 +43,55 @@ describe('markdown parsing', () => {
     assert.deepEqual(parseMarkdown('```\nls\n```'), [{ type: 'code', lang: '', text: 'ls' }])
   })
 
+  it('parses a pipe table with header, body rows, and per-column alignment', () => {
+    assert.deepEqual(
+      parseMarkdown('| a | b | c |\n| --- | :---: | ---: |\n| 1 | 2 | 3 |\n| x | y | z |'),
+      [
+        {
+          type: 'table',
+          align: ['left', 'center', 'right'],
+          rows: [
+            ['a', 'b', 'c'],
+            ['1', '2', '3'],
+            ['x', 'y', 'z'],
+          ],
+        },
+      ],
+    )
+  })
+
+  it('parses tables without outer pipes', () => {
+    assert.deepEqual(parseMarkdown('name | wins\n--- | ---\nada | 3'), [
+      {
+        type: 'table',
+        align: ['left', 'left'],
+        rows: [
+          ['name', 'wins'],
+          ['ada', '3'],
+        ],
+      },
+    ])
+  })
+
+  it('ends a table at a blank line and keeps surrounding text as paragraphs', () => {
+    assert.deepEqual(parseMarkdown('intro\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\nafter'), [
+      { type: 'paragraph', text: 'intro' },
+      {
+        type: 'table',
+        align: ['left', 'left'],
+        rows: [
+          ['a', 'b'],
+          ['1', '2'],
+        ],
+      },
+      { type: 'paragraph', text: 'after' },
+    ])
+  })
+
+  it('leaves pipe text as a paragraph when no delimiter row matches the header', () => {
+    assert.deepEqual(parseMarkdown('a | b\nc | d'), [{ type: 'paragraph', text: 'a | b\nc | d' }])
+  })
+
   it('parses bold, italic, and inline code', () => {
     assert.deepEqual(parseInline('a **bold** and *it* and `c`'), [
       { type: 'text', text: 'a ' },

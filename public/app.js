@@ -3,31 +3,40 @@ import {
   attachStream,
   createWorkspace,
   fetchDirs,
+  fetchModels,
   fetchRecent,
   fetchWorkspaces,
   openSession,
   sendPrompt,
+  setSessionModel,
 } from './api.js'
 import { greeting } from './greeting.js'
 import { buildSkeleton, renderApp } from './render.js'
 import { isPinnedToBottom, keepPinned } from './scroll.js'
 import {
+  addAttachment,
   applyWire,
   backToHome,
   beginTurn,
+  chooseModel,
   clearDirectory,
   clearError,
   closeDrawer,
   closeMenu,
+  closeModels,
   closePicker,
   fail,
   initialState,
   joinWorkspacePath,
   newSession,
   openDrawer,
+  openModels,
   openPicker,
+  photosBlocked,
   pickDirectory,
+  removeAttachment,
   resumeSession,
+  setModelList,
   setPicker,
   setRecents,
   setWorkspaces,
@@ -115,6 +124,11 @@ const boot = async () => {
   /** @param {string} text */
   const send = async (text) => {
     if (state.status === 'streaming' || text.trim() === '') return
+    const photos = state.attachments
+    if (photosBlocked(state)) {
+      apply(fail(state, `${state.model?.name} cannot see photos; switch models first`))
+      return
+    }
     try {
       if (state.sessionId === null) {
         const cwd = state.cwd ?? state.defaultWorkspace
@@ -125,12 +139,39 @@ const boot = async () => {
       apply(beginTurn(state, text))
       pinned = true
       refs.transcript.scrollTop = refs.transcript.scrollHeight
-      await sendPrompt(id, text)
+      await sendPrompt(id, text, photos)
       attach(id)
     } catch (error) {
       apply(fail(state, String(error)))
     }
   }
+
+  /**
+   * Read picked files as wire images; other types are ignored.
+   *
+   * @param {File[]} files
+   * @returns {Promise<import('./conversation.js').WireImage[]>}
+   */
+  const readPhotos = (files) =>
+    Promise.all(
+      files.map(
+        (file) =>
+          new Promise((resolve) => {
+            const reader = new FileReader()
+            reader.onload = () => {
+              const url = String(reader.result)
+              const comma = url.indexOf(',')
+              const mimeType = /^data:([^;]+);/.exec(url)?.[1]
+              resolve({
+                data: comma === -1 ? '' : url.slice(comma + 1),
+                mimeType: mimeType ?? 'application/octet-stream',
+              })
+            }
+            reader.onerror = () => resolve({ data: '', mimeType: 'application/octet-stream' })
+            reader.readAsDataURL(file)
+          }),
+      ),
+    )
 
   /** @param {string} path */
   const browse = async (path) => {
@@ -191,7 +232,45 @@ const boot = async () => {
   })
 
   refs.plus.addEventListener('click', () => apply(toggleMenu(state)))
+  refs.menuPhoto.addEventListener('click', () => {
+    apply(closeMenu(state))
+    refs.photoInput.click()
+  })
+  refs.photoInput.addEventListener('change', async () => {
+    const files = [...(refs.photoInput.files ?? [])]
+    refs.photoInput.value = ''
+    let next = state
+    for (const image of await readPhotos(files)) next = addAttachment(next, image)
+    apply(next)
+  })
+  refs.photoRow.addEventListener('click', (event) => {
+    const chip = /** @type {HTMLElement} */ (event.target).closest('[data-remove]')
+    if (chip === null) return
+    const index = Number(chip.getAttribute('data-remove'))
+    const image = state.attachments[index]
+    if (image !== undefined) apply(removeAttachment(state, image))
+  })
   refs.dirClear.addEventListener('click', () => apply(clearDirectory(state)))
+  refs.modelChip.addEventListener('click', async () => {
+    if (state.model === null) return
+    apply(openModels(state))
+    try {
+      apply(setModelList(state, await fetchModels(state.model.provider)))
+    } catch (error) {
+      apply(fail(closeModels(state), `models: ${String(error)}`))
+    }
+  })
+  refs.modelClose.addEventListener('click', () => apply(closeModels(state)))
+  refs.modelList.addEventListener('click', async (event) => {
+    const item = /** @type {HTMLElement} */ (event.target).closest('[data-model-id]')
+    if (item === null || state.sessionId === null) return
+    try {
+      const model = await setSessionModel(state.sessionId, item.getAttribute('data-model-id') ?? '')
+      apply(chooseModel(state, model))
+    } catch (error) {
+      apply(fail(closeModels(state), `model: ${String(error)}`))
+    }
+  })
   refs.menuDirectory.addEventListener('click', async () => {
     apply(openPicker(state))
     await browse(state.cwd ?? '~')

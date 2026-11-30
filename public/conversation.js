@@ -10,14 +10,15 @@
  *   status: 'pending' | 'running' | 'done' | 'error', output: string, durationMs: number | null,
  * }} ToolBlock
  * @typedef {ThinkingBlock | TextBlock | ToolBlock} Block
- * @typedef {{ role: 'user', text: string }} UserTurn
+ * @typedef {{ data: string, mimeType: string }} WireImage
+ * @typedef {{ role: 'user', text: string, images?: WireImage[] }} UserTurn
  * @typedef {{ role: 'assistant', blocks: Block[], error: string | null }} AssistantTurn
  * @typedef {UserTurn | AssistantTurn} Turn
  *
  * @typedef {{ type: 'thinking', text: string }
  *   | { type: 'text', text: string }
  *   | { type: 'toolCall', id: string, name: string, args: Record<string, unknown> }} WireBlock
- * @typedef {{ role: 'user', text: string }
+ * @typedef {{ role: 'user', text: string, images?: WireImage[] }
  *   | { role: 'assistant', content: WireBlock[], stopReason?: string, errorMessage?: string }
  *   | { role: 'toolResult', toolCallId: string, text: string, isError: boolean, durationMs?: number }} WireMessage
  * @typedef {{ type: string } & Record<string, unknown>} WireEvent
@@ -80,7 +81,12 @@ const updateTool = (turns, id, update) => {
  */
 export const fromWire = (messages) =>
   messages.reduce((/** @type {Turn[]} */ turns, message) => {
-    if (message.role === 'user') return [...turns, { role: 'user', text: message.text }]
+    if (message.role === 'user') {
+      /** @type {UserTurn} */
+      const turn = { role: 'user', text: message.text }
+      if (Array.isArray(message.images)) turn.images = message.images
+      return [...turns, turn]
+    }
     if (message.role === 'assistant') {
       return [
         ...turns,
@@ -150,8 +156,12 @@ const str = (value) => (typeof value === 'string' ? value : '')
 export const applyEvent = (turns, event) => {
   const index = typeof event.index === 'number' ? event.index : -1
   switch (event.type) {
-    case 'user_message':
-      return [...turns, { role: 'user', text: str(event.text) }]
+    case 'user_message': {
+      /** @type {UserTurn} */
+      const turn = { role: 'user', text: str(event.text) }
+      if (Array.isArray(event.images)) turn.images = /** @type {WireImage[]} */ (event.images)
+      return [...turns, turn]
+    }
     case 'message_start':
       return [...turns, { role: 'assistant', blocks: [], error: null }]
     case 'block_start':
@@ -204,7 +214,7 @@ export const toolSummary = (name, args) => {
 }
 
 /**
- * @typedef {{ kind: 'user', text: string }
+ * @typedef {{ kind: 'user', text: string, images?: WireImage[] }
  *   | { kind: 'text', text: string }
  *   | { kind: 'error', text: string }
  *   | { kind: 'activity', steps: Array<ThinkingBlock | ToolBlock> }} Segment
@@ -229,7 +239,10 @@ export const segments = (turns) => {
   }
   for (const turn of turns) {
     if (turn.role === 'user') {
-      out.push({ kind: 'user', text: turn.text })
+      /** @type {Segment} */
+      const row = { kind: 'user', text: turn.text }
+      if (turn.images !== undefined) row.images = turn.images
+      out.push(row)
       continue
     }
     for (const block of turn.blocks) {

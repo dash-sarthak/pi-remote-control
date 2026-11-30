@@ -14,21 +14,63 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   modified: number,
  *   cwd?: string,
  * }} SessionSummary
+ * @typedef {{ data: string, mimeType: string }} WireImage
+ * @typedef {{
+ *   provider: string,
+ *   id: string,
+ *   name: string,
+ *   input: string[],
+ * }} ModelInfo
  * @typedef {(event: import('../public/conversation.js').WireEvent) => void} SessionListener
  * @typedef {{
  *   id: string,
- *   prompt(text: string): Promise<void>,
+ *   prompt(text: string, images?: WireImage[]): Promise<void>,
  *   abort(): Promise<void>,
  *   subscribe(listener: SessionListener): () => void,
  *   transcript(): Promise<import('../public/conversation.js').WireMessage[]>,
+ *   model(): Promise<ModelInfo | null>,
+ *   setModel(id: string): Promise<void>,
  * }} SessionHandle
  * @typedef {{
  *   list(cwd: string): Promise<SessionSummary[]>,
  *   recent(limit: number): Promise<SessionSummary[]>,
  *   create(cwd: string): Promise<SessionHandle>,
  *   open(id: string): Promise<SessionHandle>,
+ *   listModels(provider: string): Promise<ModelInfo[]>,
  * }} SessionsPort
  */
+
+/** Mime types pi accepts as image attachments. */
+const IMAGE_MIME = /^image\/(png|jpe?g|gif|webp|bmp)$/
+
+/**
+ * Read the image attachments of a prompt body: at most four, each base64
+ * data with an image mime type.
+ *
+ * @param {unknown} body the parsed request body
+ * @returns {{ images: WireImage[], error: string | null }}
+ */
+const imagesOf = (body) => {
+  const value = body !== null && typeof body === 'object' && 'images' in body ? body.images : null
+  if (value === null || value === undefined) return { images: [], error: null }
+  if (!Array.isArray(value) || value.length > 4) {
+    return { images: [], error: 'at most four images are allowed' }
+  }
+  /** @type {WireImage[]} */
+  const images = []
+  for (const each of value) {
+    const ok =
+      each !== null &&
+      typeof each === 'object' &&
+      typeof each.data === 'string' &&
+      IMAGE_MIME.test(each.mimeType)
+    if (ok !== true) {
+      return { images: [], error: 'images must be { data: base64, mimeType: image/* }' }
+    }
+    images.push({ data: each.data, mimeType: each.mimeType })
+  }
+  return { images, error: null }
+}
 
 /**
  * @param {import('node:http').ServerResponse} res
@@ -165,10 +207,20 @@ export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorks
         const cwd = body !== null && typeof body === 'object' && 'cwd' in body ? body.cwd : null
         if (typeof cwd !== 'string') return sendJson(res, 400, { error: 'cwd is required' })
         const id = typeof body === 'object' && body !== null && 'id' in body ? body.id : null
-        if (typeof id === 'string' && active.has(id)) return sendJson(res, 201, { id })
+        if (typeof id === 'string' && active.has(id)) {
+          const run = /** @type {ReturnType<typeof createRun>} */ (live(id))
+          return sendJson(res, 201, { id, model: await run.handle.model() })
+        }
         const handle = typeof id === 'string' ? await sessions.open(id) : await sessions.create(cwd)
         active.set(handle.id, createRun(handle))
-        return sendJson(res, 201, { id: handle.id })
+        return sendJson(res, 201, { id: handle.id, model: await handle.model() })
+      }
+
+      if (url.pathname === '/api/models' && req.method === 'GET') {
+        const provider = url.searchParams.get('provider')
+        if (provider === null)
+          return sendJson(res, 400, { error: 'provider query parameter is required' })
+        return sendJson(res, 200, { models: await sessions.listModels(provider) })
       }
 
       const messages = url.pathname.match(/^\/api\/sessions\/([^/]+)\/messages$/)
@@ -184,8 +236,34 @@ export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorks
         const body = await readJson(req)
         const text = body !== null && typeof body === 'object' && 'text' in body ? body.text : null
         if (typeof text !== 'string') return sendJson(res, 400, { error: 'text is required' })
-        if (!(await run.start(text))) return sendJson(res, 409, { error: 'a run is in flight' })
+        const result = imagesOf(body)
+        if (result.error !== null) return sendJson(res, 400, { error: result.error })
+        const images = result.images
+        const model = images.length > 0 ? await run.handle.model() : null
+        if (model !== null && !model.input.includes('image')) {
+          return sendJson(res, 422, {
+            error: `${model.name} cannot see photos; switch to a model that can`,
+            model,
+          })
+        }
+        if (!(await run.start(text, images)))
+          return sendJson(res, 409, { error: 'a run is in flight' })
         return sendJson(res, 202, { ok: true })
+      }
+
+      const modelRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)\/model$/)
+      if (modelRoute !== null && req.method === 'POST') {
+        const run = live(modelRoute[1] ?? '')
+        if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
+        const body = await readJson(req)
+        const id = body !== null && typeof body === 'object' && 'id' in body ? body.id : null
+        if (typeof id !== 'string') return sendJson(res, 400, { error: 'id is required' })
+        try {
+          await run.handle.setModel(id)
+        } catch {
+          return sendJson(res, 400, { error: `no such model: ${id}` })
+        }
+        return sendJson(res, 200, { model: await run.handle.model() })
       }
 
       const stream = url.pathname.match(/^\/api\/sessions\/([^/]+)\/stream$/)

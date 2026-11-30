@@ -16,7 +16,16 @@ export const booted = () =>
   )
 
 export const transcript = [
-  { role: 'user', text: 'why is the build red?' },
+  {
+    role: 'user',
+    text: 'why is the build red?',
+    images: [
+      {
+        data: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAl0lEQVR4nO3QMREAIBDAsPeFO0SzgowMdMje66x97s9GB2gN0AFaA3SA1gAdoDVAB2gN0AFaA3SA1gAdoDVAB2gN0AFaA3SA1gAdoDVAB2gN0AFaA3SA1gAdoDVAB2gN0AFaA3SA1gAdoDVAB2gN0AFaA3SA1gAdoDVAB2gN0AFaA3SA1gAdoD1wkSKGOtOOZgAAAABJRU5ErkJggg==',
+        mimeType: 'image/png',
+      },
+    ],
+  },
   {
     role: 'assistant',
     content: [
@@ -40,7 +49,7 @@ export const transcript = [
     content: [
       {
         type: 'text',
-        text: 'The typecheck fails in `server.mjs` — the **res** parameter lost its JSDoc annotation.\n\n```python\ndef level4_map(data=DATA):\n    # C-level map, zero bytecode per element and a long trailing comment line\n    return sum(map(mul, data, data))  # 42\n```\n\n- add the `@param` back\n- run `just check`',
+        text: 'The typecheck fails in `server.mjs` — the **res** parameter lost its JSDoc annotation.\n\n| Gate | Tool | Status |\n| --- | :---: | ---: |\n| format | prettier | ok |\n| typecheck | tsc | **red** |\n| tests | node:test | ok |\n\n```python\ndef level4_map(data=DATA):\n    # C-level map, zero bytecode per element and a long trailing comment line\n    return sum(map(mul, data, data))  # 42\n```\n\n- add the `@param` back\n- run `just check`',
       },
     ],
   },
@@ -55,5 +64,27 @@ export const show = (state) =>
     greeting: 'Good afternoon',
     now: Date.now(),
   })
+
+/** The model a fresh session runs, as the wire carries it. */
+export const MODEL = {
+  provider: 'zai-coding-cn',
+  id: 'glm-5.3',
+  name: 'GLM 5.3',
+  input: ['text'],
+}
+
+/** A vision model, as the wire carries it. */
+export const VISION = {
+  provider: 'zai-coding-cn',
+  id: 'glm-5.4',
+  name: 'GLM 5.4',
+  input: ['text', 'image'],
+}
+
+/** A tiny photo, as the wire carries it. */
+export const PHOTO = {
+  data: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAl0lEQVR4nO3QMREAIBDAsPeFO0SzgowMdMje66x97s9GB2gN0AFaA3SA1gAdoDVAB2gN0AFaA3SA1gAdoDVAB2gN0AFaA3SA1gAdoDVAB2gN0AFaA3SA1gAdoDVAB2gN0AFaA3SA1gAdoDVAB2gN0AFaA3SA1gAdoDVAB2gN0AFaA3SA1gAdoD1wkSKGOtOOZgAAAABJRU5ErkJggg==',
+  mimeType: 'image/png',
+}
 
 export { s, HOME }

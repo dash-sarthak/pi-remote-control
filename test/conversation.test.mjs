@@ -306,3 +306,31 @@ describe('activity labels', () => {
     assert.equal(activityLabel([tool('bash'), tool('read')]), 'Ran 1 command, read 1 file')
   })
 })
+
+describe('photo attachments in the conversation model', () => {
+  const photo = { data: 'aGk', mimeType: 'image/png' }
+
+  it('keeps photos from wire user messages on the turn', () => {
+    assert.deepEqual(fromWire([{ role: 'user', text: 'see this', images: [photo] }]), [
+      { role: 'user', text: 'see this', images: [photo] },
+    ])
+  })
+
+  it('keeps photos from streamed user messages', () => {
+    assert.deepEqual(applyEvent([], { type: 'user_message', text: 'look', images: [photo] }), [
+      { role: 'user', text: 'look', images: [photo] },
+    ])
+  })
+
+  it('leaves plain user turns without an images key', () => {
+    assert.deepEqual(applyEvent([], { type: 'user_message', text: 'plain' }), [
+      { role: 'user', text: 'plain' },
+    ])
+  })
+
+  it('lays out a user message with its photos', () => {
+    assert.deepEqual(segments([{ role: 'user', text: 'see', images: [photo, photo] }]), [
+      { kind: 'user', text: 'see', images: [photo, photo] },
+    ])
+  })
+})

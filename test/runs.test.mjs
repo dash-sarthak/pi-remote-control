@@ -15,6 +15,9 @@ const stateDir = join(tmpdir(), 'pitalk-runs-spec')
 mkdirSync(stateDir, { recursive: true })
 after(() => rmSync(stateDir, { recursive: true, force: true }))
 
+/** The text-only model a fresh fake session runs. */
+const GLM = { provider: 'zai-coding-cn', id: 'glm-5.3', name: 'GLM 5.3', input: ['text'] }
+
 /**
  * A session whose prompt stays in flight until the spec finishes it.
  * @param {string} id
@@ -31,6 +34,8 @@ const controllableHandle = (id) => {
   const handle = {
     id,
     prompts: /** @type {string[]} */ ([]),
+    promptImages: /** @type {unknown[]} */ ([]),
+    modelInfo: GLM,
     subscribe(/** @type {(event: WireEvent) => void} */ fn) {
       listeners.add(fn)
       return () => listeners.delete(fn)
@@ -39,13 +44,19 @@ const controllableHandle = (id) => {
     emit(event) {
       for (const fn of listeners) fn(event)
     },
-    async prompt(/** @type {string} */ text) {
+    async prompt(/** @type {string} */ text, /** @type {unknown} */ images) {
       handle.prompts.push(text)
+      handle.promptImages.push(images)
       messages.push({ role: 'user', text })
       await new Promise((resolve, fail) => {
         finish = () => resolve(null)
         reject = fail
       })
+    },
+    model: async () => handle.modelInfo,
+    async setModel(/** @type {string} */ modelId) {
+      if (modelId !== 'glm-5.4') throw new Error(`no such model: ${modelId}`)
+      handle.modelInfo = { ...GLM, id: modelId, name: 'GLM 5.4', input: ['text', 'image'] }
     },
     /** Settle the in-flight prompt the way pi does. */
     settle() {
@@ -69,6 +80,7 @@ const server = createServer({
   sessions: {
     list: async () => [],
     recent: async () => [],
+    listModels: async () => [],
     async create() {
       const handle = controllableHandle(`s${handles.size + 1}`)
       handles.set(handle.id, handle)
@@ -103,12 +115,13 @@ const newSession = async () => {
 /**
  * @param {string} id
  * @param {string} text
+ * @param {unknown[]} [images]
  */
-const prompt = (id, text) =>
+const prompt = (id, text, images) =>
   fetch(`${base}/api/sessions/${id}/messages`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify(images === undefined ? { text } : { text, images }),
   })
 
 /**
@@ -147,7 +160,10 @@ describe('a session run', () => {
     handle.emit({ type: 'block_start', index: 0, kind: 'thinking' })
     handle.settle()
     assert.deepEqual(await framesOf(res), [
-      { event: 'snapshot', data: { running: true, messages: [{ role: 'user', text: 'earlier' }] } },
+      {
+        event: 'snapshot',
+        data: { running: true, messages: [{ role: 'user', text: 'earlier' }], model: GLM },
+      },
       { event: 'user_message', data: { text: 'go' } },
       { event: 'message_start', data: {} },
       { event: 'block_start', data: { index: 0, kind: 'thinking' } },
@@ -178,7 +194,7 @@ describe('a session run', () => {
     assert.deepEqual(await framesOf(await attach(handle.id)), [
       {
         event: 'snapshot',
-        data: { running: false, messages: [{ role: 'user', text: 'earlier' }] },
+        data: { running: false, messages: [{ role: 'user', text: 'earlier' }], model: GLM },
       },
       { event: 'settled', data: {} },
     ])
@@ -212,8 +228,61 @@ describe('a session run', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ cwd: '/tmp/demo', id: handle.id }),
     })
-    assert.deepEqual(await res.json(), { id: handle.id })
+    assert.deepEqual(await res.json(), { id: handle.id, model: GLM })
     assert.equal(opens, before)
+  })
+
+  it('sends photo attachments with the prompt and echoes them in the user message', async () => {
+    const handle = await newSession()
+    handle.modelInfo = { ...GLM, id: 'glm-5.4', input: ['text', 'image'] }
+    const photo = { data: 'aGk', mimeType: 'image/png' }
+    const res = await prompt(handle.id, 'see this', [photo])
+    assert.equal(res.status, 202)
+    assert.deepEqual(handle.promptImages, [[photo]])
+    const stream = await attach(handle.id)
+    handle.settle()
+    const frames = await framesOf(stream)
+    assert.deepEqual(
+      frames.map((frame) => frame.event),
+      ['snapshot', 'user_message', 'settled'],
+    )
+    assert.deepEqual(frames[1]?.data, { text: 'see this', images: [photo] })
+  })
+
+  it('refuses photos for a model that cannot see them, without prompting', async () => {
+    const handle = await newSession()
+    const res = await prompt(handle.id, 'see', [{ data: 'aGk', mimeType: 'image/png' }])
+    assert.equal(res.status, 422)
+    const body = await res.json()
+    assert.equal(body.model?.id, 'glm-5.3')
+    assert.deepEqual(handle.prompts, [])
+  })
+
+  it('allows photos once the model is switched to one that sees them', async () => {
+    const handle = await newSession()
+    await fetch(`${base}/api/sessions/${handle.id}/model`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'glm-5.4' }),
+    })
+    const res = await prompt(handle.id, 'see', [{ data: 'aGk', mimeType: 'image/png' }])
+    assert.equal(res.status, 202)
+    handle.settle()
+  })
+
+  it('rejects prompts whose image attachments are malformed', async () => {
+    const handle = await newSession()
+    const bad = [
+      [{ data: 'aGk', mimeType: 'text/plain' }],
+      [{ data: 42, mimeType: 'image/png' }],
+      [{ mimeType: 'image/png' }],
+      ['not an object'],
+    ]
+    for (const images of bad) {
+      const res = await prompt(handle.id, 'see', images)
+      assert.equal(res.status, 400)
+    }
+    assert.deepEqual(handle.prompts, [])
   })
 
   it('rejects attaching to an unknown session with a JSON 404', async () => {

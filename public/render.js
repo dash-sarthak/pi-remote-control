@@ -15,6 +15,9 @@ import { composerDirectory, headerText, tildePath } from './state.js'
  *   homePane: HTMLElement, greetingEl: HTMLElement, chatPane: HTMLElement, transcript: HTMLElement,
  *   composer: HTMLFormElement, textarea: HTMLTextAreaElement, plus: HTMLButtonElement,
  *   dirChip: HTMLElement, dirLabel: HTMLElement, dirClear: HTMLButtonElement,
+ *   photoRow: HTMLElement, photoInput: HTMLInputElement, menuPhoto: HTMLButtonElement,
+ *   modelChip: HTMLButtonElement, modelLabel: HTMLElement,
+ *   modelSheet: HTMLElement, modelClose: HTMLButtonElement, modelList: HTMLElement,
  *   sendButton: HTMLButtonElement, attachMenu: HTMLElement, menuDirectory: HTMLButtonElement,
  *   drawerPane: HTMLElement, drawerNew: HTMLButtonElement, recentsList: HTMLElement, scrim: HTMLElement,
  *   picker: HTMLElement, pickerClose: HTMLButtonElement, pickerPath: HTMLElement,
@@ -36,6 +39,19 @@ const el = (tag, className, ...children) => {
     node.append(typeof child === 'string' ? document.createTextNode(child) : child)
   }
   return node
+}
+
+/**
+ * A photo from its wire shape (base64 data with a mime type).
+ *
+ * @param {import('./conversation.js').WireImage} image
+ * @returns {HTMLImageElement}
+ */
+const photoView = (image) => {
+  const img = /** @type {HTMLImageElement} */ (el('img', 'photo'))
+  img.src = `data:${image.mimeType};base64,${image.data}`
+  img.alt = 'photo'
+  return img
 }
 
 /**
@@ -121,6 +137,55 @@ const markdownNodes = (source) =>
       return [el('p', '', ...inlineNodes(md.parseInline(block.text ?? '')))]
     if (block.type === 'heading') return [el('h3', '', block.text ?? '')]
     if (block.type === 'code') return [codeBlock(block.text ?? '', block.lang ?? '')]
+    if (block.type === 'table') {
+      const align = block.align ?? []
+      const [headerRow, ...bodyRows] = block.rows ?? []
+      /**
+       * @param {string} tag
+       * @param {number} i column index for alignment
+       * @param {...(Node | string)} children
+       * @returns {HTMLElement}
+       */
+      const cell = (tag, i, ...children) => {
+        const node = el(tag, '', ...children)
+        node.style.textAlign = align[i] ?? 'left'
+        return node
+      }
+      return [
+        el(
+          'div',
+          'table-scroll',
+          el(
+            'table',
+            '',
+            el(
+              'thead',
+              '',
+              el(
+                'tr',
+                '',
+                ...(headerRow ?? []).map((cellText, i) =>
+                  cell('th', i, ...inlineNodes(md.parseInline(cellText))),
+                ),
+              ),
+            ),
+            el(
+              'tbody',
+              '',
+              ...bodyRows.map((row) =>
+                el(
+                  'tr',
+                  '',
+                  ...row.map((cellText, i) =>
+                    cell('td', i, ...inlineNodes(md.parseInline(cellText))),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ]
+    }
     if (block.type === 'list') {
       return [
         el(
@@ -242,7 +307,17 @@ const transcriptNodes = (state) => {
   const laid = segments(state.turns)
   const streaming = state.status === 'streaming'
   const nodes = laid.map((segment, i) => {
-    if (segment.kind === 'user') return el('div', 'message user', el('div', 'bubble', segment.text))
+    if (segment.kind === 'user')
+      return el(
+        'div',
+        'message user',
+        el(
+          'div',
+          'bubble',
+          ...(segment.images ?? []).map(photoView),
+          ...(segment.text === '' ? [] : [el('span', 'msg-text', segment.text)]),
+        ),
+      )
     if (segment.kind === 'text')
       return el('div', 'message assistant md', ...markdownNodes(segment.text))
     if (segment.kind === 'error') return el('div', 'message error', icon('alert'), segment.text)
@@ -292,20 +367,27 @@ export const buildSkeleton = (root) => {
   const textarea = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'))
   textarea.rows = 1
   textarea.placeholder = 'Message pi…'
+  const photoRow = el('div', 'photo-row')
+  const photoInput = /** @type {HTMLInputElement} */ (document.createElement('input'))
+  photoInput.type = 'file'
+  photoInput.accept = 'image/png,image/jpeg,image/gif,image/webp,image/bmp'
+  photoInput.multiple = true
+  photoInput.hidden = true
   const plus = button('round ghost', 'Add', icon('plus'))
   const dirLabel = el('span', 'dir-label', '')
   const dirClear = button('dir-clear', 'Use default directory', icon('x'))
   const dirChip = el('span', 'dir-chip', icon('folder'), dirLabel, dirClear)
+  const modelLabel = el('span', 'model-label', '')
+  const modelChip = button(
+    'model-chip',
+    'Switch model',
+    icon('thought'),
+    modelLabel,
+    icon('chevronDown'),
+  )
   const sendButton = button('round send', 'Send', icon('arrowUp'))
   sendButton.type = 'submit'
-  const menuPhoto = button(
-    'menu-item',
-    'Photo',
-    icon('image'),
-    el('span', '', 'Photo'),
-    el('span', 'soon', 'Soon'),
-  )
-  menuPhoto.disabled = true
+  const menuPhoto = button('menu-item', 'Photo', icon('image'), el('span', '', 'Photo'))
   const menuDirectory = button(
     'menu-item',
     'Directory',
@@ -319,8 +401,9 @@ export const buildSkeleton = (root) => {
     el(
       'div',
       'composer-shell',
+      photoRow,
       textarea,
-      el('div', 'composer-bar', plus, dirChip, el('span', 'spacer'), sendButton),
+      el('div', 'composer-bar', plus, dirChip, modelChip, el('span', 'spacer'), sendButton),
     ),
   )
 
@@ -374,7 +457,27 @@ export const buildSkeleton = (root) => {
   )
   picker.hidden = true
 
-  root.replaceChildren(header, banner, homePane, chatPane, drawerPane, scrim, picker)
+  const modelClose = button('icon-button outlined', 'Close', icon('x'))
+  const modelList = el('ul', 'picker-list model-list')
+  const modelSheet = el(
+    'div',
+    'sheet',
+    el(
+      'div',
+      'sheet-panel',
+      el(
+        'div',
+        'sheet-head',
+        modelClose,
+        el('span', 'sheet-title', 'Switch model'),
+        el('span', 'icon-button-space'),
+      ),
+      modelList,
+    ),
+  )
+  modelSheet.hidden = true
+
+  root.replaceChildren(header, banner, homePane, chatPane, drawerPane, scrim, picker, modelSheet)
   homePane.append(composer)
   return {
     menu,
@@ -392,6 +495,14 @@ export const buildSkeleton = (root) => {
     dirChip,
     dirLabel,
     dirClear,
+    photoRow,
+    photoInput,
+    menuPhoto,
+    modelChip,
+    modelLabel,
+    modelSheet,
+    modelClose,
+    modelList,
     sendButton,
     attachMenu,
     menuDirectory,
@@ -438,6 +549,8 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
   refs.dirChip.hidden = directory === null
   refs.dirLabel.textContent = directory?.label ?? ''
   refs.dirClear.hidden = directory === null || !directory.removable
+  refs.modelChip.hidden = state.model === null
+  refs.modelLabel.textContent = state.model?.name ?? ''
   refs.attachMenu.hidden = !state.menuOpen
   refs.menuDirectory.hidden = inChat
   const streaming = state.status === 'streaming'
@@ -468,6 +581,30 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
   )
 
   refs.picker.hidden = !state.picker.open
+  refs.photoRow.hidden = state.attachments.length === 0
+  refs.photoRow.replaceChildren(
+    ...state.attachments.map((image, i) => {
+      const remove = button('photo-remove', 'Remove photo', icon('x'))
+      remove.setAttribute('data-remove', String(i))
+      return el('span', 'photo-chip', photoView(image), remove)
+    }),
+  )
+  refs.modelSheet.hidden = !state.modelSheet.open
+  refs.modelList.replaceChildren(
+    ...(state.modelSheet.list.length === 0
+      ? [el('li', 'picker-label', 'Loading…')]
+      : state.modelSheet.list.map((model) => {
+          const current = model.id === state.model?.id
+          const item = el(
+            'li',
+            `picker-item model${current ? ' current' : ''}`,
+            el('span', '', model.name),
+            ...(current ? [icon('check')] : []),
+          )
+          item.setAttribute('data-model-id', model.id)
+          return item
+        })),
+  )
   refs.pickerPath.textContent =
     state.picker.path === null ? '…' : tildePath(state.picker.path, state.home)
   const saved = state.workspaces.filter((path) => path !== state.defaultWorkspace)

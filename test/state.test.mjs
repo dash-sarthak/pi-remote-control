@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  addAttachment,
   applyWire,
   backToHome,
   beginTurn,
+  chooseModel,
   clearDirectory,
   clearError,
   closeDrawer,
   closeMenu,
+  closeModels,
   closePicker,
   composerDirectory,
   headerText,
@@ -16,9 +19,13 @@ import {
   joinWorkspacePath,
   newSession,
   openDrawer,
+  openModels,
   openPicker,
+  photosBlocked,
   pickDirectory,
+  removeAttachment,
   resumeSession,
+  setModelList,
   setPicker,
   setRecents,
   setWorkspaces,
@@ -194,5 +201,93 @@ describe('the header', () => {
   it('falls back to the first message and calls default-directory chats a conversation', () => {
     const state = beginTurn(newSession(booted(), 's1', SCRATCH), 'what is up?')
     assert.deepEqual(headerText(state), { title: 'what is up?', subtitle: 'Conversation' })
+  })
+})
+
+describe('photo attachments in the composer', () => {
+  /**
+   * @param {string} data
+   * @returns {{ data: string, mimeType: string }}
+   */
+  const photo = (data) => ({ data, mimeType: 'image/png' })
+
+  it('adds photos up to four, then ignores more', () => {
+    let state = booted()
+    for (const data of ['a', 'b', 'c', 'd', 'e']) state = addAttachment(state, photo(data))
+    assert.deepEqual(
+      state.attachments.map((each) => each.data),
+      ['a', 'b', 'c', 'd'],
+    )
+  })
+
+  it('removes a chosen photo', () => {
+    const keep = photo('a')
+    const drop = photo('b')
+    const state = removeAttachment(addAttachment(addAttachment(booted(), keep), drop), drop)
+    assert.deepEqual(state.attachments, [keep])
+  })
+
+  it('moves attachments into the turn when it begins and clears the composer', () => {
+    const state = addAttachment(booted(), photo('a'))
+    const begun = beginTurn(state, 'see this')
+    assert.deepEqual(begun.turns, [{ role: 'user', text: 'see this', images: [photo('a')] }])
+    assert.deepEqual(begun.attachments, [])
+  })
+
+  it('blocks photos a text-only model cannot see', () => {
+    const glm = { provider: 'zai-coding-cn', id: 'glm-5.3', name: 'GLM 5.3', input: ['text'] }
+    const vision = { ...glm, id: 'glm-5.4', input: ['text', 'image'] }
+    const withPhoto = addAttachment(newSession(booted(), 's1', SCRATCH, glm), photo('a'))
+    assert.equal(photosBlocked(withPhoto), true)
+    assert.equal(photosBlocked(addAttachment(booted(), photo('a'))), false)
+    assert.equal(photosBlocked({ ...withPhoto, model: vision }), false)
+  })
+})
+
+describe('model switching', () => {
+  const glm = { provider: 'zai-coding-cn', id: 'glm-5.3', name: 'GLM 5.3', input: ['text'] }
+  const vision = {
+    provider: 'zai-coding-cn',
+    id: 'glm-5.4',
+    name: 'GLM 5.4',
+    input: ['text', 'image'],
+  }
+
+  it('adopts the session model from a snapshot', () => {
+    let state = newSession(booted(), 's1', SCRATCH)
+    state = applyWire(state, {
+      type: 'snapshot',
+      running: false,
+      messages: [],
+      model: glm,
+    })
+    assert.deepEqual(state.model, glm)
+  })
+
+  it('choosing a model adopts it and closes the sheet', () => {
+    let state = openModels(newSession(booted(), 's1', SCRATCH, glm))
+    state = setModelList(state, [glm, vision])
+    state = chooseModel(state, vision)
+    assert.deepEqual(state.model, vision)
+    assert.equal(state.modelSheet.open, false)
+  })
+
+  it('opens, fills, and closes the model sheet', () => {
+    let state = openModels(booted())
+    assert.deepEqual(state.modelSheet, { open: true, list: [] })
+    state = setModelList(state, [glm])
+    assert.deepEqual(state.modelSheet.list, [glm])
+    state = closeModels(state)
+    assert.equal(state.modelSheet.open, false)
+  })
+
+  it('returns home without the session model but keeps the photo draft', () => {
+    const state = addAttachment(newSession(booted(), 's1', SCRATCH, glm), {
+      data: 'a',
+      mimeType: 'image/png',
+    })
+    const home = backToHome(state)
+    assert.equal(home.model, null)
+    assert.equal(home.attachments.length, 1)
   })
 })

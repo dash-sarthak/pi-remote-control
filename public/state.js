@@ -1,11 +1,12 @@
 import { applyEvent, fromWire } from './conversation.js'
 
 /**
- * The app state machine: conversation, streaming status, drawer, and the
- * composer's directory choice. Pure — no DOM, no network. Rendering reads
- * it; actions return a new state.
+ * The app state machine: conversation, streaming status, drawer, composer
+ * attachments, the session's model, and the composer's directory choice.
+ * Pure — no DOM, no network. Rendering reads it; actions return a new state.
  *
  * @typedef {{ id: string, title: string, modified: number, cwd?: string }} Recent
+ * @typedef {{ provider: string, id: string, name: string, input: string[] }} ModelInfo
  * @typedef {{
  *   view: 'home' | 'chat',
  *   drawerOpen: boolean,
@@ -22,10 +23,14 @@ import { applyEvent, fromWire } from './conversation.js'
  *   turns: import('./conversation.js').Turn[],
  *   expanded: string[],
  *   picker: { open: boolean, path: string | null, dirs: string[] },
+ *   attachments: import('./conversation.js').WireImage[],
+ *   model: ModelInfo | null,
+ *   modelSheet: { open: boolean, list: ModelInfo[] },
  * }} ChatState
  */
 
 const closedPicker = () => ({ open: false, path: null, dirs: [] })
+const closedModelSheet = () => ({ open: false, list: [] })
 
 /**
  * The state before anything is loaded or chosen.
@@ -47,6 +52,9 @@ export const initialState = () => ({
   turns: [],
   expanded: [],
   picker: closedPicker(),
+  attachments: [],
+  model: null,
+  modelSheet: closedModelSheet(),
 })
 
 /**
@@ -169,14 +177,49 @@ export const composerDirectory = (state) => {
 }
 
 /**
+ * Attach a photo to the composer draft; at most four.
+ *
+ * @param {ChatState} state
+ * @param {import('./conversation.js').WireImage} image
+ * @returns {ChatState}
+ */
+export const addAttachment = (state, image) =>
+  state.attachments.length >= 4 ? state : { ...state, attachments: [...state.attachments, image] }
+
+/**
+ * Drop one photo from the composer draft.
+ *
+ * @param {ChatState} state
+ * @param {import('./conversation.js').WireImage} image
+ * @returns {ChatState}
+ */
+export const removeAttachment = (state, image) => ({
+  ...state,
+  attachments: state.attachments.filter((each) => each !== image),
+})
+
+/**
+ * Whether attached photos cannot be sent because the session's model has
+ * no image input; with no model known, nothing is blocked.
+ *
+ * @param {ChatState} state
+ * @returns {boolean}
+ */
+export const photosBlocked = (state) => {
+  const model = state.model
+  return model !== null && state.attachments.length > 0 && !model.input.includes('image')
+}
+
+/**
  * Enter the chat view with a fresh session.
  *
  * @param {ChatState} state
  * @param {string} sessionId
  * @param {string} cwd
+ * @param {ModelInfo} [model] the model the server reports for the session
  * @returns {ChatState}
  */
-export const newSession = (state, sessionId, cwd) => ({
+export const newSession = (state, sessionId, cwd, model) => ({
   ...state,
   view: 'chat',
   drawerOpen: false,
@@ -186,6 +229,7 @@ export const newSession = (state, sessionId, cwd) => ({
   turns: [],
   expanded: [],
   error: null,
+  model: model ?? null,
 })
 
 /**
@@ -203,7 +247,8 @@ export const resumeSession = (state, sessionId, cwd, transcript) => ({
 })
 
 /**
- * Open a streaming turn with the user's message.
+ * Open a streaming turn with the user's message, moving any composer
+ * photos onto it and clearing the draft.
  *
  * @param {ChatState} state
  * @param {string} text
@@ -214,8 +259,23 @@ export const beginTurn = (state, text) => ({
   status: 'streaming',
   menuOpen: false,
   error: null,
-  turns: [...state.turns, { role: 'user', text }],
+  turns: [...state.turns, turnWithPhotos(text, state.attachments)],
+  attachments: [],
 })
+
+/**
+ * A user turn for text, carrying photos only when there are any.
+ *
+ * @param {string} text
+ * @param {import('./conversation.js').WireImage[]} photos
+ * @returns {import('./conversation.js').UserTurn}
+ */
+const turnWithPhotos = (text, photos) => {
+  /** @type {import('./conversation.js').UserTurn} */
+  const turn = { role: 'user', text }
+  if (photos.length > 0) turn.images = photos
+  return turn
+}
 
 /**
  * Fold one streamed wire event into the state. A `snapshot` replaces the
@@ -234,10 +294,78 @@ export const applyWire = (state, event) => {
       ...state,
       status: event.running === true ? 'streaming' : 'idle',
       turns: fromWire(Array.isArray(messages) ? messages : []),
+      model: modelFrom(event.model) ?? state.model,
     }
   }
   return { ...state, turns: applyEvent(state.turns, event) }
 }
+
+/**
+ * The wire model info of an event payload, or null when absent or null.
+ *
+ * @param {unknown} value
+ * @returns {ModelInfo | null}
+ */
+const modelFrom = (value) => {
+  if (value === null || typeof value !== 'object') return null
+  const model =
+    /** @type {{ provider?: unknown, id?: unknown, name?: unknown, input?: unknown }} */ (value)
+  if (typeof model.id !== 'string' || model.id === '') return null
+  return {
+    provider: typeof model.provider === 'string' ? model.provider : '',
+    id: model.id,
+    name: typeof model.name === 'string' ? model.name : model.id,
+    input: Array.isArray(model.input) ? model.input.map((each) => String(each)) : [],
+  }
+}
+
+/**
+ * Open the model sheet, empty until the list arrives.
+ *
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const openModels = (state) => ({
+  ...state,
+  menuOpen: false,
+  modelSheet: { open: true, list: [] },
+})
+
+/**
+ * Fill the model sheet's list.
+ *
+ * @param {ChatState} state
+ * @param {ModelInfo[]} list
+ * @returns {ChatState}
+ */
+export const setModelList = (state, list) => ({
+  ...state,
+  modelSheet: { ...state.modelSheet, list },
+})
+
+/**
+ * Adopt a chosen model and close the sheet.
+ *
+ * @param {ChatState} state
+ * @param {ModelInfo} model
+ * @returns {ChatState}
+ */
+export const chooseModel = (state, model) => ({
+  ...state,
+  model,
+  modelSheet: closedModelSheet(),
+})
+
+/**
+ * Close the model sheet without choosing.
+ *
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const closeModels = (state) => ({
+  ...state,
+  modelSheet: { ...state.modelSheet, open: false },
+})
 
 /**
  * Open or close one expandable row.
@@ -286,6 +414,7 @@ export const backToHome = (state) => ({
   expanded: [],
   status: 'idle',
   error: null,
+  model: null,
 })
 
 /**

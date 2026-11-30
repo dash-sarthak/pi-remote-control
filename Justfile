@@ -93,6 +93,10 @@ visual:
         --window-size 412,915 "http://127.0.0.1:8899/tools/visual/browser.html" 2>/dev/null
     firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/menu-fixture.png" \
         --window-size 412,915 "http://127.0.0.1:8899/tools/visual/menu.html" 2>/dev/null
+    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/photos-fixture.png" \
+        --window-size 412,915 "http://127.0.0.1:8899/tools/visual/photos.html" 2>/dev/null
+    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/models-fixture.png" \
+        --window-size 412,915 "http://127.0.0.1:8899/tools/visual/models.html" 2>/dev/null
     firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/product-home.png" \
         --window-size 412,915 "http://127.0.0.1:7777/" 2>/dev/null
     node tools/visual/ui-smoke.mjs

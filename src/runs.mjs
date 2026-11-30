@@ -50,15 +50,21 @@ export const createRun = (handle) => {
      * recorded as an error frame and settles the run.
      *
      * @param {string} text
+     * @param {Array<{ data: string, mimeType: string }>} [images]
      * @returns {Promise<boolean>} false when a run is already in flight
      */
-    async start(text) {
+    async start(text, images) {
       const snapshot = await handle.transcript()
       if (running) return false
       running = true
       base = snapshot
-      events = [{ type: 'user_message', text }]
-      handle.prompt(text).catch((/** @type {unknown} */ error) => {
+      /** @type {import('../public/conversation.js').WireEvent} */
+      const userMessage =
+        images !== undefined && images.length > 0
+          ? { type: 'user_message', text, images }
+          : { type: 'user_message', text }
+      events = [userMessage]
+      handle.prompt(text, images).catch((/** @type {unknown} */ error) => {
         record({ type: 'error', message: String(error) })
         record({ type: 'settled' })
       })
@@ -76,11 +82,19 @@ export const createRun = (handle) => {
     async attach(res) {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
       if (!running) {
-        res.write(sseFrame('snapshot', { running: false, messages: await handle.transcript() }))
+        res.write(
+          sseFrame('snapshot', {
+            running: false,
+            messages: await handle.transcript(),
+            model: await handle.model(),
+          }),
+        )
         res.end(sseFrame('settled', {}))
         return
       }
-      res.write(sseFrame('snapshot', { running: true, messages: base }))
+      res.write(
+        sseFrame('snapshot', { running: true, messages: base, model: await handle.model() }),
+      )
       for (const { type, ...data } of events) res.write(sseFrame(type, data))
       clients.add(res)
       const heartbeat = setInterval(() => res.write(': ping\n\n'), HEARTBEAT_MS)
