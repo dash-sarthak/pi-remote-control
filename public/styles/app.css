@@ -127,7 +127,17 @@ button {
 
 /* --- session picker --- */
 
-.sessions {
+.sessions-swap {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.sessions-swap > * {
+  flex: 1;
+}
+
+.picker {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -136,10 +146,11 @@ button {
   overflow-y: auto;
 }
 
-.sessions select,
-.sessions .new-session,
+.picker select,
+.picker .secondary,
 .workspace-form input,
-.workspace-form .create {
+.workspace-form .primary,
+.browser-use {
   height: 2.5rem;
   padding: 0 var(--space-3);
   border: 1px solid var(--border-strong);
@@ -150,11 +161,90 @@ button {
   font-weight: var(--font-medium);
 }
 
-.sessions select {
+.picker .primary,
+.workspace-form .primary,
+.browser-use {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.picker .primary:disabled,
+.workspace-form .primary:disabled {
+  opacity: 0.5;
+}
+
+.picker select {
   appearance: none;
   background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23a1a1aa' stroke-width='2'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right var(--space-3) center;
+}
+
+/* --- workspace browser --- */
+
+.browser {
+  gap: var(--space-3);
+}
+
+.browser-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.browser-bar .browser-close {
+  flex: none;
+  height: 2.5rem;
+  padding: 0 var(--space-3);
+  background: none;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  font-weight: var(--font-medium);
+}
+
+.browser-bar .browser-path {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.browser-bar .browser-up {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  background: none;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--foreground);
+  font-size: var(--text-base);
+}
+
+.browser-bar .browser-up:active,
+.browser-bar .browser-close:active {
+  background: var(--accent);
+}
+
+.browser-list {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.browser-list .session-title::before {
+  content: '📁 ';
+  font-size: var(--text-xs);
 }
 
 .workspace-form {
@@ -170,16 +260,6 @@ button {
 
 .workspace-form input::placeholder {
   color: var(--muted-foreground);
-}
-
-.workspace-form .create {
-  flex: none;
-  background: var(--primary);
-  color: var(--primary-foreground);
-}
-
-.workspace-form .create:disabled {
-  opacity: 0.5;
 }
 
 .session-list {

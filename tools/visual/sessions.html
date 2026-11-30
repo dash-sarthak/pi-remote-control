@@ -2,26 +2,30 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
     <title>sessions fixture</title>
     <link rel="stylesheet" href="../../public/styles/tokens.css" />
     <link rel="stylesheet" href="../../public/styles/app.css" />
     <script type="module">
       import { buildSkeleton, renderApp } from '../../public/render.js'
-      import { chooseProject, initialState, setProjects, setSessions } from '../../public/state.js'
+      import {
+        chooseWorkspace,
+        initialState,
+        setSessions,
+        setWorkspaces,
+        setWorkspaceBrowser,
+      } from '../../public/state.js'
 
-      let state = setProjects(initialState(), [
-        '/home/projects/docmaker',
-        '/home/projects/motion-ux',
-        '/home/projects/pitalk',
-      ])
-      state = chooseProject(state, '/home/projects/pitalk')
+      const home = '/data/data/com.termux/files/home'
+      const scratch = `${home}/conversations`
+      let state = setWorkspaces(initialState(), [scratch, `${home}/projects/pitalk`], scratch)
+      state = chooseWorkspace(state, scratch)
       state = setSessions(state, [
-        { id: 'a', title: "let's start work here", modified: 0 },
+        { id: 'a', title: 'what makes compound interest powerful?', modified: 0 },
         { id: 'b', title: 'feat: pi-serve core — HTTP API, SSE streaming', modified: 0 },
         { id: 'c', title: 'a very long session title that should truncate with an ellipsis when it overflows the bubble width', modified: 0 },
       ])
-      renderApp(buildSkeleton(document.querySelector('#app')), state)
+      renderApp(buildSkeleton(document.querySelector('#app')), state, { pinned: true })
     </script>
   </head>
   <body>

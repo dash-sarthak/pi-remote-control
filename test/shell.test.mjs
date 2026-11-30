@@ -7,7 +7,18 @@ const html = await readFile(new URL('../public/index.html', import.meta.url), 'u
 describe('the static HTML shell', () => {
   it('declares charset and viewport so the WebView renders mobile-correctly', () => {
     assert.match(html, /<meta charset="utf-8"/)
-    assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1"/)
+    const viewport = /** @type {RegExpMatchArray} */ (
+      html.match(/<meta\s+name="viewport"\s+content="([^"]+)"/)
+    )
+    assert.ok(viewport, 'viewport meta must exist')
+    const content = viewport[1] ?? ''
+    for (const part of [
+      'width=device-width',
+      'initial-scale=1',
+      'interactive-widget=resizes-content',
+    ]) {
+      assert.ok(content.includes(part), `viewport must include ${part}`)
+    }
   })
 
   it('loads every script as an external module, never an inline body', () => {

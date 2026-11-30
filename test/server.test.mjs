@@ -7,12 +7,13 @@ import { after, describe, it } from 'node:test'
 import { createServer } from '../src/server.mjs'
 
 const publicDir = new URL('../public', import.meta.url).pathname
-const projectsRoot = join(tmpdir(), 'pitalk-projects-spec')
-mkdirSync(join(projectsRoot, 'pitalk'), { recursive: true })
-mkdirSync(join(projectsRoot, 'notes'), { recursive: true })
-writeFileSync(join(projectsRoot, 'loose-file.txt'), 'not a project')
+const stateDir = join(tmpdir(), 'pitalk-server-spec')
+mkdirSync(stateDir, { recursive: true })
+const workspacesFile = join(stateDir, 'workspaces.json')
+const defaultWorkspace = join(stateDir, 'conversations')
+rmSync(workspacesFile, { force: true })
 after(() => {
-  rmSync(projectsRoot, { recursive: true, force: true })
+  rmSync(stateDir, { recursive: true, force: true })
   rmSync(join(homedir(), 'pitalk-tilde-spec'), { recursive: true, force: true })
 })
 
@@ -74,7 +75,7 @@ const fakeHandle = (id) => {
   }
 }
 
-const server = createServer({ sessions: fakeSessions, publicDir, projectsRoot })
+const server = createServer({ sessions: fakeSessions, publicDir, workspacesFile, defaultWorkspace })
 await new Promise((resolveListen) => {
   server.listen({ host: '127.0.0.1', port: 0 }, () => resolveListen(null))
 })
@@ -203,28 +204,29 @@ describe('the pi-serve HTTP API', () => {
     assert.match(res.headers.get('content-type') ?? '', /^application\/json/)
   })
 
-  it('lists project directories under the configured projects root', async () => {
-    const res = await fetch(`${base}/api/projects`)
+  it('lists workspaces with the default scratch space first', async () => {
+    const res = await fetch(`${base}/api/workspaces`)
     assert.equal(res.status, 200)
     assert.deepEqual(await res.json(), {
-      projects: [join(projectsRoot, 'notes'), join(projectsRoot, 'pitalk')],
+      defaultPath: defaultWorkspace,
+      workspaces: [defaultWorkspace],
     })
   })
 
-  it('creates a workspace directory at an absolute path', async () => {
-    const res = await fetch(`${base}/api/projects`, {
+  it('creates a workspace at an absolute path and lists it', async () => {
+    const res = await fetch(`${base}/api/workspaces`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: join(projectsRoot, 'newspace/deep') }),
+      body: JSON.stringify({ path: join(stateDir, 'newspace/deep') }),
     })
     assert.equal(res.status, 201)
-    assert.deepEqual(await res.json(), { path: join(projectsRoot, 'newspace/deep') })
-    const listed = await (await fetch(`${base}/api/projects`)).json()
-    assert.ok(listed.projects.includes(join(projectsRoot, 'newspace')))
+    assert.deepEqual(await res.json(), { path: join(stateDir, 'newspace/deep') })
+    const listed = await (await fetch(`${base}/api/workspaces`)).json()
+    assert.deepEqual(listed.workspaces, [defaultWorkspace, join(stateDir, 'newspace/deep')])
   })
 
   it('expands a leading tilde to the home directory', async () => {
-    const res = await fetch(`${base}/api/projects`, {
+    const res = await fetch(`${base}/api/workspaces`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ path: '~/pitalk-tilde-spec/ws' }),
@@ -233,18 +235,18 @@ describe('the pi-serve HTTP API', () => {
     assert.deepEqual(await res.json(), { path: `${homedir()}/pitalk-tilde-spec/ws` })
   })
 
-  it('returns 200 when the directory already exists', async () => {
-    const res = await fetch(`${base}/api/projects`, {
+  it('returns 200 when the workspace directory already exists', async () => {
+    const res = await fetch(`${base}/api/workspaces`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: projectsRoot }),
+      body: JSON.stringify({ path: stateDir }),
     })
     assert.equal(res.status, 200)
-    assert.deepEqual(await res.json(), { path: projectsRoot })
+    assert.deepEqual(await res.json(), { path: stateDir })
   })
 
-  it('rejects relative paths', async () => {
-    const res = await fetch(`${base}/api/projects`, {
+  it('rejects relative workspace paths', async () => {
+    const res = await fetch(`${base}/api/workspaces`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ path: 'relative/path' }),
@@ -252,13 +254,40 @@ describe('the pi-serve HTTP API', () => {
     assert.equal(res.status, 400)
   })
 
-  it('rejects paths where a non-directory already exists', async () => {
-    const res = await fetch(`${base}/api/projects`, {
+  it('rejects workspace paths where a non-directory already exists', async () => {
+    const filePath = join(stateDir, 'occupied.txt')
+    writeFileSync(filePath, 'x')
+    const res = await fetch(`${base}/api/workspaces`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: join(projectsRoot, 'loose-file.txt') }),
+      body: JSON.stringify({ path: filePath }),
     })
     assert.equal(res.status, 400)
+  })
+
+  it('lists only non-hidden subdirectories of a path for browsing', async () => {
+    mkdirSync(join(stateDir, 'browse/visible'), { recursive: true })
+    mkdirSync(join(stateDir, 'browse/.hidden'), { recursive: true })
+    writeFileSync(join(stateDir, 'browse/plain-file.txt'), 'x')
+    const res = await fetch(`${base}/api/dirs?path=${encodeURIComponent(join(stateDir, 'browse'))}`)
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), {
+      path: join(stateDir, 'browse'),
+      dirs: ['visible'],
+    })
+  })
+
+  it('expands tilde and rejects non-directories when browsing', async () => {
+    const tilde = await fetch(`${base}/api/dirs?path=${encodeURIComponent('~')}`)
+    assert.equal(tilde.status, 200)
+    assert.equal(/** @type {{ path: string }} */ (await tilde.json()).path, homedir())
+
+    const filePath = join(stateDir, 'occupied.txt')
+    const fileRes = await fetch(`${base}/api/dirs?path=${encodeURIComponent(filePath)}`)
+    assert.equal(fileRes.status, 400)
+
+    const noPath = await fetch(`${base}/api/dirs`)
+    assert.equal(noPath.status, 400)
   })
 
   it('aborts an active session through the sessions port', async () => {

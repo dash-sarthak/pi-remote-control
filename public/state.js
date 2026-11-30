@@ -7,7 +7,8 @@
  * @typedef {{ role: 'user', text: string } | { role: 'assistant', text: string, tools: ToolCall[] }} Message
  * @typedef {{
  *   view: 'sessions' | 'chat',
- *   projects: string[],
+ *   workspaces: string[],
+ *   defaultWorkspace: string | null,
  *   cwd: string | null,
  *   sessions: Array<{ id: string, title: string, modified: number }>,
  *   sessionId: string | null,
@@ -15,6 +16,7 @@
  *   error: string | null,
  *   draft: string,
  *   messages: Message[],
+ *   browser: { open: boolean, path: string | null, dirs: string[] },
  * }} ChatState
  */
 
@@ -24,7 +26,8 @@
  */
 export const initialState = () => ({
   view: 'sessions',
-  projects: [],
+  workspaces: [],
+  defaultWorkspace: null,
   cwd: null,
   sessions: [],
   sessionId: null,
@@ -32,14 +35,20 @@ export const initialState = () => ({
   error: null,
   draft: '',
   messages: [],
+  browser: { open: false, path: null, dirs: [] },
 })
 
 /**
  * @param {ChatState} state
- * @param {string[]} projects
+ * @param {string[]} workspaces
+ * @param {string} defaultWorkspace
  * @returns {ChatState}
  */
-export const setProjects = (state, projects) => ({ ...state, projects })
+export const setWorkspaces = (state, workspaces, defaultWorkspace) => ({
+  ...state,
+  workspaces,
+  defaultWorkspace,
+})
 
 /**
  * @param {ChatState} state
@@ -53,7 +62,46 @@ export const setSessions = (state, sessions) => ({ ...state, sessions })
  * @param {string} cwd
  * @returns {ChatState}
  */
-export const chooseProject = (state, cwd) => ({ ...state, cwd })
+export const chooseWorkspace = (state, cwd) => ({
+  ...state,
+  cwd,
+  browser: { open: false, path: null, dirs: [] },
+})
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const openWorkspaceBrowser = (state) => ({
+  ...state,
+  browser: { open: true, path: null, dirs: [] },
+})
+
+/**
+ * @param {ChatState} state
+ * @param {{ path: string, dirs: string[] }} listing
+ * @returns {ChatState}
+ */
+export const setWorkspaceBrowser = (state, listing) => ({
+  ...state,
+  browser: { open: true, path: listing.path, dirs: listing.dirs },
+})
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const closeWorkspaceBrowser = (state) => ({
+  ...state,
+  browser: { open: false, path: null, dirs: [] },
+})
+
+/**
+ * @param {string} path browsed directory
+ * @param {string} child name to create or enter
+ * @returns {string} path with the child joined by a single slash
+ */
+export const joinWorkspacePath = (path, child) => `${path.replace(/\/+$/, '')}/${child}`
 
 /**
  * Enter the chat view with a fresh session.

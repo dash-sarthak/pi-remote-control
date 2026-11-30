@@ -23,22 +23,31 @@ const normalize = (event) => {
 
 /**
  * Flatten a pi message into one role/text pair; non-renderable roles
- * become null.
+ * become null. Text content may be a plain string or a block array —
+ * only text blocks survive either way.
  *
  * @param {{ role: string, content: unknown }} message
  * @returns {{ role: string, text: string } | null}
  */
 const toTranscriptRow = (message) => {
   if (message.role !== 'user' && message.role !== 'assistant') return null
-  if (message.role === 'user') return { role: message.role, text: String(message.content) }
-  const parts = Array.isArray(message.content) ? message.content : []
-  return {
-    role: message.role,
-    text: parts
-      .filter((part) => part !== null && typeof part === 'object' && part.type === 'text')
-      .map((part) => /** @type {{text: string}} */ (part).text)
-      .join(''),
-  }
+  const text = flattenText(message.content)
+  if (text === null) return null
+  return { role: message.role, text }
+}
+
+/**
+ * @param {unknown} content a string or an array of content blocks
+ * @returns {string | null} the concatenated text, or null for
+ *   non-string non-array content
+ */
+const flattenText = (content) => {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return null
+  return content
+    .filter((part) => part !== null && typeof part === 'object' && part.type === 'text')
+    .map((part) => /** @type {{text: string}} */ (part).text)
+    .join('')
 }
 
 /**

@@ -19,6 +19,7 @@ export const fetchProjects = async () => {
  */
 export const fetchSessions = async (cwd) => {
   const res = await fetch(`/api/sessions?cwd=${encodeURIComponent(cwd)}`)
+  if (!res.ok) throw new Error(`sessions: status ${res.status}`)
   return /** @type {{ sessions: SessionSummary[] }} */ (await res.json()).sessions
 }
 
@@ -35,17 +36,43 @@ export const openSession = async (cwd, id = null) => {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(id === null ? { cwd } : { cwd, id }),
   })
+  if (!res.ok) throw new Error(`open session: status ${res.status}`)
   return /** @type {{ id: string }} */ (await res.json()).id
 }
 
 /**
- * Create a workspace directory at the given path (~ is expanded server-side).
+ * @returns {Promise<{ defaultPath: string, workspaces: string[] }>}
+ */
+export const fetchWorkspaces = async () => {
+  const res = await fetch('/api/workspaces')
+  if (!res.ok) throw new Error(`workspaces: status ${res.status}`)
+  return /** @type {{ defaultPath: string, workspaces: string[] }} */ (await res.json())
+}
+
+/**
+ * List non-hidden subdirectories of a path (~ is expanded server-side).
+ *
+ * @param {string} path
+ * @returns {Promise<{ path: string, dirs: string[] }>}
+ */
+export const fetchDirs = async (path) => {
+  const res = await fetch(`/api/dirs?path=${encodeURIComponent(path)}`)
+  if (!res.ok)
+    throw new Error(
+      /** @type {{ error?: string }} */ (await res.json()).error ?? `status ${res.status}`,
+    )
+  return /** @type {{ path: string, dirs: string[] }} */ (await res.json())
+}
+
+/**
+ * Create a workspace directory at the given path (~ is expanded server-side)
+ * and remember it.
  *
  * @param {string} path
  * @returns {Promise<string>} the resolved absolute path
  */
 export const createWorkspace = async (path) => {
-  const res = await fetch('/api/projects', {
+  const res = await fetch('/api/workspaces', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ path }),
@@ -63,6 +90,7 @@ export const createWorkspace = async (path) => {
  */
 export const fetchTranscript = async (sessionId) => {
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/messages`)
+  if (!res.ok) throw new Error(`transcript: status ${res.status}`)
   return /** @type {{ messages: TranscriptRow[] }} */ (await res.json()).messages
 }
 

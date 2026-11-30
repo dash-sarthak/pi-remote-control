@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { resolveStatic } from './static-files.mjs'
 import { sseFrame } from './sse.mjs'
+import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspaces.mjs'
 
 /**
  * @typedef {{ id: string, title: string, modified: number }} SessionSummary
@@ -50,45 +51,84 @@ const readJson = async (req) => {
 }
 
 /**
+ * Expand a leading tilde to the home directory.
+ *
+ * @param {string} raw user-supplied path
+ * @returns {string}
+ */
+const expandTilde = (raw) =>
+  raw === '~' || raw.startsWith('~/') ? join(homedir(), raw.slice(1)) : raw
+
+/**
+ * Create a directory at the path when needed, enforcing the workspace
+ * contract (absolute, directory).
+ *
+ * @param {string} raw user-supplied path
+ * @returns {Promise<{ status: number, path?: string, error?: string }>}
+ */
+const resolveWorkspaceDir = async (raw) => {
+  const path = expandTilde(raw)
+  if (!isAbsolute(path)) return { status: 400, error: 'path must be absolute or start with ~' }
+  const existing = await stat(path).catch(() => null)
+  if (existing !== null) {
+    if (!existing.isDirectory()) return { status: 400, error: 'path exists and is not a directory' }
+    return { status: 200, path }
+  }
+  try {
+    await mkdir(path, { recursive: true })
+  } catch {
+    return { status: 400, error: 'cannot create directory' }
+  }
+  return { status: 201, path }
+}
+
+/**
  * Create the pi-serve HTTP server: static shell plus JSON API over a
  * sessions port.
  *
- * @param {{ sessions: SessionsPort, publicDir: string, projectsRoot: string }} deps
+ * @param {{ sessions: SessionsPort, publicDir: string, workspacesFile: string, defaultWorkspace: string }} deps
  * @returns {import('node:http').Server}
  */
-export const createServer = ({ sessions, publicDir, projectsRoot }) => {
+export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorkspace }) => {
   const active = new Map()
   return createHttpServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
 
-    if (url.pathname === '/api/projects' && req.method === 'GET') {
-      const dirents = await readdir(projectsRoot, { withFileTypes: true }).catch(() => [])
-      const projects = dirents
-        .filter((d) => d.isDirectory())
-        .map((d) => join(projectsRoot, d.name))
-        .sort()
-      return sendJson(res, 200, { projects })
+    if (url.pathname === '/api/workspaces' && req.method === 'GET') {
+      return sendJson(res, 200, {
+        defaultPath: defaultWorkspace,
+        workspaces: loadWorkspaces(workspacesFile, defaultWorkspace),
+      })
     }
 
-    if (url.pathname === '/api/projects' && req.method === 'POST') {
+    if (url.pathname === '/api/workspaces' && req.method === 'POST') {
       const body = await readJson(req)
       const raw = body !== null && typeof body === 'object' && 'path' in body ? body.path : null
       if (typeof raw !== 'string') return sendJson(res, 400, { error: 'path is required' })
-      const path = raw === '~' || raw.startsWith('~/') ? join(homedir(), raw.slice(1)) : raw
-      if (!isAbsolute(path))
-        return sendJson(res, 400, { error: 'path must be absolute or start with ~' })
-      const existing = await stat(path).catch(() => null)
-      if (existing !== null) {
-        if (!existing.isDirectory())
-          return sendJson(res, 400, { error: 'path exists and is not a directory' })
-        return sendJson(res, 200, { path })
+      const result = await resolveWorkspaceDir(raw)
+      if (result.error !== undefined || result.path === undefined) {
+        return sendJson(res, result.status, { error: result.error ?? 'failed' })
       }
-      try {
-        await mkdir(path, { recursive: true })
-      } catch {
-        return sendJson(res, 400, { error: 'cannot create directory' })
-      }
-      return sendJson(res, 201, { path })
+      writeWorkspacesFile(
+        workspacesFile,
+        addWorkspacePath(loadWorkspaces(workspacesFile, defaultWorkspace), result.path),
+      )
+      return sendJson(res, result.status, { path: result.path })
+    }
+
+    if (url.pathname === '/api/dirs' && req.method === 'GET') {
+      const raw = url.searchParams.get('path')
+      if (raw === null) return sendJson(res, 400, { error: 'path query parameter is required' })
+      const path = expandTilde(raw)
+      const info = await stat(path).catch(() => null)
+      if (info === null || !info.isDirectory())
+        return sendJson(res, 400, { error: 'not a directory' })
+      const dirents = await readdir(path, { withFileTypes: true })
+      const dirs = dirents
+        .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
+        .map((d) => d.name)
+        .sort()
+      return sendJson(res, 200, { path, dirs })
     }
 
     if (url.pathname === '/api/sessions' && req.method === 'GET') {

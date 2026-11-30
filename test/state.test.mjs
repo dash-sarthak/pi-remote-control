@@ -3,11 +3,16 @@ import { describe, it } from 'node:test'
 import {
   appendDelta,
   backToSessions,
-  newSession,
   beginTurn,
+  chooseWorkspace,
   clearError,
+  closeWorkspaceBrowser,
   fail,
   initialState,
+  joinWorkspacePath,
+  newSession,
+  openWorkspaceBrowser,
+  setWorkspaceBrowser,
   settle,
   toolEnd,
   toolStart,
@@ -101,5 +106,28 @@ describe('the chat state', () => {
     assert.equal(state.view, 'sessions')
     assert.equal(state.sessionId, null)
     assert.deepEqual(state.messages, [])
+  })
+
+  it('choosing a workspace sets the cwd and closes the browser', () => {
+    const open = openWorkspaceBrowser(initialState())
+    assert.deepEqual(open.browser, { open: true, path: null, dirs: [] })
+    const listed = setWorkspaceBrowser(open, { path: '/home/u', dirs: ['conversations'] })
+    assert.deepEqual(listed.browser, { open: true, path: '/home/u', dirs: ['conversations'] })
+    const chosen = chooseWorkspace(listed, '/home/u/conversations')
+    assert.equal(chosen.cwd, '/home/u/conversations')
+    assert.deepEqual(chosen.browser, { open: false, path: null, dirs: [] })
+  })
+
+  it('closing the browser clears its state', () => {
+    const state = setWorkspaceBrowser(openWorkspaceBrowser(initialState()), {
+      path: '/x',
+      dirs: ['y'],
+    })
+    assert.deepEqual(closeWorkspaceBrowser(state).browser, { open: false, path: null, dirs: [] })
+  })
+
+  it('joins a child name onto the browsed path', () => {
+    assert.equal(joinWorkspacePath('/home/u', 'notes'), '/home/u/notes')
+    assert.equal(joinWorkspacePath('/home/u/', 'notes'), '/home/u/notes')
   })
 })

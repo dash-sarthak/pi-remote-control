@@ -1,4 +1,17 @@
 /**
+ * @typedef {{
+ *   header: HTMLElement, back: HTMLButtonElement, banner: HTMLElement,
+ *   sessionsPane: HTMLElement, pickerPane: HTMLElement, workspaceSelect: HTMLSelectElement,
+ *   addWorkspace: HTMLButtonElement, newButton: HTMLButtonElement,
+ *   browserPane: HTMLElement, browserPath: HTMLElement,
+ *   browserUp: HTMLButtonElement, browserClose: HTMLButtonElement, browserList: HTMLElement,
+ *   browserUse: HTMLButtonElement, newFolderForm: HTMLFormElement, newFolderInput: HTMLInputElement,
+ *   sessionList: HTMLElement, transcript: HTMLElement, chatPane: HTMLElement,
+ *   composer: HTMLFormElement, textarea: HTMLTextAreaElement, sendButton: HTMLButtonElement,
+ * }} Refs
+ */
+
+/**
  * @param {string} tag
  * @param {string} className
  * @param {...(Node | string)} children
@@ -14,6 +27,14 @@ const el = (tag, className, ...children) => {
 }
 
 /**
+ * @param {string} className
+ * @param {...(Node | string)} children
+ * @returns {HTMLButtonElement}
+ */
+const button = (className, ...children) =>
+  /** @type {HTMLButtonElement} */ (el('button', className, ...children))
+
+/**
  * @param {import('./state.js').Message} message
  * @returns {HTMLElement}
  */
@@ -25,7 +46,7 @@ const messageView = (message) => {
         el(
           'span',
           `tool ${tool.running ? 'running' : 'done'}`,
-          `${tool.running ? '…' : '✓'} ${tool.name}`,
+          `${tool.running ? '' : '✓'} ${tool.name}`,
         ),
       )
     }
@@ -35,53 +56,55 @@ const messageView = (message) => {
 }
 
 /**
- * The DOM references renderApp updates. The skeleton is built once and
- * never replaced, so inputs keep focus and scroll position across renders.
- * @typedef {{
- *   header: HTMLElement, back: HTMLButtonElement, banner: HTMLElement,
- *   sessionsPane: HTMLElement, projectSelect: HTMLSelectElement,
- *   workspaceForm: HTMLFormElement, wsInput: HTMLInputElement, wsCreate: HTMLButtonElement,
- *   newButton: HTMLElement,
- *   sessionList: HTMLElement, transcript: HTMLElement, chatPane: HTMLElement,
- *   composer: HTMLFormElement, textarea: HTMLTextAreaElement, sendButton: HTMLButtonElement,
- * }} Refs
- */
-
-/**
  * Build the persistent skeleton inside the mount point.
  *
  * @param {HTMLElement} root
  * @returns {Refs}
  */
 export const buildSkeleton = (root) => {
-  const back = /** @type {HTMLButtonElement} */ (el('button', 'back', '←'))
+  const back = button('back', '←')
   const header = el('header', 'app-header', back, el('h1', 'title', 'PiTalk'))
 
-  const banner = el('div', 'banner hidden', el('span', 'banner-text'), el('button', 'dismiss', '×'))
+  const banner = el('div', 'banner hidden', el('span', 'banner-text'), button('dismiss', '×'))
 
-  const projectSelect = /** @type {HTMLSelectElement} */ (document.createElement('select'))
-  const wsInput = /** @type {HTMLInputElement} */ (document.createElement('input'))
-  wsInput.placeholder = '~/path/to/workspace'
-  wsInput.autocomplete = 'off'
-  wsInput.spellcheck = false
-  const wsCreate = /** @type {HTMLButtonElement} */ (el('button', 'create', 'Create'))
-  const workspaceForm = /** @type {HTMLFormElement} */ (
-    el('form', 'workspace-form', wsInput, wsCreate)
-  )
-  const newButton = el('button', 'new-session', '＋ New session')
+  const workspaceSelect = /** @type {HTMLSelectElement} */ (document.createElement('select'))
+  const addWorkspace = button('secondary', '＋ Add workspace')
+  const newButton = button('secondary', '＋ New session')
   const sessionList = el('ul', 'session-list')
-  const sessionsPane = el('main', 'sessions', projectSelect, workspaceForm, newButton, sessionList)
+  const pickerPane = el('main', 'picker', workspaceSelect, addWorkspace, newButton, sessionList)
 
+  const browserPath = el('div', 'browser-path', '')
+  const browserUp = button('browser-up', '↑')
+  const browserClose = button('browser-close', 'Cancel')
+  const browserList = el('ul', 'session-list browser-list')
+  const browserUse = button('primary', 'Use this folder')
+  const newFolderInput = /** @type {HTMLInputElement} */ (document.createElement('input'))
+  newFolderInput.placeholder = 'new folder name'
+  newFolderInput.autocomplete = 'off'
+  newFolderInput.spellcheck = false
+  const newFolderForm = /** @type {HTMLFormElement} */ (
+    el('form', 'workspace-form', newFolderInput, button('primary', 'Create'))
+  )
+  const browserPane = el(
+    'main',
+    'picker browser',
+    el('div', 'browser-bar', browserClose, browserPath, browserUp),
+    browserList,
+    newFolderForm,
+    browserUse,
+  )
+  browserPane.hidden = true
+
+  const sessionsPane = el('div', 'sessions-swap', pickerPane, browserPane)
   const transcript = el('div', 'transcript')
   const textarea = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'))
   textarea.rows = 2
   textarea.placeholder = 'Message…'
-  const sendButton = /** @type {HTMLButtonElement} */ (el('button', 'send', 'Send'))
+  const sendButton = button('send', '↑')
   sendButton.type = 'submit'
   const composer = /** @type {HTMLFormElement} */ (document.createElement('form'))
   composer.className = 'composer'
-  const composerShell = el('div', 'composer-shell', textarea, sendButton)
-  composer.append(composerShell)
+  composer.append(el('div', 'composer-shell', textarea, sendButton))
   const chatPane = el('main', 'chat', transcript, composer)
   chatPane.hidden = true
 
@@ -91,11 +114,18 @@ export const buildSkeleton = (root) => {
     back,
     banner,
     sessionsPane,
-    projectSelect,
-    workspaceForm,
-    wsInput,
-    wsCreate,
+    pickerPane,
+    workspaceSelect,
+    addWorkspace,
     newButton,
+    browserPane,
+    browserPath,
+    browserUp,
+    browserClose,
+    browserList,
+    browserUse,
+    newFolderForm,
+    newFolderInput,
     sessionList,
     transcript,
     chatPane,
@@ -110,9 +140,10 @@ export const buildSkeleton = (root) => {
  *
  * @param {Refs} refs
  * @param {import('./state.js').ChatState} current
+ * @param {{ pinned: boolean }} scroll whether the transcript stays at the bottom
  * @returns {void}
  */
-export const renderApp = (refs, current) => {
+export const renderApp = (refs, current, { pinned }) => {
   const inChat = current.view === 'chat'
   refs.back.toggleAttribute('hidden', !inChat)
   refs.sessionsPane.hidden = inChat
@@ -121,17 +152,37 @@ export const renderApp = (refs, current) => {
   refs.banner.querySelector('.banner-text')?.replaceChildren(String(current.error ?? ''))
   refs.banner.classList.toggle('hidden', current.error === null)
 
-  if (refs.projectSelect.value !== (current.cwd ?? '')) {
-    refs.projectSelect.replaceChildren(
-      ...current.projects.map((/** @type {string} */ project) => {
+  const browserOpen = current.browser.open
+  refs.pickerPane.hidden = browserOpen
+  refs.browserPane.hidden = !browserOpen
+
+  if (
+    refs.workspaceSelect.value !== (current.cwd ?? '') ||
+    refs.workspaceSelect.length !== current.workspaces.length
+  ) {
+    refs.workspaceSelect.replaceChildren(
+      ...current.workspaces.map((/** @type {string} */ workspace) => {
         const option = document.createElement('option')
-        option.value = project
-        option.textContent = project.split('/').at(-1) ?? project
+        option.value = workspace
+        option.textContent =
+          workspace === current.defaultWorkspace
+            ? 'conversations (scratch)'
+            : workspace.split('/').at(-1) || workspace
         return option
       }),
     )
-    refs.projectSelect.value = current.cwd ?? ''
+    refs.workspaceSelect.value = current.cwd ?? ''
   }
+
+  refs.browserPath.replaceChildren(current.browser.path ?? '…')
+
+  refs.browserList.replaceChildren(
+    ...current.browser.dirs.map((/** @type {string} */ name) => {
+      const item = el('li', 'session-item dir-item', el('span', 'session-title', name))
+      item.setAttribute('data-dir', name)
+      return item
+    }),
+  )
 
   refs.sessionList.replaceChildren(
     ...current.sessions.map((/** @type {{ id: string, title: string }} */ session) => {
@@ -142,8 +193,8 @@ export const renderApp = (refs, current) => {
   )
 
   refs.transcript.replaceChildren(...current.messages.map(messageView))
-  refs.transcript.scrollTop = refs.transcript.scrollHeight
+  if (pinned) refs.transcript.scrollTop = refs.transcript.scrollHeight
 
-  refs.sendButton.textContent = current.status === 'streaming' ? '\u25A0' : '\u2191'
+  refs.sendButton.textContent = current.status === 'streaming' ? '■' : '↑'
   refs.sendButton.style.fontSize = current.status === 'streaming' ? '0.75rem' : ''
 }

@@ -170,4 +170,23 @@ describe('the pi sessions adapter', () => {
       { role: 'assistant', text: 'here they are' },
     ])
   })
+
+  it('flattens user messages whose content is a block array', async () => {
+    const pi = makeFakePi()
+    const port = createPiSessions(pi)
+    pi.SessionManager.open = async () =>
+      /** @type {any} */ (
+        makeSession('opened-1', [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'why is the build red?' },
+              { type: 'image', data: 'zzz' },
+            ],
+          },
+        ])
+      )
+    const handle = await port.open('a2')
+    assert.deepEqual(await handle.transcript(), [{ role: 'user', text: 'why is the build red?' }])
+  })
 })

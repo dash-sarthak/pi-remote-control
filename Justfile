@@ -45,7 +45,7 @@ shot path='/':
     set -euo pipefail
     name=$(printf '%s' '{{path}}' | tr '/' '_')
     mkdir -p build/shots
-    firefox --headless --no-remote --screenshot "$PWD/build/shots/${name}.png" \
+    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/${name}.png" \
         --window-size 412,915 "http://127.0.0.1:7777{{path}}"
     ls -la "build/shots/${name}.png"
 
@@ -76,11 +76,13 @@ visual:
     }
     wait_for 8899
     wait_for 7777
-    firefox --headless --no-remote --screenshot "$PWD/build/shots/chat-fixture.png" \
+    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/chat-fixture.png" \
         --window-size 412,915 "http://127.0.0.1:8899/tools/visual/chat.html" 2>/dev/null
-    firefox --headless --no-remote --screenshot "$PWD/build/shots/sessions-fixture.png" \
+    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/sessions-fixture.png" \
         --window-size 412,915 "http://127.0.0.1:8899/tools/visual/sessions.html" 2>/dev/null
-    firefox --headless --no-remote --screenshot "$PWD/build/shots/product-home.png" \
+    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/browser-fixture.png" \
+        --window-size 412,915 "http://127.0.0.1:8899/tools/visual/browser.html" 2>/dev/null
+    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/product-home.png" \
         --window-size 412,915 "http://127.0.0.1:7777/" 2>/dev/null
     node tools/visual/ui-smoke.mjs
     ls -la build/shots/
