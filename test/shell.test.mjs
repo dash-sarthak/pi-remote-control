@@ -19,7 +19,8 @@ describe('the static HTML shell', () => {
     }
   })
 
-  it('links the stylesheet and mounts the app root', () => {
+  it('links the design tokens before the stylesheet and mounts the app root', () => {
+    assert.match(html, /<link rel="stylesheet" href="styles\/tokens.css"/)
     assert.match(html, /<link rel="stylesheet" href="styles\/app.css"/)
     assert.match(html, /<main id="app">/)
   })

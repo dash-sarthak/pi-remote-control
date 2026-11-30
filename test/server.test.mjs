@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
@@ -10,7 +11,10 @@ const projectsRoot = join(tmpdir(), 'pitalk-projects-spec')
 mkdirSync(join(projectsRoot, 'pitalk'), { recursive: true })
 mkdirSync(join(projectsRoot, 'notes'), { recursive: true })
 writeFileSync(join(projectsRoot, 'loose-file.txt'), 'not a project')
-after(() => rmSync(projectsRoot, { recursive: true, force: true }))
+after(() => {
+  rmSync(projectsRoot, { recursive: true, force: true })
+  rmSync(join(homedir(), 'pitalk-tilde-spec'), { recursive: true, force: true })
+})
 
 /** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean } | null }} */
 const fakeSessions = {
@@ -205,6 +209,56 @@ describe('the pi-serve HTTP API', () => {
     assert.deepEqual(await res.json(), {
       projects: [join(projectsRoot, 'notes'), join(projectsRoot, 'pitalk')],
     })
+  })
+
+  it('creates a workspace directory at an absolute path', async () => {
+    const res = await fetch(`${base}/api/projects`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: join(projectsRoot, 'newspace/deep') }),
+    })
+    assert.equal(res.status, 201)
+    assert.deepEqual(await res.json(), { path: join(projectsRoot, 'newspace/deep') })
+    const listed = await (await fetch(`${base}/api/projects`)).json()
+    assert.ok(listed.projects.includes(join(projectsRoot, 'newspace')))
+  })
+
+  it('expands a leading tilde to the home directory', async () => {
+    const res = await fetch(`${base}/api/projects`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: '~/pitalk-tilde-spec/ws' }),
+    })
+    assert.equal(res.status, 201)
+    assert.deepEqual(await res.json(), { path: `${homedir()}/pitalk-tilde-spec/ws` })
+  })
+
+  it('returns 200 when the directory already exists', async () => {
+    const res = await fetch(`${base}/api/projects`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: projectsRoot }),
+    })
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), { path: projectsRoot })
+  })
+
+  it('rejects relative paths', async () => {
+    const res = await fetch(`${base}/api/projects`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: 'relative/path' }),
+    })
+    assert.equal(res.status, 400)
+  })
+
+  it('rejects paths where a non-directory already exists', async () => {
+    const res = await fetch(`${base}/api/projects`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: join(projectsRoot, 'loose-file.txt') }),
+    })
+    assert.equal(res.status, 400)
   })
 
   it('aborts an active session through the sessions port', async () => {

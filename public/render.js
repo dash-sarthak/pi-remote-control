@@ -39,7 +39,9 @@ const messageView = (message) => {
  * never replaced, so inputs keep focus and scroll position across renders.
  * @typedef {{
  *   header: HTMLElement, back: HTMLButtonElement, banner: HTMLElement,
- *   sessionsPane: HTMLElement, projectSelect: HTMLSelectElement, newButton: HTMLElement,
+ *   sessionsPane: HTMLElement, projectSelect: HTMLSelectElement,
+ *   workspaceForm: HTMLFormElement, wsInput: HTMLInputElement, wsCreate: HTMLButtonElement,
+ *   newButton: HTMLElement,
  *   sessionList: HTMLElement, transcript: HTMLElement, chatPane: HTMLElement,
  *   composer: HTMLFormElement, textarea: HTMLTextAreaElement, sendButton: HTMLButtonElement,
  * }} Refs
@@ -58,9 +60,17 @@ export const buildSkeleton = (root) => {
   const banner = el('div', 'banner hidden', el('span', 'banner-text'), el('button', 'dismiss', '×'))
 
   const projectSelect = /** @type {HTMLSelectElement} */ (document.createElement('select'))
+  const wsInput = /** @type {HTMLInputElement} */ (document.createElement('input'))
+  wsInput.placeholder = '~/path/to/workspace'
+  wsInput.autocomplete = 'off'
+  wsInput.spellcheck = false
+  const wsCreate = /** @type {HTMLButtonElement} */ (el('button', 'create', 'Create'))
+  const workspaceForm = /** @type {HTMLFormElement} */ (
+    el('form', 'workspace-form', wsInput, wsCreate)
+  )
   const newButton = el('button', 'new-session', '＋ New session')
   const sessionList = el('ul', 'session-list')
-  const sessionsPane = el('main', 'sessions', projectSelect, newButton, sessionList)
+  const sessionsPane = el('main', 'sessions', projectSelect, workspaceForm, newButton, sessionList)
 
   const transcript = el('div', 'transcript')
   const textarea = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'))
@@ -70,7 +80,8 @@ export const buildSkeleton = (root) => {
   sendButton.type = 'submit'
   const composer = /** @type {HTMLFormElement} */ (document.createElement('form'))
   composer.className = 'composer'
-  composer.append(textarea, sendButton)
+  const composerShell = el('div', 'composer-shell', textarea, sendButton)
+  composer.append(composerShell)
   const chatPane = el('main', 'chat', transcript, composer)
   chatPane.hidden = true
 
@@ -81,6 +92,9 @@ export const buildSkeleton = (root) => {
     banner,
     sessionsPane,
     projectSelect,
+    workspaceForm,
+    wsInput,
+    wsCreate,
     newButton,
     sessionList,
     transcript,
@@ -130,5 +144,6 @@ export const renderApp = (refs, current) => {
   refs.transcript.replaceChildren(...current.messages.map(messageView))
   refs.transcript.scrollTop = refs.transcript.scrollHeight
 
-  refs.sendButton.textContent = current.status === 'streaming' ? 'Stop' : 'Send'
+  refs.sendButton.textContent = current.status === 'streaming' ? '\u25A0' : '\u2191'
+  refs.sendButton.style.fontSize = current.status === 'streaming' ? '0.75rem' : ''
 }

@@ -1,7 +1,8 @@
 import { createReadStream } from 'node:fs'
-import { readdir } from 'node:fs/promises'
+import { mkdir, readdir, stat } from 'node:fs/promises'
 import { createServer as createHttpServer } from 'node:http'
-import { join } from 'node:path'
+import { homedir } from 'node:os'
+import { isAbsolute, join } from 'node:path'
 import { resolveStatic } from './static-files.mjs'
 import { sseFrame } from './sse.mjs'
 
@@ -67,6 +68,27 @@ export const createServer = ({ sessions, publicDir, projectsRoot }) => {
         .map((d) => join(projectsRoot, d.name))
         .sort()
       return sendJson(res, 200, { projects })
+    }
+
+    if (url.pathname === '/api/projects' && req.method === 'POST') {
+      const body = await readJson(req)
+      const raw = body !== null && typeof body === 'object' && 'path' in body ? body.path : null
+      if (typeof raw !== 'string') return sendJson(res, 400, { error: 'path is required' })
+      const path = raw === '~' || raw.startsWith('~/') ? join(homedir(), raw.slice(1)) : raw
+      if (!isAbsolute(path))
+        return sendJson(res, 400, { error: 'path must be absolute or start with ~' })
+      const existing = await stat(path).catch(() => null)
+      if (existing !== null) {
+        if (!existing.isDirectory())
+          return sendJson(res, 400, { error: 'path exists and is not a directory' })
+        return sendJson(res, 200, { path })
+      }
+      try {
+        await mkdir(path, { recursive: true })
+      } catch {
+        return sendJson(res, 400, { error: 'cannot create directory' })
+      }
+      return sendJson(res, 201, { path })
     }
 
     if (url.pathname === '/api/sessions' && req.method === 'GET') {

@@ -1,5 +1,6 @@
 import {
   abortSession,
+  createWorkspace,
   fetchProjects,
   fetchSessions,
   fetchTranscript,
@@ -72,6 +73,24 @@ const boot = async () => {
   refs.newButton.addEventListener('click', async () => {
     if (state.cwd === null) return
     apply(newSession(state, await openSession(state.cwd, null)))
+  })
+
+  refs.workspaceForm.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const path = refs.wsInput.value.trim()
+    if (path === '') return
+    refs.wsCreate.disabled = true
+    try {
+      await createWorkspace(path)
+      apply(setProjects(state, await fetchProjects()))
+      apply(chooseProject(state, path))
+      apply(setSessions(state, await fetchSessions(path)))
+      refs.wsInput.value = ''
+    } catch (error) {
+      apply(fail(state, `workspace: ${String(error)}`))
+    } finally {
+      refs.wsCreate.disabled = false
+    }
   })
 
   refs.composer.addEventListener('submit', async (event) => {

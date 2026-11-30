@@ -39,6 +39,25 @@ export const openSession = async (cwd, id = null) => {
 }
 
 /**
+ * Create a workspace directory at the given path (~ is expanded server-side).
+ *
+ * @param {string} path
+ * @returns {Promise<string>} the resolved absolute path
+ */
+export const createWorkspace = async (path) => {
+  const res = await fetch('/api/projects', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path }),
+  })
+  if (!res.ok)
+    throw new Error(
+      /** @type {{ error?: string }} */ (await res.json()).error ?? `status ${res.status}`,
+    )
+  return /** @type {{ path: string }} */ (await res.json()).path
+}
+
+/**
  * @param {string} sessionId
  * @returns {Promise<TranscriptRow[]>}
  */
