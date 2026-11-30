@@ -27,16 +27,32 @@ const normalize = (event) => {
 /**
  * Flatten a pi message into one role/text pair; non-renderable roles
  * become null. Text content may be a plain string or a block array —
- * only text blocks survive either way.
+ * only text and thinking blocks survive either way.
  *
  * @param {{ role: string, content: unknown }} message
- * @returns {{ role: string, text: string } | null}
+ * @returns {{ row: { role: string, text: string, thinking?: string }, keep: boolean } | null}
  */
 const toTranscriptRow = (message) => {
   if (message.role !== 'user' && message.role !== 'assistant') return null
-  const text = flattenText(message.content)
-  if (text === null) return null
-  return { role: message.role, text }
+  if (message.role === 'user') {
+    const text = flattenText(message.content)
+    return text === null ? null : { row: { role: 'user', text }, keep: true }
+  }
+  const blocks = Array.isArray(message.content) ? message.content : []
+  const text = blocks
+    .filter((part) => part !== null && typeof part === 'object' && part.type === 'text')
+    .map((part) => /** @type {{text: string}} */ (part).text)
+    .join('')
+  const thinking = blocks
+    .filter((part) => part !== null && typeof part === 'object' && part.type === 'thinking')
+    .map((part) => /** @type {{thinking: string}} */ (part).thinking)
+    .join('')
+  const row = /** @type {{ role: string, text: string, thinking?: string }} */ ({
+    role: 'assistant',
+    text,
+  })
+  if (thinking !== '') row.thinking = thinking
+  return { row, keep: text !== '' }
 }
 
 /**
@@ -70,11 +86,11 @@ const wrapHandle = (session) => ({
   prompt: (/** @type {string} */ text) => session.prompt(text),
   abort: () => session.abort(),
   transcript: () => {
-    /** @type {Array<{role: string, text: string}>} */
+    /** @type {Array<{role: string, text: string, thinking?: string}>} */
     const rows = []
     for (const message of session.messages) {
-      const row = toTranscriptRow(message)
-      if (row !== null && row.text !== '') rows.push(row)
+      const entry = toTranscriptRow(message)
+      if (entry !== null && entry.keep) rows.push(entry.row)
     }
     return Promise.resolve(rows)
   },

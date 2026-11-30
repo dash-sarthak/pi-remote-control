@@ -4,7 +4,7 @@
  * return it.
  *
  * @typedef {{ name: string, running: boolean }} ToolCall
- * @typedef {{ role: 'user', text: string } | { role: 'assistant', text: string, thinking: string, tools: ToolCall[] }} Message
+ * @typedef {{ role: 'user', text: string } | { role: 'assistant', text: string, thinking: string, tools: ToolCall[], open?: boolean }} Message
  * @typedef {{
  *   view: 'home' | 'chat',
  *   drawerOpen: boolean,
@@ -19,7 +19,6 @@
  *   draft: string,
  *   messages: Message[],
  *   browser: { open: boolean, path: string | null, dirs: string[] },
- *   activityOpen: boolean,
  * }} ChatState
  */
 
@@ -41,7 +40,6 @@ export const initialState = () => ({
   draft: '',
   messages: [],
   browser: { open: false, path: null, dirs: [] },
-  activityOpen: false,
 })
 
 /**
@@ -147,7 +145,7 @@ export const newSession = (state, sessionId) => ({
  * Enter the chat view resuming a session with its transcript.
  * @param {ChatState} state
  * @param {string} sessionId
- * @param {Array<{role: string, text: string}>} transcript
+ * @param {Array<{role: string, text: string, thinking?: string}>} transcript
  * @returns {ChatState}
  */
 export const resumeSession = (state, sessionId, transcript) => ({
@@ -155,11 +153,16 @@ export const resumeSession = (state, sessionId, transcript) => ({
   view: 'chat',
   drawerOpen: false,
   sessionId,
-  activityOpen: false,
   messages: transcript.map((row) =>
     row.role === 'user'
       ? { role: 'user', text: row.text }
-      : { role: 'assistant', text: row.text, thinking: '', tools: [] },
+      : {
+          role: 'assistant',
+          text: row.text,
+          thinking: /** @type {{ thinking?: string }} */ (row).thinking ?? '',
+          tools: [],
+          open: false,
+        },
   ),
   error: null,
 })
@@ -182,11 +185,10 @@ export const beginTurn = (state, text) => ({
   status: 'streaming',
   draft: '',
   error: null,
-  activityOpen: false,
   messages: [
     ...state.messages,
     { role: 'user', text },
-    { role: 'assistant', text: '', thinking: '', tools: [] },
+    { role: 'assistant', text: '', thinking: '', tools: [], open: false },
   ],
 })
 
@@ -228,12 +230,28 @@ export const appendThinking = (state, delta) => {
 }
 
 /**
- * Open or close the streaming activity row.
+ * Open or close the newest assistant message's thinking block.
  *
  * @param {ChatState} state
  * @returns {ChatState}
  */
-export const toggleActivity = (state) => ({ ...state, activityOpen: !state.activityOpen })
+export const toggleActivity = (state) => toggleActivityAt(state, state.messages.length - 1)
+
+/**
+ * Open or close one message's thinking block.
+ *
+ * @param {ChatState} state
+ * @param {number} index
+ * @returns {ChatState}
+ */
+export const toggleActivityAt = (state, index) => {
+  const message = state.messages[index]
+  if (message === undefined || message.role !== 'assistant') return state
+  return {
+    ...state,
+    messages: state.messages.map((m, i) => (i === index ? { ...message, open: !message.open } : m)),
+  }
+}
 
 /**
  * @param {ChatState} state
@@ -279,7 +297,7 @@ export const toolEnd = (state, name) => {
  * @param {ChatState} state
  * @returns {ChatState}
  */
-export const settle = (state) => ({ ...state, status: 'idle', activityOpen: false })
+export const settle = (state) => ({ ...state, status: 'idle' })
 
 /**
  * Surface a failure and close the turn, keeping the transcript.

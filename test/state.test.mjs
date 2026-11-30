@@ -15,10 +15,12 @@ import {
   newSession,
   openDrawer,
   openWorkspaceBrowser,
+  resumeSession,
   setRecents,
   setWorkspaceBrowser,
   settle,
   toggleActivity,
+  toggleActivityAt,
   toolEnd,
   toolStart,
 } from '../public/state.js'
@@ -35,7 +37,7 @@ describe('the chat state', () => {
     assert.equal(state.status, 'streaming')
     assert.deepEqual(state.messages, [
       { role: 'user', text: 'list the files' },
-      { role: 'assistant', text: '', thinking: '', tools: [] },
+      { role: 'assistant', text: '', thinking: '', tools: [], open: false },
     ])
   })
 
@@ -70,7 +72,7 @@ describe('the chat state', () => {
     assert.equal(state.status, 'idle')
     assert.deepEqual(state.messages, [
       { role: 'user', text: 'hi' },
-      { role: 'assistant', text: 'hello', thinking: '', tools: [] },
+      { role: 'assistant', text: 'hello', thinking: '', tools: [], open: false },
     ])
   })
 
@@ -82,9 +84,9 @@ describe('the chat state', () => {
     state = appendDelta(state, 'second reply')
     assert.deepEqual(state.messages, [
       { role: 'user', text: 'one' },
-      { role: 'assistant', text: 'first reply', thinking: '', tools: [] },
+      { role: 'assistant', text: 'first reply', thinking: '', tools: [], open: false },
       { role: 'user', text: 'two' },
-      { role: 'assistant', text: 'second reply', thinking: '', tools: [] },
+      { role: 'assistant', text: 'second reply', thinking: '', tools: [], open: false },
     ])
   })
 
@@ -96,7 +98,7 @@ describe('the chat state', () => {
     assert.equal(state.error, 'model offline')
     assert.deepEqual(state.messages, [
       { role: 'user', text: 'hi' },
-      { role: 'assistant', text: 'partial', thinking: '', tools: [] },
+      { role: 'assistant', text: 'partial', thinking: '', tools: [], open: false },
     ])
   })
 
@@ -166,17 +168,41 @@ describe('the chat state', () => {
     const reply = state.messages[1]
     if (reply?.role !== 'assistant') return assert.fail('expected an assistant reply')
     assert.equal(reply.thinking, 'let me think')
-    assert.equal(state.activityOpen, false)
+    assert.equal(reply.open, false)
   })
 
-  it('toggles the activity expansion, closing on settle', () => {
+  it('toggles the streaming activity expansion', () => {
     let state = beginTurn(initialState(), 'hi')
     state = toggleActivity(state)
-    assert.equal(state.activityOpen, true)
+    const open = state.messages[1]
+    if (open?.role !== 'assistant') return assert.fail('expected an assistant reply')
+    assert.equal(open.open, true)
     state = toggleActivity(state)
-    assert.equal(state.activityOpen, false)
-    state = toggleActivity(state)
+    const closed = state.messages[1]
+    if (closed?.role !== 'assistant') return assert.fail('expected an assistant reply')
+    assert.equal(closed.open, false)
+  })
+
+  it('toggles a finished message thinking block by index', () => {
+    let state = beginTurn(initialState(), 'hi')
+    state = appendThinking(state, 'deep thoughts')
+    state = appendDelta(state, 'the answer')
     state = settle(state)
-    assert.equal(state.activityOpen, false)
+    state = toggleActivityAt(state, 1)
+    const reply = state.messages[1]
+    if (reply?.role !== 'assistant') return assert.fail('expected an assistant reply')
+    assert.equal(reply.open, true)
+    assert.equal(state.status, 'idle')
+  })
+
+  it('restores thinking blocks when resuming a session', () => {
+    const state = resumeSession(initialState(), 's1', [
+      { role: 'user', text: 'q' },
+      { role: 'assistant', text: 'a', thinking: 'because' },
+    ])
+    const reply = state.messages[1]
+    if (reply?.role !== 'assistant') return assert.fail('expected an assistant reply')
+    assert.equal(reply.thinking, 'because')
+    assert.equal(reply.open, false)
   })
 })

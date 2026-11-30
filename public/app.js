@@ -33,7 +33,7 @@ import {
   setWorkspaceBrowser,
   setWorkspaces,
   settle,
-  toggleActivity,
+  toggleActivityAt,
   toolEnd,
   toolStart,
 } from './state.js'
@@ -230,10 +230,12 @@ const boot = async () => {
     }
   })
 
-  // --- activity row toggle (delegated) ---
+  // --- thinking block toggles (delegated, per message index) ---
   refs.transcript.addEventListener('click', (event) => {
-    if (/** @type {HTMLElement} */ (event.target).closest('[data-activity="toggle"]') !== null) {
-      apply(toggleActivity(state))
+    const toggle = /** @type {HTMLElement} */ (event.target).closest('[data-activity]')
+    if (toggle !== null) {
+      const index = Number(toggle.getAttribute('data-activity'))
+      if (!Number.isNaN(index)) apply(toggleActivityAt(state, index))
     }
   })
 

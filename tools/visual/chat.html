@@ -23,6 +23,7 @@
         { role: 'user', text: 'why is the build red?' },
         {
           role: 'assistant',
+          thinking: 'Scanned the error output first — it points at the missing annotation on sendJson.',
           text:
             'The typecheck fails in `server.mjs` — the **res** parameter lost its type annotation.\n\n## What to do\n\n- add the JSDoc `@param` back\n- run `just check`\n\n```js\n/** @param {ServerResponse} res */\nconst sendJson = (res) => {}\n```\n\nSee [the docs](https://example.com) for details.',
         },

@@ -202,6 +202,27 @@ describe('the pi sessions adapter', () => {
     ])
   })
 
+  it('carries thinking blocks into transcript rows', async () => {
+    const pi = makeFakePi()
+    const port = createPiSessions(pi)
+    pi.SessionManager.open = async () =>
+      /** @type {any} */ (
+        makeSession('opened-1', [
+          {
+            role: 'assistant',
+            content: [
+              { type: 'thinking', thinking: 'weigh options first' },
+              { type: 'text', text: 'the answer' },
+            ],
+          },
+        ])
+      )
+    const handle = await port.open('a2')
+    assert.deepEqual(await handle.transcript(), [
+      { role: 'assistant', text: 'the answer', thinking: 'weigh options first' },
+    ])
+  })
+
   it('flattens user messages whose content is a block array', async () => {
     const pi = makeFakePi()
     const port = createPiSessions(pi)

@@ -118,32 +118,29 @@ const markdownNodes = (source, d) => {
 const dots = () => el('span', 'dots', el('i', ''), el('i', ''), el('i', ''))
 
 /**
- * The streaming activity row: loading dots + label, chevron to expand.
+ * The thinking/activity row: dots + label while streaming, a quiet row
+ * once finished; chevron expands thinking text and tool chips.
  * @param {import('./state.js').Message} message
- * @param {import('./state.js').ChatState} current
  * @param {boolean} isStreaming
+ * @param {number} index
  * @returns {HTMLElement | null}
  */
-const activityView = (message, current, isStreaming) => {
-  if (message.role !== 'assistant' || !isStreaming) return null
-  const runningTool = message.tools.find((tool) => tool.running)
+const activityView = (message, isStreaming, /** @type {number} */ index) => {
+  if (message.role !== 'assistant') return null
   const thinking = message.thinking ?? ''
-  const label =
-    runningTool !== undefined
-      ? `Running ${runningTool.name}`
-      : thinking !== ''
-        ? 'Thinking'
-        : 'Thinking'
+  if (!isStreaming && thinking === '') return null
+  const runningTool = isStreaming ? message.tools.find((tool) => tool.running) : undefined
+  const label = runningTool !== undefined ? `Running ${runningTool.name}` : 'Thinking'
   const row = button(
     'activity',
-    dots(),
+    ...(isStreaming ? [dots()] : []),
     el('span', 'activity-label', label),
     el('span', 'chevron', '›'),
   )
-  row.setAttribute('aria-expanded', String(current.activityOpen))
-  row.setAttribute('data-activity', 'toggle')
+  row.setAttribute('aria-expanded', String(message.open === true))
+  row.setAttribute('data-activity', String(index))
   const wrap = el('div', 'activity-wrap', row)
-  if (current.activityOpen) {
+  if (message.open === true) {
     const detail = el('div', 'activity-detail')
     if (thinking !== '') detail.append(el('div', 'thinking-text', thinking))
     if (message.tools.length > 0) {
@@ -166,18 +163,18 @@ const activityView = (message, current, isStreaming) => {
 
 /**
  * @param {import('./state.js').Message} message
- * @param {import('./state.js').ChatState} current
  * @param {boolean} isStreaming
+ * @param {number} index
  * @param {Document} d
  * @returns {HTMLElement}
  */
-const messageView = (message, current, isStreaming, d) => {
+const messageView = (message, isStreaming, /** @type {number} */ index, d) => {
   const wrap = el('div', `message ${message.role}`)
   if (message.role === 'user') {
     wrap.append(el('div', 'bubble user', message.text))
     return wrap
   }
-  const activity = activityView(message, current, isStreaming)
+  const activity = activityView(message, isStreaming, index)
   if (activity !== null) wrap.append(activity)
   if (message.text !== '') {
     const body = el('div', 'bubble assistant md')
@@ -371,7 +368,7 @@ export const renderApp = (refs, current, { pinned, greeting }) => {
   const isStreaming = current.status === 'streaming'
   refs.transcript.replaceChildren(
     ...current.messages.map((/** @type {import('./state.js').Message} */ message, index) =>
-      messageView(message, current, isStreaming && index === current.messages.length - 1, document),
+      messageView(message, isStreaming && index === current.messages.length - 1, index, document),
     ),
   )
   refs.transcript.scrollTop = keepPinned(refs.transcript, pinned)
