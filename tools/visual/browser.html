@@ -7,14 +7,8 @@
     <link rel="stylesheet" href="../../public/styles/tokens.css" />
     <link rel="stylesheet" href="../../public/styles/app.css" />
     <script type="module">
-      import { buildSkeleton, renderApp } from '../../public/render.js'
-      import { initialState, setWorkspaceBrowser } from '../../public/state.js'
-
-      const state = setWorkspaceBrowser(initialState(), {
-        path: '/data/data/com.termux/files/home',
-        dirs: ['conversations', 'projects', 'shared', 'storage', 'scripts'],
-      })
-      renderApp(buildSkeleton(document.querySelector('#app')), state, { pinned: true })
+      import { booted, show, s, transcript, HOME } from './fixture.js'
+      show(s.setPicker(s.openPicker(booted()), { path: `${HOME}/projects`, dirs: ['docmaker', 'motion-ux', 'pitalk', 'random'] }))
     </script>
   </head>
   <body>

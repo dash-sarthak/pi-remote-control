@@ -6,6 +6,7 @@
  * @typedef {Object} Block
  * @property {'paragraph' | 'heading' | 'list' | 'code'} type
  * @property {string} [text]
+ * @property {string} [lang] fence language tag, '' when untagged
  * @property {number} [level]
  * @property {boolean} [ordered]
  * @property {string[]} [items]
@@ -27,6 +28,7 @@ export const parseMarkdown = (source) => {
   const lines = source.split('\n')
   let paragraph = /** @type {string[]} */ ([])
   let fence = /** @type {string[] | null} */ (null)
+  let lang = ''
   /** @type {Block | null} */
   let list = null
 
@@ -46,7 +48,7 @@ export const parseMarkdown = (source) => {
   for (const line of lines) {
     if (fence !== null) {
       if (line.trim() === '```') {
-        blocks.push({ type: 'code', text: fence.join('\n') })
+        blocks.push({ type: 'code', lang, text: fence.join('\n') })
         fence = null
       } else {
         fence.push(line)
@@ -57,6 +59,7 @@ export const parseMarkdown = (source) => {
       flushParagraph()
       flushList()
       fence = []
+      lang = line.trim().slice(3).trim().toLowerCase()
       continue
     }
     if (line.trim() === '') {
@@ -94,7 +97,7 @@ export const parseMarkdown = (source) => {
     flushList()
     paragraph.push(line)
   }
-  if (fence !== null) blocks.push({ type: 'code', text: fence.join('\n') })
+  if (fence !== null) blocks.push({ type: 'code', lang, text: fence.join('\n') })
   flushParagraph()
   flushList()
   return blocks

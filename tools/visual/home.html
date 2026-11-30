@@ -7,14 +7,8 @@
     <link rel="stylesheet" href="../../public/styles/tokens.css" />
     <link rel="stylesheet" href="../../public/styles/app.css" />
     <script type="module">
-      import { buildSkeleton, renderApp } from '../../public/render.js'
-      import { chooseWorkspace, initialState, setWorkspaces } from '../../public/state.js'
-
-      const home = '/data/data/com.termux/files/home'
-      const scratch = `${home}/conversations`
-      let state = setWorkspaces(initialState(), [scratch, `${home}/projects/pitalk`], scratch)
-      state = chooseWorkspace(state, scratch)
-      renderApp(buildSkeleton(document.querySelector('#app')), state, { pinned: true, greeting: 'Good afternoon' })
+      import { booted, show, s, transcript, HOME } from './fixture.js'
+      show(s.pickDirectory(booted(), `${HOME}/projects/random`))
     </script>
   </head>
   <body>

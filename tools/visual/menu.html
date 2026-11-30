@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>menu fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, transcript, HOME } from './fixture.js'
+      show(s.toggleMenu(s.pickDirectory(booted(), `${HOME}/projects/pitalk`)))
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

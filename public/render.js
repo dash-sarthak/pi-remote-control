@@ -1,28 +1,25 @@
 import * as md from './markdown.js'
+import { activityLabel, segments, toolSummary } from './conversation.js'
+import { relativeTime } from './format.js'
+import { highlight, languageLabel } from './highlight.js'
+import { icon } from './icons.js'
 import { keepPinned } from './scroll.js'
+import { composerDirectory, headerText, tildePath } from './state.js'
 
 /**
+ * @typedef {import('./state.js').ChatState} ChatState
+ * @typedef {import('./conversation.js').ToolBlock} ToolBlock
+ * @typedef {import('./conversation.js').ThinkingBlock} ThinkingBlock
  * @typedef {{
- *   id: string,
- *   title: string,
- *   modified: number,
- *   cwd?: string,
- * }} Recent
- */
-
-/**
- * @typedef {{
- *   header: HTMLElement, back: HTMLButtonElement, menu: HTMLButtonElement, banner: HTMLElement,
- *   homePane: HTMLElement, greetingEl: HTMLElement, homeForm: HTMLFormElement,
- *   homeInput: HTMLTextAreaElement, homeSend: HTMLButtonElement,
- *   drawerPane: HTMLElement, scrim: HTMLElement,
- *   workspaceSelect: HTMLSelectElement, addWorkspace: HTMLButtonElement, newButton: HTMLButtonElement,
- *   browserPane: HTMLElement, browserPath: HTMLElement, browserUp: HTMLButtonElement,
- *   browserClose: HTMLButtonElement, browserList: HTMLElement, browserUse: HTMLButtonElement,
- *   newFolderForm: HTMLFormElement, newFolderInput: HTMLInputElement,
- *   recentsList: HTMLElement,
- *   transcript: HTMLElement, chatPane: HTMLElement,
- *   composer: HTMLFormElement, textarea: HTMLTextAreaElement, sendButton: HTMLButtonElement,
+ *   menu: HTMLButtonElement, title: HTMLElement, subtitle: HTMLElement, newChat: HTMLButtonElement, banner: HTMLElement,
+ *   homePane: HTMLElement, greetingEl: HTMLElement, chatPane: HTMLElement, transcript: HTMLElement,
+ *   composer: HTMLFormElement, textarea: HTMLTextAreaElement, plus: HTMLButtonElement,
+ *   dirChip: HTMLElement, dirLabel: HTMLElement, dirClear: HTMLButtonElement,
+ *   sendButton: HTMLButtonElement, attachMenu: HTMLElement, menuDirectory: HTMLButtonElement,
+ *   drawerPane: HTMLElement, drawerNew: HTMLButtonElement, recentsList: HTMLElement, scrim: HTMLElement,
+ *   picker: HTMLElement, pickerClose: HTMLButtonElement, pickerPath: HTMLElement,
+ *   pickerUp: HTMLButtonElement, pickerSaved: HTMLElement, pickerList: HTMLElement,
+ *   newFolderForm: HTMLFormElement, newFolderInput: HTMLInputElement, pickerUse: HTMLButtonElement,
  * }} Refs
  */
 
@@ -43,11 +40,16 @@ const el = (tag, className, ...children) => {
 
 /**
  * @param {string} className
+ * @param {string} label accessible name
  * @param {...(Node | string)} children
  * @returns {HTMLButtonElement}
  */
-const button = (className, ...children) =>
-  /** @type {HTMLButtonElement} */ (el('button', className, ...children))
+const button = (className, label, ...children) => {
+  const node = /** @type {HTMLButtonElement} */ (el('button', className, ...children))
+  node.type = 'button'
+  node.setAttribute('aria-label', label)
+  return node
+}
 
 /** @returns {HTMLElement} the inline π mark */
 const logo = () => {
@@ -57,243 +59,355 @@ const logo = () => {
   return span
 }
 
+/** @returns {HTMLElement} the animated three-dot loading mark */
+const dots = () => el('span', 'dots', el('i', ''), el('i', ''), el('i', ''))
+
 /**
  * @param {md.Inline[]} parts
- * @param {Document} d
  * @returns {Node[]}
  */
-const inlineNodes = (parts, d) =>
+const inlineNodes = (parts) =>
   parts.map((part) => {
     if (part.type === 'bold') return el('strong', '', part.text)
     if (part.type === 'italic') return el('em', '', part.text)
     if (part.type === 'code') return el('code', '', part.text)
     if (part.type === 'link') {
-      const a = d.createElement('a')
+      const a = document.createElement('a')
       a.href = part.url ?? ''
       a.textContent = part.text
       a.className = 'md-link'
       return a
     }
-    return d.createTextNode(part.text)
+    return document.createTextNode(part.text)
   })
 
 /**
- * Render markdown blocks into DOM nodes. Only the AST survives; model
- * output can never inject raw markup.
+ * A Basecoat-style code block: a header with the language and a copy
+ * button, over a horizontally scrolling, highlighted listing. The copy
+ * button carries the source in `data-copy`; app.js handles the click.
+ *
+ * @param {string} code
+ * @param {string} lang
+ * @returns {HTMLElement}
+ */
+const codeBlock = (code, lang) => {
+  const copy = button('code-copy', 'Copy code', icon('copy'), icon('check'))
+  copy.setAttribute('data-copy', code)
+  const listing = el(
+    'code',
+    '',
+    ...highlight(code, lang).map((token) =>
+      token.kind === 'plain' ? token.text : el('span', `tok-${token.kind}`, token.text),
+    ),
+  )
+  return el(
+    'div',
+    'code-block',
+    el('header', '', el('span', 'code-lang', languageLabel(lang)), copy),
+    el('pre', '', listing),
+  )
+}
+
+/**
+ * Render markdown into DOM nodes. Only the AST survives; model output can
+ * never inject raw markup.
  *
  * @param {string} source
- * @param {Document} d
  * @returns {Node[]}
  */
-const markdownNodes = (source, d) => {
-  /** @type {Node[]} */
-  const nodes = []
-  for (const block of md.parseMarkdown(source)) {
-    if (block.type === 'paragraph') {
-      const p = d.createElement('p')
-      for (const node of inlineNodes(md.parseInline(block.text ?? ''), d)) p.append(node)
-      nodes.push(p)
-    } else if (block.type === 'heading') {
-      const h = d.createElement('h3')
-      h.textContent = block.text ?? ''
-      nodes.push(h)
-    } else if (block.type === 'code') {
-      const pre = d.createElement('pre')
-      pre.append(el('code', '', block.text ?? ''))
-      nodes.push(pre)
-    } else if (block.type === 'list') {
-      const listEl = d.createElement(block.ordered ? 'ol' : 'ul')
-      for (const item of block.items ?? []) {
-        const li = d.createElement('li')
-        for (const node of inlineNodes(md.parseInline(item), d)) li.append(node)
-        listEl.append(li)
-      }
-      nodes.push(listEl)
+const markdownNodes = (source) =>
+  md.parseMarkdown(source).flatMap((block) => {
+    if (block.type === 'paragraph')
+      return [el('p', '', ...inlineNodes(md.parseInline(block.text ?? '')))]
+    if (block.type === 'heading') return [el('h3', '', block.text ?? '')]
+    if (block.type === 'code') return [codeBlock(block.text ?? '', block.lang ?? '')]
+    if (block.type === 'list') {
+      return [
+        el(
+          block.ordered ? 'ol' : 'ul',
+          '',
+          ...(block.items ?? []).map((item) => el('li', '', ...inlineNodes(md.parseInline(item)))),
+        ),
+      ]
     }
+    return []
+  })
+
+/**
+ * @param {string} name
+ * @returns {import('./icons.js').IconName}
+ */
+const toolIcon = (name) => {
+  if (name === 'bash') return 'terminal'
+  if (name === 'read') return 'file'
+  if (name === 'edit' || name === 'write') return 'pencil'
+  return 'wrench'
+}
+
+/**
+ * @param {ToolBlock} tool
+ * @returns {string}
+ */
+const toolStatus = (tool) => {
+  if (tool.status === 'error') return 'Failed'
+  if (tool.status === 'running') return 'Running…'
+  if (tool.status === 'pending') return 'Waiting'
+  return tool.durationMs === null ? 'Done' : `Took ${(tool.durationMs / 1000).toFixed(1)}s`
+}
+
+/**
+ * One step inside an expanded activity row.
+ *
+ * @param {ThinkingBlock | ToolBlock} step
+ * @param {string} key expansion key of this step
+ * @param {boolean} open
+ * @returns {HTMLElement}
+ */
+const stepView = (step, key, open) => {
+  const isTool = step.type === 'tool'
+  const head = button(
+    `step-head${isTool ? ` ${step.status}` : ''}`,
+    isTool ? step.name : 'Thinking',
+    icon(isTool ? toolIcon(step.name) : 'thought'),
+    el(
+      'span',
+      `step-title${isTool ? ' mono' : ''}`,
+      isTool ? toolSummary(step.name, step.args) : 'Thought',
+    ),
+  )
+  head.setAttribute('data-toggle', key)
+  head.setAttribute('aria-expanded', String(open))
+  const item = el('li', `step${open ? ' open' : ''}`, head)
+  if (!open) return item
+  if (!isTool) {
+    item.append(el('div', 'step-body thinking-text', step.text))
+    return item
+  }
+  const body = el('div', 'step-body')
+  if (step.output !== '')
+    body.append(el('pre', `tool-output${step.status === 'error' ? ' error' : ''}`, step.output))
+  body.append(el('div', 'tool-meta', toolStatus(step)))
+  item.append(body)
+  return item
+}
+
+/**
+ * What a live activity row says while the agent works.
+ *
+ * @param {Array<ThinkingBlock | ToolBlock>} steps
+ * @returns {string}
+ */
+const liveLabel = (steps) => {
+  const last = steps.at(-1)
+  if (last === undefined || last.type === 'thinking') return 'Thinking…'
+  return toolSummary(last.name, last.args)
+}
+
+/**
+ * @param {Array<ThinkingBlock | ToolBlock>} steps
+ * @param {string} key
+ * @param {boolean} live
+ * @param {string[]} expanded
+ * @returns {HTMLElement}
+ */
+const activityView = (steps, key, live, expanded) => {
+  const open = expanded.includes(key)
+  const row = button(
+    `activity${live ? ' live' : ''}`,
+    'Show steps',
+    ...(live ? [dots()] : []),
+    el('span', 'activity-label', live ? liveLabel(steps) : activityLabel(steps)),
+    icon('chevronRight'),
+  )
+  row.setAttribute('data-toggle', key)
+  row.setAttribute('aria-expanded', String(open))
+  const wrap = el('div', 'activity-wrap', row)
+  if (open) {
+    wrap.append(
+      el(
+        'ol',
+        'steps',
+        ...steps.map((step, i) => stepView(step, `${key}:${i}`, expanded.includes(`${key}:${i}`))),
+      ),
+    )
+  }
+  return wrap
+}
+
+/**
+ * @param {ChatState} state
+ * @returns {HTMLElement[]}
+ */
+const transcriptNodes = (state) => {
+  const laid = segments(state.turns)
+  const streaming = state.status === 'streaming'
+  const nodes = laid.map((segment, i) => {
+    if (segment.kind === 'user') return el('div', 'message user', el('div', 'bubble', segment.text))
+    if (segment.kind === 'text')
+      return el('div', 'message assistant md', ...markdownNodes(segment.text))
+    if (segment.kind === 'error') return el('div', 'message error', icon('alert'), segment.text)
+    return activityView(segment.steps, `a${i}`, streaming && i === laid.length - 1, state.expanded)
+  })
+  const last = laid.at(-1)
+  if (streaming && (last === undefined || last.kind !== 'activity')) {
+    nodes.push(
+      el(
+        'div',
+        'activity-wrap',
+        el('div', 'activity live', dots(), el('span', 'activity-label', 'Thinking…')),
+      ),
+    )
   }
   return nodes
 }
 
-/** @returns {HTMLElement} the animated three-dot loading mark */
-const dots = () => el('span', 'dots', el('i', ''), el('i', ''), el('i', ''))
-
 /**
- * The thinking/activity row: dots + label while streaming, a quiet row
- * once finished; chevron expands thinking text and tool chips.
- * @param {import('./state.js').Message} message
- * @param {boolean} isStreaming
- * @param {number} index
- * @returns {HTMLElement | null}
- */
-const activityView = (message, isStreaming, /** @type {number} */ index) => {
-  if (message.role !== 'assistant') return null
-  const thinking = message.thinking ?? ''
-  if (!isStreaming && thinking === '') return null
-  const runningTool = isStreaming ? message.tools.find((tool) => tool.running) : undefined
-  const label = runningTool !== undefined ? `Running ${runningTool.name}` : 'Thinking'
-  const row = button(
-    'activity',
-    ...(isStreaming ? [dots()] : []),
-    el('span', 'activity-label', label),
-    el('span', 'chevron', '›'),
-  )
-  row.setAttribute('aria-expanded', String(message.open === true))
-  row.setAttribute('data-activity', String(index))
-  const wrap = el('div', 'activity-wrap', row)
-  if (message.open === true) {
-    const detail = el('div', 'activity-detail')
-    if (thinking !== '') detail.append(el('div', 'thinking-text', thinking))
-    if (message.tools.length > 0) {
-      const chips = el('div', 'tool-list')
-      for (const tool of message.tools) {
-        chips.append(
-          el(
-            'span',
-            `tool ${tool.running ? 'running' : 'done'}`,
-            `${tool.running ? '' : '✓'} ${tool.name}`,
-          ),
-        )
-      }
-      detail.append(chips)
-    }
-    wrap.append(detail)
-  }
-  return wrap
-}
-
-/**
- * @param {import('./state.js').Message} message
- * @param {boolean} isStreaming
- * @param {number} index
- * @param {Document} d
- * @returns {HTMLElement}
- */
-const messageView = (message, isStreaming, /** @type {number} */ index, d) => {
-  const wrap = el('div', `message ${message.role}`)
-  if (message.role === 'user') {
-    wrap.append(el('div', 'bubble user', message.text))
-    return wrap
-  }
-  const activity = activityView(message, isStreaming, index)
-  if (activity !== null) wrap.append(activity)
-  if (message.text !== '') {
-    const body = el('div', 'bubble assistant md')
-    for (const node of markdownNodes(message.text, d)) body.append(node)
-    wrap.append(body)
-  }
-  return wrap
-}
-
-/**
- * Build the persistent skeleton inside the mount point.
+ * Build the persistent skeleton inside the mount point. The composer is a
+ * single element that moves between home and chat, so its draft and focus
+ * survive the switch.
  *
  * @param {HTMLElement} root
  * @returns {Refs}
  */
 export const buildSkeleton = (root) => {
-  const back = button('back', '←')
-  const menu = button('menu', '☰')
-  const header = el('header', 'app-header', back, menu, el('h1', 'title', 'PiTalk'))
-  const banner = el('div', 'banner hidden', el('span', 'banner-text'), button('dismiss', '×'))
-
-  // home
-  const greetingEl = el('div', 'greeting', '')
-  const homeInput = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'))
-  homeInput.rows = 2
-  homeInput.placeholder = 'Message PiTalk…'
-  const homeSend = button('send', '↑')
-  homeSend.type = 'submit'
-  const homeForm = /** @type {HTMLFormElement} */ (document.createElement('form'))
-  homeForm.className = 'composer'
-  homeForm.append(el('div', 'composer-shell', homeInput, homeSend))
-  const homePane = el('main', 'home', el('div', 'home-center', logo(), greetingEl), homeForm)
-  homePane.hidden = true
-
-  // drawer
-  const workspaceSelect = /** @type {HTMLSelectElement} */ (document.createElement('select'))
-  const addWorkspace = button('secondary', '＋ Add workspace')
-  const newButton = button('secondary', '＋ New session')
-  const recentsLabel = el('div', 'drawer-label', 'Recents')
-  const recentsList = el('ul', 'recents')
-  const browserPath = el('div', 'browser-path', '')
-  const browserUp = button('browser-up', '↑')
-  const browserClose = button('browser-close', 'Cancel')
-  const browserList = el('ul', 'browser-list')
-  const browserUse = button('primary', 'Use this folder')
-  const newFolderInput = /** @type {HTMLInputElement} */ (document.createElement('input'))
-  newFolderInput.placeholder = 'new folder name'
-  newFolderInput.autocomplete = 'off'
-  newFolderInput.spellcheck = false
-  const newFolderForm = /** @type {HTMLFormElement} */ (
-    el('form', 'workspace-form', newFolderInput, button('primary', 'Create'))
-  )
-  const browserPane = el(
+  const menu = button('icon-button outlined', 'Open menu', icon('menu'))
+  const title = el('h1', 'title', '')
+  const subtitle = el('p', 'subtitle', '')
+  const newChat = button('icon-button outlined', 'New chat', icon('newChat'))
+  const header = el('header', 'app-header', menu, el('div', 'heading', title, subtitle), newChat)
+  const banner = el(
     'div',
-    'browser',
-    el('div', 'browser-bar', browserClose, browserPath, browserUp),
-    browserList,
-    newFolderForm,
-    browserUse,
+    'banner hidden',
+    el('span', 'banner-text'),
+    button('dismiss', 'Dismiss', icon('x')),
   )
-  browserPane.hidden = true
+
+  const greetingEl = el('div', 'greeting', '')
+  const homePane = el('main', 'home', el('div', 'home-center', logo(), greetingEl))
+
+  const transcript = el('div', 'transcript')
+  const chatPane = el('main', 'chat', transcript)
+  chatPane.hidden = true
+
+  const textarea = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'))
+  textarea.rows = 1
+  textarea.placeholder = 'Message pi…'
+  const plus = button('round ghost', 'Add', icon('plus'))
+  const dirLabel = el('span', 'dir-label', '')
+  const dirClear = button('dir-clear', 'Use default directory', icon('x'))
+  const dirChip = el('span', 'dir-chip', icon('folder'), dirLabel, dirClear)
+  const sendButton = button('round send', 'Send', icon('arrowUp'))
+  sendButton.type = 'submit'
+  const menuPhoto = button(
+    'menu-item',
+    'Photo',
+    icon('image'),
+    el('span', '', 'Photo'),
+    el('span', 'soon', 'Soon'),
+  )
+  menuPhoto.disabled = true
+  const menuDirectory = button(
+    'menu-item',
+    'Directory',
+    icon('folder'),
+    el('span', '', 'Directory'),
+  )
+  const attachMenu = el('div', 'attach-menu', menuPhoto, menuDirectory)
+  const composer = /** @type {HTMLFormElement} */ (el('form', 'composer'))
+  composer.append(
+    attachMenu,
+    el(
+      'div',
+      'composer-shell',
+      textarea,
+      el('div', 'composer-bar', plus, dirChip, el('span', 'spacer'), sendButton),
+    ),
+  )
+
+  const drawerNew = button('drawer-new', 'New chat', icon('newChat'), el('span', '', 'New chat'))
+  const recentsList = el('ul', 'recents')
   const drawerPane = el(
     'aside',
     'drawer',
-    el('div', 'drawer-title', 'PiTalk'),
-    el('div', 'drawer-label', 'Workspaces'),
-    workspaceSelect,
-    addWorkspace,
-    newButton,
-    browserPane,
-    recentsLabel,
+    el('div', 'drawer-brand', logo(), el('span', '', 'PiTalk')),
+    drawerNew,
+    el('div', 'drawer-label', 'Recents'),
     recentsList,
   )
-  const scrim = el('div', 'scrim hidden')
   drawerPane.hidden = true
+  const scrim = el('div', 'scrim hidden')
 
-  // chat
-  const transcript = el('div', 'transcript')
-  const textarea = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'))
-  textarea.rows = 2
-  textarea.placeholder = 'Message…'
-  const sendButton = button('send', '↑')
-  sendButton.type = 'submit'
-  const composer = /** @type {HTMLFormElement} */ (document.createElement('form'))
-  composer.className = 'composer'
-  composer.append(el('div', 'composer-shell', textarea, sendButton))
-  const chatPane = el('main', 'chat', transcript, composer)
-  chatPane.hidden = true
+  const pickerClose = button('icon-button outlined', 'Close', icon('x'))
+  const pickerUp = button('icon-button', 'Parent directory', icon('up'))
+  const pickerPath = el('div', 'picker-path', '')
+  const pickerSaved = el('ul', 'picker-saved')
+  const pickerList = el('ul', 'picker-list')
+  const newFolderInput = /** @type {HTMLInputElement} */ (document.createElement('input'))
+  newFolderInput.placeholder = 'New folder'
+  newFolderInput.autocomplete = 'off'
+  newFolderInput.spellcheck = false
+  const createFolder = button('secondary', 'Create folder', 'Create')
+  createFolder.type = 'submit'
+  const newFolderForm = /** @type {HTMLFormElement} */ (
+    el('form', 'new-folder', newFolderInput, createFolder)
+  )
+  const pickerUse = button('primary', 'Use this directory', 'Use this directory')
+  const picker = el(
+    'div',
+    'sheet',
+    el(
+      'div',
+      'sheet-panel',
+      el(
+        'div',
+        'sheet-head',
+        pickerClose,
+        el('span', 'sheet-title', 'Choose directory'),
+        el('span', 'icon-button-space'),
+      ),
+      el('div', 'picker-bar', pickerUp, pickerPath),
+      pickerSaved,
+      pickerList,
+      newFolderForm,
+      pickerUse,
+    ),
+  )
+  picker.hidden = true
 
-  root.replaceChildren(header, banner, homePane, chatPane, drawerPane, scrim)
+  root.replaceChildren(header, banner, homePane, chatPane, drawerPane, scrim, picker)
+  homePane.append(composer)
   return {
-    header,
-    back,
     menu,
+    title,
+    subtitle,
+    newChat,
     banner,
     homePane,
     greetingEl,
-    homeForm,
-    homeInput,
-    homeSend,
-    drawerPane,
-    scrim,
-    workspaceSelect,
-    addWorkspace,
-    newButton,
-    browserPane,
-    browserPath,
-    browserUp,
-    browserClose,
-    browserList,
-    browserUse,
-    newFolderForm,
-    newFolderInput,
-    recentsList,
-    transcript,
     chatPane,
+    transcript,
     composer,
     textarea,
+    plus,
+    dirChip,
+    dirLabel,
+    dirClear,
     sendButton,
+    attachMenu,
+    menuDirectory,
+    drawerPane,
+    drawerNew,
+    recentsList,
+    scrim,
+    picker,
+    pickerClose,
+    pickerPath,
+    pickerUp,
+    pickerSaved,
+    pickerList,
+    newFolderForm,
+    newFolderInput,
+    pickerUse,
   }
 }
 
@@ -301,80 +415,90 @@ export const buildSkeleton = (root) => {
  * Render the state into the persistent skeleton.
  *
  * @param {Refs} refs
- * @param {import('./state.js').ChatState} current
- * @param {{ pinned: boolean, greeting: string }} opts
+ * @param {ChatState} state
+ * @param {{ pinned: boolean, greeting: string, now: number }} opts
  * @returns {void}
  */
-export const renderApp = (refs, current, { pinned, greeting }) => {
-  const inChat = current.view === 'chat'
+export const renderApp = (refs, state, { pinned, greeting, now }) => {
+  const inChat = state.view === 'chat'
   refs.homePane.hidden = inChat
   refs.chatPane.hidden = !inChat
-  refs.back.toggleAttribute('hidden', !inChat)
+  const pane = inChat ? refs.chatPane : refs.homePane
+  if (refs.composer.parentElement !== pane) pane.append(refs.composer)
+  refs.newChat.hidden = !inChat
+  const heading = headerText(state)
+  refs.title.textContent = heading.title
+  refs.subtitle.textContent = heading.subtitle
 
-  refs.banner.querySelector('.banner-text')?.replaceChildren(String(current.error ?? ''))
-  refs.banner.classList.toggle('hidden', current.error === null)
+  refs.banner.querySelector('.banner-text')?.replaceChildren(String(state.error ?? ''))
+  refs.banner.classList.toggle('hidden', state.error === null)
+  refs.greetingEl.textContent = greeting
 
-  refs.greetingEl.replaceChildren(greeting)
-  refs.drawerPane.hidden = !current.drawerOpen
-  refs.scrim.classList.toggle('hidden', !current.drawerOpen)
+  const directory = composerDirectory(state)
+  refs.dirChip.hidden = directory === null
+  refs.dirLabel.textContent = directory?.label ?? ''
+  refs.dirClear.hidden = directory === null || !directory.removable
+  refs.attachMenu.hidden = !state.menuOpen
+  refs.menuDirectory.hidden = inChat
+  const streaming = state.status === 'streaming'
+  refs.sendButton.replaceChildren(icon(streaming ? 'stop' : 'arrowUp'))
+  refs.sendButton.setAttribute('aria-label', streaming ? 'Stop' : 'Send')
+  refs.sendButton.classList.toggle('stop', streaming)
 
-  if (refs.workspaceSelect.length !== current.workspaces.length) {
-    refs.workspaceSelect.replaceChildren(
-      ...current.workspaces.map((/** @type {string} */ workspace) => {
-        const option = document.createElement('option')
-        option.value = workspace
-        option.textContent =
-          workspace === current.defaultWorkspace
-            ? 'conversations (scratch)'
-            : workspace.split('/').at(-1) || workspace
-        return option
-      }),
-    )
-  }
-  refs.workspaceSelect.value = current.cwd ?? ''
-
-  const browserOpen = current.browser.open
-  refs.browserPane.hidden = !browserOpen
-  for (const node of [
-    refs.workspaceSelect,
-    refs.addWorkspace,
-    refs.newButton,
-    refs.recentsList,
-    ...Array.from(refs.drawerPane.querySelectorAll('.drawer-label')),
-  ]) {
-    ;/** @type {HTMLElement} */ (node).toggleAttribute('hidden', browserOpen)
-  }
-  refs.browserPath.replaceChildren(current.browser.path ?? '…')
-
-  refs.browserList.replaceChildren(
-    ...current.browser.dirs.map((/** @type {string} */ name) => {
-      const item = el('li', 'session-item dir-item', el('span', 'session-title', name))
-      item.setAttribute('data-dir', name)
-      return item
-    }),
-  )
-
+  refs.drawerPane.hidden = !state.drawerOpen
+  refs.scrim.classList.toggle('hidden', !state.drawerOpen)
   refs.recentsList.replaceChildren(
-    ...current.recents.map((/** @type {Recent} */ recent) => {
-      const isProject = recent.cwd !== undefined && recent.cwd !== current.defaultWorkspace
-      const item = el('li', 'session-item recent-item', el('span', 'session-title', recent.title))
-      if (isProject) item.append(el('span', 'project-mark', '</>'))
+    ...state.recents.map((recent) => {
+      const isProject = recent.cwd !== undefined && recent.cwd !== state.defaultWorkspace
+      const item = el(
+        'li',
+        `recent${recent.id === state.sessionId ? ' current' : ''}`,
+        el(
+          'span',
+          'recent-text',
+          el('span', 'recent-title', recent.title || 'Untitled'),
+          el('span', 'recent-meta', relativeTime(recent.modified, now)),
+        ),
+        ...(isProject ? [icon('code')] : []),
+      )
       item.setAttribute('data-id', recent.id)
       item.setAttribute('data-cwd', recent.cwd ?? '')
       return item
     }),
   )
 
-  const isStreaming = current.status === 'streaming'
-  refs.transcript.replaceChildren(
-    ...current.messages.map((/** @type {import('./state.js').Message} */ message, index) =>
-      messageView(message, isStreaming && index === current.messages.length - 1, index, document),
-    ),
+  refs.picker.hidden = !state.picker.open
+  refs.pickerPath.textContent =
+    state.picker.path === null ? '…' : tildePath(state.picker.path, state.home)
+  const saved = state.workspaces.filter((path) => path !== state.defaultWorkspace)
+  refs.pickerSaved.hidden = saved.length === 0
+  refs.pickerSaved.replaceChildren(
+    el('li', 'picker-label', 'Recent'),
+    ...saved.map((path) => {
+      const item = el(
+        'li',
+        'picker-item saved',
+        icon('folder'),
+        el('span', '', tildePath(path, state.home)),
+      )
+      item.setAttribute('data-path', path)
+      return item
+    }),
   )
-  refs.transcript.scrollTop = keepPinned(refs.transcript, pinned)
+  refs.pickerList.replaceChildren(
+    ...state.picker.dirs.map((name) => {
+      const item = el(
+        'li',
+        'picker-item',
+        icon('folder'),
+        el('span', '', name),
+        icon('chevronRight'),
+      )
+      item.setAttribute('data-dir', name)
+      return item
+    }),
+  )
 
-  refs.sendButton.textContent = current.status === 'streaming' ? '■' : '↑'
-  refs.sendButton.style.fontSize = current.status === 'streaming' ? '0.75rem' : ''
-  refs.homeSend.textContent = current.status === 'streaming' ? '■' : '↑'
-  refs.homeSend.style.fontSize = current.status === 'streaming' ? '0.75rem' : ''
+  refs.transcript.replaceChildren(...transcriptNodes(state))
+  refs.transcript.scrollTop = keepPinned(refs.transcript, pinned)
 }

@@ -1,27 +1,9 @@
 import { readSse } from './sse-reader.js'
 
 /**
- * @typedef {{ id: string, title: string, modified: number }} SessionSummary
- * @typedef {{ role: string, text: string }} TranscriptRow
+ * @typedef {import('./conversation.js').WireMessage} WireMessage
+ * @typedef {import('./conversation.js').WireEvent} WireEvent
  */
-
-/**
- * @returns {Promise<string[]>}
- */
-export const fetchProjects = async () => {
-  const res = await fetch('/api/projects')
-  return /** @type {{ projects: string[] }} */ (await res.json()).projects
-}
-
-/**
- * @param {string} cwd
- * @returns {Promise<SessionSummary[]>}
- */
-export const fetchSessions = async (cwd) => {
-  const res = await fetch(`/api/sessions?cwd=${encodeURIComponent(cwd)}`)
-  if (!res.ok) throw new Error(`sessions: status ${res.status}`)
-  return /** @type {{ sessions: SessionSummary[] }} */ (await res.json()).sessions
-}
 
 /**
  * Create a new session, or resume one when id is given.
@@ -41,12 +23,14 @@ export const openSession = async (cwd, id = null) => {
 }
 
 /**
- * @returns {Promise<{ defaultPath: string, workspaces: string[] }>}
+ * @returns {Promise<{ home: string, defaultPath: string, workspaces: string[] }>}
  */
 export const fetchWorkspaces = async () => {
   const res = await fetch('/api/workspaces')
   if (!res.ok) throw new Error(`workspaces: status ${res.status}`)
-  return /** @type {{ defaultPath: string, workspaces: string[] }} */ (await res.json())
+  return /** @type {{ home: string, defaultPath: string, workspaces: string[] }} */ (
+    await res.json()
+  )
 }
 
 /**
@@ -94,12 +78,12 @@ export const fetchRecent = async (limit = 30) => {
 
 /**
  * @param {string} sessionId
- * @returns {Promise<TranscriptRow[]>}
+ * @returns {Promise<WireMessage[]>}
  */
 export const fetchTranscript = async (sessionId) => {
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/messages`)
   if (!res.ok) throw new Error(`transcript: status ${res.status}`)
-  return /** @type {{ messages: TranscriptRow[] }} */ (await res.json()).messages
+  return /** @type {{ messages: WireMessage[] }} */ (await res.json()).messages
 }
 
 /**
@@ -121,23 +105,42 @@ const chunksOf = (stream) => ({
 })
 
 /**
- * Run a prompt, invoking onFrame for every streamed frame.
+ * Start a prompt; the run continues server-side whether or not a client
+ * is attached.
  *
  * @param {string} sessionId
  * @param {string} text
- * @param {(frame: { event: string, data: any }) => void} onFrame
- * @returns {Promise<void>} resolves after the stream ends
+ * @returns {Promise<void>}
+ * @throws {Error} when the session is unknown or a run is already in flight
  */
-export const streamPrompt = async (sessionId, text, onFrame) => {
+export const sendPrompt = async (sessionId, text) => {
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/messages`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ text }),
   })
-  if (!res.ok || res.body === null) {
-    throw new Error(`prompt failed: ${res.status}`)
+  if (!res.ok) throw new Error(`prompt failed: ${res.status}`)
+}
+
+/**
+ * Attach to a session: a snapshot, the in-flight run replayed, then live
+ * events until settled.
+ *
+ * @param {string} sessionId
+ * @param {(event: WireEvent) => void} onEvent
+ * @param {AbortSignal} signal
+ * @returns {Promise<boolean>} true when the stream reached settled, false
+ *   when it ended early (dropped connection)
+ */
+export const attachStream = async (sessionId, onEvent, signal) => {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/stream`, { signal })
+  if (!res.ok || res.body === null) throw new Error(`attach failed: ${res.status}`)
+  let settled = false
+  for await (const frame of readSse(chunksOf(res.body))) {
+    settled = frame.event === 'settled'
+    onEvent({ ...frame.data, type: frame.event })
   }
-  for await (const frame of readSse(chunksOf(res.body))) onFrame(frame)
+  return settled
 }
 
 /**

@@ -4,69 +4,140 @@
  */
 
 /**
- * Map one pi event to the pitalk protocol, dropping everything the UI
- * does not render.
- *
- * @param {{ type: string, assistantMessageEvent?: { type: string, delta?: string }, toolName?: string, aborted?: boolean }} event
- * @returns {{ type: string, text?: string, name?: string } | null}
+ * @typedef {import('../public/conversation.js').WireMessage} WireMessage
+ * @typedef {import('../public/conversation.js').WireBlock} WireBlock
+ * @typedef {import('../public/conversation.js').WireEvent} WireEvent
+ * @typedef {{ type?: unknown, text?: unknown, thinking?: unknown, id?: unknown, name?: unknown, arguments?: unknown }} PiBlock
  */
-const normalize = (event) => {
-  if (event.type === 'message_update' && event.assistantMessageEvent?.type === 'text_delta') {
-    return { type: 'delta', text: event.assistantMessageEvent.delta ?? '' }
+
+/**
+ * @param {unknown} value
+ * @returns {PiBlock[]}
+ */
+const blocksOf = (value) =>
+  Array.isArray(value) ? value.filter((part) => part !== null && typeof part === 'object') : []
+
+/**
+ * @param {unknown} content a string, or an array of content blocks
+ * @returns {string} the concatenated text blocks
+ */
+const textOf = (content) =>
+  typeof content === 'string'
+    ? content
+    : blocksOf(content)
+        .filter((part) => part.type === 'text' && typeof part.text === 'string')
+        .map((part) => String(part.text))
+        .join('')
+
+/**
+ * @param {PiBlock} block
+ * @returns {WireBlock | null}
+ */
+const wireBlock = (block) => {
+  if (block.type === 'text') return { type: 'text', text: String(block.text ?? '') }
+  if (block.type === 'thinking') return { type: 'thinking', text: String(block.thinking ?? '') }
+  if (block.type === 'toolCall') {
+    const args =
+      block.arguments !== null && typeof block.arguments === 'object' ? block.arguments : {}
+    return {
+      type: 'toolCall',
+      id: String(block.id ?? ''),
+      name: String(block.name ?? ''),
+      args: /** @type {Record<string, unknown>} */ (args),
+    }
   }
-  if (event.type === 'message_update' && event.assistantMessageEvent?.type === 'thinking_delta') {
-    return { type: 'thinking', text: event.assistantMessageEvent.delta ?? '' }
-  }
-  if (event.type === 'tool_execution_start')
-    return { type: 'tool_start', name: event.toolName ?? '' }
-  if (event.type === 'tool_execution_end') return { type: 'tool_end', name: event.toolName ?? '' }
-  if (event.type === 'agent_settled') return { type: 'settled' }
   return null
 }
 
 /**
- * Flatten a pi message into one role/text pair; non-renderable roles
- * become null. Text content may be a plain string or a block array —
- * only text and thinking blocks survive either way.
+ * Prune a pi message to what the UI renders; roles the UI does not show
+ * become null.
  *
- * @param {{ role: string, content: unknown }} message
- * @returns {{ row: { role: string, text: string, thinking?: string }, keep: boolean } | null}
+ * @param {{ role?: unknown, content?: unknown, stopReason?: unknown, errorMessage?: unknown, toolCallId?: unknown, isError?: unknown, durationMs?: unknown }} message
+ * @returns {WireMessage | null}
  */
-const toTranscriptRow = (message) => {
-  if (message.role !== 'user' && message.role !== 'assistant') return null
-  if (message.role === 'user') {
-    const text = flattenText(message.content)
-    return text === null ? null : { row: { role: 'user', text }, keep: true }
+export const wireMessage = (message) => {
+  if (message.role === 'user') return { role: 'user', text: textOf(message.content) }
+  if (message.role === 'assistant') {
+    /** @type {WireMessage} */
+    const out = {
+      role: 'assistant',
+      content: blocksOf(message.content).flatMap((block) => wireBlock(block) ?? []),
+    }
+    if (typeof message.stopReason === 'string') out.stopReason = message.stopReason
+    if (typeof message.errorMessage === 'string') out.errorMessage = message.errorMessage
+    return out
   }
-  const blocks = Array.isArray(message.content) ? message.content : []
-  const text = blocks
-    .filter((part) => part !== null && typeof part === 'object' && part.type === 'text')
-    .map((part) => /** @type {{text: string}} */ (part).text)
-    .join('')
-  const thinking = blocks
-    .filter((part) => part !== null && typeof part === 'object' && part.type === 'thinking')
-    .map((part) => /** @type {{thinking: string}} */ (part).thinking)
-    .join('')
-  const row = /** @type {{ role: string, text: string, thinking?: string }} */ ({
-    role: 'assistant',
-    text,
-  })
-  if (thinking !== '') row.thinking = thinking
-  return { row, keep: text !== '' }
+  if (message.role === 'toolResult') {
+    /** @type {WireMessage} */
+    const out = {
+      role: 'toolResult',
+      toolCallId: String(message.toolCallId ?? ''),
+      text: textOf(message.content),
+      isError: message.isError === true,
+    }
+    if (typeof message.durationMs === 'number') out.durationMs = message.durationMs
+    return out
+  }
+  return null
 }
 
+/** @type {Record<string, 'text' | 'thinking' | 'toolCall'>} */
+const blockStarts = { text_start: 'text', thinking_start: 'thinking', toolcall_start: 'toolCall' }
+
 /**
- * @param {unknown} content a string or an array of content blocks
- * @returns {string | null} the concatenated text, or null for
- *   non-string non-array content
+ * Map one pi event to the pitalk wire protocol, dropping everything the UI
+ * does not render.
+ *
+ * @param {any} event a pi AgentSession event
+ * @returns {WireEvent | null}
  */
-const flattenText = (content) => {
-  if (typeof content === 'string') return content
-  if (!Array.isArray(content)) return null
-  return content
-    .filter((part) => part !== null && typeof part === 'object' && part.type === 'text')
-    .map((part) => /** @type {{text: string}} */ (part).text)
-    .join('')
+export const wireEvent = (event) => {
+  const role = event.message?.role
+  if (event.type === 'message_start') return role === 'assistant' ? { type: 'message_start' } : null
+  if (event.type === 'message_update') {
+    const inner = event.assistantMessageEvent ?? {}
+    const index = Number(inner.contentIndex ?? 0)
+    const kind = blockStarts[inner.type]
+    if (kind !== undefined) return { type: 'block_start', index, kind }
+    if (inner.type === 'text_delta' || inner.type === 'thinking_delta') {
+      return { type: 'block_delta', index, delta: String(inner.delta ?? '') }
+    }
+    return null
+  }
+  if (event.type === 'message_end') {
+    return role === 'assistant'
+      ? { type: 'message_end', message: wireMessage(event.message) }
+      : null
+  }
+  if (event.type === 'tool_execution_start') {
+    return {
+      type: 'tool_start',
+      id: event.toolCallId,
+      name: event.toolName,
+      args: event.args ?? {},
+    }
+  }
+  if (event.type === 'tool_execution_update') {
+    return {
+      type: 'tool_update',
+      id: event.toolCallId,
+      output: textOf(event.partialResult?.content),
+    }
+  }
+  if (event.type === 'tool_execution_end') {
+    /** @type {WireEvent} */
+    const out = {
+      type: 'tool_end',
+      id: event.toolCallId,
+      output: textOf(event.result?.content),
+      isError: event.isError === true,
+    }
+    if (typeof event.durationMs === 'number') out.durationMs = event.durationMs
+    return out
+  }
+  if (event.type === 'agent_settled') return { type: 'settled' }
+  return null
 }
 
 /**
@@ -79,21 +150,14 @@ const wrapHandle = (session) => ({
   id: session.sessionId,
   subscribe(/** @type {import('./server.mjs').SessionListener} */ listener) {
     return session.subscribe((event) => {
-      const normalized = normalize(/** @type {any} */ (event))
-      if (normalized !== null) listener(normalized)
+      const wired = wireEvent(event)
+      if (wired !== null) listener(wired)
     })
   },
   prompt: (/** @type {string} */ text) => session.prompt(text),
   abort: () => session.abort(),
-  transcript: () => {
-    /** @type {Array<{role: string, text: string, thinking?: string}>} */
-    const rows = []
-    for (const message of session.messages) {
-      const entry = toTranscriptRow(message)
-      if (entry !== null && entry.keep) rows.push(entry.row)
-    }
-    return Promise.resolve(rows)
-  },
+  transcript: () =>
+    Promise.resolve(session.messages.flatMap((message) => wireMessage(message) ?? [])),
 })
 
 /**

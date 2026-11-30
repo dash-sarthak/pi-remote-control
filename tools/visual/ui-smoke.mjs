@@ -1,20 +1,25 @@
 import assert from 'node:assert/strict'
 const realFetch = globalThis.fetch
 globalThis.fetch = (input, init) => realFetch(new URL(input, 'http://127.0.0.1:7777'), init)
-const { openSession, streamPrompt } = await import('../../public/api.js')
-import { appendDelta, beginTurn, initialState, settle, toolEnd, toolStart } from '../../public/state.js'
+const { attachStream, openSession, sendPrompt } = await import('../../public/api.js')
+const { applyWire, beginTurn, initialState, newSession } = await import('../../public/state.js')
+const { segments } = await import('../../public/conversation.js')
 
-const home = process.env.HOME
-const id = await openSession(`${home}/projects/pitalk`, null)
+const cwd = `${process.env.HOME}/conversations`
+const id = await openSession(cwd, null)
 const text = 'Reply with exactly one word: pong'
-let state = beginTurn(initialState(), text)
-await streamPrompt(id, text, (frame) => {
-  if (frame.event === 'delta') state = appendDelta(state, String(frame.data.text ?? ''))
-  if (frame.event === 'tool' && frame.data.phase === 'start') state = toolStart(state, String(frame.data.name))
-  if (frame.event === 'tool' && frame.data.phase === 'end') state = toolEnd(state, String(frame.data.name))
-  if (frame.event === 'settled') state = settle(state)
-})
-const reply = state.messages.find((m) => m.role === 'assistant')
+let state = beginTurn(newSession(initialState(), id, cwd), text)
+await sendPrompt(id, text)
+const settled = await attachStream(id, (event) => (state = applyWire(state, event)), new AbortController().signal)
+const reply = (turns) =>
+  segments(turns)
+    .filter((segment) => segment.kind === 'text')
+    .map((segment) => segment.text)
+    .join('')
+assert.equal(settled, true, 'stream must reach settled')
 assert.equal(state.status, 'idle', 'turn must settle')
-assert.match(reply?.text ?? '', /pong/i, 'assistant reply must contain pong')
-console.log('UI smoke PASS — streamed reply:', JSON.stringify(reply?.text))
+assert.match(reply(state.turns), /pong/i, 'streamed reply must contain pong')
+let reattached = newSession(initialState(), id, cwd)
+await attachStream(id, (event) => (reattached = applyWire(reattached, event)), new AbortController().signal)
+assert.deepEqual(segments(reattached.turns), segments(state.turns), 'a reattach must rebuild the same conversation')
+console.log('UI smoke PASS — streamed reply:', JSON.stringify(reply(state.turns)))

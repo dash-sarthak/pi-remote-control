@@ -53,7 +53,7 @@ const fakeSessions = {
  * @returns {import('../src/server.mjs').SessionHandle & { aborted: boolean }}
  */
 const fakeHandle = (id) => {
-  /** @type {((event: {type: string, text?: string, name?: string}) => void) | null} */
+  /** @type {import('../src/server.mjs').SessionListener | null} */
   let listener = null
   let aborted = false
   return {
@@ -65,10 +65,10 @@ const fakeHandle = (id) => {
       }
     },
     async prompt() {
-      listener?.({ type: 'delta', text: 'Hello' })
-      listener?.({ type: 'tool_start', name: 'read' })
-      listener?.({ type: 'tool_end', name: 'read' })
-      listener?.({ type: 'delta', text: ' world' })
+      listener?.({ type: 'message_start' })
+      listener?.({ type: 'block_start', index: 0, kind: 'thinking' })
+      listener?.({ type: 'block_delta', index: 0, delta: 'hm' })
+      listener?.({ type: 'tool_start', id: 't1', name: 'read', args: {} })
       listener?.({ type: 'settled' })
     },
     async abort() {
@@ -161,28 +161,6 @@ describe('the pi-serve HTTP API', () => {
     assert.deepEqual(fakeSessions.opened, ['s1'])
   })
 
-  it('streams a prompt as SSE deltas and ends at settled', async () => {
-    const created = await (
-      await fetch(`${base}/api/sessions`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ cwd: '/tmp/demo' }),
-      })
-    ).json()
-
-    const res = await fetch(`${base}/api/sessions/${created.id}/messages`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text: 'hi' }),
-    })
-    assert.equal(res.status, 200)
-    assert.match(res.headers.get('content-type') ?? '', /^text\/event-stream/)
-    assert.equal(
-      await res.text(),
-      'event: delta\ndata: {"text":"Hello"}\n\nevent: tool\ndata: {"phase":"start","name":"read"}\n\nevent: tool\ndata: {"phase":"end","name":"read"}\n\nevent: delta\ndata: {"text":" world"}\n\nevent: settled\ndata: {}\n\n',
-    )
-  })
-
   it('rejects messages for an unknown session with a JSON 404', async () => {
     const res = await fetch(`${base}/api/sessions/ghost/messages`, {
       method: 'POST',
@@ -212,10 +190,11 @@ describe('the pi-serve HTTP API', () => {
     assert.match(res.headers.get('content-type') ?? '', /^application\/json/)
   })
 
-  it('lists workspaces with the default scratch space first', async () => {
+  it('lists workspaces with the default scratch space first, and the home directory', async () => {
     const res = await fetch(`${base}/api/workspaces`)
     assert.equal(res.status, 200)
     assert.deepEqual(await res.json(), {
+      home: homedir(),
       defaultPath: defaultWorkspace,
       workspaces: [defaultWorkspace],
     })

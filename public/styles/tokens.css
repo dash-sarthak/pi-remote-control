@@ -75,6 +75,15 @@
   --chat-tool-running: #e4e4e7;
   --chat-tool-done: #71717a; /* zinc-500 */
 
+  /* code: GitHub dark token colors, as in Basecoat's code block */
+  --code-background: #0d0d10;
+  --code-foreground: #e1e4e8;
+  --code-keyword: #f97583;
+  --code-function: #b392f0;
+  --code-string: #9ecbff;
+  --code-number: #79b8ff;
+  --code-comment: #6a737d;
+
   /* radii */
   --radius-xs: 0.375rem; /* 6px */
   --radius-sm: 0.5rem; /* 8px */

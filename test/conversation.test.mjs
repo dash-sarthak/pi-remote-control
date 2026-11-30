@@ -1,0 +1,308 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import {
+  activityLabel,
+  applyEvent,
+  fromWire,
+  segments,
+  toolSummary,
+} from '../public/conversation.js'
+
+/** @typedef {import('../public/conversation.js').Turn} Turn */
+
+/**
+ * Fold a sequence of wire events onto an initial conversation.
+ * @param {Turn[]} turns
+ * @param {Array<{ type: string } & Record<string, unknown>>} events
+ * @returns {Turn[]}
+ */
+const play = (turns, events) => events.reduce((acc, event) => applyEvent(acc, event), turns)
+
+describe('the conversation model', () => {
+  it('keeps assistant messages that hold only thinking and tool calls', () => {
+    const turns = fromWire([
+      { role: 'user', text: 'look around' },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'thinking', text: 'start with ls' },
+          { type: 'toolCall', id: 't1', name: 'bash', args: { command: 'ls' } },
+        ],
+      },
+    ])
+    assert.deepEqual(turns, [
+      { role: 'user', text: 'look around' },
+      {
+        role: 'assistant',
+        error: null,
+        blocks: [
+          { type: 'thinking', text: 'start with ls' },
+          {
+            type: 'tool',
+            id: 't1',
+            name: 'bash',
+            args: { command: 'ls' },
+            status: 'pending',
+            output: '',
+            durationMs: null,
+          },
+        ],
+      },
+    ])
+  })
+
+  it('folds tool results into the tool call they answer', () => {
+    const turns = fromWire([
+      {
+        role: 'assistant',
+        content: [{ type: 'toolCall', id: 't1', name: 'bash', args: { command: 'ls' } }],
+      },
+      { role: 'toolResult', toolCallId: 't1', text: 'a.txt', isError: false, durationMs: 70 },
+      { role: 'assistant', content: [{ type: 'text', text: 'one file' }] },
+    ])
+    assert.equal(turns.length, 2)
+    assert.deepEqual(/** @type {any} */ (turns[0]).blocks[0], {
+      type: 'tool',
+      id: 't1',
+      name: 'bash',
+      args: { command: 'ls' },
+      status: 'done',
+      output: 'a.txt',
+      durationMs: 70,
+    })
+  })
+
+  it('marks failed tool results as errors', () => {
+    const turns = fromWire([
+      { role: 'assistant', content: [{ type: 'toolCall', id: 't1', name: 'read', args: {} }] },
+      { role: 'toolResult', toolCallId: 't1', text: 'ENOENT', isError: true },
+    ])
+    assert.equal(/** @type {any} */ (turns[0]).blocks[0].status, 'error')
+  })
+
+  it('surfaces aborted replies the way pi does', () => {
+    const turns = fromWire([{ role: 'assistant', content: [], stopReason: 'aborted' }])
+    assert.deepEqual(turns, [{ role: 'assistant', blocks: [], error: 'Operation aborted' }])
+  })
+
+  it('surfaces provider errors with their message', () => {
+    const turns = fromWire([
+      { role: 'assistant', content: [], stopReason: 'error', errorMessage: 'rate limited' },
+    ])
+    assert.equal(/** @type {any} */ (turns[0]).error, 'rate limited')
+  })
+
+  it('streams thinking and text into blocks by content index', () => {
+    const turns = play(
+      [{ role: 'user', text: 'hi' }],
+      [
+        { type: 'message_start' },
+        { type: 'block_start', index: 0, kind: 'thinking' },
+        { type: 'block_delta', index: 0, delta: 'hm' },
+        { type: 'block_delta', index: 0, delta: 'm' },
+        { type: 'block_start', index: 1, kind: 'text' },
+        { type: 'block_delta', index: 1, delta: 'Hello' },
+      ],
+    )
+    assert.deepEqual(turns.at(-1), {
+      role: 'assistant',
+      error: null,
+      blocks: [
+        { type: 'thinking', text: 'hmm' },
+        { type: 'text', text: 'Hello' },
+      ],
+    })
+  })
+
+  it('keeps thinking after the message ends', () => {
+    const turns = play(
+      [],
+      [
+        { type: 'message_start' },
+        { type: 'block_start', index: 0, kind: 'thinking' },
+        { type: 'block_delta', index: 0, delta: 'plan' },
+        {
+          type: 'message_end',
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'thinking', text: 'plan' },
+              { type: 'text', text: 'done' },
+            ],
+          },
+        },
+        { type: 'settled' },
+      ],
+    )
+    assert.deepEqual(/** @type {any} */ (turns[0]).blocks, [
+      { type: 'thinking', text: 'plan' },
+      { type: 'text', text: 'done' },
+    ])
+  })
+
+  it('runs a tool call through pending, running and done with its output', () => {
+    const started = play(
+      [],
+      [
+        { type: 'message_start' },
+        { type: 'block_start', index: 0, kind: 'toolCall' },
+        {
+          type: 'message_end',
+          message: {
+            role: 'assistant',
+            content: [{ type: 'toolCall', id: 't1', name: 'bash', args: { command: 'ls' } }],
+          },
+        },
+        { type: 'tool_start', id: 't1', name: 'bash', args: { command: 'ls' } },
+        { type: 'tool_update', id: 't1', output: 'a' },
+      ],
+    )
+    assert.equal(/** @type {any} */ (started[0]).blocks[0].status, 'running')
+    assert.equal(/** @type {any} */ (started[0]).blocks[0].output, 'a')
+    const ended = applyEvent(started, {
+      type: 'tool_end',
+      id: 't1',
+      output: 'a\nb',
+      isError: false,
+      durationMs: 100,
+    })
+    assert.deepEqual(/** @type {any} */ (ended[0]).blocks[0], {
+      type: 'tool',
+      id: 't1',
+      name: 'bash',
+      args: { command: 'ls' },
+      status: 'done',
+      output: 'a\nb',
+      durationMs: 100,
+    })
+  })
+
+  it('opens a new assistant turn per streamed message', () => {
+    const turns = play(
+      [],
+      [
+        { type: 'message_start' },
+        { type: 'message_end', message: { role: 'assistant', content: [] } },
+        { type: 'message_start' },
+      ],
+    )
+    assert.equal(turns.length, 2)
+  })
+
+  it('ignores block events with no open assistant turn', () => {
+    const turns = applyEvent([{ role: 'user', text: 'x' }], {
+      type: 'block_delta',
+      index: 0,
+      delta: 'y',
+    })
+    assert.deepEqual(turns, [{ role: 'user', text: 'x' }])
+  })
+})
+
+describe('tool call summaries', () => {
+  it('shows bash calls as a shell command', () => {
+    assert.equal(toolSummary('bash', { command: 'ls -la' }), '$ ls -la')
+  })
+
+  it('shows file tools with their path', () => {
+    assert.equal(toolSummary('read', { path: '~/a.txt' }), 'read ~/a.txt')
+    assert.equal(toolSummary('edit', { path: 'src/x.mjs', edits: [] }), 'edit src/x.mjs')
+  })
+
+  it('falls back to the tool name with compact arguments', () => {
+    assert.equal(toolSummary('grep', { pattern: 'foo' }), 'grep {"pattern":"foo"}')
+    assert.equal(toolSummary('noop', {}), 'noop')
+  })
+})
+
+/**
+ * @param {string} name
+ * @param {'pending' | 'running' | 'done' | 'error'} status
+ * @returns {import('../public/conversation.js').ToolBlock}
+ */
+const tool = (name, status = 'done') => ({
+  type: 'tool',
+  id: name,
+  name,
+  args: {},
+  status,
+  output: '',
+  durationMs: null,
+})
+
+describe('conversation segments', () => {
+  it('folds steps across consecutive assistant messages into one activity', () => {
+    /** @type {import('../public/conversation.js').ThinkingBlock} */
+    const think = { type: 'thinking', text: 'a' }
+    assert.deepEqual(
+      segments([
+        { role: 'user', text: 'go' },
+        { role: 'assistant', error: null, blocks: [think, tool('bash')] },
+        {
+          role: 'assistant',
+          error: null,
+          blocks: [think, { type: 'text', text: 'done' }],
+        },
+      ]),
+      [
+        { kind: 'user', text: 'go' },
+        { kind: 'activity', steps: [think, tool('bash'), think] },
+        { kind: 'text', text: 'done' },
+      ],
+    )
+  })
+
+  it('splits activity around text and keeps errors in place', () => {
+    assert.deepEqual(
+      segments([
+        {
+          role: 'assistant',
+          error: 'Operation aborted',
+          blocks: [{ type: 'text', text: 'first' }, tool('read')],
+        },
+      ]),
+      [
+        { kind: 'text', text: 'first' },
+        { kind: 'activity', steps: [tool('read')] },
+        { kind: 'error', text: 'Operation aborted' },
+      ],
+    )
+  })
+
+  it('drops empty text blocks', () => {
+    assert.deepEqual(
+      segments([{ role: 'assistant', error: null, blocks: [{ type: 'text', text: '' }] }]),
+      [],
+    )
+  })
+})
+
+describe('activity labels', () => {
+  it('counts commands and files the way Claude does', () => {
+    assert.equal(
+      activityLabel([
+        tool('bash'),
+        tool('bash', 'error'),
+        tool('bash'),
+        tool('read'),
+        tool('read'),
+      ]),
+      'Ran 3 commands (1 failed), read 2 files',
+    )
+  })
+
+  it('names edits, writes and other tools', () => {
+    assert.equal(
+      activityLabel([tool('edit'), tool('write'), tool('grep')]),
+      'Edited 2 files, used grep',
+    )
+  })
+
+  it('says Thought when only thinking happened', () => {
+    assert.equal(activityLabel([{ type: 'thinking', text: 'x' }]), 'Thought')
+  })
+
+  it('uses singular nouns for one of a kind', () => {
+    assert.equal(activityLabel([tool('bash'), tool('read')]), 'Ran 1 command, read 1 file')
+  })
+})

@@ -34,9 +34,13 @@ describe('markdown parsing', () => {
   it('keeps fenced code as one verbatim block, with or without a language tag', () => {
     assert.deepEqual(parseMarkdown('before\n```js\nconst x = 1\n# not a heading\n```\nafter'), [
       { type: 'paragraph', text: 'before' },
-      { type: 'code', text: 'const x = 1\n# not a heading' },
+      { type: 'code', lang: 'js', text: 'const x = 1\n# not a heading' },
       { type: 'paragraph', text: 'after' },
     ])
+  })
+
+  it('records an empty language for untagged fences', () => {
+    assert.deepEqual(parseMarkdown('```\nls\n```'), [{ type: 'code', lang: '', text: 'ls' }])
   })
 
   it('parses bold, italic, and inline code', () => {

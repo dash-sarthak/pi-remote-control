@@ -7,20 +7,8 @@
     <link rel="stylesheet" href="../../public/styles/tokens.css" />
     <link rel="stylesheet" href="../../public/styles/app.css" />
     <script type="module">
-      import { buildSkeleton, renderApp } from '../../public/render.js'
-      import { chooseWorkspace, initialState, openDrawer, setRecents, setWorkspaces } from '../../public/state.js'
-
-      const home = '/data/data/com.termux/files/home'
-      const scratch = `${home}/conversations`
-      let state = setWorkspaces(initialState(), [scratch, `${home}/projects/pitalk`], scratch)
-      state = chooseWorkspace(state, scratch)
-      state = setRecents(openDrawer(state), [
-        { id: 'r1', title: 'we’ll continue work in the synthesis app', modified: 0, cwd: `${home}/projects/synthesis-pc` },
-        { id: 'r2', title: 'India delimitation bill and 1971 census', modified: 0, cwd: scratch },
-        { id: 'r3', title: 'Removing stubborn toilet stains', modified: 0, cwd: scratch },
-        { id: 'r4', title: 'Faster PDF downloads with wget', modified: 0, cwd: scratch },
-      ])
-      renderApp(buildSkeleton(document.querySelector('#app')), state, { pinned: true, greeting: 'Good afternoon' })
+      import { booted, show, s, transcript, HOME } from './fixture.js'
+      show(s.openDrawer(s.resumeSession(booted(), 'r2', `${HOME}/conversations`, transcript)))
     </script>
   </head>
   <body>

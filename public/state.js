@@ -1,26 +1,31 @@
+import { applyEvent, fromWire } from './conversation.js'
+
 /**
- * The chat state machine: transcript, streaming turn, and picker data.
- * Pure — no DOM, no network. Rendering reads it; actions mutate and
- * return it.
+ * The app state machine: conversation, streaming status, drawer, and the
+ * composer's directory choice. Pure — no DOM, no network. Rendering reads
+ * it; actions return a new state.
  *
- * @typedef {{ name: string, running: boolean }} ToolCall
- * @typedef {{ role: 'user', text: string } | { role: 'assistant', text: string, thinking: string, tools: ToolCall[], open?: boolean }} Message
+ * @typedef {{ id: string, title: string, modified: number, cwd?: string }} Recent
  * @typedef {{
  *   view: 'home' | 'chat',
  *   drawerOpen: boolean,
- *   recents: Array<{ id: string, title: string, modified: number, cwd?: string }>,
+ *   menuOpen: boolean,
+ *   recents: Recent[],
  *   workspaces: string[],
  *   defaultWorkspace: string | null,
+ *   home: string | null,
  *   cwd: string | null,
- *   sessions: Array<{ id: string, title: string, modified: number }>,
  *   sessionId: string | null,
+ *   sessionCwd: string | null,
  *   status: 'idle' | 'streaming',
  *   error: string | null,
- *   draft: string,
- *   messages: Message[],
- *   browser: { open: boolean, path: string | null, dirs: string[] },
+ *   turns: import('./conversation.js').Turn[],
+ *   expanded: string[],
+ *   picker: { open: boolean, path: string | null, dirs: string[] },
  * }} ChatState
  */
+
+const closedPicker = () => ({ open: false, path: null, dirs: [] })
 
 /**
  * The state before anything is loaded or chosen.
@@ -29,24 +34,26 @@
 export const initialState = () => ({
   view: 'home',
   drawerOpen: false,
+  menuOpen: false,
   recents: [],
   workspaces: [],
   defaultWorkspace: null,
+  home: null,
   cwd: null,
-  sessions: [],
   sessionId: null,
+  sessionCwd: null,
   status: 'idle',
   error: null,
-  draft: '',
-  messages: [],
-  browser: { open: false, path: null, dirs: [] },
+  turns: [],
+  expanded: [],
+  picker: closedPicker(),
 })
 
 /**
  * @param {ChatState} state
  * @returns {ChatState}
  */
-export const openDrawer = (state) => ({ ...state, drawerOpen: true })
+export const openDrawer = (state) => ({ ...state, drawerOpen: true, menuOpen: false })
 
 /**
  * @param {ChatState} state
@@ -56,48 +63,45 @@ export const closeDrawer = (state) => ({ ...state, drawerOpen: false })
 
 /**
  * @param {ChatState} state
- * @param {Array<{ id: string, title: string, modified: number, cwd?: string }>} recents
+ * @param {Recent[]} recents
  * @returns {ChatState}
  */
 export const setRecents = (state, recents) => ({ ...state, recents })
 
 /**
  * @param {ChatState} state
- * @param {string[]} workspaces
- * @param {string} defaultWorkspace
+ * @param {string[]} workspaces remembered directories, default first
+ * @param {string} defaultWorkspace the scratch directory
+ * @param {string} home the user's home directory
  * @returns {ChatState}
  */
-export const setWorkspaces = (state, workspaces, defaultWorkspace) => ({
+export const setWorkspaces = (state, workspaces, defaultWorkspace, home) => ({
   ...state,
   workspaces,
   defaultWorkspace,
-})
-
-/**
- * @param {ChatState} state
- * @param {Array<{ id: string, title: string, modified: number }>} sessions
- * @returns {ChatState}
- */
-export const setSessions = (state, sessions) => ({ ...state, sessions })
-
-/**
- * @param {ChatState} state
- * @param {string} cwd
- * @returns {ChatState}
- */
-export const chooseWorkspace = (state, cwd) => ({
-  ...state,
-  cwd,
-  browser: { open: false, path: null, dirs: [] },
+  home,
 })
 
 /**
  * @param {ChatState} state
  * @returns {ChatState}
  */
-export const openWorkspaceBrowser = (state) => ({
+export const toggleMenu = (state) => ({ ...state, menuOpen: !state.menuOpen })
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const closeMenu = (state) => ({ ...state, menuOpen: false })
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const openPicker = (state) => ({
   ...state,
-  browser: { open: true, path: null, dirs: [] },
+  menuOpen: false,
+  picker: { open: true, path: null, dirs: [] },
 })
 
 /**
@@ -105,19 +109,31 @@ export const openWorkspaceBrowser = (state) => ({
  * @param {{ path: string, dirs: string[] }} listing
  * @returns {ChatState}
  */
-export const setWorkspaceBrowser = (state, listing) => ({
+export const setPicker = (state, listing) => ({
   ...state,
-  browser: { open: true, path: listing.path, dirs: listing.dirs },
+  picker: { open: true, path: listing.path, dirs: listing.dirs },
 })
 
 /**
  * @param {ChatState} state
  * @returns {ChatState}
  */
-export const closeWorkspaceBrowser = (state) => ({
-  ...state,
-  browser: { open: false, path: null, dirs: [] },
-})
+export const closePicker = (state) => ({ ...state, picker: closedPicker() })
+
+/**
+ * Choose the directory the next new session runs in.
+ *
+ * @param {ChatState} state
+ * @param {string} path
+ * @returns {ChatState}
+ */
+export const pickDirectory = (state, path) => ({ ...state, cwd: path, picker: closedPicker() })
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const clearDirectory = (state) => ({ ...state, cwd: null })
 
 /**
  * @param {string} path browsed directory
@@ -127,55 +143,68 @@ export const closeWorkspaceBrowser = (state) => ({
 export const joinWorkspacePath = (path, child) => `${path.replace(/\/+$/, '')}/${child}`
 
 /**
+ * @param {string} path absolute path
+ * @param {string | null} home
+ * @returns {string} the path with a leading home directory shown as ~
+ */
+export const tildePath = (path, home) => {
+  if (home === null) return path
+  if (path === home) return '~'
+  return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path
+}
+
+/**
+ * The directory chip the composer shows: the picked directory before a
+ * session starts (removable), the session's directory once it runs
+ * (fixed), nothing for the default scratch directory.
+ *
+ * @param {ChatState} state
+ * @returns {{ label: string, removable: boolean } | null}
+ */
+export const composerDirectory = (state) => {
+  const inSession = state.view === 'chat'
+  const path = inSession ? state.sessionCwd : state.cwd
+  if (path === null || path === state.defaultWorkspace) return null
+  return { label: tildePath(path, state.home), removable: !inSession }
+}
+
+/**
  * Enter the chat view with a fresh session.
+ *
  * @param {ChatState} state
  * @param {string} sessionId
+ * @param {string} cwd
  * @returns {ChatState}
  */
-export const newSession = (state, sessionId) => ({
+export const newSession = (state, sessionId, cwd) => ({
   ...state,
   view: 'chat',
   drawerOpen: false,
+  menuOpen: false,
   sessionId,
-  messages: [],
+  sessionCwd: cwd,
+  turns: [],
+  expanded: [],
   error: null,
 })
 
 /**
- * Enter the chat view resuming a session with its transcript.
+ * Enter the chat view on a stored session.
+ *
  * @param {ChatState} state
  * @param {string} sessionId
- * @param {Array<{role: string, text: string, thinking?: string}>} transcript
+ * @param {string} cwd
+ * @param {import('./conversation.js').WireMessage[]} transcript
  * @returns {ChatState}
  */
-export const resumeSession = (state, sessionId, transcript) => ({
-  ...state,
-  view: 'chat',
-  drawerOpen: false,
-  sessionId,
-  messages: transcript.map((row) =>
-    row.role === 'user'
-      ? { role: 'user', text: row.text }
-      : {
-          role: 'assistant',
-          text: row.text,
-          thinking: /** @type {{ thinking?: string }} */ (row).thinking ?? '',
-          tools: [],
-          open: false,
-        },
-  ),
-  error: null,
+export const resumeSession = (state, sessionId, cwd, transcript) => ({
+  ...newSession(state, sessionId, cwd),
+  turns: fromWire(transcript),
 })
 
 /**
- * @param {ChatState} state
- * @param {string} draft
- * @returns {ChatState}
- */
-export const setDraft = (state, draft) => ({ ...state, draft })
-
-/**
- * Open a streaming turn: the user message plus an empty assistant reply.
+ * Open a streaming turn with the user's message.
+ *
  * @param {ChatState} state
  * @param {string} text
  * @returns {ChatState}
@@ -183,124 +212,50 @@ export const setDraft = (state, draft) => ({ ...state, draft })
 export const beginTurn = (state, text) => ({
   ...state,
   status: 'streaming',
-  draft: '',
+  menuOpen: false,
   error: null,
-  messages: [
-    ...state.messages,
-    { role: 'user', text },
-    { role: 'assistant', text: '', thinking: '', tools: [], open: false },
-  ],
+  turns: [...state.turns, { role: 'user', text }],
 })
 
-/** @param {ChatState} state */
-const streamingReply = (state) => {
-  const last = state.messages.at(-1)
-  return last !== undefined && last.role === 'assistant' ? last : null
-}
-
 /**
- * @param {ChatState} state
- * @param {string} delta
- * @returns {ChatState}
- */
-export const appendDelta = (state, delta) => {
-  const reply = streamingReply(state)
-  if (reply === null) return state
-  return {
-    ...state,
-    messages: [...state.messages.slice(0, -1), { ...reply, text: reply.text + delta }],
-  }
-}
-
-/**
- * @param {ChatState} state
- * @param {string} delta
- * @returns {ChatState}
- */
-export const appendThinking = (state, delta) => {
-  const reply = streamingReply(state)
-  if (reply === null) return state
-  return {
-    ...state,
-    messages: [
-      ...state.messages.slice(0, -1),
-      { ...reply, thinking: (reply.thinking ?? '') + delta },
-    ],
-  }
-}
-
-/**
- * Open or close the newest assistant message's thinking block.
+ * Fold one streamed wire event into the state. A `snapshot` replaces the
+ * conversation with the stored transcript and adopts the run status, so a
+ * reattached stream rebuilds the whole run; `settled` closes the turn.
  *
  * @param {ChatState} state
+ * @param {import('./conversation.js').WireEvent} event
  * @returns {ChatState}
  */
-export const toggleActivity = (state) => toggleActivityAt(state, state.messages.length - 1)
+export const applyWire = (state, event) => {
+  if (event.type === 'settled') return { ...state, status: 'idle' }
+  if (event.type === 'snapshot') {
+    const messages = /** @type {import('./conversation.js').WireMessage[]} */ (event.messages)
+    return {
+      ...state,
+      status: event.running === true ? 'streaming' : 'idle',
+      turns: fromWire(Array.isArray(messages) ? messages : []),
+    }
+  }
+  return { ...state, turns: applyEvent(state.turns, event) }
+}
 
 /**
- * Open or close one message's thinking block.
+ * Open or close one expandable row.
  *
  * @param {ChatState} state
- * @param {number} index
+ * @param {string} key
  * @returns {ChatState}
  */
-export const toggleActivityAt = (state, index) => {
-  const message = state.messages[index]
-  if (message === undefined || message.role !== 'assistant') return state
-  return {
-    ...state,
-    messages: state.messages.map((m, i) => (i === index ? { ...message, open: !message.open } : m)),
-  }
-}
-
-/**
- * @param {ChatState} state
- * @param {string} name
- * @returns {ChatState}
- */
-export const toolStart = (state, name) => {
-  const reply = streamingReply(state)
-  if (reply === null) return state
-  return {
-    ...state,
-    messages: [
-      ...state.messages.slice(0, -1),
-      { ...reply, tools: [...reply.tools, { name, running: true }] },
-    ],
-  }
-}
-
-/**
- * @param {ChatState} state
- * @param {string} name
- * @returns {ChatState}
- */
-export const toolEnd = (state, name) => {
-  const reply = streamingReply(state)
-  if (reply === null) return state
-  return {
-    ...state,
-    messages: [
-      ...state.messages.slice(0, -1),
-      {
-        ...reply,
-        tools: reply.tools.map((tool) =>
-          tool.name === name && tool.running ? { ...tool, running: false } : tool,
-        ),
-      },
-    ],
-  }
-}
-
-/**
- * Close the streaming turn.
- * @param {ChatState} state
- * @returns {ChatState}
- */
-export const settle = (state) => ({ ...state, status: 'idle' })
+export const toggleExpanded = (state, key) => ({
+  ...state,
+  expanded: state.expanded.includes(key)
+    ? state.expanded.filter((each) => each !== key)
+    : [...state.expanded, key],
+})
 
 /**
  * Surface a failure and close the turn, keeping the transcript.
+ *
  * @param {ChatState} state
  * @param {string} message
  * @returns {ChatState}
@@ -314,7 +269,8 @@ export const fail = (state, message) => ({ ...state, status: 'idle', error: mess
 export const clearError = (state) => ({ ...state, error: null })
 
 /**
- * Leave the chat view for home.
+ * Start over on home with the default directory.
+ *
  * @param {ChatState} state
  * @returns {ChatState}
  */
@@ -322,8 +278,31 @@ export const backToHome = (state) => ({
   ...state,
   view: 'home',
   drawerOpen: false,
+  menuOpen: false,
+  cwd: null,
   sessionId: null,
-  messages: [],
+  sessionCwd: null,
+  turns: [],
+  expanded: [],
   status: 'idle',
   error: null,
 })
+
+/**
+ * The header's title and subtitle: an invitation on home; in a chat, its
+ * title (the recents entry, else the first message) over its directory,
+ * or "Conversation" for the default directory.
+ *
+ * @param {ChatState} state
+ * @returns {{ title: string, subtitle: string }}
+ */
+export const headerText = (state) => {
+  if (state.view === 'home') {
+    return { title: 'New chat', subtitle: 'Ask pi to read, run or change anything.' }
+  }
+  const recent = state.recents.find((entry) => entry.id === state.sessionId)
+  const first = state.turns.find((turn) => turn.role === 'user')
+  const title = recent?.title || (first?.role === 'user' ? first.text : '') || 'New chat'
+  const directory = composerDirectory(state)
+  return { title, subtitle: directory === null ? 'Conversation' : directory.label }
+}

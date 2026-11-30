@@ -1,208 +1,198 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
-  appendDelta,
-  appendThinking,
+  applyWire,
   backToHome,
   beginTurn,
-  chooseWorkspace,
+  clearDirectory,
   clearError,
   closeDrawer,
-  closeWorkspaceBrowser,
+  closeMenu,
+  closePicker,
+  composerDirectory,
+  headerText,
   fail,
   initialState,
   joinWorkspacePath,
   newSession,
   openDrawer,
-  openWorkspaceBrowser,
+  openPicker,
+  pickDirectory,
   resumeSession,
+  setPicker,
   setRecents,
-  setWorkspaceBrowser,
-  settle,
-  toggleActivity,
-  toggleActivityAt,
-  toolEnd,
-  toolStart,
+  setWorkspaces,
+  tildePath,
+  toggleExpanded,
+  toggleMenu,
 } from '../public/state.js'
 
+const HOME = '/home/u'
+const SCRATCH = '/home/u/conversations'
+
+/** @returns {import('../public/state.js').ChatState} */
+const booted = () => setWorkspaces(initialState(), [SCRATCH, '/home/u/p/x'], SCRATCH, HOME)
+
 describe('the chat state', () => {
-  it('starts idle with no transcript', () => {
+  it('starts on home, idle, with nothing open', () => {
     const state = initialState()
+    assert.equal(state.view, 'home')
     assert.equal(state.status, 'idle')
-    assert.deepEqual(state.messages, [])
+    assert.equal(state.drawerOpen, false)
+    assert.equal(state.menuOpen, false)
+    assert.equal(state.picker.open, false)
+    assert.deepEqual(state.turns, [])
   })
 
-  it('begins a turn with the user message and an empty streaming reply', () => {
-    const state = beginTurn(initialState(), 'list the files')
+  it('begins a turn with the user message and streams pi events into turns', () => {
+    let state = beginTurn(newSession(booted(), 's1', SCRATCH), 'hi')
     assert.equal(state.status, 'streaming')
-    assert.deepEqual(state.messages, [
-      { role: 'user', text: 'list the files' },
-      { role: 'assistant', text: '', thinking: '', tools: [], open: false },
-    ])
-  })
-
-  it('clears the draft when a turn begins', () => {
-    const state = beginTurn(initialState(), 'list the files')
-    assert.equal(state.draft, '')
-  })
-
-  it('appends deltas to the streaming reply', () => {
-    let state = beginTurn(initialState(), 'hi')
-    state = appendDelta(state, 'he')
-    state = appendDelta(state, 'llo')
-    assert.equal(state.messages[1]?.text, 'hello')
-  })
-
-  it('tracks tool calls on the streaming reply', () => {
-    let state = beginTurn(initialState(), 'hi')
-    state = toolStart(state, 'read')
-    const running = state.messages[1]
-    if (running?.role !== 'assistant') return assert.fail('expected an assistant reply')
-    assert.deepEqual(running.tools, [{ name: 'read', running: true }])
-    state = toolEnd(state, 'read')
-    const done = state.messages[1]
-    if (done?.role !== 'assistant') return assert.fail('expected an assistant reply')
-    assert.deepEqual(done.tools, [{ name: 'read', running: false }])
-  })
-
-  it('settling closes the turn', () => {
-    let state = beginTurn(initialState(), 'hi')
-    state = appendDelta(state, 'hello')
-    state = settle(state)
-    assert.equal(state.status, 'idle')
-    assert.deepEqual(state.messages, [
+    state = applyWire(state, { type: 'message_start' })
+    state = applyWire(state, { type: 'block_start', index: 0, kind: 'thinking' })
+    state = applyWire(state, { type: 'block_delta', index: 0, delta: 'hmm' })
+    assert.deepEqual(state.turns, [
       { role: 'user', text: 'hi' },
-      { role: 'assistant', text: 'hello', thinking: '', tools: [], open: false },
+      { role: 'assistant', error: null, blocks: [{ type: 'thinking', text: 'hmm' }] },
     ])
   })
 
-  it('keeps completed replies intact across turns', () => {
-    let state = beginTurn(initialState(), 'one')
-    state = appendDelta(state, 'first reply')
-    state = settle(state)
-    state = beginTurn(state, 'two')
-    state = appendDelta(state, 'second reply')
-    assert.deepEqual(state.messages, [
-      { role: 'user', text: 'one' },
-      { role: 'assistant', text: 'first reply', thinking: '', tools: [], open: false },
-      { role: 'user', text: 'two' },
-      { role: 'assistant', text: 'second reply', thinking: '', tools: [], open: false },
-    ])
+  it('a snapshot replaces the conversation and adopts the run status', () => {
+    const optimistic = beginTurn(newSession(booted(), 's1', SCRATCH), 'go')
+    const running = applyWire(optimistic, {
+      type: 'snapshot',
+      running: true,
+      messages: [{ role: 'user', text: 'earlier' }],
+    })
+    assert.deepEqual(running.turns, [{ role: 'user', text: 'earlier' }])
+    assert.equal(running.status, 'streaming')
+    const replayed = applyWire(running, { type: 'user_message', text: 'go' })
+    assert.deepEqual(replayed.turns.at(-1), { role: 'user', text: 'go' })
+    const idle = applyWire(optimistic, { type: 'snapshot', running: false, messages: [] })
+    assert.equal(idle.status, 'idle')
+  })
+
+  it('settling closes the turn and keeps everything streamed', () => {
+    let state = beginTurn(newSession(booted(), 's1', SCRATCH), 'hi')
+    state = applyWire(state, { type: 'message_start' })
+    state = applyWire(state, { type: 'block_start', index: 0, kind: 'thinking' })
+    state = applyWire(state, { type: 'settled' })
+    assert.equal(state.status, 'idle')
+    assert.equal(state.turns.length, 2)
   })
 
   it('reports failures without losing the transcript', () => {
-    let state = beginTurn(initialState(), 'hi')
-    state = appendDelta(state, 'partial')
-    state = fail(state, 'model offline')
+    const state = fail(beginTurn(newSession(booted(), 's1', SCRATCH), 'hi'), 'boom')
     assert.equal(state.status, 'idle')
-    assert.equal(state.error, 'model offline')
-    assert.deepEqual(state.messages, [
-      { role: 'user', text: 'hi' },
-      { role: 'assistant', text: 'partial', thinking: '', tools: [], open: false },
-    ])
+    assert.equal(state.error, 'boom')
+    assert.equal(state.turns.length, 1)
+    assert.equal(clearError(state).error, null)
   })
 
-  it('starts on the home view with the drawer closed', () => {
-    const state = initialState()
-    assert.equal(state.view, 'home')
-    assert.equal(state.drawerOpen, false)
-    assert.deepEqual(state.recents, [])
+  it('resumes a session from its wire transcript, tool results folded in', () => {
+    const state = resumeSession(booted(), 's9', '/home/u/p/x', [
+      { role: 'user', text: 'go' },
+      { role: 'assistant', content: [{ type: 'toolCall', id: 't', name: 'bash', args: {} }] },
+      { role: 'toolResult', toolCallId: 't', text: 'ok', isError: false },
+    ])
+    assert.equal(state.view, 'chat')
+    assert.equal(state.sessionId, 's9')
+    assert.equal(state.sessionCwd, '/home/u/p/x')
+    assert.equal(/** @type {any} */ (state.turns[1]).blocks[0].output, 'ok')
+  })
+
+  it('toggles a row open and closed by key', () => {
+    const open = toggleExpanded(initialState(), '3')
+    assert.deepEqual(open.expanded, ['3'])
+    assert.deepEqual(toggleExpanded(open, '3').expanded, [])
   })
 
   it('opens and closes the drawer', () => {
-    let state = setRecents(openDrawer(initialState()), [
-      { id: 'r1', title: 'recent', modified: 5, cwd: '/tmp/x' },
-    ])
-    assert.equal(state.drawerOpen, true)
-    assert.deepEqual(state.recents, [{ id: 'r1', title: 'recent', modified: 5, cwd: '/tmp/x' }])
-    assert.equal(closeDrawer(state).drawerOpen, false)
+    assert.equal(openDrawer(initialState()).drawerOpen, true)
+    assert.equal(closeDrawer(openDrawer(initialState())).drawerOpen, false)
   })
 
-  it('leaving chat returns home and closes the drawer', () => {
-    const state = backToHome(newSession({ ...initialState(), drawerOpen: true }, 's9'))
-    assert.equal(state.view, 'home')
-    assert.equal(state.drawerOpen, false)
-    assert.equal(state.sessionId, null)
+  it('a new chat returns home with the default directory', () => {
+    const chatting = newSession(pickDirectory(booted(), '/home/u/p/x'), 's1', '/home/u/p/x')
+    const home = backToHome(openDrawer(chatting))
+    assert.equal(home.view, 'home')
+    assert.equal(home.drawerOpen, false)
+    assert.equal(home.sessionId, null)
+    assert.equal(home.cwd, null)
+    assert.deepEqual(home.turns, [])
+  })
+})
+
+describe('the composer directory', () => {
+  it('toggles the plus menu', () => {
+    assert.equal(toggleMenu(initialState()).menuOpen, true)
+    assert.equal(closeMenu(toggleMenu(initialState())).menuOpen, false)
   })
 
-  it('dismisses the error banner', () => {
-    let state = fail(initialState(), 'model offline')
-    state = clearError(state)
-    assert.equal(state.error, null)
+  it('opens the picker from the menu and closes the menu', () => {
+    const state = openPicker(toggleMenu(booted()))
+    assert.equal(state.menuOpen, false)
+    assert.equal(state.picker.open, true)
+    const listed = setPicker(state, { path: '/home/u', dirs: ['p'] })
+    assert.deepEqual(listed.picker, { open: true, path: '/home/u', dirs: ['p'] })
+    assert.equal(closePicker(listed).picker.open, false)
   })
 
-  it('leaving chat returns to the session picker', () => {
-    const state = backToHome(newSession(initialState(), 's9'))
-    assert.equal(state.view, 'home')
-    assert.equal(state.sessionId, null)
-    assert.deepEqual(state.messages, [])
+  it('picking a directory sets the next session cwd and closes the picker', () => {
+    const state = pickDirectory(openPicker(booted()), '/home/u/p/x')
+    assert.equal(state.cwd, '/home/u/p/x')
+    assert.equal(state.picker.open, false)
+    assert.equal(clearDirectory(state).cwd, null)
   })
 
-  it('choosing a workspace sets the cwd and closes the browser', () => {
-    const open = openWorkspaceBrowser(initialState())
-    assert.deepEqual(open.browser, { open: true, path: null, dirs: [] })
-    const listed = setWorkspaceBrowser(open, { path: '/home/u', dirs: ['conversations'] })
-    assert.deepEqual(listed.browser, { open: true, path: '/home/u', dirs: ['conversations'] })
-    const chosen = chooseWorkspace(listed, '/home/u/conversations')
-    assert.equal(chosen.cwd, '/home/u/conversations')
-    assert.deepEqual(chosen.browser, { open: false, path: null, dirs: [] })
+  it('shows nothing for the default directory', () => {
+    assert.equal(composerDirectory(booted()), null)
+    assert.equal(composerDirectory(pickDirectory(booted(), SCRATCH)), null)
   })
 
-  it('closing the browser clears its state', () => {
-    const state = setWorkspaceBrowser(openWorkspaceBrowser(initialState()), {
-      path: '/x',
-      dirs: ['y'],
+  it('shows a picked directory on home as removable', () => {
+    assert.deepEqual(composerDirectory(pickDirectory(booted(), '/home/u/p/x')), {
+      label: '~/p/x',
+      removable: true,
     })
-    assert.deepEqual(closeWorkspaceBrowser(state).browser, { open: false, path: null, dirs: [] })
   })
 
-  it('joins a child name onto the browsed path', () => {
-    assert.equal(joinWorkspacePath('/home/u', 'notes'), '/home/u/notes')
-    assert.equal(joinWorkspacePath('/home/u/', 'notes'), '/home/u/notes')
+  it('shows a running session directory as fixed', () => {
+    assert.deepEqual(composerDirectory(newSession(booted(), 's1', '/home/u/p/x')), {
+      label: '~/p/x',
+      removable: false,
+    })
+    assert.equal(composerDirectory(newSession(booted(), 's1', SCRATCH)), null)
   })
 
-  it('accumulates thinking text on the streaming reply', () => {
-    let state = beginTurn(initialState(), 'hi')
-    state = appendThinking(state, 'let me ')
-    state = appendThinking(state, 'think')
-    const reply = state.messages[1]
-    if (reply?.role !== 'assistant') return assert.fail('expected an assistant reply')
-    assert.equal(reply.thinking, 'let me think')
-    assert.equal(reply.open, false)
+  it('abbreviates the home directory as a tilde', () => {
+    assert.equal(tildePath('/home/u/p', HOME), '~/p')
+    assert.equal(tildePath('/home/u', HOME), '~')
+    assert.equal(tildePath('/home/user2', HOME), '/home/user2')
+    assert.equal(tildePath('/x', null), '/x')
   })
 
-  it('toggles the streaming activity expansion', () => {
-    let state = beginTurn(initialState(), 'hi')
-    state = toggleActivity(state)
-    const open = state.messages[1]
-    if (open?.role !== 'assistant') return assert.fail('expected an assistant reply')
-    assert.equal(open.open, true)
-    state = toggleActivity(state)
-    const closed = state.messages[1]
-    if (closed?.role !== 'assistant') return assert.fail('expected an assistant reply')
-    assert.equal(closed.open, false)
+  it('joins a child name onto a browsed path', () => {
+    assert.equal(joinWorkspacePath('/home/u/', 'p'), '/home/u/p')
+  })
+})
+
+describe('the header', () => {
+  it('invites a new chat on home', () => {
+    assert.deepEqual(headerText(booted()), {
+      title: 'New chat',
+      subtitle: 'Ask pi to read, run or change anything.',
+    })
   })
 
-  it('toggles a finished message thinking block by index', () => {
-    let state = beginTurn(initialState(), 'hi')
-    state = appendThinking(state, 'deep thoughts')
-    state = appendDelta(state, 'the answer')
-    state = settle(state)
-    state = toggleActivityAt(state, 1)
-    const reply = state.messages[1]
-    if (reply?.role !== 'assistant') return assert.fail('expected an assistant reply')
-    assert.equal(reply.open, true)
-    assert.equal(state.status, 'idle')
-  })
-
-  it('restores thinking blocks when resuming a session', () => {
-    const state = resumeSession(initialState(), 's1', [
-      { role: 'user', text: 'q' },
-      { role: 'assistant', text: 'a', thinking: 'because' },
+  it('names a chat by its recent title, with the project directory under it', () => {
+    const state = setRecents(newSession(booted(), 'r1', '/home/u/p/x'), [
+      { id: 'r1', title: 'fix the build', modified: 0 },
     ])
-    const reply = state.messages[1]
-    if (reply?.role !== 'assistant') return assert.fail('expected an assistant reply')
-    assert.equal(reply.thinking, 'because')
-    assert.equal(reply.open, false)
+    assert.deepEqual(headerText(state), { title: 'fix the build', subtitle: '~/p/x' })
+  })
+
+  it('falls back to the first message and calls default-directory chats a conversation', () => {
+    const state = beginTurn(newSession(booted(), 's1', SCRATCH), 'what is up?')
+    assert.deepEqual(headerText(state), { title: 'what is up?', subtitle: 'Conversation' })
   })
 })

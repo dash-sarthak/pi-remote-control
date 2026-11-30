@@ -133,46 +133,90 @@ describe('the pi sessions adapter', () => {
     assert.equal(handle.id, 'opened-1')
   })
 
-  it('normalizes pi stream events into pitalk events', async () => {
+  it('forwards pi stream events in the pitalk wire shape', async () => {
     const pi = makeFakePi()
     const port = createPiSessions(pi)
     const handle = await port.open('a2')
     const seen = /** @type {any[]} */ ([])
     handle.subscribe((/** @type {any} */ event) => seen.push(event))
     const raw = /** @type {any} */ (pi.lastSession)
+    const partial = { role: 'assistant', content: [] }
+    raw.listener({ type: 'message_start', message: { role: 'user', content: 'hi' } })
+    raw.listener({ type: 'message_start', message: partial })
     raw.listener({
       type: 'message_update',
-      assistantMessageEvent: { type: 'text_delta', delta: 'he' },
+      message: partial,
+      assistantMessageEvent: { type: 'thinking_start', contentIndex: 0, partial },
     })
-    raw.listener({ type: 'tool_execution_start', toolName: 'read', toolCallId: 't1', args: {} })
+    raw.listener({
+      type: 'message_update',
+      message: partial,
+      assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: 'hm', partial },
+    })
+    raw.listener({
+      type: 'message_update',
+      message: partial,
+      assistantMessageEvent: { type: 'toolcall_start', contentIndex: 1, partial },
+    })
+    raw.listener({
+      type: 'message_update',
+      message: partial,
+      assistantMessageEvent: { type: 'toolcall_delta', contentIndex: 1, delta: '{"', partial },
+    })
+    raw.listener({
+      type: 'message_end',
+      message: {
+        role: 'assistant',
+        content: [
+          { type: 'thinking', thinking: 'hm', thinkingSignature: 'x' },
+          { type: 'toolCall', id: 't1', name: 'bash', arguments: { command: 'ls' } },
+        ],
+        stopReason: 'toolUse',
+        usage: {},
+      },
+    })
+    raw.listener({ type: 'tool_execution_start', toolCallId: 't1', toolName: 'bash', args: {} })
+    raw.listener({
+      type: 'tool_execution_update',
+      toolCallId: 't1',
+      toolName: 'bash',
+      args: {},
+      partialResult: { content: [{ type: 'text', text: 'a' }] },
+    })
     raw.listener({
       type: 'tool_execution_end',
-      toolName: 'read',
       toolCallId: 't1',
-      result: {},
+      toolName: 'bash',
+      result: { content: [{ type: 'text', text: 'a\nb' }] },
       isError: false,
+      durationMs: 9,
+    })
+    raw.listener({
+      type: 'message_end',
+      message: { role: 'toolResult', toolCallId: 't1', content: [] },
     })
     raw.listener({ type: 'agent_settled', aborted: false })
     assert.deepEqual(seen, [
-      { type: 'delta', text: 'he' },
-      { type: 'tool_start', name: 'read' },
-      { type: 'tool_end', name: 'read' },
+      { type: 'message_start' },
+      { type: 'block_start', index: 0, kind: 'thinking' },
+      { type: 'block_delta', index: 0, delta: 'hm' },
+      { type: 'block_start', index: 1, kind: 'toolCall' },
+      {
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', text: 'hm' },
+            { type: 'toolCall', id: 't1', name: 'bash', args: { command: 'ls' } },
+          ],
+          stopReason: 'toolUse',
+        },
+      },
+      { type: 'tool_start', id: 't1', name: 'bash', args: {} },
+      { type: 'tool_update', id: 't1', output: 'a' },
+      { type: 'tool_end', id: 't1', output: 'a\nb', isError: false, durationMs: 9 },
       { type: 'settled' },
     ])
-  })
-
-  it('normalizes thinking deltas into pitalk events', async () => {
-    const pi = makeFakePi()
-    const port = createPiSessions(pi)
-    const handle = await port.open('a2')
-    const seen = /** @type {any[]} */ ([])
-    handle.subscribe((/** @type {any} */ event) => seen.push(event))
-    const raw = /** @type {any} */ (pi.lastSession)
-    raw.listener({
-      type: 'message_update',
-      assistantMessageEvent: { type: 'thinking_delta', delta: 'hmm' },
-    })
-    assert.deepEqual(seen, [{ type: 'thinking', text: 'hmm' }])
   })
 
   it('lists recent sessions across workspaces, newest first', async () => {
@@ -182,44 +226,54 @@ describe('the pi sessions adapter', () => {
     ])
   })
 
-  it('returns the transcript as plain role and text pairs', async () => {
-    const pi = makeFakePi()
-    const port = createPiSessions(pi)
-    const handle = await port.open('a2')
-    assert.deepEqual(await handle.transcript(), [])
-    pi.SessionManager.open = async () =>
-      /** @type {any} */ (
-        makeSession('opened-1', [
-          { role: 'user', content: 'list files' },
-          { role: 'assistant', content: [{ type: 'text', text: 'here they are' }] },
-          { role: 'toolResult', content: [] },
-        ])
-      )
-    const reopened = await port.open('a2')
-    assert.deepEqual(await reopened.transcript(), [
-      { role: 'user', text: 'list files' },
-      { role: 'assistant', text: 'here they are' },
-    ])
-  })
-
-  it('carries thinking blocks into transcript rows', async () => {
+  it('returns the transcript in wire shape, keeping thinking, tool calls and results', async () => {
     const pi = makeFakePi()
     const port = createPiSessions(pi)
     pi.SessionManager.open = async () =>
       /** @type {any} */ (
-        makeSession('opened-1', [
-          {
-            role: 'assistant',
-            content: [
-              { type: 'thinking', thinking: 'weigh options first' },
-              { type: 'text', text: 'the answer' },
-            ],
-          },
-        ])
+        makeSession(
+          'opened-1',
+          /** @type {any[]} */ ([
+            { role: 'system', content: 'ignored' },
+            { role: 'user', content: 'list files' },
+            {
+              role: 'assistant',
+              content: [
+                { type: 'thinking', thinking: 'use ls' },
+                { type: 'toolCall', id: 't1', name: 'bash', arguments: { command: 'ls' } },
+              ],
+              stopReason: 'toolUse',
+            },
+            {
+              role: 'toolResult',
+              toolCallId: 't1',
+              toolName: 'bash',
+              content: [{ type: 'text', text: 'a.txt' }],
+              isError: false,
+              durationMs: 70,
+            },
+            {
+              role: 'assistant',
+              content: [],
+              stopReason: 'aborted',
+              errorMessage: 'Operation aborted',
+            },
+          ]),
+        )
       )
     const handle = await port.open('a2')
     assert.deepEqual(await handle.transcript(), [
-      { role: 'assistant', text: 'the answer', thinking: 'weigh options first' },
+      { role: 'user', text: 'list files' },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'thinking', text: 'use ls' },
+          { type: 'toolCall', id: 't1', name: 'bash', args: { command: 'ls' } },
+        ],
+        stopReason: 'toolUse',
+      },
+      { role: 'toolResult', toolCallId: 't1', text: 'a.txt', isError: false, durationMs: 70 },
+      { role: 'assistant', content: [], stopReason: 'aborted', errorMessage: 'Operation aborted' },
     ])
   })
 

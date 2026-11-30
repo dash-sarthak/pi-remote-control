@@ -1,0 +1,284 @@
+/**
+ * The conversation model: pi's messages folded into turns of ordered
+ * blocks. One model serves both a reopened transcript (`fromWire`) and a
+ * live stream (`applyEvent`), so what streams is what reloads. Pure.
+ *
+ * @typedef {{ type: 'thinking', text: string }} ThinkingBlock
+ * @typedef {{ type: 'text', text: string }} TextBlock
+ * @typedef {{
+ *   type: 'tool', id: string, name: string, args: Record<string, unknown>,
+ *   status: 'pending' | 'running' | 'done' | 'error', output: string, durationMs: number | null,
+ * }} ToolBlock
+ * @typedef {ThinkingBlock | TextBlock | ToolBlock} Block
+ * @typedef {{ role: 'user', text: string }} UserTurn
+ * @typedef {{ role: 'assistant', blocks: Block[], error: string | null }} AssistantTurn
+ * @typedef {UserTurn | AssistantTurn} Turn
+ *
+ * @typedef {{ type: 'thinking', text: string }
+ *   | { type: 'text', text: string }
+ *   | { type: 'toolCall', id: string, name: string, args: Record<string, unknown> }} WireBlock
+ * @typedef {{ role: 'user', text: string }
+ *   | { role: 'assistant', content: WireBlock[], stopReason?: string, errorMessage?: string }
+ *   | { role: 'toolResult', toolCallId: string, text: string, isError: boolean, durationMs?: number }} WireMessage
+ * @typedef {{ type: string } & Record<string, unknown>} WireEvent
+ */
+
+/**
+ * @param {WireBlock} block
+ * @returns {Block}
+ */
+const blockFromWire = (block) =>
+  block.type === 'toolCall'
+    ? {
+        type: 'tool',
+        id: block.id,
+        name: block.name,
+        args: block.args,
+        status: 'pending',
+        output: '',
+        durationMs: null,
+      }
+    : { type: block.type, text: block.text }
+
+/**
+ * @param {{ stopReason?: string, errorMessage?: string }} message
+ * @returns {string | null} what pi prints for a reply that did not finish
+ */
+const errorOf = (message) => {
+  if (message.stopReason === 'aborted') return message.errorMessage || 'Operation aborted'
+  if (message.stopReason === 'error') return message.errorMessage || 'Request failed'
+  return null
+}
+
+/**
+ * Replace the tool block with the given id, searching newest first.
+ *
+ * @param {Turn[]} turns
+ * @param {string} id
+ * @param {(tool: ToolBlock) => ToolBlock} update
+ * @returns {Turn[]} turns, unchanged when no block has the id
+ */
+const updateTool = (turns, id, update) => {
+  for (let t = turns.length - 1; t >= 0; t -= 1) {
+    const turn = /** @type {Turn} */ (turns[t])
+    if (turn.role !== 'assistant') continue
+    const b = turn.blocks.findIndex((block) => block.type === 'tool' && block.id === id)
+    if (b === -1) continue
+    const blocks = turn.blocks.map((block, i) =>
+      i === b ? update(/** @type {ToolBlock} */ (block)) : block,
+    )
+    return turns.map((each, i) => (i === t ? { ...turn, blocks } : each))
+  }
+  return turns
+}
+
+/**
+ * Build turns from a session's stored messages.
+ *
+ * @param {WireMessage[]} messages
+ * @returns {Turn[]}
+ */
+export const fromWire = (messages) =>
+  messages.reduce((/** @type {Turn[]} */ turns, message) => {
+    if (message.role === 'user') return [...turns, { role: 'user', text: message.text }]
+    if (message.role === 'assistant') {
+      return [
+        ...turns,
+        { role: 'assistant', blocks: message.content.map(blockFromWire), error: errorOf(message) },
+      ]
+    }
+    return updateTool(turns, message.toolCallId, (tool) => ({
+      ...tool,
+      status: message.isError ? 'error' : 'done',
+      output: message.text,
+      durationMs: message.durationMs ?? tool.durationMs,
+    }))
+  }, [])
+
+/**
+ * @param {Turn[]} turns
+ * @param {(turn: AssistantTurn) => AssistantTurn} update
+ * @returns {Turn[]} turns with the open assistant turn updated, or
+ *   unchanged when the newest turn is not an assistant turn
+ */
+const updateOpen = (turns, update) => {
+  const last = turns.at(-1)
+  if (last === undefined || last.role !== 'assistant') return turns
+  return [...turns.slice(0, -1), update(last)]
+}
+
+/**
+ * Replace a streamed assistant turn with the final message, keeping tool
+ * progress already known for each call id.
+ *
+ * @param {AssistantTurn} streamed
+ * @param {WireMessage} message
+ * @returns {AssistantTurn}
+ */
+const finalize = (streamed, message) => {
+  if (message.role !== 'assistant') return streamed
+  const known = new Map(
+    streamed.blocks.flatMap((block) => (block.type === 'tool' ? [[block.id, block]] : [])),
+  )
+  return {
+    role: 'assistant',
+    error: errorOf(message),
+    blocks: message.content.map((wire) => {
+      const block = blockFromWire(wire)
+      const prior = block.type === 'tool' ? known.get(block.id) : undefined
+      return prior === undefined
+        ? block
+        : { ...block, status: prior.status, output: prior.output, durationMs: prior.durationMs }
+    }),
+  }
+}
+
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
+const str = (value) => (typeof value === 'string' ? value : '')
+
+/**
+ * Fold one streamed wire event into the conversation. Unknown events and
+ * events without an open assistant turn leave it unchanged.
+ *
+ * @param {Turn[]} turns
+ * @param {WireEvent} event
+ * @returns {Turn[]}
+ */
+export const applyEvent = (turns, event) => {
+  const index = typeof event.index === 'number' ? event.index : -1
+  switch (event.type) {
+    case 'user_message':
+      return [...turns, { role: 'user', text: str(event.text) }]
+    case 'message_start':
+      return [...turns, { role: 'assistant', blocks: [], error: null }]
+    case 'block_start':
+      return updateOpen(turns, (turn) => {
+        const blocks = turn.blocks.slice()
+        blocks[index] =
+          event.kind === 'toolCall'
+            ? blockFromWire({ type: 'toolCall', id: '', name: '', args: {} })
+            : { type: event.kind === 'thinking' ? 'thinking' : 'text', text: '' }
+        return { ...turn, blocks }
+      })
+    case 'block_delta':
+      return updateOpen(turns, (turn) => {
+        const block = turn.blocks[index]
+        if (block === undefined || block.type === 'tool') return turn
+        const blocks = turn.blocks.slice()
+        blocks[index] = { ...block, text: block.text + str(event.delta) }
+        return { ...turn, blocks }
+      })
+    case 'message_end':
+      return updateOpen(turns, (turn) => finalize(turn, /** @type {WireMessage} */ (event.message)))
+    case 'tool_start':
+      return updateTool(turns, str(event.id), (tool) => ({ ...tool, status: 'running' }))
+    case 'tool_update':
+      return updateTool(turns, str(event.id), (tool) => ({ ...tool, output: str(event.output) }))
+    case 'tool_end':
+      return updateTool(turns, str(event.id), (tool) => ({
+        ...tool,
+        status: event.isError === true ? 'error' : 'done',
+        output: str(event.output),
+        durationMs: typeof event.durationMs === 'number' ? event.durationMs : null,
+      }))
+    default:
+      return turns
+  }
+}
+
+/**
+ * One-line header for a tool call, in the spirit of pi's terminal view.
+ *
+ * @param {string} name
+ * @param {Record<string, unknown>} args
+ * @returns {string}
+ */
+export const toolSummary = (name, args) => {
+  if (name === 'bash' && typeof args.command === 'string') return `$ ${args.command}`
+  if (typeof args.path === 'string') return `${name} ${args.path}`
+  const json = JSON.stringify(args)
+  return json === '{}' ? name : `${name} ${json}`
+}
+
+/**
+ * @typedef {{ kind: 'user', text: string }
+ *   | { kind: 'text', text: string }
+ *   | { kind: 'error', text: string }
+ *   | { kind: 'activity', steps: Array<ThinkingBlock | ToolBlock> }} Segment
+ */
+
+/**
+ * Lay turns out for display: user messages, reply text, errors, and
+ * activity rows that gather every consecutive thinking or tool step, even
+ * across pi's per-tool-round message boundaries.
+ *
+ * @param {Turn[]} turns
+ * @returns {Segment[]}
+ */
+export const segments = (turns) => {
+  /** @type {Segment[]} */
+  const out = []
+  /** @param {ThinkingBlock | ToolBlock} step */
+  const pushStep = (step) => {
+    const last = out.at(-1)
+    if (last !== undefined && last.kind === 'activity') last.steps.push(step)
+    else out.push({ kind: 'activity', steps: [step] })
+  }
+  for (const turn of turns) {
+    if (turn.role === 'user') {
+      out.push({ kind: 'user', text: turn.text })
+      continue
+    }
+    for (const block of turn.blocks) {
+      if (block === undefined) continue
+      if (block.type === 'text') {
+        if (block.text !== '') out.push({ kind: 'text', text: block.text })
+      } else pushStep(block)
+    }
+    if (turn.error !== null) out.push({ kind: 'error', text: turn.error })
+  }
+  return out
+}
+
+/**
+ * @param {number} n
+ * @param {string} noun singular
+ * @returns {string}
+ */
+const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`
+
+/**
+ * Summarize an activity row: "Ran 3 commands (1 failed), read 2 files".
+ *
+ * @param {Array<ThinkingBlock | ToolBlock>} steps
+ * @returns {string}
+ */
+export const activityLabel = (steps) => {
+  /** @type {Map<string, { total: number, failed: number }>} */
+  const tally = new Map()
+  for (const step of steps) {
+    if (step.type !== 'tool') continue
+    const key = step.name === 'write' ? 'edit' : step.name
+    const entry = tally.get(key) ?? { total: 0, failed: 0 }
+    entry.total += 1
+    if (step.status === 'error') entry.failed += 1
+    tally.set(key, entry)
+  }
+  if (tally.size === 0) return 'Thought'
+  const parts = [...tally].map(([name, { total, failed }]) => {
+    const phrase =
+      name === 'bash'
+        ? `ran ${count(total, 'command')}`
+        : name === 'read'
+          ? `read ${count(total, 'file')}`
+          : name === 'edit'
+            ? `edited ${count(total, 'file')}`
+            : `used ${name}`
+    return failed > 0 ? `${phrase} (${failed} failed)` : phrase
+  })
+  const text = parts.join(', ')
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
