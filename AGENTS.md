@@ -63,6 +63,31 @@ commit. If a gate is red, the change is not done.
 - prettier + `stylelint-config-standard` + `html-validate:recommended`.
 - Semantic HTML; accessibility attributes are correctness, not polish.
 
+## Supply-chain policy
+
+Dev tooling runs with the full Termux user — the GLM API key, git identity,
+the home directory. Treat every dependency as code that executes with those
+privileges.
+
+- Runtime dependencies are forbidden. Platform APIs first (`node:http`,
+  `EventSource`, `node:test`); if one is truly unavoidable, that is an
+  escalated decision, not a normal change.
+- Dev dependencies are exact-pinned in `package.json`; the committed lockfile
+  is the source of truth. Install only via `just setup` (`npm ci`), which
+  refuses drift. Lockfile diffs are code diffs — review every version bump.
+- `.npmrc` sets `ignore-scripts=true`: package lifecycle scripts never
+  execute at install time. A package that needs an install script is the
+  wrong package.
+- The registry is pinned to `registry.npmjs.org` in `.npmrc`; no environment
+  or global registry overrides apply inside this repo.
+- JVM tool jars are pinned by URL and sha256 in `tools/fetch-java-tools.sh`;
+  the hashes are the real pin.
+- Before proposing any new dependency, verify: pure JS (no native addons), no
+  install scripts, healthy maintainership, small transitive tree — and state
+  which platform feature it replaces.
+- `just audit` (manual, needs network) surfaces known advisories. It is
+  advisory, not a gate; the gate is the frozen lockfile.
+
 ## Environment (Termux)
 
 - Everything runs on-device: `node`, `javac`/`java` (Termux OpenJDK 21),

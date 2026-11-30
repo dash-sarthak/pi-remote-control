@@ -9,8 +9,11 @@ default:
     @just --list
 
 setup:
-    npm install --no-fund --no-audit
+    npm ci --no-fund --no-audit
     bash tools/fetch-java-tools.sh
+
+audit:
+    npm audit
 
 typecheck:
     npx tsc -p tsconfig.json
