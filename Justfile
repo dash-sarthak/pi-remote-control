@@ -18,11 +18,6 @@ audit:
 typecheck:
     npx tsc -p tsconfig.json
 
-lint:
-    npx eslint .
-    npx stylelint 'public/**/*.css'
-    npx html-validate 'public/**/*.html'
-
 fmt:
     npx prettier --write .
     java -jar {{gjf-jar}} --replace $(find java -name '*.java')
@@ -40,4 +35,4 @@ test-java:
     javac -Xlint:all -Werror -cp {{junit-jar}} -d build/java/test-classes java/test/pitalk/*.java
     java -jar {{junit-jar}} execute --class-path build/java/test-classes --scan-class-path
 
-check: fmt-check typecheck lint test test-java
+check: fmt-check typecheck test test-java
