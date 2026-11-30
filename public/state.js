@@ -4,9 +4,11 @@
  * return it.
  *
  * @typedef {{ name: string, running: boolean }} ToolCall
- * @typedef {{ role: 'user', text: string } | { role: 'assistant', text: string, tools: ToolCall[] }} Message
+ * @typedef {{ role: 'user', text: string } | { role: 'assistant', text: string, thinking: string, tools: ToolCall[] }} Message
  * @typedef {{
- *   view: 'sessions' | 'chat',
+ *   view: 'home' | 'chat',
+ *   drawerOpen: boolean,
+ *   recents: Array<{ id: string, title: string, modified: number, cwd?: string }>,
  *   workspaces: string[],
  *   defaultWorkspace: string | null,
  *   cwd: string | null,
@@ -17,6 +19,7 @@
  *   draft: string,
  *   messages: Message[],
  *   browser: { open: boolean, path: string | null, dirs: string[] },
+ *   activityOpen: boolean,
  * }} ChatState
  */
 
@@ -25,7 +28,9 @@
  * @returns {ChatState}
  */
 export const initialState = () => ({
-  view: 'sessions',
+  view: 'home',
+  drawerOpen: false,
+  recents: [],
   workspaces: [],
   defaultWorkspace: null,
   cwd: null,
@@ -36,7 +41,27 @@ export const initialState = () => ({
   draft: '',
   messages: [],
   browser: { open: false, path: null, dirs: [] },
+  activityOpen: false,
 })
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const openDrawer = (state) => ({ ...state, drawerOpen: true })
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const closeDrawer = (state) => ({ ...state, drawerOpen: false })
+
+/**
+ * @param {ChatState} state
+ * @param {Array<{ id: string, title: string, modified: number, cwd?: string }>} recents
+ * @returns {ChatState}
+ */
+export const setRecents = (state, recents) => ({ ...state, recents })
 
 /**
  * @param {ChatState} state
@@ -112,6 +137,7 @@ export const joinWorkspacePath = (path, child) => `${path.replace(/\/+$/, '')}/$
 export const newSession = (state, sessionId) => ({
   ...state,
   view: 'chat',
+  drawerOpen: false,
   sessionId,
   messages: [],
   error: null,
@@ -127,11 +153,13 @@ export const newSession = (state, sessionId) => ({
 export const resumeSession = (state, sessionId, transcript) => ({
   ...state,
   view: 'chat',
+  drawerOpen: false,
   sessionId,
+  activityOpen: false,
   messages: transcript.map((row) =>
     row.role === 'user'
       ? { role: 'user', text: row.text }
-      : { role: 'assistant', text: row.text, tools: [] },
+      : { role: 'assistant', text: row.text, thinking: '', tools: [] },
   ),
   error: null,
 })
@@ -154,7 +182,12 @@ export const beginTurn = (state, text) => ({
   status: 'streaming',
   draft: '',
   error: null,
-  messages: [...state.messages, { role: 'user', text }, { role: 'assistant', text: '', tools: [] }],
+  activityOpen: false,
+  messages: [
+    ...state.messages,
+    { role: 'user', text },
+    { role: 'assistant', text: '', thinking: '', tools: [] },
+  ],
 })
 
 /** @param {ChatState} state */
@@ -176,6 +209,31 @@ export const appendDelta = (state, delta) => {
     messages: [...state.messages.slice(0, -1), { ...reply, text: reply.text + delta }],
   }
 }
+
+/**
+ * @param {ChatState} state
+ * @param {string} delta
+ * @returns {ChatState}
+ */
+export const appendThinking = (state, delta) => {
+  const reply = streamingReply(state)
+  if (reply === null) return state
+  return {
+    ...state,
+    messages: [
+      ...state.messages.slice(0, -1),
+      { ...reply, thinking: (reply.thinking ?? '') + delta },
+    ],
+  }
+}
+
+/**
+ * Open or close the streaming activity row.
+ *
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const toggleActivity = (state) => ({ ...state, activityOpen: !state.activityOpen })
 
 /**
  * @param {ChatState} state
@@ -221,7 +279,7 @@ export const toolEnd = (state, name) => {
  * @param {ChatState} state
  * @returns {ChatState}
  */
-export const settle = (state) => ({ ...state, status: 'idle' })
+export const settle = (state) => ({ ...state, status: 'idle', activityOpen: false })
 
 /**
  * Surface a failure and close the turn, keeping the transcript.
@@ -238,13 +296,14 @@ export const fail = (state, message) => ({ ...state, status: 'idle', error: mess
 export const clearError = (state) => ({ ...state, error: null })
 
 /**
- * Leave the chat view for the session picker.
+ * Leave the chat view for home.
  * @param {ChatState} state
  * @returns {ChatState}
  */
-export const backToSessions = (state) => ({
+export const backToHome = (state) => ({
   ...state,
-  view: 'sessions',
+  view: 'home',
+  drawerOpen: false,
   sessionId: null,
   messages: [],
   status: 'idle',

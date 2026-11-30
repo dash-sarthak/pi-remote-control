@@ -8,7 +8,12 @@ import { sseFrame } from './sse.mjs'
 import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspaces.mjs'
 
 /**
- * @typedef {{ id: string, title: string, modified: number }} SessionSummary
+ * @typedef {{
+ *   id: string,
+ *   title: string,
+ *   modified: number,
+ *   cwd?: string,
+ * }} SessionSummary
  * @typedef {(event: {type: string, text?: string, name?: string}) => void} SessionListener
  * @typedef {{
  *   id: string,
@@ -19,6 +24,7 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  * }} SessionHandle
  * @typedef {{
  *   list(cwd: string): Promise<SessionSummary[]>,
+ *   recent(limit: number): Promise<SessionSummary[]>,
  *   create(cwd: string): Promise<SessionHandle>,
  *   open(id: string): Promise<SessionHandle>,
  * }} SessionsPort
@@ -91,98 +97,112 @@ const resolveWorkspaceDir = async (raw) => {
  */
 export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorkspace }) => {
   const active = new Map()
-  return createHttpServer(async (req, res) => {
-    const url = new URL(req.url ?? '/', 'http://localhost')
+  return createHttpServer(
+    async (
+      /** @type {import('node:http').IncomingMessage} */ req,
+      /** @type {import('node:http').ServerResponse} */ res,
+    ) => {
+      const url = new URL(req.url ?? '/', 'http://localhost')
 
-    if (url.pathname === '/api/workspaces' && req.method === 'GET') {
-      return sendJson(res, 200, {
-        defaultPath: defaultWorkspace,
-        workspaces: loadWorkspaces(workspacesFile, defaultWorkspace),
-      })
-    }
-
-    if (url.pathname === '/api/workspaces' && req.method === 'POST') {
-      const body = await readJson(req)
-      const raw = body !== null && typeof body === 'object' && 'path' in body ? body.path : null
-      if (typeof raw !== 'string') return sendJson(res, 400, { error: 'path is required' })
-      const result = await resolveWorkspaceDir(raw)
-      if (result.error !== undefined || result.path === undefined) {
-        return sendJson(res, result.status, { error: result.error ?? 'failed' })
+      if (url.pathname === '/api/workspaces' && req.method === 'GET') {
+        return sendJson(res, 200, {
+          defaultPath: defaultWorkspace,
+          workspaces: loadWorkspaces(workspacesFile, defaultWorkspace),
+        })
       }
-      writeWorkspacesFile(
-        workspacesFile,
-        addWorkspacePath(loadWorkspaces(workspacesFile, defaultWorkspace), result.path),
-      )
-      return sendJson(res, result.status, { path: result.path })
-    }
 
-    if (url.pathname === '/api/dirs' && req.method === 'GET') {
-      const raw = url.searchParams.get('path')
-      if (raw === null) return sendJson(res, 400, { error: 'path query parameter is required' })
-      const path = expandTilde(raw)
-      const info = await stat(path).catch(() => null)
-      if (info === null || !info.isDirectory())
-        return sendJson(res, 400, { error: 'not a directory' })
-      const dirents = await readdir(path, { withFileTypes: true })
-      const dirs = dirents
-        .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
-        .map((d) => d.name)
-        .sort()
-      return sendJson(res, 200, { path, dirs })
-    }
+      if (url.pathname === '/api/workspaces' && req.method === 'POST') {
+        const body = await readJson(req)
+        const raw = body !== null && typeof body === 'object' && 'path' in body ? body.path : null
+        if (typeof raw !== 'string') return sendJson(res, 400, { error: 'path is required' })
+        const result = await resolveWorkspaceDir(raw)
+        if (result.error !== undefined || result.path === undefined) {
+          return sendJson(res, result.status, { error: result.error ?? 'failed' })
+        }
+        writeWorkspacesFile(
+          workspacesFile,
+          addWorkspacePath(loadWorkspaces(workspacesFile, defaultWorkspace), result.path),
+        )
+        return sendJson(res, result.status, { path: result.path })
+      }
 
-    if (url.pathname === '/api/sessions' && req.method === 'GET') {
-      const cwd = url.searchParams.get('cwd')
-      if (cwd === null) return sendJson(res, 400, { error: 'cwd query parameter is required' })
-      return sendJson(res, 200, { sessions: await sessions.list(cwd) })
-    }
+      if (url.pathname === '/api/dirs' && req.method === 'GET') {
+        const raw = url.searchParams.get('path')
+        if (raw === null) return sendJson(res, 400, { error: 'path query parameter is required' })
+        const path = expandTilde(raw)
+        const info = await stat(path).catch(() => null)
+        if (info === null || !info.isDirectory())
+          return sendJson(res, 400, { error: 'not a directory' })
+        const dirents = await readdir(path, { withFileTypes: true })
+        const dirs = dirents
+          .filter(
+            (/** @type {import('node:fs').Dirent} */ d) =>
+              d.isDirectory() && !d.name.startsWith('.'),
+          )
+          .map((/** @type {import('node:fs').Dirent} */ d) => d.name)
+          .sort()
+        return sendJson(res, 200, { path, dirs })
+      }
 
-    if (url.pathname === '/api/sessions' && req.method === 'POST') {
-      const body = await readJson(req)
-      const cwd = body !== null && typeof body === 'object' && 'cwd' in body ? body.cwd : null
-      if (typeof cwd !== 'string') return sendJson(res, 400, { error: 'cwd is required' })
-      const id = typeof body === 'object' && body !== null && 'id' in body ? body.id : null
-      const handle = typeof id === 'string' ? await sessions.open(id) : await sessions.create(cwd)
-      active.set(handle.id, handle)
-      return sendJson(res, 201, { id: handle.id })
-    }
+      if (url.pathname === '/api/sessions/recent' && req.method === 'GET') {
+        const limitParam = url.searchParams.get('limit')
+        const limit = limitParam === null ? 30 : Math.max(1, Number(limitParam) || 30)
+        return sendJson(res, 200, { sessions: await sessions.recent(limit) })
+      }
 
-    const messages = url.pathname.match(/^\/api\/sessions\/([^/]+)\/messages$/)
-    if (messages !== null && req.method === 'GET') {
-      const handle = active.get(decodeURIComponent(messages[1] ?? ''))
-      if (handle === undefined) return sendJson(res, 404, { error: 'no such session' })
-      return sendJson(res, 200, { messages: await handle.transcript() })
-    }
+      if (url.pathname === '/api/sessions' && req.method === 'GET') {
+        const cwd = url.searchParams.get('cwd')
+        if (cwd === null) return sendJson(res, 400, { error: 'cwd query parameter is required' })
+        return sendJson(res, 200, { sessions: await sessions.list(cwd) })
+      }
 
-    if (messages !== null && req.method === 'POST') {
-      const handle = active.get(decodeURIComponent(messages[1] ?? ''))
-      if (handle === undefined) return sendJson(res, 404, { error: 'no such session' })
-      const body = await readJson(req)
-      const text = body !== null && typeof body === 'object' && 'text' in body ? body.text : null
-      if (typeof text !== 'string') return sendJson(res, 400, { error: 'text is required' })
-      return streamPrompt(handle, text, req, res)
-    }
+      if (url.pathname === '/api/sessions' && req.method === 'POST') {
+        const body = await readJson(req)
+        const cwd = body !== null && typeof body === 'object' && 'cwd' in body ? body.cwd : null
+        if (typeof cwd !== 'string') return sendJson(res, 400, { error: 'cwd is required' })
+        const id = typeof body === 'object' && body !== null && 'id' in body ? body.id : null
+        const handle = typeof id === 'string' ? await sessions.open(id) : await sessions.create(cwd)
+        active.set(handle.id, handle)
+        return sendJson(res, 201, { id: handle.id })
+      }
 
-    const abort = url.pathname.match(/^\/api\/sessions\/([^/]+)\/abort$/)
-    if (abort !== null && req.method === 'POST') {
-      const handle = active.get(decodeURIComponent(abort[1] ?? ''))
-      if (handle === undefined) return sendJson(res, 404, { error: 'no such session' })
-      await handle.abort()
-      return sendJson(res, 200, { ok: true })
-    }
+      const messages = url.pathname.match(/^\/api\/sessions\/([^/]+)\/messages$/)
+      if (messages !== null && req.method === 'GET') {
+        const handle = active.get(decodeURIComponent(messages[1] ?? ''))
+        if (handle === undefined) return sendJson(res, 404, { error: 'no such session' })
+        return sendJson(res, 200, { messages: await handle.transcript() })
+      }
 
-    if (url.pathname.startsWith('/api/')) {
-      return sendJson(res, 404, { error: `no route for ${req.method} ${url.pathname}` })
-    }
+      if (messages !== null && req.method === 'POST') {
+        const handle = active.get(decodeURIComponent(messages[1] ?? ''))
+        if (handle === undefined) return sendJson(res, 404, { error: 'no such session' })
+        const body = await readJson(req)
+        const text = body !== null && typeof body === 'object' && 'text' in body ? body.text : null
+        if (typeof text !== 'string') return sendJson(res, 400, { error: 'text is required' })
+        return streamPrompt(handle, text, req, res)
+      }
 
-    const file = await resolveStatic(publicDir, url.pathname)
-    if (file === null) {
-      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
-      return res.end('not found')
-    }
-    res.writeHead(200, { 'content-type': file.contentType })
-    return createReadStream(file.absolutePath).pipe(res)
-  })
+      const abort = url.pathname.match(/^\/api\/sessions\/([^/]+)\/abort$/)
+      if (abort !== null && req.method === 'POST') {
+        const handle = active.get(decodeURIComponent(abort[1] ?? ''))
+        if (handle === undefined) return sendJson(res, 404, { error: 'no such session' })
+        await handle.abort()
+        return sendJson(res, 200, { ok: true })
+      }
+
+      if (url.pathname.startsWith('/api/')) {
+        return sendJson(res, 404, { error: `no route for ${req.method} ${url.pathname}` })
+      }
+
+      const file = await resolveStatic(publicDir, url.pathname)
+      if (file === null) {
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+        return res.end('not found')
+      }
+      res.writeHead(200, { 'content-type': file.contentType })
+      return createReadStream(file.absolutePath).pipe(res)
+    },
+  )
 }
 
 /**

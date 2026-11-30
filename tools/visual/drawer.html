@@ -3,29 +3,24 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
-    <title>sessions fixture</title>
+    <title>drawer fixture</title>
     <link rel="stylesheet" href="../../public/styles/tokens.css" />
     <link rel="stylesheet" href="../../public/styles/app.css" />
     <script type="module">
       import { buildSkeleton, renderApp } from '../../public/render.js'
-      import {
-        chooseWorkspace,
-        initialState,
-        setSessions,
-        setWorkspaces,
-        setWorkspaceBrowser,
-      } from '../../public/state.js'
+      import { chooseWorkspace, initialState, openDrawer, setRecents, setWorkspaces } from '../../public/state.js'
 
       const home = '/data/data/com.termux/files/home'
       const scratch = `${home}/conversations`
       let state = setWorkspaces(initialState(), [scratch, `${home}/projects/pitalk`], scratch)
       state = chooseWorkspace(state, scratch)
-      state = setSessions(state, [
-        { id: 'a', title: 'what makes compound interest powerful?', modified: 0 },
-        { id: 'b', title: 'feat: pi-serve core — HTTP API, SSE streaming', modified: 0 },
-        { id: 'c', title: 'a very long session title that should truncate with an ellipsis when it overflows the bubble width', modified: 0 },
+      state = setRecents(openDrawer(state), [
+        { id: 'r1', title: 'we’ll continue work in the synthesis app', modified: 0, cwd: `${home}/projects/synthesis-pc` },
+        { id: 'r2', title: 'India delimitation bill and 1971 census', modified: 0, cwd: scratch },
+        { id: 'r3', title: 'Removing stubborn toilet stains', modified: 0, cwd: scratch },
+        { id: 'r4', title: 'Faster PDF downloads with wget', modified: 0, cwd: scratch },
       ])
-      renderApp(buildSkeleton(document.querySelector('#app')), state, { pinned: true })
+      renderApp(buildSkeleton(document.querySelector('#app')), state, { pinned: true, greeting: 'Good afternoon' })
     </script>
   </head>
   <body>

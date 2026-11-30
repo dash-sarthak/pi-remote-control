@@ -64,8 +64,15 @@ visual:
     set -euo pipefail
     mkdir -p build/shots
     node tools/visual/serve.mjs & FSERV=$!
-    node src/main.mjs & PSERV=$!
-    cleanup() { kill $FSERV $PSERV 2>/dev/null || true; }
+    if curl -sf -o /dev/null "http://127.0.0.1:7777/api/workspaces"; then
+        PSERV=''
+    else
+        node src/main.mjs & PSERV=$!
+    fi
+    cleanup() {
+        [ -n "$PSERV" ] && kill $PSERV 2>/dev/null || true
+        kill $FSERV 2>/dev/null || true
+    }
     trap cleanup EXIT
     wait_for() {
         for _i in $(seq 1 40); do
@@ -78,8 +85,10 @@ visual:
     wait_for 7777
     firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/chat-fixture.png" \
         --window-size 412,915 "http://127.0.0.1:8899/tools/visual/chat.html" 2>/dev/null
-    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/sessions-fixture.png" \
-        --window-size 412,915 "http://127.0.0.1:8899/tools/visual/sessions.html" 2>/dev/null
+    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/home-fixture.png" \
+        --window-size 412,915 "http://127.0.0.1:8899/tools/visual/home.html" 2>/dev/null
+    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/drawer-fixture.png" \
+        --window-size 412,915 "http://127.0.0.1:8899/tools/visual/drawer.html" 2>/dev/null
     firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/browser-fixture.png" \
         --window-size 412,915 "http://127.0.0.1:8899/tools/visual/browser.html" 2>/dev/null
     firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/product-home.png" \

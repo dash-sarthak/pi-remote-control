@@ -2,24 +2,38 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
     <title>chat fixture</title>
     <link rel="stylesheet" href="../../public/styles/tokens.css" />
     <link rel="stylesheet" href="../../public/styles/app.css" />
     <script type="module">
       import { buildSkeleton, renderApp } from '../../public/render.js'
-      import { beginTurn, fail, initialState, resumeSession, toolEnd, toolStart, appendDelta } from '../../public/state.js'
+      import {
+        appendDelta,
+        appendThinking,
+        beginTurn,
+        initialState,
+        resumeSession,
+        toolEnd,
+        toolStart,
+        toggleActivity,
+      } from '../../public/state.js'
 
       let state = resumeSession(initialState(), 'fixture', [
         { role: 'user', text: 'why is the build red?' },
-        { role: 'assistant', text: 'The typecheck fails in server.mjs — the `res` parameter lost its type annotation.' },
+        {
+          role: 'assistant',
+          text:
+            'The typecheck fails in `server.mjs` — the **res** parameter lost its type annotation.\n\n## What to do\n\n- add the JSDoc `@param` back\n- run `just check`\n\n```js\n/** @param {ServerResponse} res */\nconst sendJson = (res) => {}\n```\n\nSee [the docs](https://example.com) for details.',
+        },
       ])
       state = beginTurn(state, 'fix it please')
+      state = appendThinking(state, 'Looking at line 24. The annotation disappeared in a refactor — restoring it is safe.')
       state = toolStart(state, 'read')
       state = toolEnd(state, 'read')
       state = toolStart(state, 'edit')
-      state = appendDelta(state, 'Looking at line 24, the annotation is missing. Adding it now…')
-      renderApp(buildSkeleton(document.querySelector('#app')), state)
+      state = toggleActivity(state)
+      renderApp(buildSkeleton(document.querySelector('#app')), state, { pinned: true, greeting: 'Good afternoon' })
     </script>
   </head>
   <body>

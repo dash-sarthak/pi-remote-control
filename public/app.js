@@ -2,6 +2,7 @@ import {
   abortSession,
   createWorkspace,
   fetchDirs,
+  fetchRecent,
   fetchSessions,
   fetchTranscript,
   fetchWorkspaces,
@@ -9,24 +10,30 @@ import {
   streamPrompt,
 } from './api.js'
 import { buildSkeleton, renderApp } from './render.js'
+import { greeting } from './greeting.js'
 import { isPinnedToBottom, keepPinned } from './scroll.js'
 import {
   appendDelta,
-  backToSessions,
+  appendThinking,
+  backToHome,
   beginTurn,
   chooseWorkspace,
   clearError,
+  closeDrawer,
   closeWorkspaceBrowser,
   fail,
   initialState,
   joinWorkspacePath,
   newSession,
+  openDrawer,
   openWorkspaceBrowser,
   resumeSession,
+  setRecents,
   setSessions,
   setWorkspaceBrowser,
   setWorkspaces,
   settle,
+  toggleActivity,
   toolEnd,
   toolStart,
 } from './state.js'
@@ -39,6 +46,7 @@ import {
  */
 const applyFrame = (state, frame) => {
   if (frame.event === 'delta') return appendDelta(state, String(frame.data.text ?? ''))
+  if (frame.event === 'thinking') return appendThinking(state, String(frame.data.text ?? ''))
   if (frame.event === 'tool' && frame.data.phase === 'start')
     return toolStart(state, String(frame.data.name))
   if (frame.event === 'tool' && frame.data.phase === 'end')
@@ -46,13 +54,6 @@ const applyFrame = (state, frame) => {
   if (frame.event === 'settled') return settle(state)
   if (frame.event === 'error') return fail(state, String(frame.data.message))
   return state
-}
-
-/** @param {HTMLElement} el */
-const parentOf = (el) => {
-  const cut = el.textContent?.replace(/\/+$/, '').lastIndexOf('/')
-  if (cut === undefined || cut <= 0) return '/'
-  return el.textContent?.slice(0, cut) ?? '/'
 }
 
 const boot = async () => {
@@ -65,9 +66,30 @@ const boot = async () => {
 
   const apply = (/** @type {ReturnType<typeof initialState>} */ next) => {
     state = next
-    renderApp(refs, state, { pinned })
+    renderApp(refs, state, { pinned, greeting: greeting(new Date()) })
     pinned = isPinnedToBottom(refs.transcript)
     refs.transcript.scrollTop = keepPinned(refs.transcript, pinned)
+  }
+
+  /** @param {string} text */
+  const send = async (text) => {
+    if (state.status === 'streaming' || text.trim() === '') return
+    if (state.cwd === null && state.defaultWorkspace !== null) {
+      apply(chooseWorkspace(state, state.defaultWorkspace))
+    }
+    if (state.cwd === null) return
+    const id = await openSession(state.cwd, null)
+    apply(newSession(state, id))
+    apply(beginTurn(state, text))
+    pinned = true
+    requestAnimationFrame(() => {
+      refs.transcript.scrollTop = refs.transcript.scrollHeight
+    })
+    try {
+      await streamPrompt(id, text, (frame) => apply(applyFrame(state, frame)))
+    } catch (error) {
+      apply(fail(state, String(error)))
+    }
   }
 
   /** @param {string} path */
@@ -85,12 +107,36 @@ const boot = async () => {
     apply(setSessions(state, await fetchSessions(path)))
   }
 
-  // --- workspace selection + browser ---
+  /** Keeps the drawer fed with fresh recents. */
+  const refreshRecents = async () => {
+    try {
+      apply(setRecents(state, await fetchRecent(30)))
+    } catch {
+      // recents are cosmetic; never block the drawer on them
+    }
+  }
+
+  // --- header / drawer ---
+  refs.menu.addEventListener('click', () => {
+    if (state.drawerOpen) return apply(closeDrawer(state))
+    apply(openDrawer(state))
+    refreshRecents()
+  })
+  refs.scrim.addEventListener('click', () => apply(closeDrawer(state)))
+
   refs.workspaceSelect.addEventListener('change', () => selectWorkspace(refs.workspaceSelect.value))
 
   refs.addWorkspace.addEventListener('click', async () => {
     apply(openWorkspaceBrowser(state))
     await browse('~')
+  })
+
+  refs.newButton.addEventListener('click', async () => {
+    if (state.cwd === null && state.defaultWorkspace !== null) {
+      apply(chooseWorkspace(state, state.defaultWorkspace))
+    }
+    if (state.cwd === null) return
+    apply(newSession(state, await openSession(state.cwd, null)))
   })
 
   refs.browserList.addEventListener('click', (event) => {
@@ -99,7 +145,11 @@ const boot = async () => {
     browse(joinWorkspacePath(state.browser.path, item.getAttribute('data-dir') ?? ''))
   })
 
-  refs.browserUp.addEventListener('click', () => browse(parentOf(refs.browserPath)))
+  refs.browserUp.addEventListener('click', () => {
+    const path = state.browser.path ?? ''
+    const cut = path.replace(/\/+$/, '').lastIndexOf('/')
+    browse(cut <= 0 ? '/' : path.slice(0, cut))
+  })
 
   refs.browserClose.addEventListener('click', () => apply(closeWorkspaceBrowser(state)))
 
@@ -110,6 +160,7 @@ const boot = async () => {
       const { workspaces, defaultPath } = await fetchWorkspaces()
       apply(setWorkspaces(state, workspaces, defaultPath))
       await selectWorkspace(state.browser.path)
+      await refreshRecents()
     } catch (error) {
       apply(fail(state, `workspace: ${String(error)}`))
     }
@@ -129,30 +180,38 @@ const boot = async () => {
     }
   })
 
-  // --- sessions ---
-  refs.sessionList.addEventListener('click', async (event) => {
+  refs.recentsList.addEventListener('click', async (event) => {
     const item = /** @type {HTMLElement} */ (event.target).closest('[data-id]')
-    if (item === null || state.cwd === null) return
+    if (item === null) return
     const id = item.getAttribute('data-id') ?? ''
-    await openSession(state.cwd, id)
-    apply(resumeSession(state, id, await fetchTranscript(id)))
+    const cwd = item.getAttribute('data-cwd') ?? ''
+    try {
+      await openSession(cwd, id)
+      apply(resumeSession(state, id, await fetchTranscript(id)))
+    } catch (error) {
+      apply(fail(state, String(error)))
+    }
   })
 
-  refs.back.addEventListener('click', () => apply(backToSessions(state)))
-  refs.banner.querySelector('.dismiss')?.addEventListener('click', () => apply(clearError(state)))
-
-  refs.newButton.addEventListener('click', async () => {
-    if (state.cwd === null) return
-    apply(newSession(state, await openSession(state.cwd, null)))
+  // --- composer (home + chat share one flow) ---
+  refs.homeForm.addEventListener('submit', (event) => {
+    event.preventDefault()
+    const text = refs.homeInput.value
+    if (text.trim() === '' || state.status === 'streaming') return
+    refs.homeInput.value = ''
+    send(text)
   })
 
-  // --- composer ---
   refs.composer.addEventListener('submit', async (event) => {
     event.preventDefault()
     const text = refs.textarea.value
     if (state.sessionId === null || state.status === 'streaming' || text.trim() === '') return
     apply(beginTurn(state, text))
     refs.textarea.value = ''
+    pinned = true
+    requestAnimationFrame(() => {
+      refs.transcript.scrollTop = refs.transcript.scrollHeight
+    })
     try {
       await streamPrompt(state.sessionId, text, (frame) => apply(applyFrame(state, frame)))
     } catch (error) {
@@ -165,8 +224,23 @@ const boot = async () => {
       abortSession(state.sessionId)
     }
   })
+  refs.homeSend.addEventListener('click', () => {
+    if (state.status === 'streaming' && state.sessionId !== null) {
+      abortSession(state.sessionId)
+    }
+  })
 
-  // --- keyboard / viewport: keep the layout sized to the visual viewport ---
+  // --- activity row toggle (delegated) ---
+  refs.transcript.addEventListener('click', (event) => {
+    if (/** @type {HTMLElement} */ (event.target).closest('[data-activity="toggle"]') !== null) {
+      apply(toggleActivity(state))
+    }
+  })
+
+  refs.back.addEventListener('click', () => apply(backToHome(state)))
+  refs.banner.querySelector('.dismiss')?.addEventListener('click', () => apply(clearError(state)))
+
+  // --- keyboard / viewport ---
   const fitViewport = () => {
     const vv = window.visualViewport
     if (vv !== null && vv !== undefined) root.style.height = `${vv.height}px`
@@ -179,11 +253,11 @@ const boot = async () => {
     pinned = isPinnedToBottom(refs.transcript)
   })
 
-  // --- boot: scratch workspace is always home ---
+  // --- boot: scratch workspace is home; drawer works whenever opened ---
   const { workspaces, defaultPath } = await fetchWorkspaces()
   apply(setWorkspaces(state, workspaces, defaultPath))
-  await selectWorkspace(defaultPath)
-  renderApp(refs, state, { pinned })
+  apply(chooseWorkspace(state, defaultPath))
+  renderApp(refs, state, { pinned, greeting: greeting(new Date()) })
 }
 
 boot().catch((error) => {

@@ -84,6 +84,14 @@ export const createWorkspace = async (path) => {
   return /** @type {{ path: string }} */ (await res.json()).path
 }
 
+export const fetchRecent = async (limit = 30) => {
+  const res = await fetch(`/api/sessions/recent?limit=${limit}`)
+  if (!res.ok) throw new Error(`recents: status ${res.status}`)
+  return /** @type {{ sessions: Array<{ id: string, title: string, modified: number, cwd?: string }> }} */ (
+    await res.json()
+  ).sessions
+}
+
 /**
  * @param {string} sessionId
  * @returns {Promise<TranscriptRow[]>}

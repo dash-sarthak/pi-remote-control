@@ -2,18 +2,23 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   appendDelta,
-  backToSessions,
+  appendThinking,
+  backToHome,
   beginTurn,
   chooseWorkspace,
   clearError,
+  closeDrawer,
   closeWorkspaceBrowser,
   fail,
   initialState,
   joinWorkspacePath,
   newSession,
+  openDrawer,
   openWorkspaceBrowser,
+  setRecents,
   setWorkspaceBrowser,
   settle,
+  toggleActivity,
   toolEnd,
   toolStart,
 } from '../public/state.js'
@@ -30,7 +35,7 @@ describe('the chat state', () => {
     assert.equal(state.status, 'streaming')
     assert.deepEqual(state.messages, [
       { role: 'user', text: 'list the files' },
-      { role: 'assistant', text: '', tools: [] },
+      { role: 'assistant', text: '', thinking: '', tools: [] },
     ])
   })
 
@@ -65,7 +70,7 @@ describe('the chat state', () => {
     assert.equal(state.status, 'idle')
     assert.deepEqual(state.messages, [
       { role: 'user', text: 'hi' },
-      { role: 'assistant', text: 'hello', tools: [] },
+      { role: 'assistant', text: 'hello', thinking: '', tools: [] },
     ])
   })
 
@@ -77,9 +82,9 @@ describe('the chat state', () => {
     state = appendDelta(state, 'second reply')
     assert.deepEqual(state.messages, [
       { role: 'user', text: 'one' },
-      { role: 'assistant', text: 'first reply', tools: [] },
+      { role: 'assistant', text: 'first reply', thinking: '', tools: [] },
       { role: 'user', text: 'two' },
-      { role: 'assistant', text: 'second reply', tools: [] },
+      { role: 'assistant', text: 'second reply', thinking: '', tools: [] },
     ])
   })
 
@@ -91,8 +96,31 @@ describe('the chat state', () => {
     assert.equal(state.error, 'model offline')
     assert.deepEqual(state.messages, [
       { role: 'user', text: 'hi' },
-      { role: 'assistant', text: 'partial', tools: [] },
+      { role: 'assistant', text: 'partial', thinking: '', tools: [] },
     ])
+  })
+
+  it('starts on the home view with the drawer closed', () => {
+    const state = initialState()
+    assert.equal(state.view, 'home')
+    assert.equal(state.drawerOpen, false)
+    assert.deepEqual(state.recents, [])
+  })
+
+  it('opens and closes the drawer', () => {
+    let state = setRecents(openDrawer(initialState()), [
+      { id: 'r1', title: 'recent', modified: 5, cwd: '/tmp/x' },
+    ])
+    assert.equal(state.drawerOpen, true)
+    assert.deepEqual(state.recents, [{ id: 'r1', title: 'recent', modified: 5, cwd: '/tmp/x' }])
+    assert.equal(closeDrawer(state).drawerOpen, false)
+  })
+
+  it('leaving chat returns home and closes the drawer', () => {
+    const state = backToHome(newSession({ ...initialState(), drawerOpen: true }, 's9'))
+    assert.equal(state.view, 'home')
+    assert.equal(state.drawerOpen, false)
+    assert.equal(state.sessionId, null)
   })
 
   it('dismisses the error banner', () => {
@@ -102,8 +130,8 @@ describe('the chat state', () => {
   })
 
   it('leaving chat returns to the session picker', () => {
-    const state = backToSessions(newSession(initialState(), 's9'))
-    assert.equal(state.view, 'sessions')
+    const state = backToHome(newSession(initialState(), 's9'))
+    assert.equal(state.view, 'home')
     assert.equal(state.sessionId, null)
     assert.deepEqual(state.messages, [])
   })
@@ -129,5 +157,26 @@ describe('the chat state', () => {
   it('joins a child name onto the browsed path', () => {
     assert.equal(joinWorkspacePath('/home/u', 'notes'), '/home/u/notes')
     assert.equal(joinWorkspacePath('/home/u/', 'notes'), '/home/u/notes')
+  })
+
+  it('accumulates thinking text on the streaming reply', () => {
+    let state = beginTurn(initialState(), 'hi')
+    state = appendThinking(state, 'let me ')
+    state = appendThinking(state, 'think')
+    const reply = state.messages[1]
+    if (reply?.role !== 'assistant') return assert.fail('expected an assistant reply')
+    assert.equal(reply.thinking, 'let me think')
+    assert.equal(state.activityOpen, false)
+  })
+
+  it('toggles the activity expansion, closing on settle', () => {
+    let state = beginTurn(initialState(), 'hi')
+    state = toggleActivity(state)
+    assert.equal(state.activityOpen, true)
+    state = toggleActivity(state)
+    assert.equal(state.activityOpen, false)
+    state = toggleActivity(state)
+    state = settle(state)
+    assert.equal(state.activityOpen, false)
   })
 })

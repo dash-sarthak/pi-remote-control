@@ -17,25 +17,33 @@ after(() => {
   rmSync(join(homedir(), 'pitalk-tilde-spec'), { recursive: true, force: true })
 })
 
-/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean } | null }} */
+/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], recentLimit: number | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean } | null }} */
 const fakeSessions = {
   listed: /** @type {string[]} */ ([]),
   created: /** @type {string[]} */ ([]),
   opened: /** @type {string[]} */ ([]),
-  /** @type {ReturnType<typeof fakeHandle> | null} */
+  recentLimit: /** @type {number | null} */ (null),
+  /** @type {import('../src/server.mjs').SessionHandle & { aborted: boolean } | null} */
   lastHandle: null,
-  async list(cwd) {
+  async list(/** @type {string} */ cwd) {
     this.listed.push(cwd)
     return [{ id: 's1', title: 'fix the login bug', modified: 123 }]
   },
-  async create(cwd) {
+  async create(/** @type {string} */ cwd) {
     this.created.push(cwd)
     this.lastHandle = fakeHandle('s2')
     return this.lastHandle
   },
-  async open(id) {
+  async open(/** @type {string} */ id) {
     this.opened.push(id)
     return fakeHandle(id)
+  },
+  async recent(/** @type {number} */ limit) {
+    this.recentLimit = limit
+    return [
+      { id: 's2', title: 'recent chat', modified: 200, cwd: defaultWorkspace },
+      { id: 's3', title: 'project chat', modified: 100, cwd: '/tmp/other' },
+    ]
   },
 }
 
@@ -50,7 +58,7 @@ const fakeHandle = (id) => {
   let aborted = false
   return {
     id,
-    subscribe(fn) {
+    subscribe(/** @type {import('../src/server.mjs').SessionListener} */ fn) {
       listener = fn
       return () => {
         listener = null
@@ -288,6 +296,18 @@ describe('the pi-serve HTTP API', () => {
 
     const noPath = await fetch(`${base}/api/dirs`)
     assert.equal(noPath.status, 400)
+  })
+
+  it('lists recent sessions across workspaces, newest first', async () => {
+    const res = await fetch(`${base}/api/sessions/recent?limit=20`)
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), {
+      sessions: [
+        { id: 's2', title: 'recent chat', modified: 200, cwd: defaultWorkspace },
+        { id: 's3', title: 'project chat', modified: 100, cwd: '/tmp/other' },
+      ],
+    })
+    assert.equal(fakeSessions.recentLimit, 20)
   })
 
   it('aborts an active session through the sessions port', async () => {

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>home fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { buildSkeleton, renderApp } from '../../public/render.js'
+      import { chooseWorkspace, initialState, setWorkspaces } from '../../public/state.js'
+
+      const home = '/data/data/com.termux/files/home'
+      const scratch = `${home}/conversations`
+      let state = setWorkspaces(initialState(), [scratch, `${home}/projects/pitalk`], scratch)
+      state = chooseWorkspace(state, scratch)
+      renderApp(buildSkeleton(document.querySelector('#app')), state, { pinned: true, greeting: 'Good afternoon' })
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

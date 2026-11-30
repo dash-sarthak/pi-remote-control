@@ -14,6 +14,9 @@ const normalize = (event) => {
   if (event.type === 'message_update' && event.assistantMessageEvent?.type === 'text_delta') {
     return { type: 'delta', text: event.assistantMessageEvent.delta ?? '' }
   }
+  if (event.type === 'message_update' && event.assistantMessageEvent?.type === 'thinking_delta') {
+    return { type: 'thinking', text: event.assistantMessageEvent.delta ?? '' }
+  }
   if (event.type === 'tool_execution_start')
     return { type: 'tool_start', name: event.toolName ?? '' }
   if (event.type === 'tool_execution_end') return { type: 'tool_end', name: event.toolName ?? '' }
@@ -58,13 +61,13 @@ const flattenText = (content) => {
  */
 const wrapHandle = (session) => ({
   id: session.sessionId,
-  subscribe(listener) {
+  subscribe(/** @type {import('./server.mjs').SessionListener} */ listener) {
     return session.subscribe((event) => {
       const normalized = normalize(/** @type {any} */ (event))
       if (normalized !== null) listener(normalized)
     })
   },
-  prompt: (text) => session.prompt(text),
+  prompt: (/** @type {string} */ text) => session.prompt(text),
   abort: () => session.abort(),
   transcript: () => {
     /** @type {Array<{role: string, text: string}>} */
@@ -82,11 +85,11 @@ const wrapHandle = (session) => ({
  * is injected so the release directory is resolved by the caller and the
  * adapter stays testable without the package.
  *
- * @param {{ SessionManager: { create(cwd: string): Promise<{sessionId: string}>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string}>>, listAll(): Promise<Array<{id: string, path: string}>>, open(path: string): Promise<{sessionId: string}> }, createAgentSession(opts: { sessionManager: unknown }): Promise<{ session: unknown }> }} pi
+ * @param {{ SessionManager: { create(cwd: string): Promise<{sessionId: string}>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<{sessionId: string}> }, createAgentSession(opts: { sessionManager: unknown }): Promise<{ session: unknown }> }} pi
  * @returns {SessionsPort}
  */
 export const createPiSessions = (pi) => ({
-  async list(cwd) {
+  async list(/** @type {string} */ cwd) {
     const infos = await pi.SessionManager.list(cwd)
     return infos.map((info) => ({
       id: info.id,
@@ -94,17 +97,30 @@ export const createPiSessions = (pi) => ({
       modified: info.modified.getTime(),
     }))
   },
-  async create(cwd) {
+  async create(/** @type {string} */ cwd) {
     const sessionManager = await pi.SessionManager.create(cwd)
     const { session } = await pi.createAgentSession({ sessionManager })
     return wrapHandle(/** @type {any} */ (session))
   },
-  async open(id) {
+  async open(/** @type {string} */ id) {
     const all = await pi.SessionManager.listAll()
     const info = all.find((entry) => entry.id === id)
     if (info === undefined) throw new Error(`no session with id ${id}`)
     const sessionManager = await pi.SessionManager.open(info.path)
     const { session } = await pi.createAgentSession({ sessionManager })
     return wrapHandle(/** @type {any} */ (session))
+  },
+  async recent(/** @type {number} */ limit) {
+    const all = await pi.SessionManager.listAll()
+    return all
+      .slice()
+      .sort((a, b) => b.modified.getTime() - a.modified.getTime())
+      .slice(0, limit)
+      .map((info) => ({
+        id: info.id,
+        title: info.name ?? info.firstMessage,
+        modified: info.modified.getTime(),
+        cwd: info.cwd ?? '',
+      }))
   },
 })

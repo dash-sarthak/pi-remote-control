@@ -18,7 +18,7 @@ import { createPiSessions } from '../src/pi-sessions.mjs'
  * @property {string | null} openedPath
  * @property {unknown} builtWith
  * @property {FakeAgentSession | null} lastSession
- * @property {{ create(cwd: string): Promise<FakeAgentSession>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string}>>, listAll(): Promise<Array<{id: string, path: string}>>, open(path: string): Promise<FakeAgentSession> }} SessionManager
+ * @property {{ create(cwd: string): Promise<FakeAgentSession>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<FakeAgentSession> }} SessionManager
  * @property {(opts: { sessionManager: unknown }) => Promise<{ session: FakeAgentSession }>} createAgentSession
  */
 
@@ -37,7 +37,9 @@ const makeSession = (sessionId, messages) => {
     get listener() {
       return listener
     },
-    subscribe(fn) {
+    subscribe(
+      /** @type {(event: { type: string, assistantMessageEvent?: { type: string, delta?: string }, toolName?: string, agent_settled?: boolean }) => void} */ fn,
+    ) {
       listener = fn
       return () => {
         listener = null
@@ -82,7 +84,15 @@ const makeFakePi = () => {
         ]
       },
       async listAll() {
-        return [{ id: 'a2', path: '/s/a2.jsonl' }]
+        return [
+          {
+            id: 'a2',
+            path: '/s/a2.jsonl',
+            modified: new Date(2000),
+            cwd: '/tmp/demo',
+            firstMessage: 'unnamed session text',
+          },
+        ]
       },
       async open(path) {
         fake.openedPath = path
@@ -128,7 +138,7 @@ describe('the pi sessions adapter', () => {
     const port = createPiSessions(pi)
     const handle = await port.open('a2')
     const seen = /** @type {any[]} */ ([])
-    handle.subscribe((event) => seen.push(event))
+    handle.subscribe((/** @type {any} */ event) => seen.push(event))
     const raw = /** @type {any} */ (pi.lastSession)
     raw.listener({
       type: 'message_update',
@@ -148,6 +158,27 @@ describe('the pi sessions adapter', () => {
       { type: 'tool_start', name: 'read' },
       { type: 'tool_end', name: 'read' },
       { type: 'settled' },
+    ])
+  })
+
+  it('normalizes thinking deltas into pitalk events', async () => {
+    const pi = makeFakePi()
+    const port = createPiSessions(pi)
+    const handle = await port.open('a2')
+    const seen = /** @type {any[]} */ ([])
+    handle.subscribe((/** @type {any} */ event) => seen.push(event))
+    const raw = /** @type {any} */ (pi.lastSession)
+    raw.listener({
+      type: 'message_update',
+      assistantMessageEvent: { type: 'thinking_delta', delta: 'hmm' },
+    })
+    assert.deepEqual(seen, [{ type: 'thinking', text: 'hmm' }])
+  })
+
+  it('lists recent sessions across workspaces, newest first', async () => {
+    const port = createPiSessions(makeFakePi())
+    assert.deepEqual(await port.recent(5), [
+      { id: 'a2', title: 'unnamed session text', modified: 2000, cwd: '/tmp/demo' },
     ])
   })
 

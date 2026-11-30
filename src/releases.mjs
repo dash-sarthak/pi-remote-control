@@ -27,8 +27,11 @@ const compareVersions = (a, b) => {
  */
 export const latestVersionDir = (releasesRoot) => {
   const versions = readdirSync(releasesRoot, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && /^\d+\.\d+\.\d+$/.test(entry.name))
-    .map((entry) => entry.name)
+    .filter(
+      (/** @type {import("node:fs").Dirent} */ entry) =>
+        entry.isDirectory() && /^\d+\.\d+\.\d+$/.test(entry.name),
+    )
+    .map((/** @type {import("node:fs").Dirent} */ entry) => entry.name)
     .sort(compareVersions)
   const latest = versions.at(-1)
   return latest === undefined ? null : join(releasesRoot, latest)
