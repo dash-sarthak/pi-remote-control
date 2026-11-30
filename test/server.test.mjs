@@ -180,6 +180,25 @@ describe('the pi-serve HTTP API', () => {
     assert.match(res.headers.get('content-type') ?? '', /^application\/json/)
   })
 
+  it('returns the transcript of a known session', async () => {
+    const created = await (
+      await fetch(`${base}/api/sessions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cwd: '/tmp/demo' }),
+      })
+    ).json()
+    const res = await fetch(`${base}/api/sessions/${created.id}/messages`)
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), { messages: [] })
+  })
+
+  it('rejects transcript requests for unknown sessions with a JSON 404', async () => {
+    const res = await fetch(`${base}/api/sessions/ghost/messages`)
+    assert.equal(res.status, 404)
+    assert.match(res.headers.get('content-type') ?? '', /^application\/json/)
+  })
+
   it('lists project directories under the configured projects root', async () => {
     const res = await fetch(`${base}/api/projects`)
     assert.equal(res.status, 200)

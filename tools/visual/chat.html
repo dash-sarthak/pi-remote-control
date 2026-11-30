@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>chat fixture</title>
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { buildSkeleton, renderApp } from '../../public/render.js'
+      import { beginTurn, fail, initialState, resumeSession, toolEnd, toolStart, appendDelta } from '../../public/state.js'
+
+      let state = resumeSession(initialState(), 'fixture', [
+        { role: 'user', text: 'why is the build red?' },
+        { role: 'assistant', text: 'The typecheck fails in server.mjs — the `res` parameter lost its type annotation.' },
+      ])
+      state = beginTurn(state, 'fix it please')
+      state = toolStart(state, 'read')
+      state = toolEnd(state, 'read')
+      state = toolStart(state, 'edit')
+      state = appendDelta(state, 'Looking at line 24, the annotation is missing. Adding it now…')
+      renderApp(buildSkeleton(document.querySelector('#app')), state)
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

@@ -1,3 +1,8 @@
+.hidden,
+[hidden] {
+  display: none !important;
+}
+
 :root {
   color-scheme: dark;
 }
@@ -7,4 +12,198 @@ body {
   font-family: system-ui, sans-serif;
   background: #101014;
   color: #e8e8ec;
+}
+
+.hidden {
+  display: none;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 1rem;
+  padding-top: calc(0.6rem + env(safe-area-inset-top));
+  border-bottom: 1px solid #26262e;
+}
+
+.app-header .title {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.app-header .back {
+  background: none;
+  border: none;
+  color: #e8e8ec;
+  font-size: 1.2rem;
+  padding: 0 0.3rem;
+}
+
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 1rem;
+  background: #4a1d24;
+  color: #f2c4c4;
+  font-size: 0.85rem;
+}
+
+.banner .dismiss {
+  background: none;
+  border: none;
+  color: inherit;
+  font-size: 1rem;
+  padding: 0 0.4rem;
+}
+
+.sessions {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.sessions select {
+  background: #1a1a22;
+  color: #e8e8ec;
+  border: 1px solid #26262e;
+  border-radius: 8px;
+  padding: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.sessions .new-session {
+  background: #2a2a36;
+  color: #e8e8ec;
+  border: 1px solid #35354a;
+  border-radius: 8px;
+  padding: 0.6rem;
+  font-size: 0.9rem;
+}
+
+.session-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.session-item {
+  background: #1a1a22;
+  border: 1px solid #26262e;
+  border-radius: 10px;
+  padding: 0.7rem 0.9rem;
+}
+
+.session-title {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.9rem;
+}
+
+.chat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.transcript {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  -webkit-overflow-scrolling: touch;
+}
+
+.bubble {
+  max-width: 85%;
+  padding: 0.55rem 0.8rem;
+  border-radius: 14px;
+  font-size: 0.92rem;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bubble.user {
+  align-self: flex-end;
+  background: #2b4a72;
+  border-bottom-right-radius: 4px;
+}
+
+.bubble.assistant {
+  align-self: flex-start;
+  background: #1a1a22;
+  border: 1px solid #26262e;
+  border-bottom-left-radius: 4px;
+}
+
+.bubble .tool {
+  display: inline-block;
+  margin: 0 0.3rem 0.2rem 0;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  background: #26262e;
+  color: #9a9ab0;
+}
+
+.bubble .tool.running {
+  color: #e8c377;
+}
+
+.bubble .text {
+  display: block;
+}
+
+.composer {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.6rem 0.8rem;
+  padding-bottom: calc(0.6rem + env(safe-area-inset-bottom));
+  border-top: 1px solid #26262e;
+  background: #14141a;
+}
+
+.composer textarea {
+  flex: 1;
+  resize: none;
+  background: #1a1a22;
+  color: #e8e8ec;
+  border: 1px solid #26262e;
+  border-radius: 12px;
+  padding: 0.55rem 0.8rem;
+  font-size: 0.95rem;
+  font-family: inherit;
+}
+
+.composer .send {
+  background: #2b4a72;
+  color: #e8e8ec;
+  border: none;
+  border-radius: 12px;
+  padding: 0 1.1rem;
+  font-size: 0.9rem;
+}
+
+.composer .send:disabled {
+  opacity: 0.5;
 }

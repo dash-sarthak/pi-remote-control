@@ -1,0 +1,94 @@
+import { readSse } from './sse-reader.js'
+
+/**
+ * @typedef {{ id: string, title: string, modified: number }} SessionSummary
+ * @typedef {{ role: string, text: string }} TranscriptRow
+ */
+
+/**
+ * @returns {Promise<string[]>}
+ */
+export const fetchProjects = async () => {
+  const res = await fetch('/api/projects')
+  return /** @type {{ projects: string[] }} */ (await res.json()).projects
+}
+
+/**
+ * @param {string} cwd
+ * @returns {Promise<SessionSummary[]>}
+ */
+export const fetchSessions = async (cwd) => {
+  const res = await fetch(`/api/sessions?cwd=${encodeURIComponent(cwd)}`)
+  return /** @type {{ sessions: SessionSummary[] }} */ (await res.json()).sessions
+}
+
+/**
+ * Create a new session, or resume one when id is given.
+ *
+ * @param {string} cwd
+ * @param {string | null} id
+ * @returns {Promise<string>} the session id
+ */
+export const openSession = async (cwd, id = null) => {
+  const res = await fetch('/api/sessions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(id === null ? { cwd } : { cwd, id }),
+  })
+  return /** @type {{ id: string }} */ (await res.json()).id
+}
+
+/**
+ * @param {string} sessionId
+ * @returns {Promise<TranscriptRow[]>}
+ */
+export const fetchTranscript = async (sessionId) => {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/messages`)
+  return /** @type {{ messages: TranscriptRow[] }} */ (await res.json()).messages
+}
+
+/**
+ * Adapt a fetch body ReadableStream to the async-iterable contract the
+ * SSE reader expects (the DOM lib does not declare the built-in iterator).
+ *
+ * @param {ReadableStream<Uint8Array>} stream
+ * @returns {AsyncIterable<Uint8Array>}
+ */
+const chunksOf = (stream) => ({
+  [Symbol.asyncIterator]: async function* () {
+    const reader = stream.getReader()
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value !== undefined) yield value
+    }
+  },
+})
+
+/**
+ * Run a prompt, invoking onFrame for every streamed frame.
+ *
+ * @param {string} sessionId
+ * @param {string} text
+ * @param {(frame: { event: string, data: any }) => void} onFrame
+ * @returns {Promise<void>} resolves after the stream ends
+ */
+export const streamPrompt = async (sessionId, text, onFrame) => {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/messages`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text }),
+  })
+  if (!res.ok || res.body === null) {
+    throw new Error(`prompt failed: ${res.status}`)
+  }
+  for await (const frame of readSse(chunksOf(res.body))) onFrame(frame)
+}
+
+/**
+ * @param {string} sessionId
+ * @returns {Promise<void>}
+ */
+export const abortSession = async (sessionId) => {
+  await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/abort`, { method: 'POST' })
+}

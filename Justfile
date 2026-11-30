@@ -47,3 +47,39 @@ shot path='/':
     firefox --headless --no-remote --screenshot "$PWD/build/shots/${name}.png" \
         --window-size 412,915 "http://127.0.0.1:7777{{path}}"
     ls -la "build/shots/${name}.png"
+
+# Boot pi-serve in the foreground (Ctrl-C to stop).
+serve:
+    node src/main.mjs
+
+# Serve the repo tree for visual fixtures on 127.0.0.1:8899 (foreground).
+visual-serve:
+    node tools/visual/serve.mjs
+
+# Shoot fixture views and run the live UI smoke. Self-contained: starts
+# pi-serve and the fixture server itself, tears both down on exit.
+visual:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p build/shots
+    node tools/visual/serve.mjs & FSERV=$!
+    node src/main.mjs & PSERV=$!
+    cleanup() { kill $FSERV $PSERV 2>/dev/null || true; }
+    trap cleanup EXIT
+    wait_for() {
+        for _i in $(seq 1 40); do
+            if node -e "fetch('http://127.0.0.1:$1/').then(() => process.exit(0), () => process.exit(1))" 2>/dev/null; then return 0; fi
+            sleep 0.25
+        done
+        echo "server on port $1 never came up" >&2; return 1
+    }
+    wait_for 8899
+    wait_for 7777
+    firefox --headless --no-remote --screenshot "$PWD/build/shots/chat-fixture.png" \
+        --window-size 412,915 "http://127.0.0.1:8899/tools/visual/chat.html" 2>/dev/null
+    firefox --headless --no-remote --screenshot "$PWD/build/shots/sessions-fixture.png" \
+        --window-size 412,915 "http://127.0.0.1:8899/tools/visual/sessions.html" 2>/dev/null
+    firefox --headless --no-remote --screenshot "$PWD/build/shots/product-home.png" \
+        --window-size 412,915 "http://127.0.0.1:7777/" 2>/dev/null
+    node tools/visual/ui-smoke.mjs
+    ls -la build/shots/

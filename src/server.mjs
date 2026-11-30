@@ -86,6 +86,12 @@ export const createServer = ({ sessions, publicDir, projectsRoot }) => {
     }
 
     const messages = url.pathname.match(/^\/api\/sessions\/([^/]+)\/messages$/)
+    if (messages !== null && req.method === 'GET') {
+      const handle = active.get(decodeURIComponent(messages[1] ?? ''))
+      if (handle === undefined) return sendJson(res, 404, { error: 'no such session' })
+      return sendJson(res, 200, { messages: await handle.transcript() })
+    }
+
     if (messages !== null && req.method === 'POST') {
       const handle = active.get(decodeURIComponent(messages[1] ?? ''))
       if (handle === undefined) return sendJson(res, 404, { error: 'no such session' })
