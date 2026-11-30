@@ -36,3 +36,14 @@ test-java:
     java -jar {{junit-jar}} execute --class-path build/java/test-classes --scan-class-path
 
 check: fmt-check typecheck test test-java
+
+# Screenshot a server page with a phone-sized viewport into build/shots/.
+# Usage: just shot [path] — the server must be running on 127.0.0.1:7777.
+shot path='/':
+    #!/usr/bin/env bash
+    set -euo pipefail
+    name=$(printf '%s' '{{path}}' | tr '/' '_')
+    mkdir -p build/shots
+    firefox --headless --no-remote --screenshot "$PWD/build/shots/${name}.png" \
+        --window-size 412,915 "http://127.0.0.1:7777{{path}}"
+    ls -la "build/shots/${name}.png"
