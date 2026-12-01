@@ -1113,13 +1113,6 @@ ol {
   }
 }
 
-@keyframes unfold {
-  from {
-    opacity: 0;
-    transform: translateY(-0.25rem);
-  }
-}
-
 @keyframes drawer-in {
   from {
     transform: translateX(-100%);
@@ -1149,7 +1142,7 @@ ol {
   animation: fade-in 240ms var(--ease-standard) both;
 }
 
-.entering[data-enter^='seg:'] {
+.entering {
   animation: rise var(--dur-enter) var(--ease-enter) both;
 }
 
@@ -1158,8 +1151,63 @@ ol {
   animation-name: rise-bubble;
 }
 
-.entering[data-enter^='exp:'] {
-  animation: unfold var(--dur-enter) var(--ease-enter) both;
+.disclosure {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.disclosure-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.disclosure.opening {
+  animation: disclose-open var(--dur-enter) var(--ease-enter) both;
+}
+
+.disclosure.closing {
+  pointer-events: none;
+  animation: disclose-close var(--dur-exit) var(--ease-exit) both;
+}
+
+.activity .icon.opening {
+  animation: chevron-open var(--dur-enter) var(--ease-enter) both;
+}
+
+.activity .icon.closing {
+  animation: chevron-close var(--dur-exit) var(--ease-exit) both;
+}
+
+@keyframes disclose-open {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+@keyframes disclose-close {
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+@keyframes chevron-open {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(90deg);
+  }
+}
+
+@keyframes chevron-close {
+  from {
+    transform: rotate(90deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
 }
 
 .drawer {

@@ -142,11 +142,18 @@ _decisions_, _gotchas_, and _next_.
 - **Motion**: tokens `--ease-enter/exit/standard`, `--dur-enter` 320 ms /
   `--dur-exit` 200 ms (mirrored as `ENTER_MS`/`EXIT_MS` in render.js).
   Overlays animate in when un-hidden and out via `setPresence` (`.closing`
-  then `hidden`). Transcript rows and expanded steps enter via
-  `motion.js` (`createEntrances`): the transcript is rebuilt every frame,
-  so each keyed element resumes its entrance with a negative
-  `animation-delay`; bursts of >2 new rows (history load, replay) settle
-  silently. Press feedback = scale on `:active`. `prefers-reduced-motion`
+  then `hidden`). Transcript rows enter via `motion.js`
+  (`createEntrances`): the transcript is rebuilt every frame, so each
+  keyed element resumes its entrance with a negative `animation-delay`;
+  bursts of >2 new rows (history load, replay) settle silently.
+  Expandable blocks (activity rows, thought/tool steps) open and close
+  via `createDisclosures`: content sits in a `.disclosure` grid box whose
+  `grid-template-rows` animates 0fr↔1fr (+ fade, chevron rotates); a
+  just-closed key stays rendered as `closing` until its exit ends. Keys
+  are scoped by session id. The `.disclosure` box carries its key's
+  `data-toggle`, so **tapping expanded content collapses it** (innermost
+  toggle wins: step body → that step; list padding → the whole row).
+  Press feedback = scale on `:active`. `prefers-reduced-motion`
   disables all animation (and `setPresence` hides at once).
 - **Haptics** (`haptics.js`): `window.PiTalkShell.haptic('press' |
 'confirm')` from the APK (native `performHapticFeedback`, no permission),

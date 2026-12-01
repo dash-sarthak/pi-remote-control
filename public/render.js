@@ -3,7 +3,7 @@ import { activityLabel, segments, toolSummary } from './conversation.js'
 import { relativeTime } from './format.js'
 import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
-import { createEntrances } from './motion.js'
+import { createDisclosures, createEntrances } from './motion.js'
 import { keepPinned } from './scroll.js'
 import { composerDirectory, headerText, tildePath } from './state.js'
 
@@ -11,6 +11,10 @@ import { composerDirectory, headerText, tildePath } from './state.js'
  * @typedef {import('./state.js').ChatState} ChatState
  * @typedef {import('./conversation.js').ToolBlock} ToolBlock
  * @typedef {import('./conversation.js').ThinkingBlock} ThinkingBlock
+ * @typedef {{ phase: 'opening' | 'closing', delay: number }} DisclosureMotion
+ * @typedef {(key: string) => { open: boolean, shown: boolean, motion: DisclosureMotion | undefined }} Disclose
+ *   an expandable key's state: open in the app state, shown while open or
+ *   animating closed, and its animation if one is running
  * @typedef {{
  *   menu: HTMLButtonElement, title: HTMLElement, subtitle: HTMLElement, newChat: HTMLButtonElement, banner: HTMLElement,
  *   homePane: HTMLElement, greetingEl: HTMLElement, chatPane: HTMLElement, transcript: HTMLElement,
@@ -26,7 +30,7 @@ import { composerDirectory, headerText, tildePath } from './state.js'
  *   newFolderForm: HTMLFormElement, newFolderInput: HTMLInputElement, pickerUse: HTMLButtonElement,
  *   contextSheet: HTMLElement, contextPanel: HTMLElement,
  *   selectionSheet: HTMLElement, selectionClose: HTMLButtonElement, selectionText: HTMLElement,
- *   entrances: { segments: ReturnType<typeof createEntrances>, expansions: ReturnType<typeof createEntrances> },
+ *   entrances: ReturnType<typeof createEntrances>, disclosures: ReturnType<typeof createDisclosures>,
  * }} Refs
  */
 
@@ -236,11 +240,12 @@ const toolStatus = (tool) => {
  *
  * @param {ThinkingBlock | ToolBlock} step
  * @param {string} key expansion key of this step
- * @param {boolean} open
+ * @param {Disclose} disclose
  * @returns {HTMLElement}
  */
-const stepView = (step, key, open) => {
+const stepView = (step, key, disclose) => {
   const isTool = step.type === 'tool'
+  const { open, shown, motion } = disclose(key)
   const head = button(
     `step-head${isTool ? ` ${step.status}` : ''}`,
     isTool ? step.name : 'Thinking',
@@ -254,17 +259,37 @@ const stepView = (step, key, open) => {
   head.setAttribute('data-toggle', key)
   head.setAttribute('aria-expanded', String(open))
   const item = el('li', `step${open ? ' open' : ''}`, head)
-  if (!open) return item
+  if (!shown) return item
   if (!isTool) {
-    item.append(entering(el('div', 'step-body thinking-text', step.text), `exp:${key}`))
+    item.append(disclosure(el('div', 'step-body thinking-text', step.text), key, motion))
     return item
   }
-  const body = entering(el('div', 'step-body'), `exp:${key}`)
+  const body = el('div', 'step-body')
   if (step.output !== '')
     body.append(el('pre', `tool-output${step.status === 'error' ? ' error' : ''}`, step.output))
   body.append(el('div', 'tool-meta', toolStatus(step)))
-  item.append(body)
+  item.append(disclosure(body, key, motion))
   return item
+}
+
+/**
+ * Expanded content in a box that animates its height open or closed, and
+ * that collapses its key when tapped (it carries the key's `data-toggle`).
+ *
+ * @param {HTMLElement} content
+ * @param {string} key the expandable key the content belongs to
+ * @param {DisclosureMotion | undefined} motion
+ * @returns {HTMLElement}
+ */
+const disclosure = (content, key, motion) => {
+  const box = el(
+    'div',
+    `disclosure${motion === undefined ? '' : ` ${motion.phase}`}`,
+    el('div', 'disclosure-inner', content),
+  )
+  box.setAttribute('data-toggle', key)
+  if (motion !== undefined) box.style.animationDelay = `${motion.delay}ms`
+  return box
 }
 
 /**
@@ -283,34 +308,33 @@ const liveLabel = (steps) => {
  * @param {Array<ThinkingBlock | ToolBlock>} steps
  * @param {string} key
  * @param {boolean} live
- * @param {string[]} expanded
+ * @param {Disclose} disclose
  * @returns {HTMLElement}
  */
-const activityView = (steps, key, live, expanded) => {
-  const open = expanded.includes(key)
+const activityView = (steps, key, live, disclose) => {
+  const { open, shown, motion } = disclose(key)
+  const chevron = icon('chevronRight')
+  if (motion !== undefined) {
+    chevron.classList.add(motion.phase)
+    chevron.style.animationDelay = `${motion.delay}ms`
+  }
   const row = button(
     `activity${live ? ' live' : ''}`,
     'Show steps',
     ...(live ? [dots()] : []),
     el('span', 'activity-label', live ? liveLabel(steps) : activityLabel(steps)),
-    icon('chevronRight'),
+    chevron,
   )
   row.setAttribute('data-toggle', key)
   row.setAttribute('aria-expanded', String(open))
   const wrap = el('div', 'activity-wrap', row)
-  if (open) {
-    wrap.append(
-      entering(
-        el(
-          'ol',
-          'steps',
-          ...steps.map((step, i) =>
-            stepView(step, `${key}:${i}`, expanded.includes(`${key}:${i}`)),
-          ),
-        ),
-        `exp:${key}`,
-      ),
+  if (shown) {
+    const list = el(
+      'ol',
+      'steps',
+      ...steps.map((step, i) => stepView(step, `${key}:${i}`, disclose)),
     )
+    wrap.append(disclosure(list, key, motion))
   }
   return wrap
 }
@@ -326,14 +350,15 @@ const galleryOf = (images) =>
 
 /**
  * @param {ChatState} state
+ * @param {Disclose} disclose
  * @returns {HTMLElement[]}
  */
-const transcriptNodes = (state) => {
+const transcriptNodes = (state, disclose) => {
   const laid = segments(state.turns)
   const streaming = state.status === 'streaming'
   const session = state.sessionId ?? ''
   const nodes = laid.map((segment, i) => {
-    const node = segmentView(segment, i, streaming && i === laid.length - 1, state.expanded)
+    const node = segmentView(segment, i, streaming && i === laid.length - 1, disclose)
     return entering(node, `seg:${session}:${i}`)
   })
   const last = laid.at(-1)
@@ -355,12 +380,12 @@ const transcriptNodes = (state) => {
  * @param {import('./conversation.js').Segment} segment
  * @param {number} index
  * @param {boolean} live whether this is the in-flight activity row
- * @param {string[]} expanded
+ * @param {Disclose} disclose
  * @returns {HTMLElement}
  */
-const segmentView = (segment, index, live, expanded) => {
+const segmentView = (segment, index, live, disclose) => {
   if (segment.kind === 'error') return el('div', 'message error', icon('alert'), segment.text)
-  if (segment.kind === 'activity') return activityView(segment.steps, `a${index}`, live, expanded)
+  if (segment.kind === 'activity') return activityView(segment.steps, `a${index}`, live, disclose)
   const node =
     segment.kind === 'user'
       ? el(
@@ -383,7 +408,7 @@ const segmentView = (segment, index, live, expanded) => {
  * render time whether it is still entering.
  *
  * @param {HTMLElement} node
- * @param {string} key stable across rebuilds, prefixed `seg:` or `exp:`
+ * @param {string} key stable across rebuilds
  * @returns {HTMLElement}
  */
 const entering = (node, key) => {
@@ -392,30 +417,22 @@ const entering = (node, key) => {
 }
 
 /**
- * Mark the tagged elements under `roots` that are still entering, resuming
- * each animation where the previous rebuild left it.
+ * Mark the tagged transcript rows that are still entering, resuming each
+ * animation where the previous rebuild left it.
  *
- * @param {HTMLElement[]} roots
+ * @param {HTMLElement[]} rows
  * @param {ReturnType<typeof createEntrances>} tracker
- * @param {'seg' | 'exp'} kind
  * @param {number} now
  * @returns {void}
  */
-const applyEntrances = (roots, tracker, kind, now) => {
-  const selector = `[data-enter^="${kind}:"]`
-  const tagged = roots.flatMap((root) => [
-    ...(root.matches(selector) ? [root] : []),
-    .../** @type {NodeListOf<HTMLElement>} */ (root.querySelectorAll(selector)),
-  ])
-  const entering = tracker.frame(
-    tagged.map((node) => node.getAttribute('data-enter') ?? ''),
-    now,
-  )
-  for (const node of tagged) {
-    const delay = entering.get(node.getAttribute('data-enter') ?? '')
+const applyEntrances = (rows, tracker, now) => {
+  const keyOf = (/** @type {HTMLElement} */ row) => row.getAttribute('data-enter') ?? ''
+  const entering = tracker.frame(rows.map(keyOf), now)
+  for (const row of rows) {
+    const delay = entering.get(keyOf(row))
     if (delay === undefined) continue
-    node.classList.add('entering')
-    node.style.animationDelay = `${delay}ms`
+    row.classList.add('entering')
+    row.style.animationDelay = `${delay}ms`
   }
 }
 
@@ -724,10 +741,8 @@ export const buildSkeleton = (root) => {
     selectionSheet,
     selectionClose,
     selectionText,
-    entrances: {
-      segments: createEntrances({ duration: ENTER_MS, burst: 2 }),
-      expansions: createEntrances({ duration: ENTER_MS, burst: Infinity }),
-    },
+    entrances: createEntrances({ duration: ENTER_MS, burst: 2 }),
+    disclosures: createDisclosures({ duration: ENTER_MS }),
   }
 }
 
@@ -854,9 +869,19 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
   if (state.selection !== null) refs.selectionText.textContent = state.selection
   setPresence(refs.selectionSheet, state.selection !== null)
 
-  const nodes = transcriptNodes(state)
-  applyEntrances(nodes, refs.entrances.segments, 'seg', now)
-  applyEntrances(nodes, refs.entrances.expansions, 'exp', now)
+  const session = state.sessionId ?? ''
+  const moving = refs.disclosures.frame(
+    state.expanded.map((key) => `${session}|${key}`),
+    now,
+  )
+  /** @type {Disclose} */
+  const disclose = (key) => {
+    const open = state.expanded.includes(key)
+    const motion = moving.get(`${session}|${key}`)
+    return { open, shown: open || motion?.phase === 'closing', motion }
+  }
+  const nodes = transcriptNodes(state, disclose)
+  applyEntrances(nodes, refs.entrances, now)
   refs.transcript.replaceChildren(...nodes)
   refs.transcript.scrollTop = keepPinned(refs.transcript, pinned)
 }

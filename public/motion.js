@@ -34,3 +34,56 @@ export const createEntrances = ({ duration, burst }) => {
     },
   }
 }
+
+/**
+ * Tracks expandable blocks opening and closing, so a renderer that rebuilds
+ * its DOM every frame can animate both directions: an opening key resumes
+ * its entrance, and a key that just closed stays reported (`closing`) long
+ * enough for its content to animate out before it is dropped. Keys already
+ * open on the first frame are shown settled. Pure: keys and clock come
+ * from the caller.
+ *
+ * @param {{ duration: number }} options animation length in ms
+ * @returns {{
+ *   frame(openKeys: string[], now: number):
+ *     Map<string, { phase: 'opening' | 'closing', delay: number }>,
+ * }} `frame` reports every key mid-animation with the animation delay (ms,
+ *   zero or negative) that resumes it at the right point
+ */
+export const createDisclosures = ({ duration }) => {
+  /** @type {Map<string, number>} */
+  const opened = new Map()
+  /** @type {Map<string, number>} */
+  const closed = new Map()
+  let first = true
+  return {
+    frame(openKeys, now) {
+      const open = new Set(openKeys)
+      for (const [key] of opened) {
+        if (!open.has(key)) {
+          opened.delete(key)
+          closed.set(key, now)
+        }
+      }
+      for (const key of open) {
+        if (!opened.has(key)) {
+          opened.set(key, first ? -Infinity : now)
+          closed.delete(key)
+        }
+      }
+      first = false
+      /** @type {Map<string, { phase: 'opening' | 'closing', delay: number }>} */
+      const moving = new Map()
+      /** @param {number} elapsed */
+      const delayOf = (elapsed) => (elapsed === 0 ? 0 : -elapsed)
+      for (const [key, at] of opened) {
+        if (now - at < duration) moving.set(key, { phase: 'opening', delay: delayOf(now - at) })
+      }
+      for (const [key, at] of closed) {
+        if (now - at < duration) moving.set(key, { phase: 'closing', delay: delayOf(now - at) })
+        else closed.delete(key)
+      }
+      return moving
+    },
+  }
+}

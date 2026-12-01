@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createEntrances } from '../public/motion.js'
+import { createDisclosures, createEntrances } from '../public/motion.js'
 
 describe('entrance tracking', () => {
   it('starts a key that first appears at the beginning of its entrance', () => {
@@ -37,5 +37,53 @@ describe('entrance tracking', () => {
     entrances.frame(['row'], 1000)
     entrances.frame([], 2000)
     assert.deepEqual([...entrances.frame(['row'], 3000)], [['row', 0]])
+  })
+})
+
+describe('disclosure tracking', () => {
+  it('reports a key that just opened as opening from the start', () => {
+    const disclosures = createDisclosures({ duration: 300 })
+    disclosures.frame([], 0)
+    assert.deepEqual([...disclosures.frame(['a'], 1000)], [['a', { phase: 'opening', delay: 0 }]])
+  })
+
+  it('resumes an opening key on a rebuild with a negative delay', () => {
+    const disclosures = createDisclosures({ duration: 300 })
+    disclosures.frame([], 0)
+    disclosures.frame(['a'], 1000)
+    assert.deepEqual(
+      [...disclosures.frame(['a'], 1100)],
+      [['a', { phase: 'opening', delay: -100 }]],
+    )
+  })
+
+  it('keeps reporting a key that just closed, so its content can animate out', () => {
+    const disclosures = createDisclosures({ duration: 300 })
+    disclosures.frame([], 0)
+    disclosures.frame(['a'], 1000)
+    assert.deepEqual([...disclosures.frame([], 2000)], [['a', { phase: 'closing', delay: 0 }]])
+    assert.deepEqual([...disclosures.frame([], 2150)], [['a', { phase: 'closing', delay: -150 }]])
+  })
+
+  it('forgets a key once it has finished opening or closing', () => {
+    const disclosures = createDisclosures({ duration: 300 })
+    disclosures.frame([], 0)
+    disclosures.frame(['a'], 1000)
+    assert.deepEqual([...disclosures.frame(['a'], 1300)], [])
+    disclosures.frame([], 2000)
+    assert.deepEqual([...disclosures.frame([], 2300)], [])
+  })
+
+  it('opens a key again from the start when it reopens mid-close', () => {
+    const disclosures = createDisclosures({ duration: 300 })
+    disclosures.frame([], 0)
+    disclosures.frame(['a'], 1000)
+    disclosures.frame([], 2000)
+    assert.deepEqual([...disclosures.frame(['a'], 2100)], [['a', { phase: 'opening', delay: 0 }]])
+  })
+
+  it('shows keys already open on the first frame without animating them', () => {
+    const disclosures = createDisclosures({ duration: 300 })
+    assert.deepEqual([...disclosures.frame(['a', 'b'], 1000)], [])
   })
 })
