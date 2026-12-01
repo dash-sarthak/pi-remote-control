@@ -953,10 +953,18 @@ const usageView = (usage) => {
   ]
 }
 
+/** How long the composer takes to morph between its layouts. */
+const MORPH_MS = 260
+
+/** The composer's morph easing (app.css `--ease-standard`). */
+const MORPH_EASE = 'cubic-bezier(0.2, 0, 0, 1)'
+
 /**
  * Lay the composer out compact (one row) or expanded (text over the bar).
- * A change morphs between the layouts with a view transition where the
- * browser has them and the user allows motion; otherwise it just switches.
+ * A change morphs locally, never touching the rest of the page: the
+ * composer's parts slide from where they were to where they now sit
+ * (FLIP), its height animates, and the chips fade in. The page around it
+ * follows the height through ordinary layout. Without motion it switches.
  *
  * @param {Refs} refs
  * @param {'compact' | 'expanded'} layout
@@ -968,11 +976,40 @@ const setComposerLayout = (refs, layout) => {
   refs.composerLayout.value = layout
   const switchLayout = () => refs.composer.classList.toggle('compact', layout === 'compact')
   const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
-  if (previous === null || calm || typeof document.startViewTransition !== 'function') {
+  const shell = /** @type {HTMLElement | null} */ (refs.composer.querySelector('.composer-shell'))
+  if (previous === null || calm || shell === null || typeof shell.animate !== 'function') {
     switchLayout()
     return
   }
-  document.startViewTransition(switchLayout)
+  const moving = [refs.plus, refs.textarea, refs.sendButton]
+  const before = moving.map((part) => part.getBoundingClientRect())
+  const fromHeight = shell.getBoundingClientRect().height
+  switchLayout()
+  const toHeight = shell.getBoundingClientRect().height
+  const timing = { duration: MORPH_MS, easing: MORPH_EASE }
+  moving.forEach((part, i) => {
+    const was = before[i]
+    const now = part.getBoundingClientRect()
+    if (was === undefined) return
+    const dx = was.left - now.left
+    const dy = was.top - now.top
+    if (dx === 0 && dy === 0) return
+    part.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], timing)
+  })
+  if (fromHeight !== toHeight) {
+    shell.style.overflow = 'hidden'
+    shell
+      .animate([{ height: `${fromHeight}px` }, { height: `${toHeight}px` }], timing)
+      .finished.then(
+        () => (shell.style.overflow = ''),
+        () => (shell.style.overflow = ''),
+      )
+  }
+  if (layout === 'expanded') {
+    for (const chip of [refs.dirChip, refs.modelChip]) {
+      chip.animate([{ opacity: 0 }, { opacity: 1 }], timing)
+    }
+  }
 }
 
 /** How long a chat name takes to land (app.css `title-land`). */

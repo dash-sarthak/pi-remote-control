@@ -10,7 +10,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
+import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -20,6 +22,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import java.util.List;
 
 /** Full-screen WebView onto pi-serve; all product behavior lives in the web layer. */
 public final class ShellActivity extends Activity {
@@ -28,6 +31,7 @@ public final class ShellActivity extends Activity {
   private WebView web;
   private ValueCallback<Uri[]> pendingFiles;
   private String insetScript = ShellInsets.script(new int[] {0, 0});
+  private boolean keyboardAnimating;
 
   @Override
   protected void onCreate(Bundle state) {
@@ -53,22 +57,72 @@ public final class ShellActivity extends Activity {
    * Lets the page draw under the transparent status and navigation bars, so overlays (drawer,
    * sheets, backdrops) cover them like the rest of the UI. The page learns the bar heights as css
    * variables; the keyboard pads the root instead, since an edge-to-edge window no longer resizes
-   * for it.
+   * for it — following the keyboard's slide frame by frame, not jumping at its end.
    */
   private void drawEdgeToEdge(FrameLayout root) {
     getWindow().setDecorFitsSystemWindows(false);
     root.setOnApplyWindowInsetsListener(
         (view, insets) -> {
-          Insets bars =
-              insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-          int keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
-          view.setPadding(0, 0, 0, keyboard);
-          float density = getResources().getDisplayMetrics().density;
-          insetScript =
-              ShellInsets.script(ShellInsets.cssInsets(bars.top, bars.bottom, keyboard, density));
-          web.evaluateJavascript(insetScript, null);
+          if (!keyboardAnimating) {
+            applyInsets(view, insets);
+          }
           return insets;
         });
+    root.setWindowInsetsAnimationCallback(new KeyboardFollower(root));
+  }
+
+  /**
+   * Pads the root by the keyboard and tells the page how much of the system bars to clear.
+   *
+   * @param view the shell's root view
+   * @param insets the window insets to apply, final or mid-animation
+   */
+  private void applyInsets(View view, WindowInsets insets) {
+    Insets bars =
+        insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+    int keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
+    view.setPadding(0, 0, 0, keyboard);
+    float density = getResources().getDisplayMetrics().density;
+    insetScript =
+        ShellInsets.script(ShellInsets.cssInsets(bars.top, bars.bottom, keyboard, density));
+    web.evaluateJavascript(insetScript, null);
+  }
+
+  /**
+   * Moves the page with the keyboard frame by frame while it slides in or out, the way native apps
+   * do; without it the page would jump once the keyboard had finished moving.
+   */
+  private final class KeyboardFollower extends WindowInsetsAnimation.Callback {
+    private final FrameLayout root;
+
+    KeyboardFollower(FrameLayout root) {
+      super(DISPATCH_MODE_STOP);
+      this.root = root;
+    }
+
+    @Override
+    public void onPrepare(WindowInsetsAnimation animation) {
+      if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
+        keyboardAnimating = true;
+      }
+    }
+
+    @Override
+    public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) {
+      applyInsets(root, insets);
+      return insets;
+    }
+
+    @Override
+    public void onEnd(WindowInsetsAnimation animation) {
+      if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
+        keyboardAnimating = false;
+        WindowInsets current = root.getRootWindowInsets();
+        if (current != null) {
+          applyInsets(root, current);
+        }
+      }
+    }
   }
 
   @Override

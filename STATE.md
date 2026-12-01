@@ -6,7 +6,7 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-01)
 
-- **M0** done. Toolchain gates green end to end (359 node specs, 15 JUnit).
+- **M0** done. Toolchain gates green end to end (359 node specs, 16 JUnit).
 - **M1** done: pi-serve (HTTP + SSE + resumable runs) and the web UI work
   on-device, verified by specs, fixture screenshots, and live GLM round
   trips. The UI is a frontend for pi: it shows thinking, tool calls with
@@ -197,10 +197,11 @@ _decisions_, _gotchas_, and _next_.
   composer rests **compact** (one row: + · field · send) and **expands**
   (field over the +/chips/send bar) while focused or holding a draft,
   photos or a picked directory (`composerMode`, pure). Layout switches
-  morph via `document.startViewTransition` (named: shell, text, plus,
-  send, model chip); no VT or reduced motion → instant. Pressing send
-  keeps focus (pointerdown preventDefault). Headless Firefox never fires
-  `focus` (window unfocused) — verify on device or dispatch the event.
+  morph **locally** (FLIP in `setComposerLayout`: +/field/send slide
+  from their old rects, the shell's height animates, chips fade in); the
+  page follows the height through layout. Pressing send keeps focus
+  (pointerdown preventDefault). Headless Firefox never fires `focus`
+  (window unfocused) — verify on device or dispatch the event.
 - **Drawer**: 8 newest chats (`visibleRecents`), no ages, a muted "Show
   more" that opens the search sheet (which lists all recents when the
   query is empty); footer lifted (`--space-6` + inset).
@@ -340,6 +341,16 @@ smoke.
   `just restart` is the only supported restart path.
 
 ## Gotchas learned (these bit us)
+
+- **View Transitions snapshot the whole page**: morphing the composer
+  with `startViewTransition` cross-faded everything else — the pi logo
+  doubled/jumped — and froze the page while the keyboard resized it.
+  Animate locally (FLIP + height) instead.
+- **The keyboard must be followed frame by frame**: with one-shot IME
+  insets the page jumped when the keyboard finished sliding. The shell's
+  `KeyboardFollower` (`WindowInsetsAnimation.Callback`, deferred-insets
+  pattern) pads per frame; the bottom css inset blends as
+  max(nav − keyboard, 0).
 
 - **A namer handed the raw first message answers it**: "Reply with
   exactly one word: pong" was titled "pong", a link got "I'm not able to

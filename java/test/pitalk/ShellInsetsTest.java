@@ -21,6 +21,12 @@ class ShellInsetsTest {
   }
 
   @Test
+  @DisplayName("blends the bottom inset away while the keyboard rises past the navigation bar")
+  void keyboard_rising_blends_bottom_inset() {
+    assertArrayEquals(new int[] {24, 8}, ShellInsets.cssInsets(66, 44, 22, 2.75f));
+  }
+
+  @Test
   @DisplayName("sets both insets as css variables on the document root")
   void script_sets_css_variables() {
     assertEquals(

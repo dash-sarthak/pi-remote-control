@@ -7,13 +7,15 @@ final class ShellInsets {
   /**
    * @param top status bar (and cutout) inset in device pixels
    * @param bottom navigation bar inset in device pixels
-   * @param keyboard keyboard inset in device pixels; while it is non-zero the shell pads the
-   *     WebView by it, which already clears the navigation bar
+   * @param keyboard keyboard inset in device pixels, also mid-animation; the shell pads the WebView
+   *     by it, so the page only clears what of the navigation bar the keyboard does not yet cover
    * @param density device pixels per css pixel
    * @return {@code {top, bottom}} in css pixels, rounded
    */
   static int[] cssInsets(int top, int bottom, int keyboard, float density) {
-    return new int[] {Math.round(top / density), keyboard > 0 ? 0 : Math.round(bottom / density)};
+    return new int[] {
+      Math.round(top / density), Math.round(Math.max(0, bottom - keyboard) / density)
+    };
   }
 
   /**
