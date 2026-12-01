@@ -3,7 +3,7 @@
   <style name="Shell" parent="android:Theme.Material.NoActionBar">
     <item name="android:windowBackground">@color/background</item>
     <item name="android:colorBackground">@color/background</item>
-    <item name="android:statusBarColor">@color/background</item>
-    <item name="android:navigationBarColor">@color/background</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
   </style>
 </resources>

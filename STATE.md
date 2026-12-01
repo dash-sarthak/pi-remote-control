@@ -6,7 +6,7 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-01)
 
-- **M0** done. Toolchain gates green end to end (303 node specs, 12 JUnit).
+- **M0** done. Toolchain gates green end to end (306 node specs, 15 JUnit).
 - **M1** done: pi-serve (HTTP + SSE + resumable runs) and the web UI work
   on-device, verified by specs, fixture screenshots, and live GLM round
   trips. The UI is a frontend for pi: it shows thinking, tool calls with
@@ -285,6 +285,21 @@ smoke.
   `just restart` is the only supported restart path.
 
 ## Gotchas learned (these bit us)
+
+- **System bars must be drawn by the page** (Android 11+): with opaque
+  theme-coloured bars, any overlay (drawer, sheet, backdrop) changed the
+  page's colour but not the bars, so they showed a different shade. The
+  shell is edge-to-edge (`setDecorFitsSystemWindows(false)`, transparent
+  bars, contrast enforcement off in `values-v29`) and pushes the bar
+  heights as `--shell-inset-top/bottom` (JUnit: `ShellInsets`); CSS pads
+  only via `--inset-top/bottom` = max(env(), shell var) — Android WebView
+  leaves `env(safe-area-inset-*)` at 0. An edge-to-edge window no longer
+  resizes for the keyboard: the shell pads its root by the IME inset and
+  reports bottom 0 meanwhile.
+- **Long-press leaked into WebView text selection** on plain text that
+  appeared under the finger (the sheet title). UI text is
+  `user-select: none` globally; only `.selectable`, inputs and textareas
+  opt in.
 
 - **Headless Firefox screenshots fire on the first animation frame**:
   `fade-in`/`drawer-in` keyframes were still at `from` (opacity 0,

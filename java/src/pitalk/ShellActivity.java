@@ -5,9 +5,12 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
+import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -16,6 +19,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
 /** Full-screen WebView onto pi-serve; all product behavior lives in the web layer. */
 public final class ShellActivity extends Activity {
@@ -23,6 +27,7 @@ public final class ShellActivity extends Activity {
 
   private WebView web;
   private ValueCallback<Uri[]> pendingFiles;
+  private String insetScript = ShellInsets.script(new int[] {0, 0});
 
   @Override
   protected void onCreate(Bundle state) {
@@ -35,8 +40,35 @@ public final class ShellActivity extends Activity {
     web.setWebViewClient(new ShellClient());
     web.setWebChromeClient(new ShellChrome());
     web.addJavascriptInterface(new ShellBridge(), "PiTalkShell");
-    setContentView(web);
+    FrameLayout root = new FrameLayout(this);
+    root.addView(web);
+    setContentView(root);
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      drawEdgeToEdge(root);
+    }
     web.loadUrl(ShellPolicy.HOME);
+  }
+
+  /**
+   * Lets the page draw under the transparent status and navigation bars, so overlays (drawer,
+   * sheets, backdrops) cover them like the rest of the UI. The page learns the bar heights as css
+   * variables; the keyboard pads the root instead, since an edge-to-edge window no longer resizes
+   * for it.
+   */
+  private void drawEdgeToEdge(FrameLayout root) {
+    getWindow().setDecorFitsSystemWindows(false);
+    root.setOnApplyWindowInsetsListener(
+        (view, insets) -> {
+          Insets bars =
+              insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+          int keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
+          view.setPadding(0, 0, 0, keyboard);
+          float density = getResources().getDisplayMetrics().density;
+          insetScript =
+              ShellInsets.script(ShellInsets.cssInsets(bars.top, bars.bottom, keyboard, density));
+          web.evaluateJavascript(insetScript, null);
+          return insets;
+        });
   }
 
   @Override
@@ -118,6 +150,11 @@ public final class ShellActivity extends Activity {
         return true;
       }
       return true;
+    }
+
+    @Override
+    public void onPageFinished(WebView view, String url) {
+      view.evaluateJavascript(insetScript, null);
     }
 
     @Override

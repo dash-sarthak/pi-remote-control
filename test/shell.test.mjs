@@ -16,6 +16,7 @@ describe('the static HTML shell', () => {
       'width=device-width',
       'initial-scale=1',
       'interactive-widget=resizes-content',
+      'viewport-fit=cover',
     ]) {
       assert.ok(content.includes(part), `viewport must include ${part}`)
     }
@@ -34,5 +35,34 @@ describe('the static HTML shell', () => {
     assert.match(html, /<link rel="stylesheet" href="styles\/tokens.css"/)
     assert.match(html, /<link rel="stylesheet" href="styles\/app.css"/)
     assert.match(html, /<main id="app">/)
+  })
+})
+
+describe('drawing under the system bars', () => {
+  const css = (/** @type {string} */ name) =>
+    readFile(new URL(`../public/styles/${name}`, import.meta.url), 'utf8')
+
+  it('reads bar insets from the shell or the browser, whichever is larger', async () => {
+    const tokens = await css('tokens.css')
+    assert.match(
+      tokens,
+      /--inset-top: max\(env\(safe-area-inset-top, 0px\), var\(--shell-inset-top, 0px\)\)/,
+    )
+    assert.match(
+      tokens,
+      /--inset-bottom: max\(env\(safe-area-inset-bottom, 0px\), var\(--shell-inset-bottom, 0px\)\)/,
+    )
+  })
+
+  it('pads through those tokens, never raw env(), which Android WebView leaves at zero', async () => {
+    assert.doesNotMatch(await css('app.css'), /env\(safe-area-inset/)
+  })
+})
+
+describe('text selection', () => {
+  it('is off across the UI, like a native app, except where the user selects on purpose', async () => {
+    const app = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    assert.match(app, /body \{[^}]*user-select: none;/)
+    assert.match(app, /\.selectable,\s*input,\s*textarea \{[^}]*user-select: text;/)
   })
 })
