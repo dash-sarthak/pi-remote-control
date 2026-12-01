@@ -34,6 +34,13 @@ const paths = {
     '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>',
 }
 
+/**
+ * The pi mark: a 4×4 pixel grid in one path, drawn with the even-odd rule
+ * so the hole in the P stays open. Shared with the launcher icon
+ * (java/res/drawable/ic_launcher_foreground.xml) and public/icon.svg.
+ */
+export const LOGO_PATH = 'M0 0h3v2H2v1H1v1H0zM1 1v1h1V1zM3 2h1v2H3z'
+
 /** @typedef {keyof typeof paths} IconName */
 
 /**

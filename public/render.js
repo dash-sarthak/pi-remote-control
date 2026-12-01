@@ -2,7 +2,7 @@ import * as md from './markdown.js'
 import { activityLabel, segments, toolSummary } from './conversation.js'
 import { relativeTime } from './format.js'
 import { highlight, languageLabel } from './highlight.js'
-import { icon } from './icons.js'
+import { LOGO_PATH, icon } from './icons.js'
 import { createEntrances } from './motion.js'
 import { keepPinned } from './scroll.js'
 import { composerDirectory, headerText, tildePath } from './state.js'
@@ -81,8 +81,7 @@ const button = (className, label, ...children) => {
 /** @returns {HTMLElement} the inline π mark */
 const logo = () => {
   const span = el('span', 'logo')
-  span.innerHTML =
-    '<svg viewBox="0 0 48 48" aria-hidden="true"><text x="24" y="33" text-anchor="middle" font-size="34" font-style="italic" font-family="Georgia, serif" fill="currentColor">π</text></svg>'
+  span.innerHTML = `<svg viewBox="0 0 4 4" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${LOGO_PATH}"/></svg>`
   return span
 }
 

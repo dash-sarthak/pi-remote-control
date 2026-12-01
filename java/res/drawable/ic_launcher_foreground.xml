@@ -6,13 +6,11 @@
   android:viewportWidth="108"
   android:viewportHeight="108"
 >
-  <path
-    android:fillColor="@color/foreground"
-    android:pathData="M34,37 h40 a3,3 0 0 1 3,3 v4 h-43 a3,3 0 0 1 -3,-3 v-1 a3,3 0 0 1 3,-3 z"
-  />
-  <path android:fillColor="@color/foreground" android:pathData="M43,44 h7 l-3,27 a3,3 0 0 1 -3,3 h-4 z" />
-  <path
-    android:fillColor="@color/foreground"
-    android:pathData="M60,44 h7 v22 a3,3 0 0 0 3,3 h4 v3 a3,3 0 0 1 -3,3 h-4 a7,7 0 0 1 -7,-7 z"
-  />
+  <group android:translateX="32" android:translateY="32" android:scaleX="11" android:scaleY="11">
+    <path
+      android:fillColor="@color/foreground"
+      android:fillType="evenOdd"
+      android:pathData="M0 0h3v2H2v1H1v1H0zM1 1v1h1V1zM3 2h1v2H3z"
+    />
+  </group>
 </vector>
