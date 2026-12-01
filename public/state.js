@@ -21,6 +21,7 @@ import { applyEvent, fromWire, segments } from './conversation.js'
  *   cwd: string | null,
  *   sessionId: string | null,
  *   sessionCwd: string | null,
+ *   sessionTitle: string | null,
  *   status: 'idle' | 'streaming',
  *   error: string | null,
  *   turns: import('./conversation.js').Turn[],
@@ -53,6 +54,7 @@ export const initialState = () => ({
   cwd: null,
   sessionId: null,
   sessionCwd: null,
+  sessionTitle: null,
   status: 'idle',
   error: null,
   turns: [],
@@ -235,6 +237,7 @@ export const newSession = (state, sessionId, cwd, model) => ({
   menuOpen: false,
   sessionId,
   sessionCwd: cwd,
+  sessionTitle: null,
   turns: [],
   expanded: [],
   error: null,
@@ -289,7 +292,8 @@ const turnWithPhotos = (text, photos) => {
 /**
  * Fold one streamed wire event into the state. A `snapshot` replaces the
  * conversation with the stored transcript and adopts the run status, so a
- * reattached stream rebuilds the whole run; `settled` closes the turn.
+ * reattached stream rebuilds the whole run; `settled` closes the turn;
+ * `title` (and a snapshot's title) names the open chat.
  *
  * @param {ChatState} state
  * @param {import('./conversation.js').WireEvent} event
@@ -297,6 +301,9 @@ const turnWithPhotos = (text, photos) => {
  */
 export const applyWire = (state, event) => {
   if (event.type === 'settled') return { ...state, status: 'idle' }
+  if (event.type === 'title' && typeof event.title === 'string') {
+    return named(state, event.title)
+  }
   if (event.type === 'snapshot') {
     const messages = /** @type {import('./conversation.js').WireMessage[]} */ (event.messages)
     return {
@@ -304,10 +311,27 @@ export const applyWire = (state, event) => {
       status: event.running === true ? 'streaming' : 'idle',
       turns: fromWire(Array.isArray(messages) ? messages : []),
       model: modelFrom(event.model) ?? state.model,
+      sessionTitle: typeof event.title === 'string' ? event.title : state.sessionTitle,
     }
   }
   return { ...state, turns: applyEvent(state.turns, event) }
 }
+
+/**
+ * Adopt the name the server gave the open chat, in the header and in its
+ * recents entry.
+ *
+ * @param {ChatState} state
+ * @param {string} title
+ * @returns {ChatState}
+ */
+const named = (state, title) => ({
+  ...state,
+  sessionTitle: title,
+  recents: state.recents.map((recent) =>
+    recent.id === state.sessionId ? { ...recent, title } : recent,
+  ),
+})
 
 /**
  * The wire model info of an event payload, or null when absent or null.
@@ -563,6 +587,7 @@ export const backToHome = (state) => ({
   cwd: null,
   sessionId: null,
   sessionCwd: null,
+  sessionTitle: null,
   turns: [],
   expanded: [],
   status: 'idle',
@@ -572,7 +597,8 @@ export const backToHome = (state) => ({
 
 /**
  * The header's title and subtitle: an invitation on home; in a chat, its
- * title (the recents entry, else the first message) over its directory,
+ * name (from the server, else the recents entry, else the first message)
+ * over its directory,
  * or "Conversation" for the default directory.
  *
  * @param {ChatState} state
@@ -584,7 +610,8 @@ export const headerText = (state) => {
   }
   const recent = state.recents.find((entry) => entry.id === state.sessionId)
   const first = state.turns.find((turn) => turn.role === 'user')
-  const title = recent?.title || (first?.role === 'user' ? first.text : '') || 'New chat'
+  const title =
+    state.sessionTitle || recent?.title || (first?.role === 'user' ? first.text : '') || 'New chat'
   const directory = composerDirectory(state)
   return { title, subtitle: directory === null ? 'Conversation' : directory.label }
 }

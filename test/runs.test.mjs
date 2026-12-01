@@ -69,8 +69,27 @@ const controllableHandle = (id) => {
     },
     abort: async () => {},
     transcript: async () => messages.slice(),
+    nameValue: /** @type {string | null} */ (null),
+    name: async () => handle.nameValue,
+    async rename(/** @type {string} */ name) {
+      handle.nameValue = name
+    },
   }
   return handle
+}
+
+/** Titles the fake namer was asked for, and how the spec answers them. */
+const naming = {
+  asked: /** @type {string[]} */ ([]),
+  /** @type {(title: string | null) => void} */
+  answer: () => {},
+  /** @param {string} firstMessage */
+  suggest(firstMessage) {
+    naming.asked.push(firstMessage)
+    return new Promise((resolve) => {
+      naming.answer = resolve
+    })
+  },
 }
 
 /** @type {Map<string, ReturnType<typeof controllableHandle>>} */
@@ -83,6 +102,9 @@ const server = createServer({
     listModels: async () => [],
     trash: async () => false,
     search: async () => [],
+    suggestTitle: (/** @type {string} */ firstMessage) => naming.suggest(firstMessage),
+    untitled: async () => [],
+    renameStored: async () => false,
     async create() {
       const handle = controllableHandle(`s${handles.size + 1}`)
       handles.set(handle.id, handle)
@@ -165,7 +187,12 @@ describe('a session run', () => {
     assert.deepEqual(await framesOf(res), [
       {
         event: 'snapshot',
-        data: { running: true, messages: [{ role: 'user', text: 'earlier' }], model: GLM },
+        data: {
+          running: true,
+          messages: [{ role: 'user', text: 'earlier' }],
+          model: GLM,
+          title: null,
+        },
       },
       { event: 'user_message', data: { text: 'go' } },
       { event: 'message_start', data: {} },
@@ -197,7 +224,12 @@ describe('a session run', () => {
     assert.deepEqual(await framesOf(await attach(handle.id)), [
       {
         event: 'snapshot',
-        data: { running: false, messages: [{ role: 'user', text: 'earlier' }], model: GLM },
+        data: {
+          running: false,
+          messages: [{ role: 'user', text: 'earlier' }],
+          model: GLM,
+          title: null,
+        },
       },
       { event: 'settled', data: {} },
     ])
@@ -291,5 +323,55 @@ describe('a session run', () => {
   it('rejects attaching to an unknown session with a JSON 404', async () => {
     const res = await attach('ghost')
     assert.equal(res.status, 404)
+  })
+})
+
+describe('naming a chat', () => {
+  /** Let pending promise callbacks run. */
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 20))
+
+  it('names an unnamed chat from its first message while the run streams, telling clients', async () => {
+    const handle = await newSession()
+    naming.asked = []
+    await prompt(handle.id, 'go')
+    const stream = await attach(handle.id)
+    await tick()
+    assert.deepEqual(naming.asked, ['earlier'], 'the first user message names the chat')
+    naming.answer('Earlier Things')
+    await tick()
+    handle.settle()
+    const frames = await framesOf(stream)
+    assert.equal(handle.nameValue, 'Earlier Things')
+    assert.deepEqual(frames.find((frame) => frame.event === 'title')?.data, {
+      title: 'Earlier Things',
+    })
+  })
+
+  it("leaves a named chat's name alone", async () => {
+    const handle = await newSession()
+    handle.nameValue = 'Kept'
+    naming.asked = []
+    await prompt(handle.id, 'go')
+    await tick()
+    handle.settle()
+    assert.deepEqual(naming.asked, [])
+    assert.equal(handle.nameValue, 'Kept')
+  })
+
+  it('keeps a chat unnamed when no title comes back', async () => {
+    const handle = await newSession()
+    await prompt(handle.id, 'go')
+    await tick()
+    naming.answer(null)
+    await tick()
+    handle.settle()
+    assert.equal(handle.nameValue, null)
+  })
+
+  it("carries the chat's name in later snapshots", async () => {
+    const handle = await newSession()
+    handle.nameValue = 'Build Triage'
+    const [snapshot] = await framesOf(await attach(handle.id))
+    assert.equal(snapshot?.data.title, 'Build Triage')
   })
 })

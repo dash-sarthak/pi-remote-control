@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createDisclosures, createEntrances } from '../public/motion.js'
+import { createDisclosures, createEntrances, titleLands } from '../public/motion.js'
 
 describe('entrance tracking', () => {
   it('starts a key that first appears at the beginning of its entrance', () => {
@@ -85,5 +85,31 @@ describe('disclosure tracking', () => {
   it('shows keys already open on the first frame without animating them', () => {
     const disclosures = createDisclosures({ duration: 300 })
     assert.deepEqual([...disclosures.frame(['a', 'b'], 1000)], [])
+  })
+})
+
+describe('a chat name landing', () => {
+  const raw = { session: 's1', title: 'reply with exactly one word: pong', named: false }
+
+  it('lands when the open chat receives its name', () => {
+    assert.equal(titleLands(raw, { session: 's1', title: 'Pong', named: true }), true)
+  })
+
+  it('lands again when a named chat is renamed', () => {
+    const named = { session: 's1', title: 'Pong', named: true }
+    assert.equal(titleLands(named, { session: 's1', title: 'Ping Pong', named: true }), true)
+  })
+
+  it('does not land when a different chat opens already named', () => {
+    assert.equal(titleLands(raw, { session: 's2', title: 'Spain Visa', named: true }), false)
+  })
+
+  it('does not land for placeholder titles or unchanged names', () => {
+    const home = { session: null, title: 'New chat', named: false }
+    assert.equal(titleLands(home, { session: 's1', title: 'New chat', named: false }), false)
+    assert.equal(titleLands(raw, { ...raw, title: 'something else' }), false)
+    const named = { session: 's1', title: 'Pong', named: true }
+    assert.equal(titleLands(named, named), false)
+    assert.equal(titleLands(null, named), false)
   })
 })

@@ -461,3 +461,32 @@ describe('chat search', () => {
     assert.equal(state.drawerOpen, true)
   })
 })
+
+describe('chat names', () => {
+  it('adopts the name the server gives the chat, in the header and the drawer', () => {
+    let state = setRecents(newSession(booted(), 's1', SCRATCH), [
+      { id: 's1', title: 'raw first message text', modified: 1 },
+    ])
+    state = beginTurn(state, 'raw first message text')
+    state = applyWire(state, { type: 'title', title: 'Spain Visa Woes' })
+    assert.equal(state.sessionTitle, 'Spain Visa Woes')
+    assert.equal(headerText(state).title, 'Spain Visa Woes')
+    assert.equal(state.recents[0]?.title, 'Spain Visa Woes')
+  })
+
+  it('learns the name from a snapshot when it came after the stream closed', () => {
+    const state = applyWire(newSession(booted(), 's1', SCRATCH), {
+      type: 'snapshot',
+      running: false,
+      messages: [],
+      title: 'Build Triage',
+    })
+    assert.equal(state.sessionTitle, 'Build Triage')
+  })
+
+  it('forgets the name when another chat opens or the user goes home', () => {
+    const named = applyWire(newSession(booted(), 's1', SCRATCH), { type: 'title', title: 'X' })
+    assert.equal(newSession(named, 's2', SCRATCH).sessionTitle, null)
+    assert.equal(backToHome(named).sessionTitle, null)
+  })
+})

@@ -4,7 +4,6 @@
  */
 const paths = {
   menu: '<path d="M4 6h16M4 12h16M4 18h10"/>',
-  newChat: '<path d="M12 20h9"/><path d="M16.4 3.6a2 2 0 0 1 2.9 2.9L7 18.8l-4 1 1-4Z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   arrowUp: '<path d="m5 12 7-7 7 7M12 19V5"/>',
   stop: '<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>',

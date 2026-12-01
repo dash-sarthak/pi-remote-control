@@ -20,13 +20,15 @@ after(() => {
 /** The model every fake session runs. */
 const GLM = { provider: 'zai-coding-cn', id: 'glm-5.3', name: 'GLM 5.3', input: ['text'] }
 
-/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], trashed: string[], searched: Array<[string, number]>, recentLimit: number | null, listedProvider: string | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[] } | null }} */
+/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], trashed: string[], searched: Array<[string, number]>, storedNames: Array<[string, string]>, live: Map<string, import('../src/server.mjs').SessionHandle>, recentLimit: number | null, listedProvider: string | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[] } | null }} */
 const fakeSessions = {
   listed: /** @type {string[]} */ ([]),
   created: /** @type {string[]} */ ([]),
   opened: /** @type {string[]} */ ([]),
   trashed: /** @type {string[]} */ ([]),
   searched: /** @type {Array<[string, number]>} */ ([]),
+  storedNames: /** @type {Array<[string, string]>} */ ([]),
+  live: new Map(),
   recentLimit: /** @type {number | null} */ (null),
   listedProvider: /** @type {string | null} */ (null),
   /** @type {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[] } | null} */
@@ -43,13 +45,29 @@ const fakeSessions = {
   async open(/** @type {string} */ id) {
     if (id === 'ghost' || this.trashed.includes(id)) throw new Error(`no session with id ${id}`)
     this.opened.push(id)
-    return fakeHandle(id, { settles: !id.startsWith('busy-') })
+    const handle = fakeHandle(id, { settles: !id.startsWith('busy-') })
+    this.live.set(id, handle)
+    return handle
   },
   async search(/** @type {string} */ query, /** @type {number} */ limit) {
     this.searched.push([query, limit])
     return [
       { id: 's7', title: 'build triage', modified: 5, cwd: '/tmp/demo', snippet: '…the build…' },
     ]
+  },
+  async suggestTitle(/** @type {string} */ firstMessage) {
+    return firstMessage.trim() === '' ? null : `Named: ${firstMessage}`
+  },
+  async untitled() {
+    return [
+      { id: 'old-a', firstMessage: 'india delimitation' },
+      { id: 'old-b', firstMessage: '' },
+      { id: 'live-1', firstMessage: 'live chat' },
+    ]
+  },
+  async renameStored(/** @type {string} */ id, /** @type {string} */ name) {
+    this.storedNames.push([id, name])
+    return true
   },
   async trash(/** @type {string} */ id) {
     if (id === 'ghost') return false
@@ -109,6 +127,13 @@ const fakeHandle = (id, { settles = true } = {}) => {
     },
     async abort() {
       aborted = true
+    },
+    nameValue: /** @type {string | null} */ (null),
+    async name() {
+      return handle.nameValue
+    },
+    async rename(/** @type {string} */ name) {
+      handle.nameValue = name
     },
     async transcript() {
       return []
@@ -281,6 +306,15 @@ describe('the pi-serve HTTP API', () => {
   it('rejects a search without a query', async () => {
     const res = await fetch(`${base}/api/sessions/search`)
     assert.equal(res.status, 400)
+  })
+
+  it('names every unnamed chat once: live ones through the session, stored ones on disk', async () => {
+    await fetch(`${base}/api/sessions/live-1/messages`)
+    const res = await fetch(`${base}/api/sessions/titles`, { method: 'POST' })
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), { named: 2, total: 3 })
+    assert.deepEqual(fakeSessions.storedNames, [['old-a', 'Named: india delimitation']])
+    assert.equal(/** @type {any} */ (fakeSessions.live.get('live-1')).nameValue, 'Named: live chat')
   })
 
   it('moves a deleted session to the trash through the sessions port', async () => {

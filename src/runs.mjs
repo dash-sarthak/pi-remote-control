@@ -15,10 +15,17 @@ const HEARTBEAT_MS = 15_000
  * that attaches late, or reconnects after a drop, replays the whole run
  * on top of the transcript snapshot taken when it started.
  *
+ * A run that starts on an unnamed chat also names it — from its first user
+ * message, in parallel with the reply — and streams a `title` event to
+ * attached clients; snapshots carry the chat's name. Naming is best-effort:
+ * no title leaves the chat unnamed.
+ *
  * @param {SessionHandle} handle
+ * @param {{ suggestTitle?: (firstMessage: string) => Promise<string | null> }} [options]
  */
-export const createRun = (handle) => {
+export const createRun = (handle, { suggestTitle = async () => null } = {}) => {
   let running = false
+  let naming = false
   /** @type {WireMessage[]} */
   let base = []
   /** @type {WireEvent[]} */
@@ -39,6 +46,26 @@ export const createRun = (handle) => {
     clients.clear()
   }
   handle.subscribe(record)
+
+  /**
+   * @param {WireMessage[]} snapshot the transcript before this run
+   * @param {string} text this run's prompt, which names a brand-new chat
+   */
+  const nameIfUntitled = async (snapshot, text) => {
+    if (naming || (await handle.name()) !== null) return
+    naming = true
+    try {
+      const first = snapshot.find(
+        (message) => message.role === 'user' && message.text.trim() !== '',
+      )
+      const title = await suggestTitle(first?.role === 'user' ? first.text : text)
+      if (title === null || (await handle.name()) !== null) return
+      await handle.rename(title)
+      record({ type: 'title', title })
+    } finally {
+      naming = false
+    }
+  }
 
   return {
     handle,
@@ -68,6 +95,7 @@ export const createRun = (handle) => {
         record({ type: 'error', message: String(error) })
         record({ type: 'settled' })
       })
+      nameIfUntitled(snapshot, text).catch(() => {})
       return true
     },
 
@@ -87,13 +115,19 @@ export const createRun = (handle) => {
             running: false,
             messages: await handle.transcript(),
             model: await handle.model(),
+            title: await handle.name(),
           }),
         )
         res.end(sseFrame('settled', {}))
         return
       }
       res.write(
-        sseFrame('snapshot', { running: true, messages: base, model: await handle.model() }),
+        sseFrame('snapshot', {
+          running: true,
+          messages: base,
+          model: await handle.model(),
+          title: await handle.name(),
+        }),
       )
       for (const { type, ...data } of events) res.write(sseFrame(type, data))
       clients.add(res)

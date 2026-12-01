@@ -87,3 +87,23 @@ export const createDisclosures = ({ duration }) => {
     },
   }
 }
+
+/**
+ * @typedef {{ session: string | null, title: string, named: boolean }} ShownTitle
+ *   a header title as shown: the chat it belongs to, its text, and whether
+ *   it is the chat's real name rather than a placeholder
+ */
+
+/**
+ * Whether the header should play the name-landing animation: the same
+ * chat now shows a real name it did not show before.
+ *
+ * @param {ShownTitle | null} previous the title shown before this render
+ * @param {ShownTitle} next the title this render shows
+ * @returns {boolean}
+ */
+export const titleLands = (previous, next) =>
+  previous !== null &&
+  next.named &&
+  previous.session === next.session &&
+  previous.title !== next.title

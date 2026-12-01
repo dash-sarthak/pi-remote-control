@@ -1094,6 +1094,19 @@ ol {
   transform: scale(0.98);
 }
 
+@keyframes title-land {
+  from {
+    opacity: 0;
+    transform: translateY(0.35em);
+    filter: blur(6px);
+  }
+}
+
+.heading .title.landing,
+.recent-title.landing {
+  animation: title-land 450ms var(--ease-enter) both;
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;

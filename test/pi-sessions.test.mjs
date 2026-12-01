@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { createPiSessions, wireMessage } from '../src/pi-sessions.mjs'
+import { TITLE_PROMPT } from '../src/titles.mjs'
 
 /**
  * @typedef {Object} FakeAgentSession
@@ -343,6 +344,98 @@ describe('the pi sessions adapter', () => {
       )
     const handle = await port.open('a2')
     assert.deepEqual(await handle.transcript(), [{ role: 'user', text: 'why is the build red?' }])
+  })
+})
+
+describe('naming chats through the pi adapter', () => {
+  /**
+   * A fake pi whose title model replies with `reply` (or throws).
+   * @param {{ stopReason: string, content: Array<{ type: string, text?: string }> } | Error} reply
+   */
+  const piWithTitleModel = (reply) => {
+    const pi = /** @type {any} */ (makeFakePi())
+    /** @type {Array<{ model: any, context: any, options: any }>} */
+    const asked = []
+    pi.ModelRuntime = { create: async () => ({ runtime: 'titles' }) }
+    pi.ModelRegistry = class {
+      getAvailable() {
+        return [
+          { provider: 'zai', id: 'glm-5.3', type: 'chat' },
+          { provider: 'zai', id: 'glm-5.3-flash', type: 'chat' },
+        ]
+      }
+      streamSimple(
+        /** @type {any} */ model,
+        /** @type {any} */ context,
+        /** @type {any} */ options,
+      ) {
+        asked.push({ model, context, options })
+        return {
+          result: async () => {
+            if (reply instanceof Error) throw reply
+            return reply
+          },
+        }
+      }
+    }
+    return { pi, asked }
+  }
+
+  it("reads and changes a live session's name", async () => {
+    const pi = /** @type {any} */ (makeFakePi())
+    const handle = await createPiSessions(pi).create('/tmp/demo')
+    const session = pi.lastSession
+    session.sessionName = undefined
+    session.setSessionName = (/** @type {string} */ name) => {
+      session.sessionName = name
+    }
+    assert.equal(await handle.name(), null)
+    await handle.rename('Build Triage')
+    assert.equal(await handle.name(), 'Build Triage')
+  })
+
+  it('asks the fast model, with reasoning off, for a cleaned-up title', async () => {
+    const { pi, asked } = piWithTitleModel({
+      stopReason: 'stop',
+      content: [{ type: 'text', text: '"Spain Visa Woes."' }],
+    })
+    const title = await createPiSessions(pi).suggestTitle('  they want a C1 certificate  ')
+    assert.equal(title, 'Spain Visa Woes')
+    assert.equal(asked[0]?.model.id, 'glm-5.3-flash')
+    assert.equal(asked[0]?.options.reasoning, 'off')
+    assert.equal(asked[0]?.context.systemPrompt, TITLE_PROMPT)
+    assert.equal(asked[0]?.context.messages[0].content[0].text, 'they want a C1 certificate')
+  })
+
+  it('suggests no title when the model fails, never throwing', async () => {
+    const failed = piWithTitleModel({ stopReason: 'error', content: [] })
+    assert.equal(await createPiSessions(failed.pi).suggestTitle('hi'), null)
+    const thrown = piWithTitleModel(new Error('offline'))
+    assert.equal(await createPiSessions(thrown.pi).suggestTitle('hi'), null)
+  })
+
+  it('lists stored chats that have no name, with their first message', async () => {
+    const pi = /** @type {any} */ (makeFakePi())
+    pi.SessionManager.listAll = async () => [
+      { id: 'n1', path: '/s/n1.jsonl', name: 'Named', firstMessage: 'x', modified: new Date(1) },
+      { id: 'u1', path: '/s/u1.jsonl', firstMessage: 'raw first message', modified: new Date(2) },
+    ]
+    assert.deepEqual(await createPiSessions(pi).untitled(), [
+      { id: 'u1', firstMessage: 'raw first message' },
+    ])
+  })
+
+  it('names a stored chat by appending to its session file', async () => {
+    const pi = /** @type {any} */ (makeFakePi())
+    /** @type {Array<[string, string]>} */
+    const named = []
+    pi.SessionManager.open = async (/** @type {string} */ path) => ({
+      appendSessionInfo: (/** @type {string} */ name) => named.push([path, name]),
+    })
+    const port = createPiSessions(pi)
+    assert.equal(await port.renameStored('a2', 'Old Chat'), true)
+    assert.deepEqual(named, [['/s/a2.jsonl', 'Old Chat']])
+    assert.equal(await port.renameStored('nope', 'x'), false)
   })
 })
 

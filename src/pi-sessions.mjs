@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, rename } from 'node:fs/promises'
 import { basename, join } from 'node:path'
+import { TITLE_PROMPT, cleanTitle, pickTitleModel, titleSource } from './titles.mjs'
 
 /**
  * @typedef {import('./server.mjs').SessionHandle} SessionHandle
@@ -187,7 +188,7 @@ const modelInfo = (model) => {
 /**
  * Wrap a pi AgentSession in the pitalk session-handle contract.
  *
- * @param {{ sessionId: string, subscribe(fn: (e: unknown) => void): () => void, prompt(text: string, options?: { images?: WireImage[] }): Promise<void>, abort(): Promise<void>, messages: Array<{ role: string, content: unknown }>, model?: unknown, setModel(model: unknown): Promise<void>, modelRuntime?: unknown }} session
+ * @param {{ sessionId: string, subscribe(fn: (e: unknown) => void): () => void, prompt(text: string, options?: { images?: WireImage[] }): Promise<void>, abort(): Promise<void>, messages: Array<{ role: string, content: unknown }>, model?: unknown, setModel(model: unknown): Promise<void>, modelRuntime?: unknown, sessionName?: string, setSessionName?(name: string): void }} session
  * @param {() => { find(provider: string, id: string): unknown }} registryOf the shared model registry
  * @returns {SessionHandle}
  */
@@ -209,6 +210,10 @@ const wrapHandle = (session, registryOf) => ({
     await session.setModel(model)
   },
   abort: () => session.abort(),
+  name: async () => session.sessionName ?? null,
+  async rename(/** @type {string} */ name) {
+    session.setSessionName?.(name)
+  },
   transcript: () =>
     Promise.resolve(session.messages.flatMap((message) => wireMessage(message) ?? [])),
 })
@@ -242,6 +247,15 @@ const freePath = (dir, name) => {
 export const createPiSessions = (pi, options = {}) => {
   /** @type {{ find(provider: string, id: string): unknown, getAll(): unknown[] } | null} */
   let registry = null
+  /** @type {Promise<any> | null} */
+  let titleRegistry = null
+  /** A model registry of its own for naming chats, built once from pi's settings. */
+  const titleRegistryOf = () => {
+    titleRegistry ??= /** @type {any} */ (pi).ModelRuntime.create().then(
+      (/** @type {unknown} */ runtime) => new pi.ModelRegistry(runtime),
+    )
+    return /** @type {Promise<any>} */ (titleRegistry)
+  }
   /**
    * The shared model registry, built from the first live session's model
    * runtime so it always reflects the settings that session runs with.
@@ -297,6 +311,55 @@ export const createPiSessions = (pi, options = {}) => {
       return wrapHandle(/** @type {any} */ (session), () =>
         registryOf(/** @type {any} */ (session)),
       )
+    },
+    async suggestTitle(/** @type {string} */ firstMessage) {
+      try {
+        const models = await titleRegistryOf()
+        const model = pickTitleModel(
+          /** @type {Array<{ id: string, type?: string }>} */ (models.getAvailable()).filter(
+            (candidate) => candidate.type === undefined || candidate.type === 'chat',
+          ),
+        )
+        if (model === undefined) return null
+        const reply = await models
+          .streamSimple(
+            model,
+            {
+              systemPrompt: TITLE_PROMPT,
+              messages: [
+                {
+                  role: 'user',
+                  content: [{ type: 'text', text: titleSource(firstMessage) }],
+                  timestamp: Date.now(),
+                },
+              ],
+            },
+            { maxTokens: 64, reasoning: 'off' },
+          )
+          .result()
+        if (reply.stopReason === 'error' || reply.stopReason === 'aborted') return null
+        const text = /** @type {Array<{ type: string, text?: string }>} */ (reply.content)
+          .flatMap((block) =>
+            block.type === 'text' && block.text !== undefined ? [block.text] : [],
+          )
+          .join('')
+        return cleanTitle(text)
+      } catch {
+        return null
+      }
+    },
+    async untitled() {
+      const all = await pi.SessionManager.listAll()
+      return all
+        .filter((info) => info.name === undefined || info.name.trim() === '')
+        .map((info) => ({ id: info.id, firstMessage: info.firstMessage }))
+    },
+    async renameStored(/** @type {string} */ id, /** @type {string} */ name) {
+      const info = (await pi.SessionManager.listAll()).find((entry) => entry.id === id)
+      if (info === undefined) return false
+      const manager = /** @type {any} */ (await pi.SessionManager.open(info.path))
+      manager.appendSessionInfo(name)
+      return true
     },
     async trash(/** @type {string} */ id) {
       const info = (await pi.SessionManager.listAll()).find((entry) => entry.id === id)

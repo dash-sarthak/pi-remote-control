@@ -30,6 +30,8 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   transcript(): Promise<import('../public/conversation.js').WireMessage[]>,
  *   model(): Promise<ModelInfo | null>,
  *   setModel(id: string): Promise<void>,
+ *   name(): Promise<string | null>,
+ *   rename(name: string): Promise<void>,
  * }} SessionHandle
  * @typedef {{
  *   list(cwd: string): Promise<SessionSummary[]>,
@@ -39,6 +41,9 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   listModels(provider: string): Promise<ModelInfo[]>,
  *   trash(id: string): Promise<boolean>,
  *   search(query: string, limit: number): Promise<SearchResult[]>,
+ *   suggestTitle(firstMessage: string): Promise<string | null>,
+ *   untitled(): Promise<Array<{ id: string, firstMessage: string }>>,
+ *   renameStored(id: string, name: string): Promise<boolean>,
  * }} SessionsPort
  * @typedef {import('./session-index.mjs').SearchResult} SearchResult
  */
@@ -141,6 +146,12 @@ const resolveWorkspaceDir = async (raw) => {
  * @returns {import('node:http').Server}
  */
 export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorkspace }) => {
+  /**
+   * A run for a live session, naming the chat when it is unnamed.
+   *
+   * @param {SessionHandle} handle
+   */
+  const runFor = (handle) => createRun(handle, { suggestTitle: sessions.suggestTitle })
   /** @type {Map<string, ReturnType<typeof createRun>>} */
   const active = new Map()
   /** @type {Map<string, Promise<ReturnType<typeof createRun> | null>>} */
@@ -163,7 +174,7 @@ export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorks
     const pending = sessions
       .open(id)
       .then((handle) => {
-        const created = createRun(handle)
+        const created = runFor(handle)
         active.set(handle.id, created)
         return /** @type {ReturnType<typeof createRun>} */ (created)
       })
@@ -222,6 +233,21 @@ export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorks
         return sendJson(res, 200, { path, dirs })
       }
 
+      if (url.pathname === '/api/sessions/titles' && req.method === 'POST') {
+        const untitled = await sessions.untitled()
+        let named = 0
+        for (const { id, firstMessage } of untitled) {
+          const live = active.get(id)
+          if (live !== undefined && (await live.handle.name()) !== null) continue
+          const title = await sessions.suggestTitle(firstMessage)
+          if (title === null) continue
+          if (live !== undefined) await live.handle.rename(title)
+          else await sessions.renameStored(id, title)
+          named += 1
+        }
+        return sendJson(res, 200, { named, total: untitled.length })
+      }
+
       if (url.pathname === '/api/sessions/search' && req.method === 'GET') {
         const query = url.searchParams.get('q')
         if (query === null) return sendJson(res, 400, { error: 'q query parameter is required' })
@@ -251,7 +277,7 @@ export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorks
           return sendJson(res, 201, { id, model: await run.handle.model() })
         }
         const handle = typeof id === 'string' ? await sessions.open(id) : await sessions.create(cwd)
-        active.set(handle.id, createRun(handle))
+        active.set(handle.id, runFor(handle))
         return sendJson(res, 201, { id: handle.id, model: await handle.model() })
       }
 

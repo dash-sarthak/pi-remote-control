@@ -226,7 +226,6 @@ const boot = async () => {
     detach()
     apply(backToHome(state))
   }
-  refs.newChat.addEventListener('click', goHome)
   refs.drawerNew.addEventListener('click', goHome)
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && state.sessionId !== null && attachment === null) {
@@ -294,9 +293,6 @@ const boot = async () => {
       openStored(item.getAttribute('data-id') ?? '', item.getAttribute('data-cwd') ?? '')
   })
   refs.searchClose.addEventListener('click', () => apply(closeSearch(state)))
-  refs.searchSheet.addEventListener('click', (event) => {
-    if (event.target === refs.searchSheet) apply(closeSearch(state))
-  })
 
   refs.composer.addEventListener('submit', (event) => {
     event.preventDefault()
@@ -359,12 +355,7 @@ const boot = async () => {
   })
   document.addEventListener('click', (event) => {
     const target = /** @type {HTMLElement} */ (event.target)
-    if (
-      state.menuOpen &&
-      target.closest('.attach-menu .sheet-panel, .composer-bar .round.ghost') === null
-    ) {
-      apply(closeMenu(state))
-    }
+    if (target.classList.contains('sheet')) apply(dismissTop(state))
   })
 
   refs.pickerClose.addEventListener('click', () => apply(closePicker(state)))
@@ -479,7 +470,6 @@ const boot = async () => {
   })
 
   refs.contextSheet.addEventListener('click', async (event) => {
-    if (event.target === refs.contextSheet) return apply(closeContextMenu(state))
     const actionEl = /** @type {HTMLElement} */ (event.target).closest('[data-action]')
     const menu = state.contextMenu
     if (actionEl === null || menu === null) return
@@ -506,9 +496,6 @@ const boot = async () => {
         apply(fail(closeContextMenu(state), `delete: ${String(error)}`))
       }
     }
-  })
-  refs.selectionSheet.addEventListener('click', (event) => {
-    if (event.target === refs.selectionSheet) apply(closeSelection(state))
   })
   refs.selectionClose.addEventListener('click', () => apply(closeSelection(state)))
 

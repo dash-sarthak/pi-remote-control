@@ -6,7 +6,7 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-01)
 
-- **M0** done. Toolchain gates green end to end (306 node specs, 15 JUnit).
+- **M0** done. Toolchain gates green end to end (331 node specs, 15 JUnit).
 - **M1** done: pi-serve (HTTP + SSE + resumable runs) and the web UI work
   on-device, verified by specs, fixture screenshots, and live GLM round
   trips. The UI is a frontend for pi: it shows thinking, tool calls with
@@ -45,6 +45,10 @@ _decisions_, _gotchas_, and _next_.
     ending at `settled`. Idle sessions get snapshot + settled at once.
   - `GET /api/sessions/:id/messages` → wire transcript (used by tooling)
   - `POST /api/sessions/:id/abort`
+  - `POST /api/sessions/titles` → one-time backfill: names every unnamed
+    chat (live ones via the handle, stored ones by appending a
+    `session_info` entry to the file) → `{named, total}`; sequential, ~2 s
+    per chat
   - `GET /api/sessions/search?q=&limit=` → fuzzy chat search (limit 30,
     max 100; 400 without `q`) via the port's `search`
   - `DELETE /api/sessions/:id` → moves the session's `.jsonl` into
@@ -54,6 +58,14 @@ _decisions_, _gotchas_, and _next_.
   - session routes lazily re-open an id not held in memory
     (`sessions.open`, race-guarded) so clients survive server restarts;
     ids the port cannot open still 404
+- **Chat names** (`titles.mjs` + `runs.mjs`): a run that starts on an
+  unnamed chat names it from its first user message in parallel with the
+  reply — `suggestTitle` uses pi's own `ModelRegistry`
+  (`ModelRuntime.create()`, request-time auth) on the first available
+  "flash" model with `reasoning: 'off'` (~1.8 s; glm-5.3-highspeed is not
+  in the user's plan), `cleanTitle` normalizes, the live handle
+  `rename`s (`setSessionName`), and a `title` wire event reaches attached
+  clients; snapshots carry `title`. Best-effort: no title = unnamed.
 - `runs.mjs` — one live session + its in-flight run. Buffers every wire
   event until `settled` so late or reconnecting clients replay the run on
   top of the snapshot taken at run start; 15 s SSE heartbeat comments; a
@@ -171,6 +183,15 @@ _decisions_, _gotchas_, and _next_.
   toggle wins: step body → that step; list padding → the whole row).
   Press feedback = scale on `:active`. `prefers-reduced-motion`
   disables all animation (and `setPresence` hides at once).
+- **Chat names in the UI**: `state.sessionTitle` (from `title` events and
+  snapshots) wins in the header and renames the recents entry. A landing
+  animation (fade + rise + de-blur, 450 ms) plays when `titleLands` (pure,
+  motion.js): same chat, real name, changed. Drawer titles use an
+  entrances tracker keyed `id|title` with burst 1. The header has no
+  new-chat button any more (drawer only, user's call).
+- **Backdrops**: one delegated rule — a click on any `.sheet` backdrop
+  runs `dismissTop` (same as Back), so every popup closes on an outside
+  tap.
 - **Search sheet**: drawer footer = round outlined search button (left) +
   New chat pill (right). The sheet (85dvh) has a focused input; empty
   query lists recents, else server results with `<mark>`-highlighted

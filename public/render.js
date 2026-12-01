@@ -4,7 +4,7 @@ import { relativeTime } from './format.js'
 import { highlightRanges } from './fuzzy.js'
 import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
-import { createDisclosures, createEntrances } from './motion.js'
+import { createDisclosures, createEntrances, titleLands } from './motion.js'
 import { keepPinned } from './scroll.js'
 import { composerDirectory, headerText, tildePath } from './state.js'
 
@@ -17,7 +17,7 @@ import { composerDirectory, headerText, tildePath } from './state.js'
  *   an expandable key's state: open in the app state, shown while open or
  *   animating closed, and its animation if one is running
  * @typedef {{
- *   menu: HTMLButtonElement, title: HTMLElement, subtitle: HTMLElement, newChat: HTMLButtonElement, banner: HTMLElement,
+ *   menu: HTMLButtonElement, title: HTMLElement, subtitle: HTMLElement, banner: HTMLElement,
  *   homePane: HTMLElement, greetingEl: HTMLElement, chatPane: HTMLElement, transcript: HTMLElement,
  *   composer: HTMLFormElement, textarea: HTMLTextAreaElement, plus: HTMLButtonElement,
  *   dirChip: HTMLElement, dirLabel: HTMLElement, dirClear: HTMLButtonElement,
@@ -34,6 +34,8 @@ import { composerDirectory, headerText, tildePath } from './state.js'
  *   searchResults: HTMLElement,
  *   selectionSheet: HTMLElement, selectionClose: HTMLButtonElement, selectionText: HTMLElement,
  *   entrances: ReturnType<typeof createEntrances>, disclosures: ReturnType<typeof createDisclosures>,
+ *   recentTitles: ReturnType<typeof createEntrances>,
+ *   shownTitle: { value: import('./motion.js').ShownTitle | null },
  * }} Refs
  */
 
@@ -598,8 +600,7 @@ export const buildSkeleton = (root) => {
   const menu = button('icon-button outlined', 'Open menu', icon('menu'))
   const title = el('h1', 'title', '')
   const subtitle = el('p', 'subtitle', '')
-  const newChat = button('icon-button outlined', 'New chat', icon('newChat'))
-  const header = el('header', 'app-header', menu, el('div', 'heading', title, subtitle), newChat)
+  const header = el('header', 'app-header', menu, el('div', 'heading', title, subtitle))
   const banner = el(
     'div',
     'banner hidden',
@@ -801,7 +802,6 @@ export const buildSkeleton = (root) => {
     menu,
     title,
     subtitle,
-    newChat,
     banner,
     homePane,
     greetingEl,
@@ -849,7 +849,26 @@ export const buildSkeleton = (root) => {
     selectionText,
     entrances: createEntrances({ duration: ENTER_MS, burst: 2 }),
     disclosures: createDisclosures({ duration: ENTER_MS }),
+    recentTitles: createEntrances({ duration: LAND_MS, burst: 1 }),
+    shownTitle: { value: null },
   }
+}
+
+/** How long a chat name takes to land (app.css `title-land`). */
+const LAND_MS = 450
+
+/**
+ * Replay an element's `.landing` animation from the start.
+ *
+ * @param {HTMLElement} element
+ * @param {number} [delay] ms, zero or negative to resume midway
+ * @returns {void}
+ */
+const land = (element, delay = 0) => {
+  element.classList.remove('landing')
+  void element.offsetWidth
+  element.classList.add('landing')
+  element.style.animationDelay = `${delay}ms`
 }
 
 /** How long entrance animations run (app.css `--dur-enter`). */
@@ -869,10 +888,16 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
   refs.chatPane.hidden = !inChat
   const pane = inChat ? refs.chatPane : refs.homePane
   if (refs.composer.parentElement !== pane) pane.append(refs.composer)
-  refs.newChat.hidden = !inChat
   const heading = headerText(state)
   refs.title.textContent = heading.title
   refs.subtitle.textContent = heading.subtitle
+  const shown = {
+    session: state.sessionId,
+    title: heading.title,
+    named: state.sessionTitle !== null && heading.title === state.sessionTitle,
+  }
+  if (titleLands(refs.shownTitle.value, shown)) land(refs.title)
+  refs.shownTitle.value = shown
 
   refs.banner.querySelector('.banner-text')?.replaceChildren(String(state.error ?? ''))
   refs.banner.classList.toggle('hidden', state.error === null)
@@ -893,6 +918,9 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
 
   setPresence(refs.drawerPane, state.drawerOpen)
   setPresence(refs.scrim, state.drawerOpen)
+  const recentKey = (/** @type {{ id: string, title: string }} */ recent) =>
+    `${recent.id}|${recent.title}`
+  const landing = refs.recentTitles.frame(state.recents.map(recentKey), now)
   refs.recentsList.replaceChildren(
     ...state.recents.map((recent) => {
       const isProject = recent.cwd !== undefined && recent.cwd !== state.defaultWorkspace
@@ -909,6 +937,9 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
       )
       item.setAttribute('data-id', recent.id)
       item.setAttribute('data-cwd', recent.cwd ?? '')
+      const delay = landing.get(recentKey(recent))
+      const title = /** @type {HTMLElement} */ (item.querySelector('.recent-title'))
+      if (delay !== undefined) land(title, delay)
       return item
     }),
   )
