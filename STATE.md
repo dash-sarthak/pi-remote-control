@@ -4,7 +4,11 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
-## Status snapshot (2026-12-01)
+## Status snapshot (2026-12-01, end of session)
+
+Resume with **Next → 0** (composer/keyboard jank). Everything below is
+committed; the installed APK matches `build/apk/pitalk.apk` and
+`~/shared/outbox/pitalk.apk` (commit `788acb6`).
 
 - **M0** done. Toolchain gates green end to end (359 node specs, 16 JUnit).
 - **M1** done: pi-serve (HTTP + SSE + resumable runs) and the web UI work
@@ -475,6 +479,28 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
   prompt stays "Reply with exactly one word: pong".
 
 ## Next (in rough order)
+
+0. **OPEN — composer focus / keyboard still janky** (user, 2026-12-01,
+   after `788acb6` with the new APK installed). Tapping the composer runs
+   two motions at once: the web-side FLIP morph (compact → expanded,
+   260 ms, `setComposerLayout` in render.js) and the shell's per-frame
+   keyboard follow (`KeyboardFollower` in ShellActivity: root padding =
+   IME inset each frame → WebView resize + page relayout every frame).
+   Already ruled out: View Transitions (whole-page snapshot made the logo
+   glitch — removed). Not yet measured on device which motion janks.
+   Next steps, in order:
+   1. Isolate: try with the morph disabled (always expanded) and, in a
+      separate APK, with one-shot insets (no per-frame follow), to find
+      which part stutters. Ask the user to describe or record it.
+   2. If the per-frame WebView resize is the cost: follow the keyboard by
+      **translating** the WebView (`setTranslationY(-ime)`, GPU only)
+      during the animation and apply the real padding once in `onEnd`
+      (deferred-insets pattern; the header slides up briefly).
+   3. If the morph is the cost: drop the height animation (layout per
+      frame moves the centered logo) and keep only transform/opacity, or
+      start the morph after the keyboard settles.
+   4. Consider dropping compact mode altogether if it can't be smooth;
+      the expanded composer was jank-free.
 
 1. **M2 follow-ups** (shell APK, done; see What exists → Shell APK):
    spot-check in the installed app — photo attach via the system picker
