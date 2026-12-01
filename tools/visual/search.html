@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>search fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, HOME } from './fixture.js'
+      const query = 'biuld red'
+      let state = s.openSearch(s.openDrawer(booted()))
+      state = s.setSearchQuery(state, query)
+      state = s.setSearchResults(state, query, [
+        { id: 'r1', title: 'why is the build red?', modified: Date.now() - 4 * 60_000, cwd: `${HOME}/projects/pitalk`, snippet: '' },
+        {
+          id: 'r9',
+          title: 'plan the APK shell',
+          modified: Date.now() - 2 * 86_400_000,
+          cwd: `${HOME}/projects/pitalk`,
+          snippet: '…so the shell build stays green: javac -Werror, then D8. A red gate blocks the APK until the build is fixed…',
+        },
+        {
+          id: 'r8',
+          title: 'Rebuilding the docmaker renders',
+          modified: Date.now() - 6 * 86_400_000,
+          cwd: `${HOME}/conversations`,
+          snippet: '…the red channel clipped after the rebuild, so the renders looked warm…',
+        },
+      ])
+      show(state)
+      document.querySelector('.search-field input').value = query
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

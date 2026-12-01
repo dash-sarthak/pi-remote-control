@@ -20,12 +20,13 @@ after(() => {
 /** The model every fake session runs. */
 const GLM = { provider: 'zai-coding-cn', id: 'glm-5.3', name: 'GLM 5.3', input: ['text'] }
 
-/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], trashed: string[], recentLimit: number | null, listedProvider: string | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[] } | null }} */
+/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], trashed: string[], searched: Array<[string, number]>, recentLimit: number | null, listedProvider: string | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[] } | null }} */
 const fakeSessions = {
   listed: /** @type {string[]} */ ([]),
   created: /** @type {string[]} */ ([]),
   opened: /** @type {string[]} */ ([]),
   trashed: /** @type {string[]} */ ([]),
+  searched: /** @type {Array<[string, number]>} */ ([]),
   recentLimit: /** @type {number | null} */ (null),
   listedProvider: /** @type {string | null} */ (null),
   /** @type {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[] } | null} */
@@ -43,6 +44,12 @@ const fakeSessions = {
     if (id === 'ghost' || this.trashed.includes(id)) throw new Error(`no session with id ${id}`)
     this.opened.push(id)
     return fakeHandle(id, { settles: !id.startsWith('busy-') })
+  },
+  async search(/** @type {string} */ query, /** @type {number} */ limit) {
+    this.searched.push([query, limit])
+    return [
+      { id: 's7', title: 'build triage', modified: 5, cwd: '/tmp/demo', snippet: '…the build…' },
+    ]
   },
   async trash(/** @type {string} */ id) {
     if (id === 'ghost') return false
@@ -249,6 +256,31 @@ describe('the pi-serve HTTP API', () => {
     assert.equal(a.status, 200)
     assert.equal(b.status, 200)
     assert.equal(fakeSessions.opened.filter((id) => id === 'disk-3').length, 1)
+  })
+
+  it('searches chats through the sessions port', async () => {
+    const res = await fetch(
+      `${base}/api/sessions/search?q=${encodeURIComponent('biuld red')}&limit=5`,
+    )
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), {
+      sessions: [
+        { id: 's7', title: 'build triage', modified: 5, cwd: '/tmp/demo', snippet: '…the build…' },
+      ],
+    })
+    assert.deepEqual(fakeSessions.searched.at(-1), ['biuld red', 5])
+  })
+
+  it('caps search results at 30 by default and 100 at most', async () => {
+    await fetch(`${base}/api/sessions/search?q=x`)
+    assert.deepEqual(fakeSessions.searched.at(-1), ['x', 30])
+    await fetch(`${base}/api/sessions/search?q=x&limit=5000`)
+    assert.deepEqual(fakeSessions.searched.at(-1), ['x', 100])
+  })
+
+  it('rejects a search without a query', async () => {
+    const res = await fetch(`${base}/api/sessions/search`)
+    assert.equal(res.status, 400)
   })
 
   it('moves a deleted session to the trash through the sessions port', async () => {

@@ -6,7 +6,7 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-01)
 
-- **M0** done. Toolchain gates green end to end (258 node specs, 12 JUnit).
+- **M0** done. Toolchain gates green end to end (303 node specs, 12 JUnit).
 - **M1** done: pi-serve (HTTP + SSE + resumable runs) and the web UI work
   on-device, verified by specs, fixture screenshots, and live GLM round
   trips. The UI is a frontend for pi: it shows thinking, tool calls with
@@ -45,6 +45,8 @@ _decisions_, _gotchas_, and _next_.
     ending at `settled`. Idle sessions get snapshot + settled at once.
   - `GET /api/sessions/:id/messages` → wire transcript (used by tooling)
   - `POST /api/sessions/:id/abort`
+  - `GET /api/sessions/search?q=&limit=` → fuzzy chat search (limit 30,
+    max 100; 400 without `q`) via the port's `search`
   - `DELETE /api/sessions/:id` → moves the session's `.jsonl` into
     `~/.pitalk/trash/` (port `trash`, never overwrites; pi has no delete
     API); **409** while a run is in flight; drops the live handle
@@ -61,6 +63,20 @@ _decisions_, _gotchas_, and _next_.
   pi messages (user/assistant/toolResult; others dropped); `wireEvent` maps
   pi events to the wire protocol (`message_start`, `block_start/delta`,
   `message_end`, `tool_start/update/end`, `settled`).
+- `session-index.mjs` — **chat search** (composed into the port in
+  `main.mjs`; the pi adapter is `Omit<SessionsPort, 'search'>`). In-memory
+  index over `<getAgentDir()>/sessions/*/*.jsonl`: each search lists dirs +
+  stats files and re-reads only changed ones (pi's `listAll` is 100–150 ms,
+  too slow per keystroke), forgets vanished ones; warmed at server start.
+  Indexes title (latest `session_info` name, else first user message —
+  same as recents) + user/assistant text only (210 KB of 15 MB on this
+  device). All terms must match; title hits count double; ties → newest.
+  Snippets only when the title does not cover every term. Measured:
+  6–37 ms per HTTP search over 55 chats.
+- `public/fuzzy.js` — shared by server ranking and UI highlighting: exact
+  1, prefix .8, infix (≥3 letters) .55, typos (OSA, one pass with reused
+  buffers: whole word, else typed prefix) — 1 edit from 4 letters, 2 from
+  8; 3-letter terms allow only a neighbour swap (`wbe` → web).
 - `web-search.mjs` + `search-config.mjs` — the `web_search` custom tool
   registered on every session (`createAgentSession({ customTools })`,
   wired in `main.mjs` with TypeBox imported from the pi release dir).
@@ -155,6 +171,13 @@ _decisions_, _gotchas_, and _next_.
   toggle wins: step body → that step; list padding → the whole row).
   Press feedback = scale on `:active`. `prefers-reduced-motion`
   disables all animation (and `setPresence` hides at once).
+- **Search sheet**: drawer footer = round outlined search button (left) +
+  New chat pill (right). The sheet (85dvh) has a focused input; empty
+  query lists recents, else server results with `<mark>`-highlighted
+  title/snippet (fuzzy.js ranges). No debounce: each keystroke aborts the
+  previous request; `setSearchResults` drops answers to older queries and
+  records `answered` so "No chats match" never flashes early. Enter opens
+  the top hit; Back closes the sheet before the drawer.
 - **Haptics** (`haptics.js`): `window.PiTalkShell.haptic('press' |
 'confirm')` from the APK (native `performHapticFeedback`, no permission),
   else `navigator.vibrate`. press = long press, confirm = send + delete.
@@ -190,13 +213,14 @@ _decisions_, _gotchas_, and _next_.
 
 ### Tests (`test/*.test.mjs`, node:test + assert/strict)
 
-258 node specs: conversation, runs (HTTP-level, controllable fake session),
+303 node specs: conversation, runs (HTTP-level, controllable fake session),
 state, highlight, format, markdown, server (incl. lazy re-open),
 pi-sessions (custom-tool pass-through), workspaces, releases, scroll,
 greeting, sse(-reader), static-files, shell, toolchain (incl. the
 `restart` recipe's detachment/health-check pins), web-search (provider
 chain, error contract), search-config, frame (render batching),
-read-guard, motion (entrances), longpress, haptics, the fetcher pins and
+read-guard, motion (entrances + disclosures), longpress, haptics, fuzzy,
+session-index, logo, the fetcher pins and
 apk build order (toolchain). 12 JUnit: ShellPolicy, OfflinePage, Haptics,
 smoke.
 

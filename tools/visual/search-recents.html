@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>search recents fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, HOME } from './fixture.js'
+      let state = s.openSearch(s.openDrawer(booted()))
+      show(state)
+
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

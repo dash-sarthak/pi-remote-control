@@ -204,3 +204,18 @@ export const deleteSession = async (sessionId) => {
     throw new Error(body.error ?? `delete: status ${res.status}`)
   }
 }
+
+/**
+ * Fuzzy-search every chat's title and text on the server.
+ *
+ * @param {string} query
+ * @param {AbortSignal} signal aborts a search a newer keystroke replaced
+ * @returns {Promise<import('./state.js').SearchHit[]>}
+ */
+export const searchSessions = async (query, signal) => {
+  const res = await fetch(`/api/sessions/search?q=${encodeURIComponent(query)}&limit=30`, {
+    signal,
+  })
+  if (!res.ok) throw new Error(`search: status ${res.status}`)
+  return /** @type {{ sessions: import('./state.js').SearchHit[] }} */ (await res.json()).sessions
+}

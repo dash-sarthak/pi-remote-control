@@ -1,6 +1,7 @@
 import * as md from './markdown.js'
 import { activityLabel, segments, toolSummary } from './conversation.js'
 import { relativeTime } from './format.js'
+import { highlightRanges } from './fuzzy.js'
 import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
 import { createDisclosures, createEntrances } from './motion.js'
@@ -28,7 +29,9 @@ import { composerDirectory, headerText, tildePath } from './state.js'
  *   picker: HTMLElement, pickerClose: HTMLButtonElement, pickerPath: HTMLElement,
  *   pickerUp: HTMLButtonElement, pickerSaved: HTMLElement, pickerList: HTMLElement,
  *   newFolderForm: HTMLFormElement, newFolderInput: HTMLInputElement, pickerUse: HTMLButtonElement,
- *   contextSheet: HTMLElement, contextPanel: HTMLElement,
+ *   contextSheet: HTMLElement, contextPanel: HTMLElement, drawerSearch: HTMLButtonElement,
+ *   searchSheet: HTMLElement, searchInput: HTMLInputElement, searchClose: HTMLButtonElement,
+ *   searchResults: HTMLElement,
  *   selectionSheet: HTMLElement, selectionClose: HTMLButtonElement, selectionText: HTMLElement,
  *   entrances: ReturnType<typeof createEntrances>, disclosures: ReturnType<typeof createDisclosures>,
  * }} Refs
@@ -436,6 +439,77 @@ const applyEntrances = (rows, tracker, now) => {
   }
 }
 
+/**
+ * `text` as nodes with the words `query` fuzzy-matches wrapped in <mark>.
+ *
+ * @param {string} text
+ * @param {string} query
+ * @returns {Array<Node | string>}
+ */
+const highlighted = (text, query) => {
+  /** @type {Array<Node | string>} */
+  const parts = []
+  let at = 0
+  for (const [from, to] of highlightRanges(text, query)) {
+    if (from > at) parts.push(text.slice(at, from))
+    parts.push(el('mark', '', text.slice(from, to)))
+    at = to
+  }
+  if (at < text.length) parts.push(text.slice(at))
+  return parts
+}
+
+/**
+ * One chat in the search sheet: title, age and, for content matches, a
+ * snippet — matched words highlighted.
+ *
+ * @param {{ id: string, title: string, modified: number, cwd?: string, snippet?: string }} hit
+ * @param {string} query
+ * @param {ChatState} state
+ * @param {number} now
+ * @returns {HTMLElement}
+ */
+const searchHitView = (hit, query, state, now) => {
+  const isProject = hit.cwd !== undefined && hit.cwd !== '' && hit.cwd !== state.defaultWorkspace
+  const item = el(
+    'li',
+    'search-hit',
+    el(
+      'span',
+      'hit-line',
+      el('span', 'hit-title', ...highlighted(hit.title || 'Untitled', query)),
+      ...(isProject ? [icon('code')] : []),
+      el('span', 'hit-meta', relativeTime(hit.modified, now)),
+    ),
+    ...(hit.snippet ? [el('span', 'hit-snippet', ...highlighted(hit.snippet, query))] : []),
+  )
+  item.setAttribute('data-id', hit.id)
+  item.setAttribute('data-cwd', hit.cwd ?? '')
+  return item
+}
+
+/**
+ * The search sheet's list: recent chats for an empty query, else the
+ * results, else — once the query is answered — a no-match note.
+ *
+ * @param {ChatState} state
+ * @param {number} now
+ * @returns {HTMLElement[]}
+ */
+const searchRows = (state, now) => {
+  const { query, results, answered } = state.search
+  if (query.trim() === '') {
+    return [
+      el('li', 'picker-label', 'Recent'),
+      ...state.recents.slice(0, 20).map((recent) => searchHitView(recent, '', state, now)),
+    ]
+  }
+  if (results.length === 0) {
+    return answered === query ? [el('li', 'search-empty', 'No chats match')] : []
+  }
+  return results.map((hit) => searchHitView(hit, query, state, now))
+}
+
 /** How long `.closing` exit animations run (app.css `--dur-exit`). */
 const EXIT_MS = 200
 
@@ -587,6 +661,7 @@ export const buildSkeleton = (root) => {
     ),
   )
 
+  const drawerSearch = button('icon-button outlined', 'Search chats', icon('search'))
   const drawerNew = button('drawer-new', 'New chat', icon('plus'), el('span', '', 'New chat'))
   const recentsList = el('ul', 'recents')
   const drawerPane = el(
@@ -595,7 +670,7 @@ export const buildSkeleton = (root) => {
     el('div', 'drawer-brand', logo(), el('span', '', 'PiTalk')),
     el('div', 'drawer-label', 'Recents'),
     recentsList,
-    el('div', 'drawer-footer', drawerNew),
+    el('div', 'drawer-footer', drawerSearch, drawerNew),
   )
   drawerPane.hidden = true
   const scrim = el('div', 'scrim')
@@ -657,6 +732,31 @@ export const buildSkeleton = (root) => {
   )
   modelSheet.hidden = true
 
+  const searchInput = /** @type {HTMLInputElement} */ (document.createElement('input'))
+  searchInput.type = 'search'
+  searchInput.placeholder = 'Search chats'
+  searchInput.autocomplete = 'off'
+  searchInput.spellcheck = false
+  searchInput.enterKeyHint = 'search'
+  const searchClose = button('icon-button outlined', 'Close search', icon('x'))
+  const searchResults = el('ul', 'search-results')
+  const searchSheet = el(
+    'div',
+    'sheet',
+    el(
+      'div',
+      'sheet-panel search-panel',
+      el(
+        'div',
+        'search-head',
+        el('label', 'search-field', icon('search'), searchInput),
+        searchClose,
+      ),
+      searchResults,
+    ),
+  )
+  searchSheet.hidden = true
+
   const contextPanel = el('div', 'sheet-panel action-sheet')
   const contextSheet = el('div', 'sheet', contextPanel)
   contextSheet.hidden = true
@@ -692,6 +792,7 @@ export const buildSkeleton = (root) => {
     picker,
     modelSheet,
     attachMenu,
+    searchSheet,
     contextSheet,
     selectionSheet,
   )
@@ -738,6 +839,11 @@ export const buildSkeleton = (root) => {
     pickerUse,
     contextSheet,
     contextPanel,
+    drawerSearch,
+    searchSheet,
+    searchInput,
+    searchClose,
+    searchResults,
     selectionSheet,
     selectionClose,
     selectionText,
@@ -863,6 +969,9 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
     }),
   )
 
+  if (state.search.open) refs.searchResults.replaceChildren(...searchRows(state, now))
+  else if (document.activeElement === refs.searchInput) refs.searchInput.blur()
+  setPresence(refs.searchSheet, state.search.open)
   if (state.contextMenu !== null)
     refs.contextPanel.replaceChildren(...contextActions(state.contextMenu))
   setPresence(refs.contextSheet, state.contextMenu !== null)

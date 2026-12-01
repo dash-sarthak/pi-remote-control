@@ -7,6 +7,7 @@ import { applyEvent, fromWire, segments } from './conversation.js'
  *
  * @typedef {{ id: string, title: string, modified: number, cwd?: string }} Recent
  * @typedef {{ provider: string, id: string, name: string, input: string[] }} ModelInfo
+ * @typedef {{ id: string, title: string, modified: number, cwd: string, snippet: string }} SearchHit
  * @typedef {{ kind: 'message', text: string }
  *   | { kind: 'recent', id: string, title: string, confirming: boolean }} ContextMenu
  * @typedef {{
@@ -30,6 +31,7 @@ import { applyEvent, fromWire, segments } from './conversation.js'
  *   modelSheet: { open: boolean, list: ModelInfo[] },
  *   contextMenu: ContextMenu | null,
  *   selection: string | null,
+ *   search: { open: boolean, query: string, results: SearchHit[], answered: string | null },
  * }} ChatState
  */
 
@@ -61,6 +63,7 @@ export const initialState = () => ({
   modelSheet: closedModelSheet(),
   contextMenu: null,
   selection: null,
+  search: { open: false, query: '', results: [], answered: null },
 })
 
 /**
@@ -451,8 +454,56 @@ export const forgetSession = (state, id) => {
 }
 
 /**
+ * Open the chat search sheet, empty, over whatever is open.
+ *
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const openSearch = (state) => ({
+  ...state,
+  menuOpen: false,
+  search: { open: true, query: '', results: [], answered: null },
+})
+
+/**
+ * Take a new query. Results of the previous query stay until the new ones
+ * arrive, so typing never flickers; an empty query clears them.
+ *
+ * @param {ChatState} state
+ * @param {string} query
+ * @returns {ChatState}
+ */
+export const setSearchQuery = (state, query) => ({
+  ...state,
+  search: { ...state.search, query, results: query.trim() === '' ? [] : state.search.results },
+})
+
+/**
+ * Adopt search results, but only those answering the current query; a
+ * slower response to an older query is dropped. `answered` records the
+ * query the shown results belong to.
+ *
+ * @param {ChatState} state
+ * @param {string} query the query the results answer
+ * @param {SearchHit[]} results
+ * @returns {ChatState}
+ */
+export const setSearchResults = (state, query, results) =>
+  query === state.search.query
+    ? { ...state, search: { ...state.search, results, answered: query } }
+    : state
+
+/**
+ * Close the search sheet; its contents stay for the closing animation.
+ *
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const closeSearch = (state) => ({ ...state, search: { ...state.search, open: false } })
+
+/**
  * Close the topmost open overlay, as Android's Back does: selection sheet,
- * context menu, model sheet, directory picker, + menu, then the drawer.
+ * context menu, search, model sheet, directory picker, + menu, then the drawer.
  * Returns the same state object when nothing is open.
  *
  * @param {ChatState} state
@@ -461,6 +512,7 @@ export const forgetSession = (state, id) => {
 export const dismissTop = (state) => {
   if (state.selection !== null) return closeSelection(state)
   if (state.contextMenu !== null) return closeContextMenu(state)
+  if (state.search.open) return closeSearch(state)
   if (state.modelSheet.open) return closeModels(state)
   if (state.picker.open) return closePicker(state)
   if (state.menuOpen) return closeMenu(state)

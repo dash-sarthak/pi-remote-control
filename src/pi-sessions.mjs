@@ -236,7 +236,8 @@ const freePath = (dir, name) => {
  * @param {{ customTools?: unknown[], trashDir?: string }} [options] custom tool
  *   definitions registered on every session this port creates or opens, and
  *   the directory `trash` moves session files into
- * @returns {SessionsPort}
+ * @returns {Omit<SessionsPort, 'search'>} everything but chat search,
+ *   which the session index provides
  */
 export const createPiSessions = (pi, options = {}) => {
   /** @type {{ find(provider: string, id: string): unknown, getAll(): unknown[] } | null} */

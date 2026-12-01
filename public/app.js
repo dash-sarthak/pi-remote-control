@@ -8,6 +8,7 @@ import {
   fetchRecent,
   fetchWorkspaces,
   openSession,
+  searchSessions,
   sendPrompt,
   setSessionModel,
 } from './api.js'
@@ -30,6 +31,7 @@ import {
   closeMenu,
   closeModels,
   closePicker,
+  closeSearch,
   closeSelection,
   confirmDelete,
   dismissTop,
@@ -43,6 +45,7 @@ import {
   openModels,
   openPicker,
   openRecentMenu,
+  openSearch,
   openSelection,
   photosBlocked,
   pickDirectory,
@@ -51,6 +54,8 @@ import {
   setModelList,
   setPicker,
   setRecents,
+  setSearchQuery,
+  setSearchResults,
   setWorkspaces,
   toggleExpanded,
   toggleMenu,
@@ -230,21 +235,67 @@ const boot = async () => {
   })
   refs.banner.querySelector('.dismiss')?.addEventListener('click', () => apply(clearError(state)))
 
-  refs.recentsList.addEventListener('click', async (event) => {
-    if (!press.takeClick()) return
-    const item = /** @type {HTMLElement} */ (event.target).closest('[data-id]')
-    if (item === null) return
-    const id = item.getAttribute('data-id') ?? ''
-    const cwd = item.getAttribute('data-cwd') ?? ''
+  /**
+   * Open a stored chat (from the drawer or search) and follow it.
+   *
+   * @param {string} id
+   * @param {string} cwd
+   */
+  const openStored = async (id, cwd) => {
     try {
       await openSession(cwd, id)
       detach()
       pinned = true
-      apply(resumeSession(state, id, cwd, []))
+      apply(closeSearch(resumeSession(state, id, cwd, [])))
       attach(id)
     } catch (error) {
       apply(fail(state, String(error)))
     }
+  }
+
+  refs.recentsList.addEventListener('click', (event) => {
+    if (!press.takeClick()) return
+    const item = /** @type {HTMLElement} */ (event.target).closest('[data-id]')
+    if (item !== null)
+      openStored(item.getAttribute('data-id') ?? '', item.getAttribute('data-cwd') ?? '')
+  })
+
+  /** @type {AbortController | null} */
+  let searching = null
+  refs.drawerSearch.addEventListener('click', () => {
+    refs.searchInput.value = ''
+    apply(openSearch(state))
+    requestAnimationFrame(() => requestAnimationFrame(() => refs.searchInput.focus()))
+  })
+  refs.searchInput.addEventListener('input', async () => {
+    const query = refs.searchInput.value
+    searching?.abort()
+    searching = null
+    apply(setSearchQuery(state, query))
+    if (query.trim() === '') return
+    const controller = new AbortController()
+    searching = controller
+    try {
+      apply(setSearchResults(state, query, await searchSessions(query, controller.signal)))
+    } catch (error) {
+      if (!controller.signal.aborted) apply(fail(state, `search: ${String(error)}`))
+    }
+  })
+  refs.searchInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    const first = refs.searchResults.querySelector('[data-id]')
+    if (first !== null)
+      openStored(first.getAttribute('data-id') ?? '', first.getAttribute('data-cwd') ?? '')
+  })
+  refs.searchResults.addEventListener('click', (event) => {
+    const item = /** @type {HTMLElement} */ (event.target).closest('[data-id]')
+    if (item !== null)
+      openStored(item.getAttribute('data-id') ?? '', item.getAttribute('data-cwd') ?? '')
+  })
+  refs.searchClose.addEventListener('click', () => apply(closeSearch(state)))
+  refs.searchSheet.addEventListener('click', (event) => {
+    if (event.target === refs.searchSheet) apply(closeSearch(state))
   })
 
   refs.composer.addEventListener('submit', (event) => {

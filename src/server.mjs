@@ -38,7 +38,9 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   open(id: string): Promise<SessionHandle>,
  *   listModels(provider: string): Promise<ModelInfo[]>,
  *   trash(id: string): Promise<boolean>,
+ *   search(query: string, limit: number): Promise<SearchResult[]>,
  * }} SessionsPort
+ * @typedef {import('./session-index.mjs').SearchResult} SearchResult
  */
 
 /** Mime types pi accepts as image attachments. */
@@ -218,6 +220,13 @@ export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorks
           .map((/** @type {import('node:fs').Dirent} */ d) => d.name)
           .sort()
         return sendJson(res, 200, { path, dirs })
+      }
+
+      if (url.pathname === '/api/sessions/search' && req.method === 'GET') {
+        const query = url.searchParams.get('q')
+        if (query === null) return sendJson(res, 400, { error: 'q query parameter is required' })
+        const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 30))
+        return sendJson(res, 200, { sessions: await sessions.search(query, limit) })
       }
 
       if (url.pathname === '/api/sessions/recent' && req.method === 'GET') {

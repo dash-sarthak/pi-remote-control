@@ -7,6 +7,7 @@ import { createPiSessions } from './pi-sessions.mjs'
 import { latestVersionDir } from './releases.mjs'
 import { loadSearchConfig } from './search-config.mjs'
 import { createServer } from './server.mjs'
+import { createSessionIndex } from './session-index.mjs'
 import { createWebSearchTool } from './web-search.mjs'
 
 const PORT = 7777
@@ -22,7 +23,7 @@ const DEFAULT_WORKSPACE = join(process.env.HOME ?? '', 'conversations')
  * Import the pi SDK entry and its TypeBox schema builder from the newest
  * installed release.
  *
- * @returns {Promise<Parameters<typeof createPiSessions>[0] & { Type: Parameters<typeof createWebSearchTool>[0]['type'] }>}
+ * @returns {Promise<Parameters<typeof createPiSessions>[0] & { Type: Parameters<typeof createWebSearchTool>[0]['type'], getAgentDir: () => string }>}
  */
 const importPi = async () => {
   const release = latestVersionDir(RELEASES)
@@ -52,10 +53,14 @@ const main = async () => {
     config: searchConfig,
     fetch: globalThis.fetch,
   })
-  const sessions = createPiSessions(pi, {
-    customTools: [webSearch],
-    trashDir: join(PITALK_DIR, 'trash'),
-  })
+  const index = createSessionIndex({ root: join(pi.getAgentDir(), 'sessions') })
+  const sessions = {
+    ...createPiSessions(pi, {
+      customTools: [webSearch],
+      trashDir: join(PITALK_DIR, 'trash'),
+    }),
+    search: index.search,
+  }
   await mkdir(PITALK_DIR, { recursive: true })
   await mkdir(DEFAULT_WORKSPACE, { recursive: true })
   const server = createServer({
@@ -66,6 +71,7 @@ const main = async () => {
   })
   server.listen(PORT, HOST, () => {
     console.log(`pi-serve listening on http://${HOST}:${PORT}`)
+    index.warm().catch((error) => console.error('search index warm-up failed', error))
   })
 }
 

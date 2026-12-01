@@ -13,6 +13,7 @@ import {
   closeModels,
   closeContextMenu,
   closePicker,
+  closeSearch,
   closeSelection,
   composerDirectory,
   confirmDelete,
@@ -28,6 +29,7 @@ import {
   openModels,
   openPicker,
   openRecentMenu,
+  openSearch,
   openSelection,
   photosBlocked,
   pickDirectory,
@@ -36,6 +38,8 @@ import {
   setModelList,
   setPicker,
   setRecents,
+  setSearchQuery,
+  setSearchResults,
   setWorkspaces,
   tildePath,
   toggleExpanded,
@@ -408,5 +412,52 @@ describe('the back gesture', () => {
   it('leaves the state untouched when nothing is open, so the app may go to the background', () => {
     const state = booted()
     assert.equal(dismissTop(state), state)
+  })
+})
+
+describe('chat search', () => {
+  const hit = { id: 's7', title: 'build triage', modified: 5, cwd: '/tmp', snippet: '' }
+
+  it('starts closed and empty', () => {
+    assert.deepEqual(initialState().search, { open: false, query: '', results: [], answered: null })
+  })
+
+  it('opens fresh every time, over the drawer', () => {
+    let state = openDrawer(booted())
+    state = setSearchResults(setSearchQuery(openSearch(state), 'old'), 'old', [hit])
+    state = openSearch(closeSearch(state))
+    assert.deepEqual(state.search, { open: true, query: '', results: [], answered: null })
+    assert.equal(state.drawerOpen, true)
+  })
+
+  it('keeps the previous results while a new query is in flight, so nothing flickers', () => {
+    let state = setSearchResults(setSearchQuery(openSearch(booted()), 'bui'), 'bui', [hit])
+    state = setSearchQuery(state, 'build')
+    assert.equal(state.search.query, 'build')
+    assert.deepEqual(state.search.results, [hit])
+  })
+
+  it('records which query the shown results answer, so "no matches" never shows early', () => {
+    let state = setSearchQuery(openSearch(booted()), 'zebra')
+    assert.equal(state.search.answered, null)
+    state = setSearchResults(state, 'zebra', [])
+    assert.equal(state.search.answered, 'zebra')
+  })
+
+  it('drops results that answer an older query', () => {
+    let state = setSearchQuery(openSearch(booted()), 'build')
+    state = setSearchResults(state, 'bui', [hit])
+    assert.deepEqual(state.search.results, [])
+  })
+
+  it('clears results when the query is emptied', () => {
+    let state = setSearchResults(setSearchQuery(openSearch(booted()), 'b'), 'b', [hit])
+    assert.deepEqual(setSearchQuery(state, '  ').search.results, [])
+  })
+
+  it('closes on Back before the drawer underneath', () => {
+    const state = dismissTop(openSearch(openDrawer(booted())))
+    assert.equal(state.search.open, false)
+    assert.equal(state.drawerOpen, true)
   })
 })
