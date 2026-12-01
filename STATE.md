@@ -6,7 +6,7 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-01)
 
-- **M0** done. Toolchain gates green end to end (221 node specs, 8 JUnit).
+- **M0** done. Toolchain gates green end to end (258 node specs, 12 JUnit).
 - **M1** done: pi-serve (HTTP + SSE + resumable runs) and the web UI work
   on-device, verified by specs, fixture screenshots, and live GLM round
   trips. The UI is a frontend for pi: it shows thinking, tool calls with
@@ -45,6 +45,9 @@ _decisions_, _gotchas_, and _next_.
     ending at `settled`. Idle sessions get snapshot + settled at once.
   - `GET /api/sessions/:id/messages` → wire transcript (used by tooling)
   - `POST /api/sessions/:id/abort`
+  - `DELETE /api/sessions/:id` → moves the session's `.jsonl` into
+    `~/.pitalk/trash/` (port `trash`, never overwrites; pi has no delete
+    API); **409** while a run is in flight; drops the live handle
   - static shell from `public/` (traversal-safe resolver `static-files.mjs`)
   - session routes lazily re-open an id not held in memory
     (`sessions.open`, race-guarded) so clients survive server restarts;
@@ -123,9 +126,33 @@ _decisions_, _gotchas_, and _next_.
   composer bar opens a bottom sheet (`state.modelSheet`) backed by
   `GET /api/models?provider=` and `POST /api/sessions/:id/model`; the
   session model arrives on every snapshot and is adopted by `applyWire`.
+- **Long-press menus** (`longpress.js`, pure controller, 450 ms / 10 px
+  slop, injected timers): messages (`data-segment`) → Copy (pi's reply as
+  markdown source) / Select text (a sheet with selectable text); drawer
+  recents → Delete → confirm → `DELETE /api/sessions/:id`. Messages and
+  recents are `user-select: none`; the click ending a long press is
+  swallowed (`takeClick`), and every touch calls `down` so a swallowed
+  click Chrome never delivered cannot eat the next tap. State:
+  `contextMenu`, `selection`, `forgetSession`.
+- **Back** (`dismissTop` via `window.piTalkBack`): closes the topmost
+  overlay (selection → context menu → model sheet → picker → + menu →
+  drawer); the shell backgrounds the app only when nothing was open.
+- **Motion**: tokens `--ease-enter/exit/standard`, `--dur-enter` 320 ms /
+  `--dur-exit` 200 ms (mirrored as `ENTER_MS`/`EXIT_MS` in render.js).
+  Overlays animate in when un-hidden and out via `setPresence` (`.closing`
+  then `hidden`). Transcript rows and expanded steps enter via
+  `motion.js` (`createEntrances`): the transcript is rebuilt every frame,
+  so each keyed element resumes its entrance with a negative
+  `animation-delay`; bursts of >2 new rows (history load, replay) settle
+  silently. Press feedback = scale on `:active`. `prefers-reduced-motion`
+  disables all animation (and `setPresence` hides at once).
+- **Haptics** (`haptics.js`): `window.PiTalkShell.haptic('press' |
+'confirm')` from the APK (native `performHapticFeedback`, no permission),
+  else `navigator.vibrate`. press = long press, confirm = send + delete.
 - Fixture views `tools/visual/photos.html` (single photo + size-note
-  stripping + three-photo collage + draft chips) and `tools/visual/models.html` (model sheet),
-  shot by `just visual`.
+  stripping + three-photo collage + draft chips), `models.html` (model
+  sheet), `message-menu.html`, `delete-confirm.html`, `select.html`, shot
+  by `just visual`.
 - `styles/tokens.css` + `styles/app.css` — zinc-dark tokens; app.css
   consumes tokens only.
 
@@ -133,12 +160,14 @@ _decisions_, _gotchas_, and _next_.
 
 - `java/src/pitalk/ShellActivity.java` — glue only: WebView →
   `http://127.0.0.1:7777/`, file chooser (multi-select ClipData) for
-  photo attachments, non-pi-serve links → `ACTION_VIEW`, Back =
-  `moveTaskToBack` (the UI has no history), main-frame load errors →
+  photo attachments, non-pi-serve links → `ACTION_VIEW`, Back asks
+  `window.piTalkBack()` and else `moveTaskToBack`, `window.PiTalkShell`
+  bridge (`haptic(kind)`, posted to the UI thread), main-frame load errors →
   `OfflinePage` (auto-retry every 2 s). Config changes don't recreate
   the WebView; `adjustResize` for the keyboard.
 - Pure, JUnit-specced: `ShellPolicy` (`HOME`, `staysInShell`: http on
-  127.0.0.1:7777 only), `OfflinePage` (html + background token).
+  127.0.0.1:7777 only, `pageHandledBack`), `OfflinePage` (html +
+  background token), `Haptics` (kind → `HapticFeedbackConstants`).
 - `java/AndroidManifest.xml` (minSdk 26, targetSdk 34, INTERNET only,
   `local.pitalk`), `java/res/` (cleartext for 127.0.0.1 only, dark
   Material theme, adaptive π placeholder icon).
@@ -151,20 +180,24 @@ _decisions_, _gotchas_, and _next_.
 
 ### Tests (`test/*.test.mjs`, node:test + assert/strict)
 
-213 specs: conversation, runs (HTTP-level, controllable fake session),
+258 node specs: conversation, runs (HTTP-level, controllable fake session),
 state, highlight, format, markdown, server (incl. lazy re-open),
 pi-sessions (custom-tool pass-through), workspaces, releases, scroll,
 greeting, sse(-reader), static-files, shell, toolchain (incl. the
 `restart` recipe's detachment/health-check pins), web-search (provider
 chain, error contract), search-config, frame (render batching),
-read-guard, Java smoke.
+read-guard, motion (entrances), longpress, haptics, the fetcher pins and
+apk build order (toolchain). 12 JUnit: ShellPolicy, OfflinePage, Haptics,
+smoke.
 
 ## Verification loops (use them)
 
 - `just check` — fmt → tsc strict → node specs → JUnit. **Every change ends
   here green.**
-- `just visual` — fixture screenshots (home/chat/drawer/picker/menu +
-  product page) at 412×915 into `build/shots/`, then
+- `just visual` — fixture screenshots (home/chat/drawer/picker/menu/
+  photos/models/message-menu/delete-confirm/select + product page; the
+  Firefox profile reports reduced motion, so shots never catch an
+  animation midway — motion itself is verified on the phone) at 412×915 into `build/shots/`, then
   `tools/visual/ui-smoke.mjs`: a **real GLM round trip** (send → attach →
   settled) that also re-attaches and asserts the rebuilt conversation
   equals the streamed one. Fixtures share `tools/visual/fixture.js` (a wire
@@ -209,6 +242,18 @@ read-guard, Java smoke.
   `just restart` is the only supported restart path.
 
 ## Gotchas learned (these bit us)
+
+- **Headless Firefox screenshots fire on the first animation frame**:
+  `fade-in`/`drawer-in` keyframes were still at `from` (opacity 0,
+  off-screen), so the drawer shot came out empty. Shooting with
+  `ui.prefersReducedMotion=1` fixed it only once reduced motion meant
+  `animation: none` — a 1 ms duration was still racy.
+- **The transcript is rebuilt every frame while streaming**, so a plain
+  CSS entrance on a row restarts each frame (it would flicker forever).
+  Entrances go through `motion.js` (first-seen time per key → negative
+  `animation-delay`).
+- The APK size stays 17,056 bytes across builds: apksigner pads to 4 KiB;
+  check `classes.dex` size/strings, not the APK size, to see a change.
 
 - **Android kills backgrounded Termux** (Android 16): while the user works
   the UI in the browser, phantom process killing / cached-app freezing can
@@ -307,6 +352,10 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
    `~/shared/outbox/pitalk.apk` (copy it there after `just apk`);
    `termux-open --view` did not raise the installer on this phone.
    `just install-apk` exists if adb wireless debugging is ever paired.
+   Feel-test the motion + long-press build on the phone (APK with the
+   haptics bridge + Back-closes-overlays must be reinstalled).
+   Motion ideas not built: edge-swipe to open / drag to close the drawer,
+   swipe-down to dismiss sheets, collapse animations (rows snap shut).
 
 2. **M3 — lifecycle**: boot script, supervisor + log rotation,
    `termux-notification` on settle with no attached client, shell helpers.

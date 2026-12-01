@@ -52,7 +52,10 @@ const main = async () => {
     config: searchConfig,
     fetch: globalThis.fetch,
   })
-  const sessions = createPiSessions(pi, { customTools: [webSearch] })
+  const sessions = createPiSessions(pi, {
+    customTools: [webSearch],
+    trashDir: join(PITALK_DIR, 'trash'),
+  })
   await mkdir(PITALK_DIR, { recursive: true })
   await mkdir(DEFAULT_WORKSPACE, { recursive: true })
   const server = createServer({

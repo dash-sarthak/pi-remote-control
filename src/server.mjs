@@ -37,6 +37,7 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   create(cwd: string): Promise<SessionHandle>,
  *   open(id: string): Promise<SessionHandle>,
  *   listModels(provider: string): Promise<ModelInfo[]>,
+ *   trash(id: string): Promise<boolean>,
  * }} SessionsPort
  */
 
@@ -250,6 +251,18 @@ export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorks
         if (provider === null)
           return sendJson(res, 400, { error: 'provider query parameter is required' })
         return sendJson(res, 200, { models: await sessions.listModels(provider) })
+      }
+
+      const sessionRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)$/)
+      if (sessionRoute !== null && req.method === 'DELETE') {
+        const id = decodeURIComponent(sessionRoute[1] ?? '')
+        await opening.get(id)
+        if (active.get(id)?.isRunning() === true) {
+          return sendJson(res, 409, { error: 'a run is in flight; stop it first' })
+        }
+        active.delete(id)
+        if (!(await sessions.trash(id))) return sendJson(res, 404, { error: 'no such session' })
+        return sendJson(res, 200, { ok: true })
       }
 
       const messages = url.pathname.match(/^\/api\/sessions\/([^/]+)\/messages$/)

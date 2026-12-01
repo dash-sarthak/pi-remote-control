@@ -5,13 +5,15 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /** Prefs that keep headless firefox out of the telemetry/Glean init whose
- * startup race segfaults on-device (glean.init thread, ~2s after launch). */
+ * startup race segfaults on-device (glean.init thread, ~2s after launch),
+ * and that report reduced motion so shots never catch an animation midway. */
 const PREFS = /** @type {const} */ ([
   ['toolkit.telemetry.enabled', false],
   ['toolkit.telemetry.unified', false],
   ['datareporting.policy.dataSubmissionEnabled', false],
   ['datareporting.healthreport.uploadEnabled', false],
   ['telemetry.fog.enable', false],
+  ['ui.prefersReducedMotion', 1],
 ])
 
 /**

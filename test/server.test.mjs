@@ -20,11 +20,12 @@ after(() => {
 /** The model every fake session runs. */
 const GLM = { provider: 'zai-coding-cn', id: 'glm-5.3', name: 'GLM 5.3', input: ['text'] }
 
-/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], recentLimit: number | null, listedProvider: string | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[] } | null }} */
+/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], trashed: string[], recentLimit: number | null, listedProvider: string | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[] } | null }} */
 const fakeSessions = {
   listed: /** @type {string[]} */ ([]),
   created: /** @type {string[]} */ ([]),
   opened: /** @type {string[]} */ ([]),
+  trashed: /** @type {string[]} */ ([]),
   recentLimit: /** @type {number | null} */ (null),
   listedProvider: /** @type {string | null} */ (null),
   /** @type {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[] } | null} */
@@ -39,9 +40,14 @@ const fakeSessions = {
     return this.lastHandle
   },
   async open(/** @type {string} */ id) {
-    if (id === 'ghost') throw new Error(`no session with id ${id}`)
+    if (id === 'ghost' || this.trashed.includes(id)) throw new Error(`no session with id ${id}`)
     this.opened.push(id)
-    return fakeHandle(id)
+    return fakeHandle(id, { settles: !id.startsWith('busy-') })
+  },
+  async trash(/** @type {string} */ id) {
+    if (id === 'ghost') return false
+    this.trashed.push(id)
+    return true
   },
   async recent(/** @type {number} */ limit) {
     this.recentLimit = limit
@@ -60,11 +66,13 @@ const fakeSessions = {
 }
 
 /**
- * A session handle whose prompt streams deltas, tool frames, then settles.
+ * A session handle whose prompt streams deltas, tool frames, then settles —
+ * or, with `settles: false`, stays in flight forever.
  * @param {string} id
+ * @param {{ settles?: boolean }} [options]
  * @returns {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[] }}
  */
-const fakeHandle = (id) => {
+const fakeHandle = (id, { settles = true } = {}) => {
   /** @type {import('../src/server.mjs').SessionListener | null} */
   let listener = null
   let aborted = false
@@ -79,6 +87,7 @@ const fakeHandle = (id) => {
     },
     async prompt(/** @type {string} */ _text, /** @type {unknown} */ images) {
       handle.promptImages.push(images)
+      if (!settles) return
       listener?.({ type: 'message_start' })
       listener?.({ type: 'block_start', index: 0, kind: 'thinking' })
       listener?.({ type: 'block_delta', index: 0, delta: 'hm' })
@@ -240,6 +249,45 @@ describe('the pi-serve HTTP API', () => {
     assert.equal(a.status, 200)
     assert.equal(b.status, 200)
     assert.equal(fakeSessions.opened.filter((id) => id === 'disk-3').length, 1)
+  })
+
+  it('moves a deleted session to the trash through the sessions port', async () => {
+    const res = await fetch(`${base}/api/sessions/old-1`, { method: 'DELETE' })
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), { ok: true })
+    assert.ok(fakeSessions.trashed.includes('old-1'))
+  })
+
+  it('answers deleting an unknown session with a JSON 404', async () => {
+    const res = await fetch(`${base}/api/sessions/ghost`, { method: 'DELETE' })
+    assert.equal(res.status, 404)
+    assert.match(res.headers.get('content-type') ?? '', /^application\/json/)
+  })
+
+  it('refuses to delete a session while its run is in flight', async () => {
+    const prompted = await fetch(`${base}/api/sessions/busy-1/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'take your time' }),
+    })
+    assert.equal(prompted.status, 202)
+    const res = await fetch(`${base}/api/sessions/busy-1`, { method: 'DELETE' })
+    assert.equal(res.status, 409)
+    assert.ok(!fakeSessions.trashed.includes('busy-1'))
+  })
+
+  it('forgets the live session it deleted, so later requests 404', async () => {
+    const created = await (
+      await fetch(`${base}/api/sessions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cwd: '/tmp/demo' }),
+      })
+    ).json()
+    const deleted = await fetch(`${base}/api/sessions/${created.id}`, { method: 'DELETE' })
+    assert.equal(deleted.status, 200)
+    const res = await fetch(`${base}/api/sessions/${created.id}/messages`)
+    assert.equal(res.status, 404)
   })
 
   it('lists workspaces with the default scratch space first, and the home directory', async () => {

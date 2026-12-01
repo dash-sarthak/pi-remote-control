@@ -2,6 +2,7 @@ import {
   abortSession,
   attachStream,
   createWorkspace,
+  deleteSession,
   fetchDirs,
   fetchModels,
   fetchRecent,
@@ -12,6 +13,8 @@ import {
 } from './api.js'
 import { greeting } from './greeting.js'
 import { createFrameBatch } from './frame.js'
+import { createHaptics } from './haptics.js'
+import { createLongPress } from './longpress.js'
 import { buildSkeleton, renderApp } from './render.js'
 import { isPinnedToBottom, keepPinned } from './scroll.js'
 import {
@@ -22,17 +25,25 @@ import {
   chooseModel,
   clearDirectory,
   clearError,
+  closeContextMenu,
   closeDrawer,
   closeMenu,
   closeModels,
   closePicker,
+  closeSelection,
+  confirmDelete,
+  dismissTop,
   fail,
+  forgetSession,
   initialState,
   joinWorkspacePath,
   newSession,
   openDrawer,
+  openMessageMenu,
   openModels,
   openPicker,
+  openRecentMenu,
+  openSelection,
   photosBlocked,
   pickDirectory,
   removeAttachment,
@@ -45,7 +56,10 @@ import {
   toggleMenu,
 } from './state.js'
 
-/** @typedef {import('./state.js').ChatState} ChatState */
+/**
+ * @typedef {import('./state.js').ChatState} ChatState
+ * @typedef {{ kind: 'segment', index: number } | { kind: 'recent', id: string }} PressTarget
+ */
 
 const boot = async () => {
   const root = /** @type {HTMLElement | null} */ (document.querySelector('#app'))
@@ -81,6 +95,13 @@ const boot = async () => {
       apply(fail(state, `recents: ${String(error)}`))
     }
   }
+
+  const haptic = createHaptics({
+    shell: /** @type {{ PiTalkShell?: { haptic?: (kind: string) => void } }} */ (
+      /** @type {unknown} */ (window)
+    ).PiTalkShell,
+    vibrate: (ms) => navigator.vibrate?.(ms) ?? false,
+  })
 
   /** @type {AbortController | null} */
   let attachment = null
@@ -137,6 +158,7 @@ const boot = async () => {
       apply(fail(state, `${state.model?.name} cannot see photos; switch models first`))
       return
     }
+    haptic('confirm')
     try {
       if (state.sessionId === null) {
         const cwd = state.cwd ?? state.defaultWorkspace
@@ -209,6 +231,7 @@ const boot = async () => {
   refs.banner.querySelector('.dismiss')?.addEventListener('click', () => apply(clearError(state)))
 
   refs.recentsList.addEventListener('click', async (event) => {
+    if (!press.takeClick()) return
     const item = /** @type {HTMLElement} */ (event.target).closest('[data-id]')
     if (item === null) return
     const id = item.getAttribute('data-id') ?? ''
@@ -330,6 +353,7 @@ const boot = async () => {
   })
 
   refs.transcript.addEventListener('click', (event) => {
+    if (!press.takeClick()) return
     const copy = /** @type {HTMLElement} */ (event.target).closest('[data-copy]')
     if (copy !== null) {
       navigator.clipboard?.writeText(copy.getAttribute('data-copy') ?? '').then(
@@ -347,6 +371,103 @@ const boot = async () => {
   refs.transcript.addEventListener('scroll', () => {
     pinned = isPinnedToBottom(refs.transcript)
   })
+  /**
+   * The long-press target under a touch: a message row in the transcript or
+   * a recent chat in the drawer; null elsewhere.
+   *
+   * @param {EventTarget | null} target
+   * @returns {PressTarget | null}
+   */
+  const pressTargetOf = (target) => {
+    if (!(target instanceof Element)) return null
+    const message = target.closest('.transcript [data-segment]')
+    if (message !== null) {
+      return { kind: 'segment', index: Number(message.getAttribute('data-segment')) }
+    }
+    const recent = target.closest('.recents [data-id]')
+    if (recent !== null) return { kind: 'recent', id: recent.getAttribute('data-id') ?? '' }
+    return null
+  }
+
+  const press = createLongPress({
+    slop: 10,
+    schedule: (task, ms) => window.setTimeout(task, ms),
+    cancel: (id) => window.clearTimeout(id),
+    onPress: (/** @type {PressTarget} */ target) => {
+      const recent =
+        target.kind === 'recent' ? state.recents.find((entry) => entry.id === target.id) : undefined
+      const next =
+        target.kind === 'segment'
+          ? openMessageMenu(state, target.index)
+          : recent === undefined
+            ? state
+            : openRecentMenu(state, recent)
+      if (next === state) return
+      haptic('press')
+      apply(next)
+    },
+  })
+  document.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (!event.isPrimary || event.button !== 0) return
+      press.down(pressTargetOf(event.target), event.clientX, event.clientY)
+    },
+    { capture: true },
+  )
+  document.addEventListener('pointermove', (event) => press.move(event.clientX, event.clientY), {
+    passive: true,
+  })
+  document.addEventListener('pointerup', () => press.up())
+  document.addEventListener('pointercancel', () => press.up())
+  document.addEventListener('contextmenu', (event) => {
+    if (pressTargetOf(event.target) !== null) event.preventDefault()
+  })
+
+  refs.contextSheet.addEventListener('click', async (event) => {
+    if (event.target === refs.contextSheet) return apply(closeContextMenu(state))
+    const actionEl = /** @type {HTMLElement} */ (event.target).closest('[data-action]')
+    const menu = state.contextMenu
+    if (actionEl === null || menu === null) return
+    const action = actionEl.getAttribute('data-action')
+    if (action === 'cancel') return apply(closeContextMenu(state))
+    if (action === 'select') return apply(openSelection(state))
+    if (action === 'delete') return apply(confirmDelete(state))
+    if (action === 'copy' && menu.kind === 'message') {
+      apply(closeContextMenu(state))
+      try {
+        await navigator.clipboard.writeText(menu.text)
+      } catch {
+        apply(fail(state, 'copy failed: clipboard unavailable'))
+      }
+      return
+    }
+    if (action === 'confirm-delete' && menu.kind === 'recent') {
+      haptic('confirm')
+      try {
+        await deleteSession(menu.id)
+        if (state.sessionId === menu.id) detach()
+        apply(forgetSession(state, menu.id))
+      } catch (error) {
+        apply(fail(closeContextMenu(state), `delete: ${String(error)}`))
+      }
+    }
+  })
+  refs.selectionSheet.addEventListener('click', (event) => {
+    if (event.target === refs.selectionSheet) apply(closeSelection(state))
+  })
+  refs.selectionClose.addEventListener('click', () => apply(closeSelection(state)))
+
+  /** Back from the app shell: closes the topmost overlay, if any. */
+  Object.assign(window, {
+    piTalkBack: () => {
+      const next = dismissTop(state)
+      if (next === state) return false
+      apply(next)
+      return true
+    },
+  })
+
   const fitViewport = () => {
     const viewport = window.visualViewport
     if (viewport !== null && viewport !== undefined) root.style.height = `${viewport.height}px`

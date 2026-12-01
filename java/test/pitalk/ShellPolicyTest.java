@@ -39,4 +39,13 @@ class ShellPolicyTest {
     assertFalse(ShellPolicy.staysInShell("http://127.0.0.1:7777/ bad path"));
     assertFalse(ShellPolicy.staysInShell(""));
   }
+
+  @Test
+  @DisplayName("lets the page consume Back only when it says it closed something")
+  void page_consumes_back_only_on_true() {
+    assertTrue(ShellPolicy.pageHandledBack("true"));
+    assertFalse(ShellPolicy.pageHandledBack("false"));
+    assertFalse(ShellPolicy.pageHandledBack("null"));
+    assertFalse(ShellPolicy.pageHandledBack(null));
+  }
 }

@@ -908,6 +908,7 @@ ol {
 }
 
 .sheet-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -1035,4 +1036,262 @@ ol {
 .primary {
   background: var(--primary);
   color: var(--primary-foreground);
+}
+
+.message,
+.recent {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.message {
+  transition: transform 400ms var(--ease-standard);
+}
+
+.message:active {
+  transform: scale(0.985);
+}
+
+.icon-button,
+.round,
+.model-chip,
+.secondary,
+.primary,
+.danger,
+.menu-item,
+.recent,
+.picker-item,
+.drawer-new {
+  transition:
+    transform var(--duration) var(--ease-standard),
+    background-color var(--duration) var(--ease-standard);
+}
+
+.icon-button:active,
+.round:active,
+.model-chip:active,
+.secondary:active,
+.primary:active,
+.danger:active {
+  transform: scale(0.94);
+}
+
+.menu-item:active,
+.recent:active,
+.picker-item:active,
+.drawer-new:active {
+  transform: scale(0.98);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+@keyframes rise-bubble {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem) scale(0.96);
+  }
+}
+
+@keyframes unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-0.25rem);
+  }
+}
+
+@keyframes drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes drawer-out {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+.home-center,
+.transcript {
+  animation: fade-in 240ms var(--ease-standard) both;
+}
+
+.entering[data-enter^='seg:'] {
+  animation: rise var(--dur-enter) var(--ease-enter) both;
+}
+
+.message.user.entering {
+  transform-origin: bottom right;
+  animation-name: rise-bubble;
+}
+
+.entering[data-enter^='exp:'] {
+  animation: unfold var(--dur-enter) var(--ease-enter) both;
+}
+
+.drawer {
+  animation: drawer-in var(--dur-enter) var(--ease-enter) both;
+}
+
+.drawer.closing {
+  animation: drawer-out var(--dur-exit) var(--ease-exit) both;
+}
+
+.scrim,
+.sheet {
+  animation: fade-in var(--dur-enter) var(--ease-standard) both;
+}
+
+.scrim.closing,
+.sheet.closing {
+  animation: fade-out var(--dur-exit) var(--ease-exit) both;
+}
+
+.sheet > .sheet-panel {
+  animation: sheet-in var(--dur-enter) var(--ease-enter) both;
+}
+
+.sheet.closing > .sheet-panel {
+  animation: sheet-out var(--dur-exit) var(--ease-exit) both;
+}
+
+.attach-menu {
+  transform-origin: bottom left;
+  animation: pop-in 180ms var(--ease-enter) both;
+}
+
+.attach-menu.closing {
+  animation: pop-out 140ms var(--ease-exit) both;
+}
+
+.closing {
+  pointer-events: none;
+}
+
+.action-sheet {
+  gap: var(--space-1);
+  padding-top: var(--space-4);
+}
+
+.action-sheet::before {
+  content: '';
+  position: absolute;
+  top: var(--space-2);
+  left: 50%;
+  width: 2.25rem;
+  height: 0.25rem;
+  margin-left: -1.125rem;
+  border-radius: var(--radius-full);
+  background: var(--border-strong);
+}
+
+.action-title {
+  padding: var(--space-2) var(--space-3);
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.action-note {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+}
+
+.menu-item.action {
+  min-height: 3rem;
+}
+
+.menu-item.destructive {
+  color: var(--destructive);
+}
+
+.action-row {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+}
+
+.action-row > button {
+  flex: 1;
+}
+
+.danger {
+  height: 2.75rem;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--destructive);
+  color: var(--background);
+  font-weight: var(--font-semibold);
+}
+
+.selectable {
+  flex: 1;
+  min-height: 6rem;
+  overflow-y: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

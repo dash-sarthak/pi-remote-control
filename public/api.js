@@ -189,3 +189,18 @@ export const attachStream = async (sessionId, onEvent, signal) => {
 export const abortSession = async (sessionId) => {
   await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/abort`, { method: 'POST' })
 }
+
+/**
+ * Delete a session: the server moves its file to the trash.
+ *
+ * @param {string} sessionId
+ * @returns {Promise<void>}
+ * @throws {Error} when the server refuses (409 while a run is in flight)
+ */
+export const deleteSession = async (sessionId) => {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
+  if (!res.ok) {
+    const body = /** @type {{ error?: string }} */ (await res.json().catch(() => ({})))
+    throw new Error(body.error ?? `delete: status ${res.status}`)
+  }
+}

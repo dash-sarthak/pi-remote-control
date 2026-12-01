@@ -3,6 +3,7 @@ import { activityLabel, segments, toolSummary } from './conversation.js'
 import { relativeTime } from './format.js'
 import { highlight, languageLabel } from './highlight.js'
 import { icon } from './icons.js'
+import { createEntrances } from './motion.js'
 import { keepPinned } from './scroll.js'
 import { composerDirectory, headerText, tildePath } from './state.js'
 
@@ -23,6 +24,9 @@ import { composerDirectory, headerText, tildePath } from './state.js'
  *   picker: HTMLElement, pickerClose: HTMLButtonElement, pickerPath: HTMLElement,
  *   pickerUp: HTMLButtonElement, pickerSaved: HTMLElement, pickerList: HTMLElement,
  *   newFolderForm: HTMLFormElement, newFolderInput: HTMLInputElement, pickerUse: HTMLButtonElement,
+ *   contextSheet: HTMLElement, contextPanel: HTMLElement,
+ *   selectionSheet: HTMLElement, selectionClose: HTMLButtonElement, selectionText: HTMLElement,
+ *   entrances: { segments: ReturnType<typeof createEntrances>, expansions: ReturnType<typeof createEntrances> },
  * }} Refs
  */
 
@@ -253,10 +257,10 @@ const stepView = (step, key, open) => {
   const item = el('li', `step${open ? ' open' : ''}`, head)
   if (!open) return item
   if (!isTool) {
-    item.append(el('div', 'step-body thinking-text', step.text))
+    item.append(entering(el('div', 'step-body thinking-text', step.text), `exp:${key}`))
     return item
   }
-  const body = el('div', 'step-body')
+  const body = entering(el('div', 'step-body'), `exp:${key}`)
   if (step.output !== '')
     body.append(el('pre', `tool-output${step.status === 'error' ? ' error' : ''}`, step.output))
   body.append(el('div', 'tool-meta', toolStatus(step)))
@@ -297,10 +301,15 @@ const activityView = (steps, key, live, expanded) => {
   const wrap = el('div', 'activity-wrap', row)
   if (open) {
     wrap.append(
-      el(
-        'ol',
-        'steps',
-        ...steps.map((step, i) => stepView(step, `${key}:${i}`, expanded.includes(`${key}:${i}`))),
+      entering(
+        el(
+          'ol',
+          'steps',
+          ...steps.map((step, i) =>
+            stepView(step, `${key}:${i}`, expanded.includes(`${key}:${i}`)),
+          ),
+        ),
+        `exp:${key}`,
       ),
     )
   }
@@ -323,34 +332,168 @@ const galleryOf = (images) =>
 const transcriptNodes = (state) => {
   const laid = segments(state.turns)
   const streaming = state.status === 'streaming'
+  const session = state.sessionId ?? ''
   const nodes = laid.map((segment, i) => {
-    if (segment.kind === 'user')
-      return el(
-        'div',
-        'message user',
-        el(
-          'div',
-          'bubble',
-          ...galleryOf(segment.images ?? []),
-          ...(segment.text === '' ? [] : [el('span', 'msg-text', segment.text)]),
-        ),
-      )
-    if (segment.kind === 'text')
-      return el('div', 'message assistant md', ...markdownNodes(segment.text))
-    if (segment.kind === 'error') return el('div', 'message error', icon('alert'), segment.text)
-    return activityView(segment.steps, `a${i}`, streaming && i === laid.length - 1, state.expanded)
+    const node = segmentView(segment, i, streaming && i === laid.length - 1, state.expanded)
+    return entering(node, `seg:${session}:${i}`)
   })
   const last = laid.at(-1)
   if (streaming && (last === undefined || last.kind !== 'activity')) {
-    nodes.push(
-      el(
-        'div',
-        'activity-wrap',
-        el('div', 'activity live', dots(), el('span', 'activity-label', 'Thinking…')),
-      ),
+    const live = el(
+      'div',
+      'activity-wrap',
+      el('div', 'activity live', dots(), el('span', 'activity-label', 'Thinking…')),
     )
+    nodes.push(entering(live, `seg:${session}:live`))
   }
   return nodes
+}
+
+/**
+ * One transcript row. Messages carry `data-segment` (their index in
+ * `segments`) so a long press can find their text.
+ *
+ * @param {import('./conversation.js').Segment} segment
+ * @param {number} index
+ * @param {boolean} live whether this is the in-flight activity row
+ * @param {string[]} expanded
+ * @returns {HTMLElement}
+ */
+const segmentView = (segment, index, live, expanded) => {
+  if (segment.kind === 'error') return el('div', 'message error', icon('alert'), segment.text)
+  if (segment.kind === 'activity') return activityView(segment.steps, `a${index}`, live, expanded)
+  const node =
+    segment.kind === 'user'
+      ? el(
+          'div',
+          'message user',
+          el(
+            'div',
+            'bubble',
+            ...galleryOf(segment.images ?? []),
+            ...(segment.text === '' ? [] : [el('span', 'msg-text', segment.text)]),
+          ),
+        )
+      : el('div', 'message assistant md', ...markdownNodes(segment.text))
+  node.setAttribute('data-segment', String(index))
+  return node
+}
+
+/**
+ * Tag an element for an entrance animation; `applyEntrances` decides at
+ * render time whether it is still entering.
+ *
+ * @param {HTMLElement} node
+ * @param {string} key stable across rebuilds, prefixed `seg:` or `exp:`
+ * @returns {HTMLElement}
+ */
+const entering = (node, key) => {
+  node.setAttribute('data-enter', key)
+  return node
+}
+
+/**
+ * Mark the tagged elements under `roots` that are still entering, resuming
+ * each animation where the previous rebuild left it.
+ *
+ * @param {HTMLElement[]} roots
+ * @param {ReturnType<typeof createEntrances>} tracker
+ * @param {'seg' | 'exp'} kind
+ * @param {number} now
+ * @returns {void}
+ */
+const applyEntrances = (roots, tracker, kind, now) => {
+  const selector = `[data-enter^="${kind}:"]`
+  const tagged = roots.flatMap((root) => [
+    ...(root.matches(selector) ? [root] : []),
+    .../** @type {NodeListOf<HTMLElement>} */ (root.querySelectorAll(selector)),
+  ])
+  const entering = tracker.frame(
+    tagged.map((node) => node.getAttribute('data-enter') ?? ''),
+    now,
+  )
+  for (const node of tagged) {
+    const delay = entering.get(node.getAttribute('data-enter') ?? '')
+    if (delay === undefined) continue
+    node.classList.add('entering')
+    node.style.animationDelay = `${delay}ms`
+  }
+}
+
+/** How long `.closing` exit animations run (app.css `--dur-exit`). */
+const EXIT_MS = 200
+
+/**
+ * Show or hide an overlay. Showing replays its CSS entrance (it leaves
+ * `display: none`); hiding plays the `.closing` exit first, unless the
+ * user asked the system for reduced motion.
+ *
+ * @param {HTMLElement} element
+ * @param {boolean} open
+ * @returns {void}
+ */
+const setPresence = (element, open) => {
+  if (open) {
+    element.classList.remove('closing')
+    element.hidden = false
+    return
+  }
+  if (element.hidden || element.classList.contains('closing')) return
+  if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true) {
+    element.hidden = true
+    return
+  }
+  element.classList.add('closing')
+  setTimeout(() => {
+    if (!element.classList.contains('closing')) return
+    element.classList.remove('closing')
+    element.hidden = true
+  }, EXIT_MS)
+}
+
+/**
+ * One row of an action sheet.
+ *
+ * @param {string} action the `data-action` the app dispatches on
+ * @param {import('./icons.js').IconName} iconName
+ * @param {string} label
+ * @param {boolean} [destructive]
+ * @returns {HTMLButtonElement}
+ */
+const actionItem = (action, iconName, label, destructive = false) => {
+  const item = button(
+    `menu-item action${destructive ? ' destructive' : ''}`,
+    label,
+    icon(iconName),
+    el('span', '', label),
+  )
+  item.setAttribute('data-action', action)
+  return item
+}
+
+/**
+ * The context sheet's contents for a long-pressed message or recent.
+ *
+ * @param {import('./state.js').ContextMenu} menu
+ * @returns {HTMLElement[]}
+ */
+const contextActions = (menu) => {
+  if (menu.kind === 'message') {
+    return [actionItem('copy', 'copy', 'Copy'), actionItem('select', 'textSelect', 'Select text')]
+  }
+  const title = menu.title || 'Untitled'
+  if (!menu.confirming) {
+    return [el('div', 'action-title', title), actionItem('delete', 'trash', 'Delete', true)]
+  }
+  const cancel = button('secondary', 'Cancel', 'Cancel')
+  cancel.setAttribute('data-action', 'cancel')
+  const confirm = button('danger', 'Delete chat', 'Delete')
+  confirm.setAttribute('data-action', 'confirm-delete')
+  return [
+    el('div', 'action-title', `Delete “${title}”?`),
+    el('p', 'action-note', 'It moves to ~/.pitalk/trash, where it can be restored.'),
+    el('div', 'action-row', cancel, confirm),
+  ]
 }
 
 /**
@@ -435,7 +578,7 @@ export const buildSkeleton = (root) => {
     recentsList,
   )
   drawerPane.hidden = true
-  const scrim = el('div', 'scrim hidden')
+  const scrim = el('div', 'scrim')
 
   const pickerClose = button('icon-button outlined', 'Close', icon('x'))
   const pickerUp = button('icon-button', 'Parent directory', icon('up'))
@@ -494,7 +637,43 @@ export const buildSkeleton = (root) => {
   )
   modelSheet.hidden = true
 
-  root.replaceChildren(header, banner, homePane, chatPane, drawerPane, scrim, picker, modelSheet)
+  const contextPanel = el('div', 'sheet-panel action-sheet')
+  const contextSheet = el('div', 'sheet', contextPanel)
+  contextSheet.hidden = true
+
+  const selectionClose = button('icon-button outlined', 'Close', icon('x'))
+  const selectionText = el('div', 'selectable')
+  const selectionSheet = el(
+    'div',
+    'sheet',
+    el(
+      'div',
+      'sheet-panel',
+      el(
+        'div',
+        'sheet-head',
+        selectionClose,
+        el('span', 'sheet-title', 'Select text'),
+        el('span', 'icon-button-space'),
+      ),
+      selectionText,
+    ),
+  )
+  selectionSheet.hidden = true
+
+  scrim.hidden = true
+  root.replaceChildren(
+    header,
+    banner,
+    homePane,
+    chatPane,
+    drawerPane,
+    scrim,
+    picker,
+    modelSheet,
+    contextSheet,
+    selectionSheet,
+  )
   homePane.append(composer)
   return {
     menu,
@@ -536,8 +715,20 @@ export const buildSkeleton = (root) => {
     newFolderForm,
     newFolderInput,
     pickerUse,
+    contextSheet,
+    contextPanel,
+    selectionSheet,
+    selectionClose,
+    selectionText,
+    entrances: {
+      segments: createEntrances({ duration: ENTER_MS, burst: 2 }),
+      expansions: createEntrances({ duration: ENTER_MS, burst: Infinity }),
+    },
   }
 }
+
+/** How long entrance animations run (app.css `--dur-enter`). */
+const ENTER_MS = 320
 
 /**
  * Render the state into the persistent skeleton.
@@ -568,15 +759,15 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
   refs.dirClear.hidden = directory === null || !directory.removable
   refs.modelChip.hidden = state.model === null
   refs.modelLabel.textContent = state.model?.name ?? ''
-  refs.attachMenu.hidden = !state.menuOpen
+  setPresence(refs.attachMenu, state.menuOpen)
   refs.menuDirectory.hidden = inChat
   const streaming = state.status === 'streaming'
   refs.sendButton.replaceChildren(icon(streaming ? 'stop' : 'arrowUp'))
   refs.sendButton.setAttribute('aria-label', streaming ? 'Stop' : 'Send')
   refs.sendButton.classList.toggle('stop', streaming)
 
-  refs.drawerPane.hidden = !state.drawerOpen
-  refs.scrim.classList.toggle('hidden', !state.drawerOpen)
+  setPresence(refs.drawerPane, state.drawerOpen)
+  setPresence(refs.scrim, state.drawerOpen)
   refs.recentsList.replaceChildren(
     ...state.recents.map((recent) => {
       const isProject = recent.cwd !== undefined && recent.cwd !== state.defaultWorkspace
@@ -597,7 +788,7 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
     }),
   )
 
-  refs.picker.hidden = !state.picker.open
+  setPresence(refs.picker, state.picker.open)
   refs.photoRow.hidden = state.attachments.length === 0
   refs.photoRow.replaceChildren(
     ...state.attachments.map((image, i) => {
@@ -606,7 +797,7 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
       return el('span', 'photo-chip', photoView(image), remove)
     }),
   )
-  refs.modelSheet.hidden = !state.modelSheet.open
+  setPresence(refs.modelSheet, state.modelSheet.open)
   refs.modelList.replaceChildren(
     ...(state.modelSheet.list.length === 0
       ? [el('li', 'picker-label', 'Loading…')]
@@ -653,6 +844,15 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
     }),
   )
 
-  refs.transcript.replaceChildren(...transcriptNodes(state))
+  if (state.contextMenu !== null)
+    refs.contextPanel.replaceChildren(...contextActions(state.contextMenu))
+  setPresence(refs.contextSheet, state.contextMenu !== null)
+  if (state.selection !== null) refs.selectionText.textContent = state.selection
+  setPresence(refs.selectionSheet, state.selection !== null)
+
+  const nodes = transcriptNodes(state)
+  applyEntrances(nodes, refs.entrances.segments, 'seg', now)
+  applyEntrances(nodes, refs.entrances.expansions, 'exp', now)
+  refs.transcript.replaceChildren(...nodes)
   refs.transcript.scrollTop = keepPinned(refs.transcript, pinned)
 }

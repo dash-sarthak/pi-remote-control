@@ -42,6 +42,13 @@ describe('the firefox screenshot recipes', () => {
   })
 })
 
+describe('the firefox screenshot profile', () => {
+  it('asks pages for reduced motion so shots never catch an animation midway', async () => {
+    const userJs = await readFile(`${await seedProfile()}/user.js`, 'utf8')
+    assert.match(userJs, /user_pref\("ui\.prefersReducedMotion", 1\);/)
+  })
+})
+
 describe('the java tool fetcher', () => {
   /** Every `https://…` URL the fetcher downloads from, paired with the
    * sha256 pins that follow it in the same call.

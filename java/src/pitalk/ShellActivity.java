@@ -8,6 +8,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.KeyEvent;
+import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -33,6 +34,7 @@ public final class ShellActivity extends Activity {
     settings.setDomStorageEnabled(true);
     web.setWebViewClient(new ShellClient());
     web.setWebChromeClient(new ShellChrome());
+    web.addJavascriptInterface(new ShellBridge(), "PiTalkShell");
     setContentView(web);
     web.loadUrl(ShellPolicy.HOME);
   }
@@ -55,14 +57,23 @@ public final class ShellActivity extends Activity {
     super.onDestroy();
   }
 
-  /** Back leaves the app running in the background, like a native chat app; runs keep going. */
+  /**
+   * Back first asks the page to close its topmost overlay ({@code window.piTalkBack}); with nothing
+   * to close, the app goes to the background like a native chat app, and runs keep going.
+   */
   @Override
   public boolean onKeyDown(int keyCode, KeyEvent event) {
-    if (keyCode == KeyEvent.KEYCODE_BACK) {
-      moveTaskToBack(true);
-      return true;
+    if (keyCode != KeyEvent.KEYCODE_BACK) {
+      return super.onKeyDown(keyCode, event);
     }
-    return super.onKeyDown(keyCode, event);
+    web.evaluateJavascript(
+        "typeof window.piTalkBack === 'function' && window.piTalkBack() === true",
+        result -> {
+          if (!ShellPolicy.pageHandledBack(result)) {
+            moveTaskToBack(true);
+          }
+        });
+    return true;
   }
 
   @Override
@@ -113,6 +124,25 @@ public final class ShellActivity extends Activity {
     public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
       if (request.isForMainFrame()) {
         view.loadDataWithBaseURL(null, OfflinePage.html(), "text/html", "utf-8", null);
+      }
+    }
+  }
+
+  /**
+   * Native services for the web layer, exposed as {@code window.PiTalkShell}. Only pi-serve pages
+   * load in this WebView; every other url is handed to the system by {@link ShellClient}.
+   */
+  private final class ShellBridge {
+    /**
+     * Plays system haptic feedback; called from the WebView's binder thread.
+     *
+     * @param kind a {@link Haptics} kind; unknown kinds are ignored
+     */
+    @JavascriptInterface
+    public void haptic(String kind) {
+      int feedback = Haptics.feedbackFor(kind);
+      if (feedback != Haptics.NONE) {
+        web.post(() -> web.performHapticFeedback(feedback));
       }
     }
   }

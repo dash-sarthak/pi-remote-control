@@ -27,4 +27,14 @@ final class ShellPolicy {
       return false;
     }
   }
+
+  /**
+   * Whether the page consumed a Back press, given what {@code window.piTalkBack()} evaluated to.
+   *
+   * @param jsResult the JSON-encoded result of the evaluation; may be null
+   * @return true only when the page reported closing an overlay
+   */
+  static boolean pageHandledBack(String jsResult) {
+    return "true".equals(jsResult);
+  }
 }

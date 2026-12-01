@@ -81,6 +81,7 @@ const server = createServer({
     list: async () => [],
     recent: async () => [],
     listModels: async () => [],
+    trash: async () => false,
     async create() {
       const handle = controllableHandle(`s${handles.size + 1}`)
       handles.set(handle.id, handle)

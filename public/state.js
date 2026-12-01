@@ -1,4 +1,4 @@
-import { applyEvent, fromWire } from './conversation.js'
+import { applyEvent, fromWire, segments } from './conversation.js'
 
 /**
  * The app state machine: conversation, streaming status, drawer, composer
@@ -7,6 +7,8 @@ import { applyEvent, fromWire } from './conversation.js'
  *
  * @typedef {{ id: string, title: string, modified: number, cwd?: string }} Recent
  * @typedef {{ provider: string, id: string, name: string, input: string[] }} ModelInfo
+ * @typedef {{ kind: 'message', text: string }
+ *   | { kind: 'recent', id: string, title: string, confirming: boolean }} ContextMenu
  * @typedef {{
  *   view: 'home' | 'chat',
  *   drawerOpen: boolean,
@@ -26,6 +28,8 @@ import { applyEvent, fromWire } from './conversation.js'
  *   attachments: import('./conversation.js').WireImage[],
  *   model: ModelInfo | null,
  *   modelSheet: { open: boolean, list: ModelInfo[] },
+ *   contextMenu: ContextMenu | null,
+ *   selection: string | null,
  * }} ChatState
  */
 
@@ -55,6 +59,8 @@ export const initialState = () => ({
   attachments: [],
   model: null,
   modelSheet: closedModelSheet(),
+  contextMenu: null,
+  selection: null,
 })
 
 /**
@@ -366,6 +372,101 @@ export const closeModels = (state) => ({
   ...state,
   modelSheet: { ...state.modelSheet, open: false },
 })
+
+/**
+ * Open the long-press menu of a transcript row. Only messages (the user's
+ * text and pi's text replies) have one; other rows leave the state as is.
+ *
+ * @param {ChatState} state
+ * @param {number} index the row's position in `segments(state.turns)`
+ * @returns {ChatState}
+ */
+export const openMessageMenu = (state, index) => {
+  const segment = segments(state.turns)[index]
+  if (segment === undefined || (segment.kind !== 'user' && segment.kind !== 'text')) return state
+  return { ...state, menuOpen: false, contextMenu: { kind: 'message', text: segment.text } }
+}
+
+/**
+ * Open the long-press menu of a recent chat in the drawer.
+ *
+ * @param {ChatState} state
+ * @param {Recent} recent
+ * @returns {ChatState}
+ */
+export const openRecentMenu = (state, recent) => ({
+  ...state,
+  contextMenu: { kind: 'recent', id: recent.id, title: recent.title, confirming: false },
+})
+
+/**
+ * Ask for confirmation before deleting the recent the menu is open on.
+ *
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const confirmDelete = (state) =>
+  state.contextMenu?.kind === 'recent'
+    ? { ...state, contextMenu: { ...state.contextMenu, confirming: true } }
+    : state
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const closeContextMenu = (state) => ({ ...state, contextMenu: null })
+
+/**
+ * Replace a message menu with a sheet where its text can be selected freely.
+ *
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const openSelection = (state) =>
+  state.contextMenu?.kind === 'message'
+    ? { ...state, contextMenu: null, selection: state.contextMenu.text }
+    : state
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const closeSelection = (state) => ({ ...state, selection: null })
+
+/**
+ * Drop a deleted session from recents and close the menu; when it was the
+ * open session, return home.
+ *
+ * @param {ChatState} state
+ * @param {string} id
+ * @returns {ChatState}
+ */
+export const forgetSession = (state, id) => {
+  const next = {
+    ...state,
+    contextMenu: null,
+    recents: state.recents.filter((recent) => recent.id !== id),
+  }
+  return state.sessionId === id ? backToHome(next) : next
+}
+
+/**
+ * Close the topmost open overlay, as Android's Back does: selection sheet,
+ * context menu, model sheet, directory picker, + menu, then the drawer.
+ * Returns the same state object when nothing is open.
+ *
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const dismissTop = (state) => {
+  if (state.selection !== null) return closeSelection(state)
+  if (state.contextMenu !== null) return closeContextMenu(state)
+  if (state.modelSheet.open) return closeModels(state)
+  if (state.picker.open) return closePicker(state)
+  if (state.menuOpen) return closeMenu(state)
+  if (state.drawerOpen) return closeDrawer(state)
+  return state
+}
 
 /**
  * Open or close one expandable row.

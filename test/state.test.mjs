@@ -11,16 +11,24 @@ import {
   closeDrawer,
   closeMenu,
   closeModels,
+  closeContextMenu,
   closePicker,
+  closeSelection,
   composerDirectory,
+  confirmDelete,
+  dismissTop,
+  forgetSession,
   headerText,
   fail,
   initialState,
   joinWorkspacePath,
   newSession,
   openDrawer,
+  openMessageMenu,
   openModels,
   openPicker,
+  openRecentMenu,
+  openSelection,
   photosBlocked,
   pickDirectory,
   removeAttachment,
@@ -289,5 +297,116 @@ describe('model switching', () => {
     const home = backToHome(state)
     assert.equal(home.model, null)
     assert.equal(home.attachments.length, 1)
+  })
+})
+
+describe('long-press menus', () => {
+  /** A chat whose segments are: 0 user, 1 activity, 2 pi's text reply. */
+  const chat = () => ({
+    ...newSession(booted(), 's1', SCRATCH),
+    turns: /** @type {import('../public/conversation.js').Turn[]} */ ([
+      { role: 'user', text: 'hello' },
+      {
+        role: 'assistant',
+        error: null,
+        blocks: [
+          { type: 'thinking', text: 'hm' },
+          { type: 'text', text: '**hi** there' },
+        ],
+      },
+    ]),
+  })
+
+  it('starts with no menu and no selection sheet', () => {
+    assert.equal(initialState().contextMenu, null)
+    assert.equal(initialState().selection, null)
+  })
+
+  it("opens a message menu holding the user's text", () => {
+    assert.deepEqual(openMessageMenu(chat(), 0).contextMenu, { kind: 'message', text: 'hello' })
+  })
+
+  it("opens a message menu holding pi's reply as markdown source", () => {
+    assert.deepEqual(openMessageMenu(chat(), 2).contextMenu, {
+      kind: 'message',
+      text: '**hi** there',
+    })
+  })
+
+  it('ignores long presses on rows that are not messages', () => {
+    const state = chat()
+    assert.equal(openMessageMenu(state, 1), state)
+    assert.equal(openMessageMenu(state, 9), state)
+  })
+
+  it('turns "Select text" into a selection sheet holding the message', () => {
+    const state = openSelection(openMessageMenu(chat(), 2))
+    assert.equal(state.contextMenu, null)
+    assert.equal(state.selection, '**hi** there')
+    assert.equal(closeSelection(state).selection, null)
+  })
+
+  it("opens a recent's menu, asking before anything is deleted", () => {
+    const recent = { id: 's9', title: 'old chat', modified: 1 }
+    let state = openRecentMenu(setRecents(booted(), [recent]), recent)
+    assert.deepEqual(state.contextMenu, {
+      kind: 'recent',
+      id: 's9',
+      title: 'old chat',
+      confirming: false,
+    })
+    state = confirmDelete(state)
+    assert.equal(state.contextMenu?.kind === 'recent' && state.contextMenu.confirming, true)
+    assert.deepEqual(state.recents, [recent], 'confirming alone deletes nothing')
+  })
+
+  it('closes a menu without acting', () => {
+    assert.equal(closeContextMenu(openMessageMenu(chat(), 0)).contextMenu, null)
+  })
+
+  it('forgets a deleted session: gone from recents, menu closed', () => {
+    const doomed = { id: 's9', title: 'old chat', modified: 1 }
+    const recents = [doomed, { id: 's8', title: 'keep me', modified: 2 }]
+    const state = forgetSession(openRecentMenu(setRecents(chat(), recents), doomed), 's9')
+    assert.deepEqual(
+      state.recents.map((recent) => recent.id),
+      ['s8'],
+    )
+    assert.equal(state.contextMenu, null)
+    assert.equal(state.view, 'chat', 'deleting another chat keeps the open one')
+  })
+
+  it('returns home when the open session is the one deleted', () => {
+    const state = forgetSession(
+      setRecents(chat(), [{ id: 's1', title: 'this', modified: 1 }]),
+      's1',
+    )
+    assert.equal(state.view, 'home')
+    assert.equal(state.sessionId, null)
+    assert.deepEqual(state.recents, [])
+  })
+})
+
+describe('the back gesture', () => {
+  it('closes the topmost overlay first, one per press', () => {
+    let state = openDrawer(booted())
+    state = openRecentMenu(state, { id: 's9', title: 'old', modified: 1 })
+    state = dismissTop(state)
+    assert.equal(state.contextMenu, null)
+    assert.equal(state.drawerOpen, true, 'only the top overlay closes')
+    state = dismissTop(state)
+    assert.equal(state.drawerOpen, false)
+  })
+
+  it('closes the selection sheet, sheets, pickers and the + menu', () => {
+    assert.equal(dismissTop({ ...booted(), selection: 'x' }).selection, null)
+    assert.equal(dismissTop(openModels(booted())).modelSheet.open, false)
+    assert.equal(dismissTop(openPicker(booted())).picker.open, false)
+    assert.equal(dismissTop(toggleMenu(booted())).menuOpen, false)
+  })
+
+  it('leaves the state untouched when nothing is open, so the app may go to the background', () => {
+    const state = booted()
+    assert.equal(dismissTop(state), state)
   })
 })

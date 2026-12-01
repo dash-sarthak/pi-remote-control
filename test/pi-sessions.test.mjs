@@ -1,5 +1,16 @@
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, describe, it } from 'node:test'
 import { createPiSessions, wireMessage } from '../src/pi-sessions.mjs'
 
 /**
@@ -332,6 +343,57 @@ describe('the pi sessions adapter', () => {
       )
     const handle = await port.open('a2')
     assert.deepEqual(await handle.transcript(), [{ role: 'user', text: 'why is the build red?' }])
+  })
+})
+
+describe('trashing sessions through the pi adapter', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pitalk-trash-spec-'))
+  after(() => rmSync(root, { recursive: true, force: true }))
+
+  /**
+   * A fake pi whose only stored session lives at a real file.
+   * @param {string} file
+   */
+  const piWithSessionAt = (file) => {
+    const pi = makeFakePi()
+    pi.SessionManager.listAll = async () => [
+      { id: 'doomed', path: file, modified: new Date(1), firstMessage: 'bye' },
+    ]
+    return pi
+  }
+
+  it('moves the session file into the trash directory, keeping its name', async () => {
+    const sessionsDir = join(root, 'one')
+    mkdirSync(sessionsDir)
+    const file = join(sessionsDir, '2026-12-01_doomed.jsonl')
+    writeFileSync(file, '{"type":"session"}\n')
+    const trashDir = join(root, 'one-trash')
+    const trashed = await createPiSessions(piWithSessionAt(file), { trashDir }).trash('doomed')
+    assert.equal(trashed, true)
+    assert.equal(existsSync(file), false)
+    assert.equal(
+      readFileSync(join(trashDir, '2026-12-01_doomed.jsonl'), 'utf8'),
+      '{"type":"session"}\n',
+    )
+  })
+
+  it('never overwrites an earlier trashed file with the same name', async () => {
+    const sessionsDir = join(root, 'two')
+    mkdirSync(sessionsDir)
+    const trashDir = join(root, 'two-trash')
+    mkdirSync(trashDir)
+    writeFileSync(join(trashDir, 'same.jsonl'), 'older')
+    const file = join(sessionsDir, 'same.jsonl')
+    writeFileSync(file, 'newer')
+    await createPiSessions(piWithSessionAt(file), { trashDir }).trash('doomed')
+    const contents = readdirSync(trashDir).map((name) => readFileSync(join(trashDir, name), 'utf8'))
+    assert.deepEqual(contents.sort(), ['newer', 'older'])
+  })
+
+  it('reports false for an id pi does not know', async () => {
+    const port = createPiSessions(makeFakePi(), { trashDir: join(root, 'unused') })
+    assert.equal(await port.trash('nope'), false)
+    assert.equal(existsSync(join(root, 'unused')), false)
   })
 })
 

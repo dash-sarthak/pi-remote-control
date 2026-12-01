@@ -1,3 +1,7 @@
+import { existsSync } from 'node:fs'
+import { mkdir, rename } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+
 /**
  * @typedef {import('./server.mjs').SessionHandle} SessionHandle
  * @typedef {import('./server.mjs').SessionsPort} SessionsPort
@@ -210,13 +214,28 @@ const wrapHandle = (session, registryOf) => ({
 })
 
 /**
+ * A path for `name` inside `dir` that no existing file occupies: the name
+ * itself, else the name behind a millisecond timestamp and counter.
+ *
+ * @param {string} dir
+ * @param {string} name
+ * @returns {string}
+ */
+const freePath = (dir, name) => {
+  let candidate = join(dir, name)
+  for (let n = 1; existsSync(candidate); n++) candidate = join(dir, `${Date.now()}-${n}-${name}`)
+  return candidate
+}
+
+/**
  * Build the sessions port backed by the installed pi SDK. The SDK module
  * is injected so the release directory is resolved by the caller and the
  * adapter stays testable without the package.
  *
  * @param {{ SessionManager: { create(cwd: string): Promise<{sessionId: string}>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<{sessionId: string}> }, createAgentSession(opts: { sessionManager: unknown, customTools?: unknown[] }): Promise<{ session: unknown }>, ModelRegistry: new (runtime: unknown) => { find(provider: string, id: string): unknown, getAll(): unknown[] } }} pi
- * @param {{ customTools?: unknown[] }} [options] custom tool definitions
- *   registered on every session this port creates or opens
+ * @param {{ customTools?: unknown[], trashDir?: string }} [options] custom tool
+ *   definitions registered on every session this port creates or opens, and
+ *   the directory `trash` moves session files into
  * @returns {SessionsPort}
  */
 export const createPiSessions = (pi, options = {}) => {
@@ -277,6 +296,14 @@ export const createPiSessions = (pi, options = {}) => {
       return wrapHandle(/** @type {any} */ (session), () =>
         registryOf(/** @type {any} */ (session)),
       )
+    },
+    async trash(/** @type {string} */ id) {
+      const info = (await pi.SessionManager.listAll()).find((entry) => entry.id === id)
+      if (info === undefined) return false
+      if (options.trashDir === undefined) throw new Error('no trash directory configured')
+      await mkdir(options.trashDir, { recursive: true })
+      await rename(info.path, freePath(options.trashDir, basename(info.path)))
+      return true
     },
     async recent(/** @type {number} */ limit) {
       const all = await pi.SessionManager.listAll()
