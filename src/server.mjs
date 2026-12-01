@@ -42,9 +42,12 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   trash(id: string): Promise<boolean>,
  *   search(query: string, limit: number): Promise<SearchResult[]>,
  *   suggestTitle(firstMessage: string): Promise<string | null>,
- *   untitled(): Promise<Array<{ id: string, firstMessage: string }>>,
+ *   namingCandidates(options?: { includeNamed?: boolean }): Promise<Array<{ id: string, firstMessage: string }>>,
  *   renameStored(id: string, name: string): Promise<boolean>,
+ *   titleUsage(): TitleUsage,
  * }} SessionsPort
+ * @typedef {{ calls: number, input: number, output: number, total: number, cost: number }} TitleUsage
+ *   tokens and cost spent naming chats since the server started
  * @typedef {import('./session-index.mjs').SearchResult} SearchResult
  */
 
@@ -234,18 +237,32 @@ export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorks
       }
 
       if (url.pathname === '/api/sessions/titles' && req.method === 'POST') {
-        const untitled = await sessions.untitled()
+        const includeNamed = url.searchParams.get('all') === '1'
+        const untitled = await sessions.namingCandidates({ includeNamed })
+        const before = sessions.titleUsage()
         let named = 0
         for (const { id, firstMessage } of untitled) {
+          if (firstMessage.trim() === '') continue
           const live = active.get(id)
-          if (live !== undefined && (await live.handle.name()) !== null) continue
+          if (!includeNamed && live !== undefined && (await live.handle.name()) !== null) continue
           const title = await sessions.suggestTitle(firstMessage)
           if (title === null) continue
           if (live !== undefined) await live.handle.rename(title)
           else await sessions.renameStored(id, title)
           named += 1
         }
-        return sendJson(res, 200, { named, total: untitled.length })
+        const after = sessions.titleUsage()
+        return sendJson(res, 200, {
+          named,
+          total: untitled.length,
+          usage: {
+            calls: after.calls - before.calls,
+            input: after.input - before.input,
+            output: after.output - before.output,
+            total: after.total - before.total,
+            cost: after.cost - before.cost,
+          },
+        })
       }
 
       if (url.pathname === '/api/sessions/search' && req.method === 'GET') {

@@ -20,7 +20,7 @@ after(() => {
 /** The model every fake session runs. */
 const GLM = { provider: 'zai-coding-cn', id: 'glm-5.3', name: 'GLM 5.3', input: ['text'] }
 
-/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], trashed: string[], searched: Array<[string, number]>, storedNames: Array<[string, string]>, live: Map<string, import('../src/server.mjs').SessionHandle>, recentLimit: number | null, listedProvider: string | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[] } | null }} */
+/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], trashed: string[], searched: Array<[string, number]>, storedNames: Array<[string, string]>, live: Map<string, import('../src/server.mjs').SessionHandle>, usage: import('../src/server.mjs').TitleUsage, namedToo: boolean, recentLimit: number | null, listedProvider: string | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[] } | null }} */
 const fakeSessions = {
   listed: /** @type {string[]} */ ([]),
   created: /** @type {string[]} */ ([]),
@@ -29,6 +29,7 @@ const fakeSessions = {
   searched: /** @type {Array<[string, number]>} */ ([]),
   storedNames: /** @type {Array<[string, string]>} */ ([]),
   live: new Map(),
+  namedToo: false,
   recentLimit: /** @type {number | null} */ (null),
   listedProvider: /** @type {string | null} */ (null),
   /** @type {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[] } | null} */
@@ -56,9 +57,21 @@ const fakeSessions = {
     ]
   },
   async suggestTitle(/** @type {string} */ firstMessage) {
+    this.usage = {
+      calls: this.usage.calls + 1,
+      input: this.usage.input + 30,
+      output: this.usage.output + 5,
+      total: this.usage.total + 35,
+      cost: this.usage.cost + 0.5,
+    }
     return firstMessage.trim() === '' ? null : `Named: ${firstMessage}`
   },
-  async untitled() {
+  usage: { calls: 0, input: 0, output: 0, total: 0, cost: 0 },
+  titleUsage() {
+    return { ...this.usage }
+  },
+  async namingCandidates(/** @type {{ includeNamed?: boolean }} */ options = {}) {
+    this.namedToo = options.includeNamed === true
     return [
       { id: 'old-a', firstMessage: 'india delimitation' },
       { id: 'old-b', firstMessage: '' },
@@ -312,9 +325,22 @@ describe('the pi-serve HTTP API', () => {
     await fetch(`${base}/api/sessions/live-1/messages`)
     const res = await fetch(`${base}/api/sessions/titles`, { method: 'POST' })
     assert.equal(res.status, 200)
-    assert.deepEqual(await res.json(), { named: 2, total: 3 })
+    assert.deepEqual(await res.json(), {
+      named: 2,
+      total: 3,
+      usage: { calls: 2, input: 60, output: 10, total: 70, cost: 1 },
+    })
     assert.deepEqual(fakeSessions.storedNames, [['old-a', 'Named: india delimitation']])
     assert.equal(/** @type {any} */ (fakeSessions.live.get('live-1')).nameValue, 'Named: live chat')
+  })
+
+  it('re-titles named chats too when asked for all, live ones included', async () => {
+    const live = /** @type {any} */ (fakeSessions.live.get('live-1'))
+    live.nameValue = 'Old Name'
+    const res = await fetch(`${base}/api/sessions/titles?all=1`, { method: 'POST' })
+    assert.equal(res.status, 200)
+    assert.equal(fakeSessions.namedToo, true)
+    assert.equal(live.nameValue, 'Named: live chat')
   })
 
   it('moves a deleted session to the trash through the sessions port', async () => {

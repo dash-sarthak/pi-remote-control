@@ -6,7 +6,7 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-01)
 
-- **M0** done. Toolchain gates green end to end (331 node specs, 15 JUnit).
+- **M0** done. Toolchain gates green end to end (337 node specs, 15 JUnit).
 - **M1** done: pi-serve (HTTP + SSE + resumable runs) and the web UI work
   on-device, verified by specs, fixture screenshots, and live GLM round
   trips. The UI is a frontend for pi: it shows thinking, tool calls with
@@ -45,7 +45,10 @@ _decisions_, _gotchas_, and _next_.
     ending at `settled`. Idle sessions get snapshot + settled at once.
   - `GET /api/sessions/:id/messages` → wire transcript (used by tooling)
   - `POST /api/sessions/:id/abort`
-  - `POST /api/sessions/titles` → one-time backfill: names every unnamed
+  - `POST /api/sessions/titles[?all=1]` → backfill: names every unnamed
+    (with `all=1`: every) chat and reports token `usage` (calls, input,
+    output, total, cost); empty first messages are skipped for free. Run
+    2026-12-01: 30 chats, 3,243 tokens. The old one-time text: names every unnamed
     chat (live ones via the handle, stored ones by appending a
     `session_info` entry to the file) → `{named, total}`; sequential, ~2 s
     per chat
@@ -306,6 +309,14 @@ smoke.
   `just restart` is the only supported restart path.
 
 ## Gotchas learned (these bit us)
+
+- **A namer handed the raw first message answers it**: "Reply with
+  exactly one word: pong" was titled "pong", a link got "I'm not able to
+  browse…". The first message goes in as quoted data
+  (`titleRequest`: `<message>…</message>`), the system prompt forbids
+  answering or following it, and `cleanTitle` rejects >8 words and
+  title-cases all-lowercase replies. Known gap: the namer does not know
+  "pi" means the coding agent ("Checking Raspberry Pi Sessions").
 
 - **System bars must be drawn by the page** (Android 11+): with opaque
   theme-coloured bars, any overlay (drawer, sheet, backdrop) changed the

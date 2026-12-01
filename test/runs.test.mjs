@@ -103,7 +103,8 @@ const server = createServer({
     trash: async () => false,
     search: async () => [],
     suggestTitle: (/** @type {string} */ firstMessage) => naming.suggest(firstMessage),
-    untitled: async () => [],
+    namingCandidates: async () => [],
+    titleUsage: () => ({ calls: 0, input: 0, output: 0, total: 0, cost: 0 }),
     renameStored: async () => false,
     async create() {
       const handle = controllableHandle(`s${handles.size + 1}`)

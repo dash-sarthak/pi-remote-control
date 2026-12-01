@@ -404,7 +404,31 @@ describe('naming chats through the pi adapter', () => {
     assert.equal(asked[0]?.model.id, 'glm-5.3-flash')
     assert.equal(asked[0]?.options.reasoning, 'off')
     assert.equal(asked[0]?.context.systemPrompt, TITLE_PROMPT)
-    assert.equal(asked[0]?.context.messages[0].content[0].text, 'they want a C1 certificate')
+    assert.match(
+      asked[0]?.context.messages[0].content[0].text,
+      /<message>\nthey want a C1 certificate\n<\/message>/,
+    )
+  })
+
+  it('counts the tokens and cost its title calls use', async () => {
+    const usage = { input: 40, output: 6, totalTokens: 46, cost: { total: 0.0001 } }
+    const { pi } = piWithTitleModel({
+      stopReason: 'stop',
+      content: [{ type: 'text', text: 'Pong' }],
+      // @ts-expect-error the fake reply carries usage like pi's does
+      usage,
+    })
+    const port = createPiSessions(pi)
+    assert.deepEqual(port.titleUsage(), { calls: 0, input: 0, output: 0, total: 0, cost: 0 })
+    await port.suggestTitle('a')
+    await port.suggestTitle('b')
+    assert.deepEqual(port.titleUsage(), {
+      calls: 2,
+      input: 80,
+      output: 12,
+      total: 92,
+      cost: 0.0002,
+    })
   })
 
   it('suggests no title when the model fails, never throwing', async () => {
@@ -420,9 +444,14 @@ describe('naming chats through the pi adapter', () => {
       { id: 'n1', path: '/s/n1.jsonl', name: 'Named', firstMessage: 'x', modified: new Date(1) },
       { id: 'u1', path: '/s/u1.jsonl', firstMessage: 'raw first message', modified: new Date(2) },
     ]
-    assert.deepEqual(await createPiSessions(pi).untitled(), [
+    assert.deepEqual(await createPiSessions(pi).namingCandidates(), [
       { id: 'u1', firstMessage: 'raw first message' },
     ])
+    assert.deepEqual(
+      (await createPiSessions(pi).namingCandidates({ includeNamed: true })).map((chat) => chat.id),
+      ['n1', 'u1'],
+      'a full re-title includes named chats',
+    )
   })
 
   it('names a stored chat by appending to its session file', async () => {

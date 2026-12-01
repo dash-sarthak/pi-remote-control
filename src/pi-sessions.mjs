@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, rename } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { TITLE_PROMPT, cleanTitle, pickTitleModel, titleSource } from './titles.mjs'
+import { TITLE_PROMPT, cleanTitle, pickTitleModel, titleRequest } from './titles.mjs'
 
 /**
  * @typedef {import('./server.mjs').SessionHandle} SessionHandle
@@ -249,6 +249,8 @@ export const createPiSessions = (pi, options = {}) => {
   let registry = null
   /** @type {Promise<any> | null} */
   let titleRegistry = null
+  /** @type {import('./server.mjs').TitleUsage} */
+  let titleUsage = { calls: 0, input: 0, output: 0, total: 0, cost: 0 }
   /** A model registry of its own for naming chats, built once from pi's settings. */
   const titleRegistryOf = () => {
     titleRegistry ??= /** @type {any} */ (pi).ModelRuntime.create().then(
@@ -329,7 +331,7 @@ export const createPiSessions = (pi, options = {}) => {
               messages: [
                 {
                   role: 'user',
-                  content: [{ type: 'text', text: titleSource(firstMessage) }],
+                  content: [{ type: 'text', text: titleRequest(firstMessage) }],
                   timestamp: Date.now(),
                 },
               ],
@@ -337,6 +339,14 @@ export const createPiSessions = (pi, options = {}) => {
             { maxTokens: 64, reasoning: 'off' },
           )
           .result()
+        const used = reply.usage
+        titleUsage = {
+          calls: titleUsage.calls + 1,
+          input: titleUsage.input + (used?.input ?? 0),
+          output: titleUsage.output + (used?.output ?? 0),
+          total: titleUsage.total + (used?.totalTokens ?? 0),
+          cost: titleUsage.cost + (used?.cost?.total ?? 0),
+        }
         if (reply.stopReason === 'error' || reply.stopReason === 'aborted') return null
         const text = /** @type {Array<{ type: string, text?: string }>} */ (reply.content)
           .flatMap((block) =>
@@ -348,10 +358,13 @@ export const createPiSessions = (pi, options = {}) => {
         return null
       }
     },
-    async untitled() {
+    titleUsage: () => ({ ...titleUsage }),
+    async namingCandidates(
+      /** @type {{ includeNamed?: boolean }} */ { includeNamed = false } = {},
+    ) {
       const all = await pi.SessionManager.listAll()
       return all
-        .filter((info) => info.name === undefined || info.name.trim() === '')
+        .filter((info) => includeNamed || info.name === undefined || info.name.trim() === '')
         .map((info) => ({ id: info.id, firstMessage: info.firstMessage }))
     },
     async renameStored(/** @type {string} */ id, /** @type {string} */ name) {
