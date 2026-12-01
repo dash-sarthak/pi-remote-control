@@ -722,19 +722,6 @@ ol {
   text-overflow: ellipsis;
 }
 
-.attach-menu {
-  position: absolute;
-  bottom: calc(100% - var(--space-1));
-  left: var(--space-3);
-  z-index: 5;
-  min-width: 12rem;
-  padding: var(--space-1);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  background: var(--secondary);
-  box-shadow: var(--shadow-md);
-}
-
 .menu-item {
   display: flex;
   align-items: center;
@@ -1141,20 +1128,6 @@ ol {
   }
 }
 
-@keyframes pop-in {
-  from {
-    opacity: 0;
-    transform: scale(0.92);
-  }
-}
-
-@keyframes pop-out {
-  to {
-    opacity: 0;
-    transform: scale(0.92);
-  }
-}
-
 .home-center,
 .transcript {
   animation: fade-in 240ms var(--ease-standard) both;
@@ -1197,15 +1170,6 @@ ol {
 
 .sheet.closing > .sheet-panel {
   animation: sheet-out var(--dur-exit) var(--ease-exit) both;
-}
-
-.attach-menu {
-  transform-origin: bottom left;
-  animation: pop-in 180ms var(--ease-enter) both;
-}
-
-.attach-menu.closing {
-  animation: pop-out 140ms var(--ease-exit) both;
 }
 
 .closing {

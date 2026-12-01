@@ -547,17 +547,21 @@ export const buildSkeleton = (root) => {
   )
   const sendButton = button('round send', 'Send', icon('arrowUp'))
   sendButton.type = 'submit'
-  const menuPhoto = button('menu-item', 'Photo', icon('image'), el('span', '', 'Photo'))
+  const menuPhoto = button('menu-item action', 'Photo', icon('image'), el('span', '', 'Photo'))
   const menuDirectory = button(
-    'menu-item',
+    'menu-item action',
     'Directory',
     icon('folder'),
     el('span', '', 'Directory'),
   )
-  const attachMenu = el('div', 'attach-menu', menuPhoto, menuDirectory)
+  const attachMenu = el(
+    'div',
+    'sheet attach-menu',
+    el('div', 'sheet-panel action-sheet', menuPhoto, menuDirectory),
+  )
+  attachMenu.hidden = true
   const composer = /** @type {HTMLFormElement} */ (el('form', 'composer'))
   composer.append(
-    attachMenu,
     el(
       'div',
       'composer-shell',
@@ -671,6 +675,7 @@ export const buildSkeleton = (root) => {
     scrim,
     picker,
     modelSheet,
+    attachMenu,
     contextSheet,
     selectionSheet,
   )

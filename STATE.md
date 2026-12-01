@@ -129,7 +129,9 @@ _decisions_, _gotchas_, and _next_.
 - **Long-press menus** (`longpress.js`, pure controller, 450 ms / 10 px
   slop, injected timers): messages (`data-segment`) → Copy (pi's reply as
   markdown source) / Select text (a sheet with selectable text); drawer
-  recents → Delete → confirm → `DELETE /api/sessions/:id`. Messages and
+  recents → Delete → confirm → `DELETE /api/sessions/:id`. The composer's
+  **+** menu (Photo / Directory) uses the same action-sheet style (user's
+  call: one popup style everywhere). Messages and
   recents are `user-select: none`; the click ending a long press is
   swallowed (`takeClick`), and every touch calls `down` so a swallowed
   click Chrome never delivered cannot eat the next tap. State:
@@ -306,7 +308,8 @@ smoke.
   (absolute `/vendor` path), so shots use system fonts.
 - Firefox `--screenshot` can beat a page that renders only after a
   fetch: `build/shots/product-home.png` captures the raw skeleton
-  (unhidden attach menu, empty header) because boot's first `apply`
+  (empty header and chips; the + menu no longer leaks since it became a
+  sheet that starts `hidden`) because boot's first `apply`
   awaits `/api/workspaces`, which the load event does not track.
   Verified pre-existing (stash + reshoot shows the same). Fixture pages
   are immune — they render synchronously at module eval. Real browsers

@@ -308,7 +308,10 @@ const boot = async () => {
   })
   document.addEventListener('click', (event) => {
     const target = /** @type {HTMLElement} */ (event.target)
-    if (state.menuOpen && target.closest('.attach-menu, .composer-bar .round.ghost') === null) {
+    if (
+      state.menuOpen &&
+      target.closest('.attach-menu .sheet-panel, .composer-bar .round.ghost') === null
+    ) {
       apply(closeMenu(state))
     }
   })
