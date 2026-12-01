@@ -570,15 +570,15 @@ export const buildSkeleton = (root) => {
     ),
   )
 
-  const drawerNew = button('drawer-new', 'New chat', icon('newChat'), el('span', '', 'New chat'))
+  const drawerNew = button('drawer-new', 'New chat', icon('plus'), el('span', '', 'New chat'))
   const recentsList = el('ul', 'recents')
   const drawerPane = el(
     'aside',
     'drawer',
     el('div', 'drawer-brand', logo(), el('span', '', 'PiTalk')),
-    drawerNew,
     el('div', 'drawer-label', 'Recents'),
     recentsList,
+    el('div', 'drawer-footer', drawerNew),
   )
   drawerPane.hidden = true
   const scrim = el('div', 'scrim')

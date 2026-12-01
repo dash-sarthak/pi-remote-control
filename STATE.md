@@ -230,7 +230,9 @@ smoke.
 - No directory UI in the drawer. Directory is chosen from the composer's
   **+** menu, only before a session starts; shown as a chip in the
   composer; the default `~/conversations` is never shown anywhere. Recents
-  show title + age, `</>` mark on non-default-directory sessions.
+  show title + age, `</>` mark on non-default-directory sessions. The drawer's
+  New chat is a white pill at the bottom right (Claude-app style, user's
+  call).
 - Claude-app-style transcript (activity summary rows), shadcn-style header,
   Basecoat-style code blocks. basecoat-ui-mcp not used (dependency policy).
 - Photo collage is CSS-first: pi stores images as `{data, mimeType}` with

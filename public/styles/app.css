@@ -819,17 +819,30 @@ ol {
   height: 1.75rem;
 }
 
-.drawer-new {
+.drawer-footer {
   display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 2.75rem;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-md);
-  font-weight: var(--font-medium);
+  justify-content: flex-end;
+  padding-top: var(--space-3);
 }
 
-.drawer-new:active,
+.drawer-new {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 3rem;
+  padding: 0 var(--space-5) 0 var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: var(--font-semibold);
+  box-shadow: var(--shadow-md);
+}
+
+.drawer-new .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
 .recent:active {
   background: var(--accent);
 }
@@ -1060,14 +1073,14 @@ ol {
 .model-chip:active,
 .secondary:active,
 .primary:active,
-.danger:active {
+.danger:active,
+.drawer-new:active {
   transform: scale(0.94);
 }
 
 .menu-item:active,
 .recent:active,
-.picker-item:active,
-.drawer-new:active {
+.picker-item:active {
   transform: scale(0.98);
 }
 
