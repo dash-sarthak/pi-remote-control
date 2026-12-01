@@ -145,7 +145,7 @@ ever grows.
   loads `http://127.0.0.1:7777`; friendly error screen if server is down.
   Later (optional): bundle `assets/` copy of the UI as offline fallback.
 - Mic permission + audio recording hook reserved for M4 (stub now).
-- Manifest: `minSdk 24`, `targetSdk 34`, `usesCleartextTraffic` limited to
+- Manifest: `minSdk 26` (adaptive icon only; was 24), `targetSdk 34`, `usesCleartextTraffic` limited to
   127.0.0.1 (network security config), no INTERNET-wide cleartext.
 - App name/icon: **open decision** (see §8).
 

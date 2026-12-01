@@ -6,7 +6,7 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-01)
 
-- **M0** done. Toolchain gates green end to end (213 node specs).
+- **M0** done. Toolchain gates green end to end (221 node specs, 8 JUnit).
 - **M1** done: pi-serve (HTTP + SSE + resumable runs) and the web UI work
   on-device, verified by specs, fixture screenshots, and live GLM round
   trips. The UI is a frontend for pi: it shows thinking, tool calls with
@@ -14,8 +14,11 @@ _decisions_, _gotchas_, and _next_.
 - **M1.5** done (2026-12-01): `web_search` tool on every session (Z.ai
   search-prime → Exa fallback, no scraping), restart-proof server
   (session routes lazily re-open from disk), `just restart` recipe.
-- **M2** (APK shell) next — spike plan in **Next** below. **M3**
-  (boot/daemon) and **M4** (voice) not started.
+- **M2** done (2026-12-01): the shell APK (`local.pitalk`, 17 KB) built
+  by `just apk` (inside `just check`) installs on the phone and a pong
+  round trip works **from the installed app** — the app sandbox reaches
+  Termux's 127.0.0.1 listener, so PLAN §6's main risk is retired (no LAN
+  bind needed). **M3** (boot/daemon) next; **M4** (voice) not started.
 - A background server is (usually) left running for the user. Restart it
   only with `just restart` — from a Termux shell, **never from a hosted
   pi session** (see Gotchas).
@@ -125,6 +128,26 @@ _decisions_, _gotchas_, and _next_.
   shot by `just visual`.
 - `styles/tokens.css` + `styles/app.css` — zinc-dark tokens; app.css
   consumes tokens only.
+
+### Shell APK (`java/`, `tools/build-apk.sh`)
+
+- `java/src/pitalk/ShellActivity.java` — glue only: WebView →
+  `http://127.0.0.1:7777/`, file chooser (multi-select ClipData) for
+  photo attachments, non-pi-serve links → `ACTION_VIEW`, Back =
+  `moveTaskToBack` (the UI has no history), main-frame load errors →
+  `OfflinePage` (auto-retry every 2 s). Config changes don't recreate
+  the WebView; `adjustResize` for the keyboard.
+- Pure, JUnit-specced: `ShellPolicy` (`HOME`, `staysInShell`: http on
+  127.0.0.1:7777 only), `OfflinePage` (html + background token).
+- `java/AndroidManifest.xml` (minSdk 26, targetSdk 34, INTERNET only,
+  `local.pitalk`), `java/res/` (cleartext for 127.0.0.1 only, dark
+  Material theme, adaptive π placeholder icon).
+- `tools/build-apk.sh`: javac -Werror --release 17 → D8 (r8 9.5.34) →
+  aapt2 → zipalign → apksigner (`.keystore`, gitignored, made on first
+  build — **losing it forces an uninstall**) → verify. No R class: the
+  shell builds its view in code. r8 + android.jar (from Google's
+  `platform-34-ext7_r02.zip`) are sha256-pinned in
+  `tools/fetch-java-tools.sh`.
 
 ### Tests (`test/*.test.mjs`, node:test + assert/strict)
 
@@ -275,25 +298,15 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 ## Next (in rough order)
 
-1. **M2 — APK shell** (validates the project's main risk: app sandbox →
-   Termux loopback). Spike steps:
-   1. Pin `r8.jar` in `tools/fetch-java-tools.sh` (URL + sha256, like
-      the other JVM jars; jars land in `tools/java/`, gitignored).
-   2. Minimal shell: one Activity, WebView → `http://127.0.0.1:7777`
-      (minSdk 24, targetSdk 34, cleartext to 127.0.0.1 only), back
-      button → WebView history, permission callback. ~200 lines of
-      Java, glue only (AGENTS.md language rules).
-   3. `build-apk.sh`: javac → r8/d8 → aapt2 link → zipalign → apksigner
-      (debug keystore); pinned r8.jar + android.jar. aapt2/apksigner/
-      zipalign already installed.
-   4. Install via adb (`android-tools` present), load the UI, send one
-      prompt **from the installed app**.
-   5. If the sandbox cannot reach 127.0.0.1: PLAN §6 fallback — bind
-      the LAN IP + token (server work, well-covered by specs now).
-
-   Acceptance (PLAN §5, M2): signed APK installs on this phone, chat
-   works from the installed app. UI polish continues inside M2 — the
-   web layer is stable and spec-pinned.
+1. **M2 follow-ups** (shell APK, done; see What exists → Shell APK):
+   spot-check in the installed app — photo attach via the system picker
+   (single + multi), an external link opening outside the app, the
+   offline page (server stopped → retries → recovers), Back backgrounding
+   the app, copy-to-clipboard on code blocks. Open: app name + real icon
+   (PLAN §8). Install path: the user installs by hand from
+   `~/shared/outbox/pitalk.apk` (copy it there after `just apk`);
+   `termux-open --view` did not raise the installer on this phone.
+   `just install-apk` exists if adb wireless debugging is ever paired.
 
 2. **M3 — lifecycle**: boot script, supervisor + log rotation,
    `termux-notification` on settle with no attached client, shell helpers.
