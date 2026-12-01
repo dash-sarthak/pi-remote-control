@@ -172,7 +172,8 @@ _decisions_, _gotchas_, and _next_.
   background token), `Haptics` (kind → `HapticFeedbackConstants`).
 - `java/AndroidManifest.xml` (minSdk 26, targetSdk 34, INTERNET only,
   `local.pitalk`), `java/res/` (cleartext for 127.0.0.1 only, dark
-  Material theme, adaptive π placeholder icon).
+  Material theme, adaptive icon = the pi mark (`LOGO_PATH`, 44 dp of the
+  108 dp canvas, inside the circle safe zone; monochrome layer too)).
 - `tools/build-apk.sh`: javac -Werror --release 17 → D8 (r8 9.5.34) →
   aapt2 → zipalign → apksigner (`.keystore`, gitignored, made on first
   build — **losing it forces an uninstall**) → verify. No R class: the
@@ -214,6 +215,12 @@ smoke.
   lives in AGENTS.md (Operational rules).
 
 ## Decisions made (don't relitigate without cause)
+
+- **Brand mark = the pi logo** the user supplied (white 4×4 pixel grid
+  `###. / #.#. / ##.# / #..#`, transparent bg). Drawn as one even-odd
+  path, `LOGO_PATH` in `public/icons.js`, shared by the web logo (home +
+  drawer, `crispEdges`), the launcher icon and `public/icon.svg`
+  (favicon on a dark tile); `test/logo.test.mjs` pins all three.
 
 - Frontend for pi: the server passes pi's structure through (pruned); all
   folding lives in one pure client module. Stream and reload must agree.
@@ -350,8 +357,8 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
    spot-check in the installed app — photo attach via the system picker
    (single + multi), an external link opening outside the app, the
    offline page (server stopped → retries → recovers), Back backgrounding
-   the app, copy-to-clipboard on code blocks. Open: app name + real icon
-   (PLAN §8). Install path: the user installs by hand from
+   the app, copy-to-clipboard on code blocks. Open: app name (PLAN §8; the
+   icon is decided — the user's pi logo). Install path: the user installs by hand from
    `~/shared/outbox/pitalk.apk` (copy it there after `just apk`);
    `termux-open --view` did not raise the installer on this phone.
    `just install-apk` exists if adb wireless debugging is ever paired.

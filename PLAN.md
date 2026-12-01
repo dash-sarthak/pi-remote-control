@@ -147,7 +147,7 @@ ever grows.
 - Mic permission + audio recording hook reserved for M4 (stub now).
 - Manifest: `minSdk 26` (adaptive icon only; was 24), `targetSdk 34`, `usesCleartextTraffic` limited to
   127.0.0.1 (network security config), no INTERNET-wide cleartext.
-- App name/icon: **open decision** (see §8).
+- App name: **open decision** (see §8). Icon: the pi logo (decided).
 
 ### 4.3 Build pipeline for the APK (no Gradle, no Kotlin, no NDK)
 
@@ -220,7 +220,7 @@ incremental work inside M1–M4, not a milestone of its own.
 
 ## 8. Open decisions
 
-- App name + icon (placeholder: "PiTalk").
+- App name (placeholder: "PiTalk"). Icon decided: the pi logo (STATE.md).
 - Port (placeholder: 7777; anything free).
 - Whether resume UI shows sessions from all `~/projects/*` dirs or per-project.
 - Tailscale/tailnet exposure + token auth (deferred until asked for).
