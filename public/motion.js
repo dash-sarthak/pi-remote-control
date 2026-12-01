@@ -107,3 +107,17 @@ export const titleLands = (previous, next) =>
   next.named &&
   previous.session === next.session &&
   previous.title !== next.title
+
+/**
+ * Whether a composer layout change may animate its height. While the
+ * keyboard is coming or going (the layout change coincides with the
+ * composer gaining or losing focus), the shell's height switches at once:
+ * the shell's keyboard follow already relayouts the page every frame, and
+ * a height animation would race it with a second layout per frame. Slides
+ * and fades still animate; keyboard-free changes keep the full morph.
+ *
+ * @param {boolean} focusChanged whether the change coincides with a composer
+ *   focus change
+ * @returns {boolean} true when the height may animate
+ */
+export const composerMorphsHeight = (focusChanged) => !focusChanged

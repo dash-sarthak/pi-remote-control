@@ -13,7 +13,7 @@ import {
   sendPrompt,
   setSessionModel,
 } from './api.js'
-import { greeting } from './greeting.js'
+import { greetingHolder } from './greeting.js'
 import { createFrameBatch } from './frame.js'
 import { createHaptics } from './haptics.js'
 import { createLongPress } from './longpress.js'
@@ -79,10 +79,15 @@ const boot = async () => {
   let state = initialState()
   const refs = buildSkeleton(root)
   let pinned = true
+  const nextGreeting = greetingHolder()
 
   const batch = createFrameBatch(
     (next) => {
-      renderApp(refs, next, { pinned, greeting: greeting(new Date()), now: Date.now() })
+      renderApp(refs, next, {
+        pinned,
+        greeting: nextGreeting(next.view === 'home', new Date()),
+        now: Date.now(),
+      })
       pinned = isPinnedToBottom(refs.transcript)
     },
     (task) => requestAnimationFrame(task),
@@ -631,10 +636,18 @@ const boot = async () => {
     },
   })
 
+  let appliedViewportHeight = 0
+  const applyViewport = (/** @type {number} */ height) => {
+    if (height === appliedViewportHeight) return
+    appliedViewportHeight = height
+    root.style.height = `${height}px`
+    refs.transcript.scrollTop = keepPinned(refs.transcript, pinned)
+  }
+  const viewportBatch = createFrameBatch(applyViewport, (task) => requestAnimationFrame(task))
+
   const fitViewport = () => {
     const viewport = window.visualViewport
-    if (viewport !== null && viewport !== undefined) root.style.height = `${viewport.height}px`
-    refs.transcript.scrollTop = keepPinned(refs.transcript, pinned)
+    if (viewport !== null && viewport !== undefined) viewportBatch.push(viewport.height)
   }
   window.visualViewport?.addEventListener('resize', fitViewport)
   window.addEventListener('orientationchange', fitViewport)

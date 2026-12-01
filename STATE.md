@@ -4,11 +4,13 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
-## Status snapshot (2026-12-01, end of session)
+## Status snapshot (2026-12-01, later session)
 
-Resume with **Next → 0** (composer/keyboard jank). Everything below is
-committed; the installed APK matches `build/apk/pitalk.apk` and
-`~/shared/outbox/pitalk.apk` (commit `788acb6`).
+Resume with **Next → 0** (on-device verification of the keyboard/greeting
+fixes). Everything below is committed; `build/apk/pitalk.apk` and
+`~/shared/outbox/pitalk.apk` carry the new shell (nav-compensated keyboard
+follow) and need **install**; the server still runs the pre-fix code until
+the user runs `just restart` from a Termux shell.
 
 - **M0** done. Toolchain gates green end to end (359 node specs, 16 JUnit).
 - **M1** done: pi-serve (HTTP + SSE + resumable runs) and the web UI work
@@ -346,6 +348,21 @@ smoke.
 
 ## Gotchas learned (these bit us)
 
+- **Up to four layout drivers fired per frame while the keyboard slid**
+  (the composer/keyboard jank): Java root padding (WebView resize), a
+  per-frame `evaluateJavascript` writing CSS vars (style recalc + second
+  relayout), `fitViewport` reacting to every `visualViewport` resize event
+  (which fire per frame when the WebView resizes), and the composer morph
+  animating height. Follow by resize is fine — but exactly one driver per
+  frame: the shell pads (bar-compensated) and stays silent; the page
+  batches viewport events; the morph drops its height animation whenever
+  the change coincides with a focus change.
+- **Anything computed in the render callback must be render-stable**:
+  `greeting(new Date())` re-rolled a random line every frame-batched
+  render, so the greeting flickered while typing. Derived display state
+  that a user could notice changing belongs behind a holder keyed to a
+  real event (home reappearing), not the clock.
+
 - **View Transitions snapshot the whole page**: morphing the composer
   with `startViewTransition` cross-faded everything else — the pi logo
   doubled/jumped — and froze the page while the keyboard resized it.
@@ -480,27 +497,31 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 ## Next (in rough order)
 
-0. **OPEN — composer focus / keyboard still janky** (user, 2026-12-01,
-   after `788acb6` with the new APK installed). Tapping the composer runs
-   two motions at once: the web-side FLIP morph (compact → expanded,
-   260 ms, `setComposerLayout` in render.js) and the shell's per-frame
-   keyboard follow (`KeyboardFollower` in ShellActivity: root padding =
-   IME inset each frame → WebView resize + page relayout every frame).
-   Already ruled out: View Transitions (whole-page snapshot made the logo
-   glitch — removed). Not yet measured on device which motion janks.
-   Next steps, in order:
-   1. Isolate: try with the morph disabled (always expanded) and, in a
-      separate APK, with one-shot insets (no per-frame follow), to find
-      which part stutters. Ask the user to describe or record it.
-   2. If the per-frame WebView resize is the cost: follow the keyboard by
-      **translating** the WebView (`setTranslationY(-ime)`, GPU only)
-      during the animation and apply the real padding once in `onEnd`
-      (deferred-insets pattern; the header slides up briefly).
-   3. If the morph is the cost: drop the height animation (layout per
-      frame moves the centered logo) and keep only transform/opacity, or
-      start the morph after the keyboard settles.
-   4. Consider dropping compact mode altogether if it can't be smooth;
-      the expanded composer was jank-free.
+0. **PENDING VERIFICATION — keyboard jank + greeting flicker fixes built
+   (2026-12-01, after `0d15aa6`).** The user must: install the new APK
+   (`~/shared/outbox/pitalk.apk`), run `just restart` from Termux, then tap
+   the composer and type on home. What changed, all spec-first:
+   - **Shell**: mid-slide the keyboard follow now pads only
+     `max(0, ime − navBar)` (`ShellInsets.followPadding`, JUnit-specced) and
+     **stops the per-frame `evaluateJavascript`** — the page is told the
+     settled insets once, at `onEnd`. Pad + page's stale bar clearance
+     always totals `max(ime, bar)`, so the composer rides flush with no
+     snap; one relayout per frame instead of three.
+   - **Composer morph**: a layout change that coincides with a focus change
+     (keyboard coming or going) skips the height animation
+     (`composerMorphsHeight` in motion.js, specced; render.js tracks
+     `composerFocus` in refs) — slides and fades still run. Keyboard-free
+     changes keep the full morph.
+   - **fitViewport**: `visualViewport` resize events (which fire per frame
+     while the WebView resizes) are now rAF-batched through
+     `createFrameBatch` and skip no-op height writes.
+   - **Greeting**: `greetingHolder()` (greeting.js, specced) holds the line
+     while home stays up; it re-rolled per render before, which is why it
+     flickered while typing. Re-rolls only when home (re)appears.
+     If the jank survives: the remaining per-frame work is the WebView resize
+     itself; the next isolated change is the translate follow
+     (`setTranslationY(-ime)`, GPU-only, padding applied in `onEnd`) — the
+     header slides up briefly — or dropping compact mode.
 
 1. **M2 follow-ups** (shell APK, done; see What exists → Shell APK):
    spot-check in the installed app — photo attach via the system picker

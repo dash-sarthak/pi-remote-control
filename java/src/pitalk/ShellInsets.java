@@ -31,4 +31,19 @@ final class ShellInsets {
         + css[1]
         + "px');";
   }
+
+  /**
+   * Mid-animation keyboard padding. While the keyboard slides, the page still clears the full
+   * navigation bar (the shell reports insets only once the slide ends, so the page is not re-styled
+   * every frame), so the shell pads only the part of the keyboard above the bar. The composer rides
+   * the keyboard exactly, and the page's own clearance takes over seamlessly at the end: pad plus
+   * bar always totals {@code max(keyboard, bar)}.
+   *
+   * @param keyboard keyboard inset in device pixels, mid-animation
+   * @param bar navigation bar (and cutout) inset in device pixels
+   * @return the bottom padding to apply to the shell's root for this frame
+   */
+  static int followPadding(int keyboard, int bar) {
+    return Math.max(0, keyboard - bar);
+  }
 }

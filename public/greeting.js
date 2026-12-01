@@ -25,6 +25,24 @@ export const greeting = (now) => {
 const lastByBucket = new Map()
 
 /**
+ * A greeting that holds its line while the home screen stays up, so renders
+ * that merely reflect typing do not re-roll it. The line re-rolls when the
+ * home screen (re)appears, not per render.
+ *
+ * @returns {(home: boolean, now: Date) => string} pass whether the home
+ *   screen is shown; the held line comes back (empty while it is hidden)
+ */
+export const greetingHolder = () => {
+  let line = ''
+  let shown = false
+  return (home, now) => {
+    if (home && !shown) line = greeting(now)
+    shown = home
+    return line
+  }
+}
+
+/**
  * @param {string} bucket
  * @returns {string[]}
  */

@@ -27,6 +27,20 @@ class ShellInsetsTest {
   }
 
   @Test
+  @DisplayName("mid-slide, pads only the keyboard part above the navigation bar")
+  void mid_slide_padding_leaves_the_bar_to_the_page() {
+    assertEquals(756, ShellInsets.followPadding(800, 44));
+  }
+
+  @Test
+  @DisplayName("mid-slide, pads nothing until the keyboard rises past the navigation bar")
+  void mid_slide_padding_starts_at_the_bar() {
+    assertEquals(0, ShellInsets.followPadding(44, 44));
+    assertEquals(0, ShellInsets.followPadding(10, 44));
+    assertEquals(0, ShellInsets.followPadding(0, 44));
+  }
+
+  @Test
   @DisplayName("sets both insets as css variables on the document root")
   void script_sets_css_variables() {
     assertEquals(

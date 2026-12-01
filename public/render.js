@@ -4,7 +4,7 @@ import { compactNumber, formatCost, relativeTime } from './format.js'
 import { highlightRanges } from './fuzzy.js'
 import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
-import { createDisclosures, createEntrances, titleLands } from './motion.js'
+import { composerMorphsHeight, createDisclosures, createEntrances, titleLands } from './motion.js'
 import { keepPinned } from './scroll.js'
 import { composerDirectory, composerMode, headerText, tildePath, visibleRecents } from './state.js'
 
@@ -20,6 +20,7 @@ import { composerDirectory, composerMode, headerText, tildePath, visibleRecents 
  *   menu: HTMLButtonElement, title: HTMLElement, subtitle: HTMLElement, banner: HTMLElement,
  *   usageButton: HTMLButtonElement, usageSheet: HTMLElement, usagePanel: HTMLElement,
  *   drawerMore: HTMLButtonElement, composerLayout: { value: 'compact' | 'expanded' | null },
+ *   composerFocus: { value: boolean | null },
  *   homePane: HTMLElement, greetingEl: HTMLElement, chatPane: HTMLElement, transcript: HTMLElement,
  *   composer: HTMLFormElement, textarea: HTMLTextAreaElement, plus: HTMLButtonElement,
  *   dirChip: HTMLElement, dirLabel: HTMLElement, dirClear: HTMLButtonElement,
@@ -874,6 +875,7 @@ export const buildSkeleton = (root) => {
     disclosures: createDisclosures({ duration: ENTER_MS }),
     recentTitles: createEntrances({ duration: LAND_MS, burst: 1 }),
     shownTitle: { value: null },
+    composerFocus: { value: null },
   }
 }
 
@@ -965,12 +967,17 @@ const MORPH_EASE = 'cubic-bezier(0.2, 0, 0, 1)'
  * composer's parts slide from where they were to where they now sit
  * (FLIP), its height animates, and the chips fade in. The page around it
  * follows the height through ordinary layout. Without motion it switches.
+ * A change that coincides with a focus change (the keyboard is coming or
+ * going) skips the height animation — the keyboard follow already
+ * relayouts the page every frame — while the slides and fades still run.
  *
  * @param {Refs} refs
  * @param {'compact' | 'expanded'} layout
+ * @param {boolean} focusChanged whether the change coincides with a composer
+ *   focus change
  * @returns {void}
  */
-const setComposerLayout = (refs, layout) => {
+const setComposerLayout = (refs, layout, focusChanged) => {
   const previous = refs.composerLayout.value
   if (previous === layout) return
   refs.composerLayout.value = layout
@@ -996,7 +1003,7 @@ const setComposerLayout = (refs, layout) => {
     if (dx === 0 && dy === 0) return
     part.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], timing)
   })
-  if (fromHeight !== toHeight) {
+  if (composerMorphsHeight(focusChanged) && fromHeight !== toHeight) {
     shell.style.overflow = 'hidden'
     shell
       .animate([{ height: `${fromHeight}px` }, { height: `${toHeight}px` }], timing)
@@ -1103,7 +1110,9 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
     }),
   )
 
-  setComposerLayout(refs, composerMode(state))
+  const focusChanged = state.composer.focused !== refs.composerFocus.value
+  refs.composerFocus.value = state.composer.focused
+  setComposerLayout(refs, composerMode(state), focusChanged)
 
   setPresence(refs.picker, state.picker.open)
   refs.photoRow.hidden = state.attachments.length === 0

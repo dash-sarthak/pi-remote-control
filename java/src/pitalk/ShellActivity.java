@@ -72,10 +72,12 @@ public final class ShellActivity extends Activity {
   }
 
   /**
-   * Pads the root by the keyboard and tells the page how much of the system bars to clear.
+   * Pads the root by the keyboard and tells the page how much of the system bars to clear. The
+   * final path: full keyboard padding, one insets report. Mid-animation the keyboard is followed by
+   * {@link KeyboardFollower} instead, so the page is not re-styled every frame.
    *
    * @param view the shell's root view
-   * @param insets the window insets to apply, final or mid-animation
+   * @param insets the window insets to apply, settled
    */
   private void applyInsets(View view, WindowInsets insets) {
     Insets bars =
@@ -89,8 +91,24 @@ public final class ShellActivity extends Activity {
   }
 
   /**
+   * Follows the keyboard mid-slide: pads only what rises above the navigation bar (the page still
+   * clears the bar itself until the slide ends) and stays silent — no script, no style churn
+   * between frames.
+   *
+   * @param view the shell's root view
+   * @param insets the window insets at this animation frame
+   */
+  private void followInsets(View view, WindowInsets insets) {
+    Insets bars =
+        insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+    int keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
+    view.setPadding(0, 0, 0, ShellInsets.followPadding(keyboard, bars.bottom));
+  }
+
+  /**
    * Moves the page with the keyboard frame by frame while it slides in or out, the way native apps
-   * do; without it the page would jump once the keyboard had finished moving.
+   * do; without it the page would jump once the keyboard had finished moving. The follow only
+   * touches the root's padding — the page itself is told the settled insets once, at the end.
    */
   private final class KeyboardFollower extends WindowInsetsAnimation.Callback {
     private final FrameLayout root;
@@ -109,7 +127,7 @@ public final class ShellActivity extends Activity {
 
     @Override
     public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) {
-      applyInsets(root, insets);
+      followInsets(root, insets);
       return insets;
     }
 
