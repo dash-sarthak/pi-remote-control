@@ -188,7 +188,7 @@ const modelInfo = (model) => {
 /**
  * Wrap a pi AgentSession in the pitalk session-handle contract.
  *
- * @param {{ sessionId: string, subscribe(fn: (e: unknown) => void): () => void, prompt(text: string, options?: { images?: WireImage[] }): Promise<void>, abort(): Promise<void>, messages: Array<{ role: string, content: unknown }>, model?: unknown, setModel(model: unknown): Promise<void>, modelRuntime?: unknown, sessionName?: string, setSessionName?(name: string): void }} session
+ * @param {{ sessionId: string, subscribe(fn: (e: unknown) => void): () => void, prompt(text: string, options?: { images?: WireImage[] }): Promise<void>, abort(): Promise<void>, messages: Array<{ role: string, content: unknown }>, model?: unknown, setModel(model: unknown): Promise<void>, modelRuntime?: unknown, sessionName?: string, setSessionName?(name: string): void, getSessionStats(): Parameters<typeof usageOf>[0], getContextUsage(): Parameters<typeof usageOf>[1] }} session
  * @param {() => { find(provider: string, id: string): unknown }} registryOf the shared model registry
  * @returns {SessionHandle}
  */
@@ -211,11 +211,38 @@ const wrapHandle = (session, registryOf) => ({
   },
   abort: () => session.abort(),
   name: async () => session.sessionName ?? null,
+  usage: async () => usageOf(session.getSessionStats(), session.getContextUsage()),
   async rename(/** @type {string} */ name) {
     session.setSessionName?.(name)
   },
   transcript: () =>
     Promise.resolve(session.messages.flatMap((message) => wireMessage(message) ?? [])),
+})
+
+/**
+ * A chat's usage in the wire shape, from pi's session stats and context
+ * usage.
+ *
+ * @param {{ userMessages: number, assistantMessages: number, toolCalls: number, tokens: { input: number, output: number, cacheRead: number, cacheWrite: number, total: number }, cost: number }} stats
+ * @param {{ tokens: number | null, contextWindow: number, percent: number | null } | undefined} context
+ *   undefined when pi does not know, such as right after compaction
+ * @returns {import('./server.mjs').ChatUsage}
+ */
+export const usageOf = (stats, context) => ({
+  context:
+    context === undefined
+      ? null
+      : { tokens: context.tokens, window: context.contextWindow, percent: context.percent },
+  tokens: {
+    input: stats.tokens.input,
+    output: stats.tokens.output,
+    cacheRead: stats.tokens.cacheRead,
+    cacheWrite: stats.tokens.cacheWrite,
+    total: stats.tokens.total,
+  },
+  cost: stats.cost,
+  messages: { user: stats.userMessages, assistant: stats.assistantMessages },
+  toolCalls: stats.toolCalls,
 })
 
 /**

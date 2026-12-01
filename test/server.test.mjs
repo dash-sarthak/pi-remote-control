@@ -141,6 +141,13 @@ const fakeHandle = (id, { settles = true } = {}) => {
     async abort() {
       aborted = true
     },
+    usage: async () => ({
+      context: { tokens: 34000, window: 200000, percent: 17 },
+      tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, total: 10 },
+      cost: 0.5,
+      messages: { user: 1, assistant: 1 },
+      toolCalls: 0,
+    }),
     nameValue: /** @type {string | null} */ (null),
     async name() {
       return handle.nameValue
@@ -341,6 +348,15 @@ describe('the pi-serve HTTP API', () => {
     assert.equal(res.status, 200)
     assert.equal(fakeSessions.namedToo, true)
     assert.equal(live.nameValue, 'Named: live chat')
+  })
+
+  it("reports a chat's usage, re-opening it from disk if needed", async () => {
+    const res = await fetch(`${base}/api/sessions/usage-1/usage`)
+    assert.equal(res.status, 200)
+    const usage = await res.json()
+    assert.equal(usage.context.percent, 17)
+    assert.equal(usage.tokens.total, 10)
+    assert.equal((await fetch(`${base}/api/sessions/ghost/usage`)).status, 404)
   })
 
   it('moves a deleted session to the trash through the sessions port', async () => {

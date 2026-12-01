@@ -4,6 +4,7 @@ import {
   createWorkspace,
   deleteSession,
   fetchDirs,
+  fetchUsage,
   fetchModels,
   fetchRecent,
   fetchWorkspaces,
@@ -47,6 +48,7 @@ import {
   openRecentMenu,
   openSearch,
   openSelection,
+  openUsage,
   photosBlocked,
   pickDirectory,
   removeAttachment,
@@ -56,6 +58,7 @@ import {
   setRecents,
   setSearchQuery,
   setSearchResults,
+  setUsage,
   setWorkspaces,
   toggleExpanded,
   toggleMenu,
@@ -108,6 +111,15 @@ const boot = async () => {
     vibrate: (ms) => navigator.vibrate?.(ms) ?? false,
   })
 
+  /** @param {string} id */
+  const refreshUsage = async (id) => {
+    try {
+      apply(setUsage(state, id, await fetchUsage(id)))
+    } catch {
+      return
+    }
+  }
+
   /** @type {AbortController | null} */
   let attachment = null
 
@@ -152,6 +164,7 @@ const boot = async () => {
     if (attachment === controller) {
       attachment = null
       refreshRecents()
+      refreshUsage(id)
     }
   }
 
@@ -257,6 +270,12 @@ const boot = async () => {
     const item = /** @type {HTMLElement} */ (event.target).closest('[data-id]')
     if (item !== null)
       openStored(item.getAttribute('data-id') ?? '', item.getAttribute('data-cwd') ?? '')
+  })
+
+  refs.usageButton.addEventListener('click', () => {
+    if (state.sessionId === null) return
+    apply(openUsage(state))
+    refreshUsage(state.sessionId)
   })
 
   /** @type {AbortController | null} */

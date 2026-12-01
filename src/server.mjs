@@ -32,7 +32,15 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   setModel(id: string): Promise<void>,
  *   name(): Promise<string | null>,
  *   rename(name: string): Promise<void>,
+ *   usage(): Promise<ChatUsage>,
  * }} SessionHandle
+ * @typedef {{
+ *   context: { tokens: number | null, window: number, percent: number | null } | null,
+ *   tokens: { input: number, output: number, cacheRead: number, cacheWrite: number, total: number },
+ *   cost: number,
+ *   messages: { user: number, assistant: number },
+ *   toolCalls: number,
+ * }} ChatUsage a chat's context-window use and spend, as pi reports them
  * @typedef {{
  *   list(cwd: string): Promise<SessionSummary[]>,
  *   recent(limit: number): Promise<SessionSummary[]>,
@@ -358,6 +366,13 @@ export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorks
           return sendJson(res, 400, { error: `no such model: ${id}` })
         }
         return sendJson(res, 200, { model: await run.handle.model() })
+      }
+
+      const usageRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)\/usage$/)
+      if (usageRoute !== null && req.method === 'GET') {
+        const run = await liveRun(usageRoute[1] ?? '')
+        if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
+        return sendJson(res, 200, await run.handle.usage())
       }
 
       const stream = url.pathname.match(/^\/api\/sessions\/([^/]+)\/stream$/)

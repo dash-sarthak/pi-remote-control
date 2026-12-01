@@ -192,6 +192,14 @@ _decisions_, _gotchas_, and _next_.
   motion.js): same chat, real name, changed. Drawer titles use an
   entrances tracker keyed `id|title` with burst 1. The header has no
   new-chat button any more (drawer only, user's call).
+- **Usage indicator**: header top-right ring (context-window %, red from
+  90%) for the open chat; tap → usage sheet with the context ring and
+  pi's per-chat numbers (`GET /api/sessions/:id/usage` → `usageOf`
+  maps `getSessionStats()` + `getContextUsage()`): input/output/cache
+  tokens, total, estimated cost (pi's catalog prices), messages
+  (assistant = model turns, one per tool round), tool calls. Refreshed
+  after every settled run and when the sheet opens. pi exposes no plan
+  or quota usage.
 - **Backdrops**: one delegated rule — a click on any `.sheet` backdrop
   runs `dismissTop` (same as Back), so every popup closes on an outside
   tap.

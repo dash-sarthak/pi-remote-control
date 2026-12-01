@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>usage fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, transcript, HOME } from './fixture.js'
+      let state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pitalk`, transcript)
+      state = s.setUsage(state, 'r1', {
+        context: { tokens: 34_210, window: 200_000, percent: 17.1 },
+        tokens: { input: 18_400, output: 2_310, cacheRead: 412_000, cacheWrite: 9_800, total: 442_510 },
+        cost: 0.0123,
+        messages: { user: 6, assistant: 6 },
+        toolCalls: 14,
+      })
+      state = s.openUsage(state)
+      show(state)
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

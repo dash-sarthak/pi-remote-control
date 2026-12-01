@@ -219,3 +219,15 @@ export const searchSessions = async (query, signal) => {
   if (!res.ok) throw new Error(`search: status ${res.status}`)
   return /** @type {{ sessions: import('./state.js').SearchHit[] }} */ (await res.json()).sessions
 }
+
+/**
+ * A chat's context-window use and spend, as pi reports them.
+ *
+ * @param {string} sessionId
+ * @returns {Promise<import('./state.js').ChatUsage>}
+ */
+export const fetchUsage = async (sessionId) => {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/usage`)
+  if (!res.ok) throw new Error(`usage: status ${res.status}`)
+  return /** @type {import('./state.js').ChatUsage} */ (await res.json())
+}

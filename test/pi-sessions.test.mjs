@@ -11,7 +11,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
-import { createPiSessions, wireMessage } from '../src/pi-sessions.mjs'
+import { createPiSessions, usageOf, wireMessage } from '../src/pi-sessions.mjs'
 import { TITLE_PROMPT } from '../src/titles.mjs'
 
 /**
@@ -344,6 +344,38 @@ describe('the pi sessions adapter', () => {
       )
     const handle = await port.open('a2')
     assert.deepEqual(await handle.transcript(), [{ role: 'user', text: 'why is the build red?' }])
+  })
+})
+
+describe('chat usage through the pi adapter', () => {
+  const stats = {
+    userMessages: 3,
+    assistantMessages: 4,
+    toolCalls: 5,
+    tokens: { input: 1200, output: 300, cacheRead: 5000, cacheWrite: 100, total: 6600 },
+    cost: 0.0123,
+  }
+
+  it("maps pi's session stats and context usage into one compact shape", () => {
+    assert.deepEqual(usageOf(stats, { tokens: 34000, contextWindow: 200000, percent: 17 }), {
+      context: { tokens: 34000, window: 200000, percent: 17 },
+      tokens: { input: 1200, output: 300, cacheRead: 5000, cacheWrite: 100, total: 6600 },
+      cost: 0.0123,
+      messages: { user: 3, assistant: 4 },
+      toolCalls: 5,
+    })
+  })
+
+  it('reports no context usage when pi has none, such as right after compaction', () => {
+    assert.equal(usageOf(stats, undefined).context, null)
+  })
+
+  it("reads a live session's usage", async () => {
+    const pi = /** @type {any} */ (makeFakePi())
+    const handle = await createPiSessions(pi).create('/tmp/demo')
+    pi.lastSession.getSessionStats = () => stats
+    pi.lastSession.getContextUsage = () => ({ tokens: 10, contextWindow: 100, percent: 10 })
+    assert.equal((await handle.usage()).context?.percent, 10)
   })
 })
 

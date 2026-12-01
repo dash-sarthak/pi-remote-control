@@ -69,6 +69,13 @@ const controllableHandle = (id) => {
     },
     abort: async () => {},
     transcript: async () => messages.slice(),
+    usage: async () => ({
+      context: null,
+      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      cost: 0,
+      messages: { user: 0, assistant: 0 },
+      toolCalls: 0,
+    }),
     nameValue: /** @type {string | null} */ (null),
     name: async () => handle.nameValue,
     async rename(/** @type {string} */ name) {

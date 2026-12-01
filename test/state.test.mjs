@@ -14,6 +14,7 @@ import {
   closeContextMenu,
   closePicker,
   closeSearch,
+  closeUsage,
   closeSelection,
   composerDirectory,
   confirmDelete,
@@ -30,6 +31,7 @@ import {
   openPicker,
   openRecentMenu,
   openSearch,
+  openUsage,
   openSelection,
   photosBlocked,
   pickDirectory,
@@ -40,6 +42,7 @@ import {
   setRecents,
   setSearchQuery,
   setSearchResults,
+  setUsage,
   setWorkspaces,
   tildePath,
   toggleExpanded,
@@ -488,5 +491,34 @@ describe('chat names', () => {
     const named = applyWire(newSession(booted(), 's1', SCRATCH), { type: 'title', title: 'X' })
     assert.equal(newSession(named, 's2', SCRATCH).sessionTitle, null)
     assert.equal(backToHome(named).sessionTitle, null)
+  })
+})
+
+describe('chat usage', () => {
+  const usage = {
+    context: { tokens: 34000, window: 200000, percent: 17 },
+    tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, total: 10 },
+    cost: 0.5,
+    messages: { user: 1, assistant: 1 },
+    toolCalls: 0,
+  }
+
+  it("holds the open chat's usage, and forgets it with the chat", () => {
+    let state = setUsage(newSession(booted(), 's1', SCRATCH), 's1', usage)
+    assert.deepEqual(state.usage, usage)
+    assert.equal(newSession(state, 's2', SCRATCH).usage, null)
+    assert.equal(backToHome(state).usage, null)
+  })
+
+  it('ignores usage that arrives for a chat no longer open', () => {
+    const state = newSession(booted(), 's2', SCRATCH)
+    assert.equal(setUsage(state, 's1', usage), state)
+  })
+
+  it('opens and closes the usage sheet; Back closes it', () => {
+    let state = openUsage(newSession(booted(), 's1', SCRATCH))
+    assert.equal(state.usageOpen, true)
+    assert.equal(closeUsage(state).usageOpen, false)
+    assert.equal(dismissTop(state).usageOpen, false)
   })
 })

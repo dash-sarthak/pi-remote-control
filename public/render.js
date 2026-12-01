@@ -1,6 +1,6 @@
 import * as md from './markdown.js'
 import { activityLabel, segments, toolSummary } from './conversation.js'
-import { relativeTime } from './format.js'
+import { compactNumber, formatCost, relativeTime } from './format.js'
 import { highlightRanges } from './fuzzy.js'
 import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
@@ -18,6 +18,7 @@ import { composerDirectory, headerText, tildePath } from './state.js'
  *   animating closed, and its animation if one is running
  * @typedef {{
  *   menu: HTMLButtonElement, title: HTMLElement, subtitle: HTMLElement, banner: HTMLElement,
+ *   usageButton: HTMLButtonElement, usageSheet: HTMLElement, usagePanel: HTMLElement,
  *   homePane: HTMLElement, greetingEl: HTMLElement, chatPane: HTMLElement, transcript: HTMLElement,
  *   composer: HTMLFormElement, textarea: HTMLTextAreaElement, plus: HTMLButtonElement,
  *   dirChip: HTMLElement, dirLabel: HTMLElement, dirClear: HTMLButtonElement,
@@ -600,7 +601,15 @@ export const buildSkeleton = (root) => {
   const menu = button('icon-button outlined', 'Open menu', icon('menu'))
   const title = el('h1', 'title', '')
   const subtitle = el('p', 'subtitle', '')
-  const header = el('header', 'app-header', menu, el('div', 'heading', title, subtitle))
+  const usageButton = button('icon-button outlined usage-button', 'Usage')
+  usageButton.hidden = true
+  const header = el(
+    'header',
+    'app-header',
+    menu,
+    el('div', 'heading', title, subtitle),
+    usageButton,
+  )
   const banner = el(
     'div',
     'banner hidden',
@@ -733,6 +742,10 @@ export const buildSkeleton = (root) => {
   )
   modelSheet.hidden = true
 
+  const usagePanel = el('div', 'sheet-panel action-sheet usage-panel')
+  const usageSheet = el('div', 'sheet', usagePanel)
+  usageSheet.hidden = true
+
   const searchInput = /** @type {HTMLInputElement} */ (document.createElement('input'))
   searchInput.type = 'search'
   searchInput.placeholder = 'Search chats'
@@ -794,6 +807,7 @@ export const buildSkeleton = (root) => {
     modelSheet,
     attachMenu,
     searchSheet,
+    usageSheet,
     contextSheet,
     selectionSheet,
   )
@@ -840,6 +854,9 @@ export const buildSkeleton = (root) => {
     contextSheet,
     contextPanel,
     drawerSearch,
+    usageButton,
+    usageSheet,
+    usagePanel,
     searchSheet,
     searchInput,
     searchClose,
@@ -852,6 +869,82 @@ export const buildSkeleton = (root) => {
     recentTitles: createEntrances({ duration: LAND_MS, burst: 1 }),
     shownTitle: { value: null },
   }
+}
+
+/**
+ * A progress ring for a percentage; red from 90%. An empty ring draws no
+ * fill at all, since a round line cap would still show a dot.
+ *
+ * @param {number} percent 0–100
+ * @param {string} className
+ * @returns {HTMLElement}
+ */
+const ring = (percent, className) => {
+  const filled = Math.max(0, Math.min(100, Math.round(percent)))
+  const span = el('span', `ring ${className}${filled >= 90 ? ' high' : ''}`)
+  span.innerHTML =
+    '<svg viewBox="0 0 36 36" aria-hidden="true">' +
+    '<circle class="ring-track" cx="18" cy="18" r="15" pathLength="100"/>' +
+    (filled === 0
+      ? ''
+      : `<circle class="ring-fill" cx="18" cy="18" r="15" pathLength="100" stroke-dasharray="${filled} 100" transform="rotate(-90 18 18)"/>`) +
+    '</svg>'
+  return span
+}
+
+/**
+ * The usage sheet's contents: the context ring and pi's numbers for the chat.
+ *
+ * @param {import('./state.js').ChatUsage | null} usage
+ * @returns {HTMLElement[]}
+ */
+const usageView = (usage) => {
+  if (usage === null) return [el('div', 'action-title', 'Loading usage…')]
+  const context = usage.context
+  const percent = context?.percent ?? null
+  const contextLine =
+    context === null || context.tokens === null
+      ? 'Not known until the next reply'
+      : `${compactNumber(context.tokens)} of ${compactNumber(context.window)} tokens`
+  /** @type {Array<[string, string]>} */
+  const rows = [
+    ['Input', compactNumber(usage.tokens.input)],
+    ['Output', compactNumber(usage.tokens.output)],
+    ['Cache read', compactNumber(usage.tokens.cacheRead)],
+    ['Cache write', compactNumber(usage.tokens.cacheWrite)],
+    ['Total tokens', compactNumber(usage.tokens.total)],
+    ['Estimated cost', formatCost(usage.cost)],
+    ['Messages', `${usage.messages.user} sent · ${usage.messages.assistant} model turns`],
+    ['Tool calls', String(usage.toolCalls)],
+  ]
+  return [
+    el(
+      'div',
+      'usage-top',
+      el(
+        'span',
+        'usage-gauge',
+        ring(percent ?? 0, 'large'),
+        el('span', 'usage-percent', percent === null ? '–' : `${Math.round(percent)}%`),
+      ),
+      el(
+        'span',
+        'usage-context',
+        el('span', 'usage-label', 'Context window'),
+        el('span', '', contextLine),
+      ),
+    ),
+    el(
+      'dl',
+      'usage-rows',
+      ...rows.flatMap(([label, value]) => [el('dt', '', label), el('dd', '', value)]),
+    ),
+    el(
+      'p',
+      'action-note',
+      "This chat, as pi reports it. Cost is estimated from pi's model prices.",
+    ),
+  ]
 }
 
 /** How long a chat name takes to land (app.css `title-land`). */
@@ -898,6 +991,10 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
   }
   if (titleLands(refs.shownTitle.value, shown)) land(refs.title)
   refs.shownTitle.value = shown
+  refs.usageButton.hidden = !inChat
+  refs.usageButton.replaceChildren(ring(state.usage?.context?.percent ?? 0, 'small'))
+  if (state.usageOpen) refs.usagePanel.replaceChildren(...usageView(state.usage))
+  setPresence(refs.usageSheet, state.usageOpen)
 
   refs.banner.querySelector('.banner-text')?.replaceChildren(String(state.error ?? ''))
   refs.banner.classList.toggle('hidden', state.error === null)

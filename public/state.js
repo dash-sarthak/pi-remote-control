@@ -8,6 +8,7 @@ import { applyEvent, fromWire, segments } from './conversation.js'
  * @typedef {{ id: string, title: string, modified: number, cwd?: string }} Recent
  * @typedef {{ provider: string, id: string, name: string, input: string[] }} ModelInfo
  * @typedef {{ id: string, title: string, modified: number, cwd: string, snippet: string }} SearchHit
+ * @typedef {import('../src/server.mjs').ChatUsage} ChatUsage
  * @typedef {{ kind: 'message', text: string }
  *   | { kind: 'recent', id: string, title: string, confirming: boolean }} ContextMenu
  * @typedef {{
@@ -33,6 +34,8 @@ import { applyEvent, fromWire, segments } from './conversation.js'
  *   contextMenu: ContextMenu | null,
  *   selection: string | null,
  *   search: { open: boolean, query: string, results: SearchHit[], answered: string | null },
+ *   usage: ChatUsage | null,
+ *   usageOpen: boolean,
  * }} ChatState
  */
 
@@ -66,6 +69,8 @@ export const initialState = () => ({
   contextMenu: null,
   selection: null,
   search: { open: false, query: '', results: [], answered: null },
+  usage: null,
+  usageOpen: false,
 })
 
 /**
@@ -238,6 +243,8 @@ export const newSession = (state, sessionId, cwd, model) => ({
   sessionId,
   sessionCwd: cwd,
   sessionTitle: null,
+  usage: null,
+  usageOpen: false,
   turns: [],
   expanded: [],
   error: null,
@@ -526,8 +533,31 @@ export const setSearchResults = (state, query, results) =>
 export const closeSearch = (state) => ({ ...state, search: { ...state.search, open: false } })
 
 /**
+ * Adopt a chat's usage, unless another chat opened while it was fetched.
+ *
+ * @param {ChatState} state
+ * @param {string} sessionId the chat the usage belongs to
+ * @param {ChatUsage} usage
+ * @returns {ChatState}
+ */
+export const setUsage = (state, sessionId, usage) =>
+  sessionId === state.sessionId ? { ...state, usage } : state
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const openUsage = (state) => ({ ...state, usageOpen: true, menuOpen: false })
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const closeUsage = (state) => ({ ...state, usageOpen: false })
+
+/**
  * Close the topmost open overlay, as Android's Back does: selection sheet,
- * context menu, search, model sheet, directory picker, + menu, then the drawer.
+ * context menu, search, usage, model sheet, directory picker, + menu, then the drawer.
  * Returns the same state object when nothing is open.
  *
  * @param {ChatState} state
@@ -537,6 +567,7 @@ export const dismissTop = (state) => {
   if (state.selection !== null) return closeSelection(state)
   if (state.contextMenu !== null) return closeContextMenu(state)
   if (state.search.open) return closeSearch(state)
+  if (state.usageOpen) return closeUsage(state)
   if (state.modelSheet.open) return closeModels(state)
   if (state.picker.open) return closePicker(state)
   if (state.menuOpen) return closeMenu(state)
@@ -588,6 +619,8 @@ export const backToHome = (state) => ({
   sessionId: null,
   sessionCwd: null,
   sessionTitle: null,
+  usage: null,
+  usageOpen: false,
   turns: [],
   expanded: [],
   status: 'idle',
