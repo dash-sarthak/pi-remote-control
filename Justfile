@@ -4,6 +4,8 @@ set shell := ["/data/data/com.termux/files/usr/bin/bash", "-cu"]
 
 junit-jar := 'tools/java/junit-platform-console-standalone-1.11.4.jar'
 gjf-jar := 'tools/java/google-java-format-1.23.0-all-deps.jar'
+android-jar := 'tools/java/android-34.jar'
+r8-jar := 'tools/java/r8-9.5.34.jar'
 
 default:
     @just --list
@@ -33,10 +35,18 @@ test:
 test-java:
     set -euo pipefail
     mkdir -p build/java/test-classes
-    javac -Xlint:all -Werror -cp {{junit-jar}} -d build/java/test-classes java/test/pitalk/*.java
+    javac -Xlint:all -Werror -cp {{junit-jar}}:{{android-jar}} -d build/java/test-classes java/src/pitalk/*.java java/test/pitalk/*.java
     java -jar {{junit-jar}} execute --class-path build/java/test-classes --scan-class-path
 
-check: fmt-check typecheck test test-java
+check: fmt-check typecheck test test-java apk
+
+# Build and sign the shell APK into build/apk/pitalk.apk (no Gradle).
+apk:
+    bash tools/build-apk.sh
+
+# Install the built APK over adb (pair wireless debugging first).
+install-apk:
+    adb install -r build/apk/pitalk.apk
 
 # Screenshot a server page with a phone-sized viewport into build/shots/.
 # Usage: just shot [path] — the server must be running on 127.0.0.1:7777.

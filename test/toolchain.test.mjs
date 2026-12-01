@@ -42,6 +42,73 @@ describe('the firefox screenshot recipes', () => {
   })
 })
 
+describe('the java tool fetcher', () => {
+  /** Every `https://…` URL the fetcher downloads from, paired with the
+   * sha256 pins that follow it in the same call.
+   * @returns {Promise<{url: string, pins: string[]}[]>} */
+  const pinnedFetches = async () => {
+    const script = await readFile(new URL('../tools/fetch-java-tools.sh', import.meta.url), 'utf8')
+    return [...script.matchAll(/^fetch\w* \\\n((?:[ \t]+.*\n?)*)/gm)].map(([, call = '']) => ({
+      url: call.match(/https:\/\/\S+/)?.[0] ?? '',
+      pins: call.match(/\b[0-9a-f]{64}\b/g) ?? [],
+    }))
+  }
+
+  it('pins every download by an https url and a sha256', async () => {
+    const fetches = await pinnedFetches()
+    assert.ok(fetches.length > 0)
+    for (const { url, pins } of fetches) {
+      assert.match(url, /^https:\/\//, 'every fetch needs an https url')
+      assert.ok(pins.length > 0, `${url} must carry a sha256 pin`)
+    }
+  })
+
+  it('fetches r8 for dexing from google maven', async () => {
+    const urls = (await pinnedFetches()).map(({ url }) => url)
+    assert.ok(
+      urls.some((url) =>
+        /^https:\/\/dl\.google\.com\/android\/maven2\/com\/android\/tools\/r8\/.+\.jar$/.test(url),
+      ),
+    )
+  })
+
+  it('takes android.jar from the first-party sdk platform, pinning archive and jar', async () => {
+    const platform = (await pinnedFetches()).find(({ url }) =>
+      /^https:\/\/dl\.google\.com\/android\/repository\/platform-\d+.*\.zip$/.test(url),
+    )
+    assert.ok(platform, 'android.jar must come from a dl.google.com platform archive')
+    assert.equal(platform.pins.length, 2, 'pin both the archive and the extracted android.jar')
+  })
+})
+
+describe('the apk build', () => {
+  const script = () => readFile(new URL('../tools/build-apk.sh', import.meta.url), 'utf8')
+
+  it('is what the apk recipe runs', () => {
+    assert.match(recipe('apk'), /tools\/build-apk\.sh/)
+  })
+
+  it('compiles the shell with every lint as an error', async () => {
+    assert.match(await script(), /javac -Xlint:all -Werror/)
+  })
+
+  it('dexes with the pinned r8 jar', async () => {
+    assert.match(await script(), /r8-9\.5\.34\.jar[\s\S]*com\.android\.tools\.r8\.D8/)
+  })
+
+  it('aligns before signing, since aligning a signed apk breaks its signature', async () => {
+    const body = await script()
+    const align = body.search(/^\s*zipalign /m)
+    const sign = body.search(/^\s*apksigner sign /m)
+    assert.ok(align >= 0 && sign >= 0, 'both zipalign and apksigner sign must run')
+    assert.ok(align < sign)
+  })
+
+  it('verifies the signed apk before reporting success', async () => {
+    assert.match(await script(), /apksigner verify/)
+  })
+})
+
 describe('the serve recipe', () => {
   it('holds a wake lock while the server runs so Android cannot reap it in the background', () => {
     assert.match(recipe('serve'), /termux-wake-lock/)
