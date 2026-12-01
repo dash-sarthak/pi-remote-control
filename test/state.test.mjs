@@ -17,6 +17,7 @@ import {
   closeUsage,
   closeSelection,
   composerDirectory,
+  composerMode,
   confirmDelete,
   dismissTop,
   forgetSession,
@@ -37,6 +38,8 @@ import {
   pickDirectory,
   removeAttachment,
   resumeSession,
+  setComposerFocus,
+  setDraft,
   setModelList,
   setPicker,
   setRecents,
@@ -47,6 +50,7 @@ import {
   tildePath,
   toggleExpanded,
   toggleMenu,
+  visibleRecents,
 } from '../public/state.js'
 
 const HOME = '/home/u'
@@ -520,5 +524,45 @@ describe('chat usage', () => {
     assert.equal(state.usageOpen, true)
     assert.equal(closeUsage(state).usageOpen, false)
     assert.equal(dismissTop(state).usageOpen, false)
+  })
+})
+
+describe('the composer', () => {
+  it('rests compact: one row, until the user engages with it', () => {
+    assert.equal(composerMode(booted()), 'compact')
+  })
+
+  it('expands while focused', () => {
+    assert.equal(composerMode(setComposerFocus(booted(), true)), 'expanded')
+    assert.equal(composerMode(setComposerFocus(setComposerFocus(booted(), true), false)), 'compact')
+  })
+
+  it('stays expanded while it holds a draft, photos or a picked directory', () => {
+    assert.equal(composerMode(setDraft(booted(), 'half a thought')), 'expanded')
+    assert.equal(composerMode(setDraft(booted(), '   ')), 'compact')
+    assert.equal(
+      composerMode(addAttachment(booted(), { data: 'a', mimeType: 'image/png' })),
+      'expanded',
+    )
+    assert.equal(composerMode(pickDirectory(booted(), '/home/u/p/x')), 'expanded')
+  })
+})
+
+describe('the drawer recents', () => {
+  /** @param {number} count */
+  const recents = (count) =>
+    Array.from({ length: count }, (_, i) => ({ id: `s${i}`, title: `chat ${i}`, modified: i }))
+
+  it('shows the eight newest chats and offers more when there are more', () => {
+    const { shown, more } = visibleRecents(setRecents(booted(), recents(12)))
+    assert.deepEqual(
+      shown.map((recent) => recent.id),
+      ['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7'],
+    )
+    assert.equal(more, true)
+  })
+
+  it('offers no more when everything fits', () => {
+    assert.equal(visibleRecents(setRecents(booted(), recents(8))).more, false)
   })
 })

@@ -49,6 +49,7 @@
   --foreground: #fafafa; /* zinc-50 */
 
   --card: #0f0f12; /* between zinc-950 and zinc-900 */
+  --surface: #131316; /* the chat card under the header */
   --card-foreground: #fafafa;
 
   --primary: #e4e4e7; /* zinc-200 */

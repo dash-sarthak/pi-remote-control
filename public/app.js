@@ -56,6 +56,8 @@ import {
   resumeSession,
   setModelList,
   setPicker,
+  setComposerFocus,
+  setDraft,
   setRecents,
   setSearchQuery,
   setSearchResults,
@@ -281,11 +283,13 @@ const boot = async () => {
 
   /** @type {AbortController | null} */
   let searching = null
-  refs.drawerSearch.addEventListener('click', () => {
+  const openSearchSheet = () => {
     refs.searchInput.value = ''
     apply(openSearch(state))
     requestAnimationFrame(() => requestAnimationFrame(() => refs.searchInput.focus()))
-  })
+  }
+  refs.drawerSearch.addEventListener('click', openSearchSheet)
+  refs.drawerMore.addEventListener('click', openSearchSheet)
   refs.searchInput.addEventListener('input', async () => {
     const query = refs.searchInput.value
     searching?.abort()
@@ -320,9 +324,18 @@ const boot = async () => {
     if (text.trim() === '' || state.status === 'streaming') return
     refs.textarea.value = ''
     fitTextarea()
+    apply(setDraft(state, ''))
     send(text)
   })
-  refs.textarea.addEventListener('input', fitTextarea)
+  refs.textarea.addEventListener('input', () => {
+    fitTextarea()
+    apply(setDraft(state, refs.textarea.value))
+  })
+  refs.textarea.addEventListener('focus', () => apply(setComposerFocus(state, true)))
+  refs.textarea.addEventListener('blur', () => apply(setComposerFocus(state, false)))
+  refs.sendButton.addEventListener('pointerdown', (event) => {
+    if (document.activeElement === refs.textarea) event.preventDefault()
+  })
   refs.sendButton.addEventListener('click', (event) => {
     if (state.status !== 'streaming' || state.sessionId === null) return
     event.preventDefault()

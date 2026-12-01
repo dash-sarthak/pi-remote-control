@@ -6,7 +6,7 @@ import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
 import { createDisclosures, createEntrances, titleLands } from './motion.js'
 import { keepPinned } from './scroll.js'
-import { composerDirectory, headerText, tildePath } from './state.js'
+import { composerDirectory, composerMode, headerText, tildePath, visibleRecents } from './state.js'
 
 /**
  * @typedef {import('./state.js').ChatState} ChatState
@@ -19,6 +19,7 @@ import { composerDirectory, headerText, tildePath } from './state.js'
  * @typedef {{
  *   menu: HTMLButtonElement, title: HTMLElement, subtitle: HTMLElement, banner: HTMLElement,
  *   usageButton: HTMLButtonElement, usageSheet: HTMLElement, usagePanel: HTMLElement,
+ *   drawerMore: HTMLButtonElement, composerLayout: { value: 'compact' | 'expanded' | null },
  *   homePane: HTMLElement, greetingEl: HTMLElement, chatPane: HTMLElement, transcript: HTMLElement,
  *   composer: HTMLFormElement, textarea: HTMLTextAreaElement, plus: HTMLButtonElement,
  *   dirChip: HTMLElement, dirLabel: HTMLElement, dirClear: HTMLButtonElement,
@@ -504,7 +505,7 @@ const searchRows = (state, now) => {
   if (query.trim() === '') {
     return [
       el('li', 'picker-label', 'Recent'),
-      ...state.recents.slice(0, 20).map((recent) => searchHitView(recent, '', state, now)),
+      ...state.recents.map((recent) => searchHitView(recent, '', state, now)),
     ]
   }
   if (results.length === 0) {
@@ -674,12 +675,15 @@ export const buildSkeleton = (root) => {
   const drawerSearch = button('icon-button outlined', 'Search chats', icon('search'))
   const drawerNew = button('drawer-new', 'New chat', icon('plus'), el('span', '', 'New chat'))
   const recentsList = el('ul', 'recents')
+  const drawerMore = button('drawer-more', 'Show more chats', 'Show more')
+  drawerMore.hidden = true
   const drawerPane = el(
     'aside',
     'drawer',
     el('div', 'drawer-brand', logo(), el('span', '', 'PiTalk')),
     el('div', 'drawer-label', 'Recents'),
     recentsList,
+    drawerMore,
     el('div', 'drawer-footer', drawerSearch, drawerNew),
   )
   drawerPane.hidden = true
@@ -854,6 +858,8 @@ export const buildSkeleton = (root) => {
     contextSheet,
     contextPanel,
     drawerSearch,
+    drawerMore,
+    composerLayout: { value: null },
     usageButton,
     usageSheet,
     usagePanel,
@@ -947,6 +953,28 @@ const usageView = (usage) => {
   ]
 }
 
+/**
+ * Lay the composer out compact (one row) or expanded (text over the bar).
+ * A change morphs between the layouts with a view transition where the
+ * browser has them and the user allows motion; otherwise it just switches.
+ *
+ * @param {Refs} refs
+ * @param {'compact' | 'expanded'} layout
+ * @returns {void}
+ */
+const setComposerLayout = (refs, layout) => {
+  const previous = refs.composerLayout.value
+  if (previous === layout) return
+  refs.composerLayout.value = layout
+  const switchLayout = () => refs.composer.classList.toggle('compact', layout === 'compact')
+  const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+  if (previous === null || calm || typeof document.startViewTransition !== 'function') {
+    switchLayout()
+    return
+  }
+  document.startViewTransition(switchLayout)
+}
+
 /** How long a chat name takes to land (app.css `title-land`). */
 const LAND_MS = 450
 
@@ -1017,19 +1045,16 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
   setPresence(refs.scrim, state.drawerOpen)
   const recentKey = (/** @type {{ id: string, title: string }} */ recent) =>
     `${recent.id}|${recent.title}`
-  const landing = refs.recentTitles.frame(state.recents.map(recentKey), now)
+  const { shown: drawerRecents, more } = visibleRecents(state)
+  const landing = refs.recentTitles.frame(drawerRecents.map(recentKey), now)
+  refs.drawerMore.hidden = !more
   refs.recentsList.replaceChildren(
-    ...state.recents.map((recent) => {
+    ...drawerRecents.map((recent) => {
       const isProject = recent.cwd !== undefined && recent.cwd !== state.defaultWorkspace
       const item = el(
         'li',
         `recent${recent.id === state.sessionId ? ' current' : ''}`,
-        el(
-          'span',
-          'recent-text',
-          el('span', 'recent-title', recent.title || 'Untitled'),
-          el('span', 'recent-meta', relativeTime(recent.modified, now)),
-        ),
+        el('span', 'recent-text', el('span', 'recent-title', recent.title || 'Untitled')),
         ...(isProject ? [icon('code')] : []),
       )
       item.setAttribute('data-id', recent.id)
@@ -1040,6 +1065,8 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
       return item
     }),
   )
+
+  setComposerLayout(refs, composerMode(state))
 
   setPresence(refs.picker, state.picker.open)
   refs.photoRow.hidden = state.attachments.length === 0

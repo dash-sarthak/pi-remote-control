@@ -6,7 +6,7 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-01)
 
-- **M0** done. Toolchain gates green end to end (354 node specs, 15 JUnit).
+- **M0** done. Toolchain gates green end to end (359 node specs, 15 JUnit).
 - **M1** done: pi-serve (HTTP + SSE + resumable runs) and the web UI work
   on-device, verified by specs, fixture screenshots, and live GLM round
   trips. The UI is a frontend for pi: it shows thinking, tool calls with
@@ -192,6 +192,18 @@ _decisions_, _gotchas_, and _next_.
   motion.js): same chat, real name, changed. Drawer titles use an
   entrances tracker keyed `id|title` with burst 1. The header has no
   new-chat button any more (drawer only, user's call).
+- **Chat window (Claude-app style)**: the home/chat panes are a raised
+  card (`--surface`, rounded top corners) under the darker header. The
+  composer rests **compact** (one row: + · field · send) and **expands**
+  (field over the +/chips/send bar) while focused or holding a draft,
+  photos or a picked directory (`composerMode`, pure). Layout switches
+  morph via `document.startViewTransition` (named: shell, text, plus,
+  send, model chip); no VT or reduced motion → instant. Pressing send
+  keeps focus (pointerdown preventDefault). Headless Firefox never fires
+  `focus` (window unfocused) — verify on device or dispatch the event.
+- **Drawer**: 8 newest chats (`visibleRecents`), no ages, a muted "Show
+  more" that opens the search sheet (which lists all recents when the
+  query is empty); footer lifted (`--space-6` + inset).
 - **Usage indicator**: header top-right ring (context-window %, red from
   90%) for the open chat; tap → usage sheet with the context ring and
   pi's per-chat numbers (`GET /api/sessions/:id/usage` → `usageOf`
