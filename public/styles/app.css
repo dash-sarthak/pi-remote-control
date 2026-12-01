@@ -829,13 +829,16 @@ ol {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  height: 3rem;
+  height: 2.75rem;
   padding: 0 var(--space-5) 0 var(--space-4);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-full);
-  background: var(--primary);
-  color: var(--primary-foreground);
-  font-weight: var(--font-semibold);
-  box-shadow: var(--shadow-md);
+  color: var(--foreground);
+  font-weight: var(--font-medium);
+}
+
+.drawer-new:active {
+  background: var(--accent);
 }
 
 .drawer-new .icon {

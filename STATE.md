@@ -231,7 +231,8 @@ smoke.
   **+** menu, only before a session starts; shown as a chip in the
   composer; the default `~/conversations` is never shown anywhere. Recents
   show title + age, `</>` mark on non-default-directory sessions. The drawer's
-  New chat is a white pill at the bottom right (Claude-app style, user's
+  New chat is an outlined pill at the bottom right (Claude-app placement,
+  outlined like the header buttons — the user rejected a white fill; user's
   call).
 - Claude-app-style transcript (activity summary rows), shadcn-style header,
   Basecoat-style code blocks. basecoat-ui-mcp not used (dependency policy).
