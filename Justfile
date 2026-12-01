@@ -45,13 +45,45 @@ shot path='/':
     set -euo pipefail
     name=$(printf '%s' '{{path}}' | tr '/' '_')
     mkdir -p build/shots
-    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/${name}.png" \
-        --window-size 412,915 "http://127.0.0.1:7777{{path}}"
+    node tools/visual/ff-shot.mjs "http://127.0.0.1:7777{{path}}" "$PWD/build/shots/${name}.png"
     ls -la "build/shots/${name}.png"
 
-# Boot pi-serve in the foreground (Ctrl-C to stop).
+# Boot pi-serve in the foreground (Ctrl-C to stop). Holds a wake lock so
+# Android cannot reap the server while it sits in the background.
 serve:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    termux-wake-lock
+    trap 'termux-wake-unlock' EXIT
     node src/main.mjs
+
+# Restart pi-serve in the background, fully detached from this shell's
+# stdin: a long-lived server that inherits stdin keeps its caller's pipe
+# open, which makes any scripted restart hang until timeout. Waits for the
+# health endpoint, reports the log on failure. Use this everywhere instead
+# of hand-rolled kill/nohup.
+restart:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p build
+    old=$(ps aux | grep '[n]ode src/main.mjs' | awk '{print $2}')
+    if [ -n "$old" ]; then
+        kill $old 2>/dev/null || true
+        sleep 1
+    fi
+    termux-wake-lock
+    nohup node src/main.mjs > build/serve.log 2>&1 < /dev/null &
+    disown
+    for _i in $(seq 1 40); do
+        if node -e "fetch('http://127.0.0.1:7777/api/workspaces').then(() => process.exit(0), () => process.exit(1))" 2>/dev/null; then
+            echo "pi-serve up (pid $(pgrep -f 'node src/main.mjs' | head -1)); log: build/serve.log"
+            exit 0
+        fi
+        sleep 0.5
+    done
+    echo "pi-serve did not come up within 20s; last log lines:" >&2
+    tail -5 build/serve.log >&2
+    exit 1
 
 # Serve the repo tree for visual fixtures on 127.0.0.1:8899 (foreground).
 visual-serve:
@@ -83,21 +115,10 @@ visual:
     }
     wait_for 8899
     wait_for 7777
-    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/chat-fixture.png" \
-        --window-size 412,915 "http://127.0.0.1:8899/tools/visual/chat.html" 2>/dev/null
-    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/home-fixture.png" \
-        --window-size 412,915 "http://127.0.0.1:8899/tools/visual/home.html" 2>/dev/null
-    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/drawer-fixture.png" \
-        --window-size 412,915 "http://127.0.0.1:8899/tools/visual/drawer.html" 2>/dev/null
-    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/browser-fixture.png" \
-        --window-size 412,915 "http://127.0.0.1:8899/tools/visual/browser.html" 2>/dev/null
-    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/menu-fixture.png" \
-        --window-size 412,915 "http://127.0.0.1:8899/tools/visual/menu.html" 2>/dev/null
-    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/photos-fixture.png" \
-        --window-size 412,915 "http://127.0.0.1:8899/tools/visual/photos.html" 2>/dev/null
-    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/models-fixture.png" \
-        --window-size 412,915 "http://127.0.0.1:8899/tools/visual/models.html" 2>/dev/null
-    firefox --headless --no-remote --profile "$(mktemp -d)" --screenshot "$PWD/build/shots/product-home.png" \
-        --window-size 412,915 "http://127.0.0.1:7777/" 2>/dev/null
+    for view in chat home drawer browser menu photos models; do
+        node tools/visual/ff-shot.mjs "http://127.0.0.1:8899/tools/visual/${view}.html" \
+            "$PWD/build/shots/${view}-fixture.png" 2>/dev/null
+    done
+    node tools/visual/ff-shot.mjs "http://127.0.0.1:7777/" "$PWD/build/shots/product-home.png" 2>/dev/null
     node tools/visual/ui-smoke.mjs
     ls -la build/shots/

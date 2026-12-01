@@ -109,12 +109,35 @@ ever grows.
   `~/.pi/agent/install/releases/<ver>/node_modules/@earendil-works/pi-coding-agent`
   (exports `.` → `dist/index.js`). **Resolve the release dir at startup** so
   `pi update` doesn't break the server.
+- Session routes lazily re-open ids not held in memory
+  (`sessions.open` → registered run), so clients survive server restarts:
+  re-attach replays the persisted transcript. Unknown ids still 404.
 - Sessions are per-cwd: the UI offers a project picker over `~/projects/*`;
   new sessions get the chosen cwd; resume lists `SessionManager.list(cwd)`.
 - Serves the web UI from `public/` (no build step — vanilla ES modules).
 - Binds **127.0.0.1:7777** by default. Optional later: tailnet bind + token.
 - Completion notification: `termux-notification` when `agent_settled` fires
   with no connected SSE client (needs Termux:API app — check when we get there).
+
+#### Web search (`web_search` tool, `src/web-search.mjs`)
+
+- Every session gets a `web_search` custom tool via `createAgentSession({
+  customTools })` — no opt-in, new and resumed sessions alike.
+- Provider chain, first configured provider wins:
+  1. **Z.ai search-prime** — agentic search API returning LLM-ready page
+     extracts; zero-config here because it reuses the credential pi already
+     holds in `~/.pi/agent/auth.json` (verified live). Errors arrive as
+     non-200 statuses *or* a 200 envelope with `success: false`; both are
+     handled.
+  2. **Exa** — agentic index (page text, `startPublishedDate` freshness);
+     key in `~/.pitalk/search.json` (`"exaApiKey"`) or
+     `PITALK_EXA_API_KEY`. Free tier ≈ 1,000 requests/month.
+- No scraping fallbacks: keyless engines (DuckDuckGo HTML) were tried and
+  rejected — anti-bot challenges (HTTP 202) make them non-deterministic.
+- Reliability: per-chain timeout (`AbortSignal.any` + `AbortSignal.timeout`),
+  one retry on Exa 429, provider fallback, and graceful `isError` results so
+  the model adapts instead of the run dying. Config precedence:
+  env > `search.json` > pi credential (zai only).
 
 ### 4.2 Shell APK (Java)
 

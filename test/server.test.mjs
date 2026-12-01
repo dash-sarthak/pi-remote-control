@@ -39,6 +39,7 @@ const fakeSessions = {
     return this.lastHandle
   },
   async open(/** @type {string} */ id) {
+    if (id === 'ghost') throw new Error(`no session with id ${id}`)
     this.opened.push(id)
     return fakeHandle(id)
   },
@@ -208,6 +209,37 @@ describe('the pi-serve HTTP API', () => {
     const res = await fetch(`${base}/api/sessions/ghost/messages`)
     assert.equal(res.status, 404)
     assert.match(res.headers.get('content-type') ?? '', /^application\/json/)
+  })
+
+  it('re-opens a session from disk when a request arrives after a server restart', async () => {
+    const transcript = await fetch(`${base}/api/sessions/disk-1/messages`)
+    assert.equal(transcript.status, 200)
+    assert.ok(fakeSessions.opened.includes('disk-1'), 'the port must be asked to open the id')
+    const prompted = await fetch(`${base}/api/sessions/disk-1/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'continue' }),
+    })
+    assert.equal(prompted.status, 202)
+  })
+
+  it('re-attaches the event stream of a session that only exists on disk', async () => {
+    const res = await fetch(`${base}/api/sessions/disk-2/stream`)
+    assert.equal(res.status, 200)
+    assert.match(res.headers.get('content-type') ?? '', /^text\/event-stream/)
+    const body = await res.text()
+    assert.match(body, /^event: snapshot/)
+  })
+
+  it('re-opens through one port call when parallel requests race on the same id', async () => {
+    fakeSessions.opened = fakeSessions.opened.filter((id) => id !== 'disk-3')
+    const [a, b] = await Promise.all([
+      fetch(`${base}/api/sessions/disk-3/messages`),
+      fetch(`${base}/api/sessions/disk-3/messages`),
+    ])
+    assert.equal(a.status, 200)
+    assert.equal(b.status, 200)
+    assert.equal(fakeSessions.opened.filter((id) => id === 'disk-3').length, 1)
   })
 
   it('lists workspaces with the default scratch space first, and the home directory', async () => {

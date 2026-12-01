@@ -204,6 +204,13 @@ describe('tool call summaries', () => {
     assert.equal(toolSummary('bash', { command: 'ls -la' }), '$ ls -la')
   })
 
+  it('shows web searches as a quoted query', () => {
+    assert.equal(
+      toolSummary('web_search', { query: 'rust lifetimes' }),
+      'web_search "rust lifetimes"',
+    )
+  })
+
   it('shows file tools with their path', () => {
     assert.equal(toolSummary('read', { path: '~/a.txt' }), 'read ~/a.txt')
     assert.equal(toolSummary('edit', { path: 'src/x.mjs', edits: [] }), 'edit src/x.mjs')
@@ -331,6 +338,35 @@ describe('photo attachments in the conversation model', () => {
   it('lays out a user message with its photos', () => {
     assert.deepEqual(segments([{ role: 'user', text: 'see', images: [photo, photo] }]), [
       { kind: 'user', text: 'see', images: [photo, photo] },
+    ])
+  })
+
+  const NOTE =
+    '[Image: original 1264x2780, displayed at 909x2000. Multiply coordinates by 1.39 to map to original image.]'
+
+  it('hides the image size note pi appends for the model', () => {
+    assert.deepEqual(fromWire([{ role: 'user', text: `see this\n\n${NOTE}`, images: [photo] }]), [
+      { role: 'user', text: 'see this', images: [photo] },
+    ])
+  })
+
+  it('hides the size note on streamed user messages', () => {
+    assert.deepEqual(
+      applyEvent([], { type: 'user_message', text: `look ${NOTE}`, images: [photo] }),
+      [{ role: 'user', text: 'look', images: [photo] }],
+    )
+  })
+
+  it('hides every size note when several photos were resized', () => {
+    assert.deepEqual(
+      fromWire([{ role: 'user', text: `a\n\n${NOTE}\n\n${NOTE}`, images: [photo, photo] }]),
+      [{ role: 'user', text: 'a', images: [photo, photo] }],
+    )
+  })
+
+  it('leaves a photo-only turn with no text once the note is gone', () => {
+    assert.deepEqual(applyEvent([], { type: 'user_message', text: NOTE, images: [photo] }), [
+      { role: 'user', text: '', images: [photo] },
     ])
   })
 })

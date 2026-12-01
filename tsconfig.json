@@ -17,6 +17,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["test/**/*", "public/**/*", "src/**/*", "*.mjs", "*.cjs"],
+  "include": [".pi/**/*", "test/**/*", "public/**/*", "src/**/*", "*.mjs", "*.cjs"],
   "exclude": ["node_modules"]
 }

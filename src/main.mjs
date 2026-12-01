@@ -5,7 +5,9 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createPiSessions } from './pi-sessions.mjs'
 import { latestVersionDir } from './releases.mjs'
+import { loadSearchConfig } from './search-config.mjs'
 import { createServer } from './server.mjs'
+import { createWebSearchTool } from './web-search.mjs'
 
 const PORT = 7777
 const HOST = '127.0.0.1'
@@ -13,12 +15,14 @@ const RELEASES = join(process.env.HOME ?? '', '.pi/agent/install/releases')
 const PUBLIC_DIR = new URL('../public', import.meta.url).pathname
 const PITALK_DIR = join(process.env.HOME ?? '', '.pitalk')
 const WORKSPACES_FILE = join(PITALK_DIR, 'workspaces.json')
+const PI_AUTH_FILE = join(process.env.HOME ?? '', '.pi/agent/auth.json')
 const DEFAULT_WORKSPACE = join(process.env.HOME ?? '', 'conversations')
 
 /**
- * Import the pi SDK entry from the newest installed release.
+ * Import the pi SDK entry and its TypeBox schema builder from the newest
+ * installed release.
  *
- * @returns {Promise<Parameters<typeof createPiSessions>[0]>}
+ * @returns {Promise<Parameters<typeof createPiSessions>[0] & { Type: Parameters<typeof createWebSearchTool>[0]['type'] }>}
  */
 const importPi = async () => {
   const release = latestVersionDir(RELEASES)
@@ -29,12 +33,26 @@ const importPi = async () => {
   if (!existsSync(entry)) {
     throw new Error(`pi SDK entry missing: ${entry}`)
   }
-  return await import(pathToFileURL(entry).href)
+  const typebox = join(release, 'node_modules/typebox/build/index.mjs')
+  if (!existsSync(typebox)) {
+    throw new Error(`typebox missing from pi release: ${typebox}`)
+  }
+  const [pi, type] = await Promise.all([
+    import(pathToFileURL(entry).href),
+    import(pathToFileURL(typebox).href),
+  ])
+  return { ...pi, Type: type.Type }
 }
 
 const main = async () => {
   const pi = await importPi()
-  const sessions = createPiSessions(pi)
+  const searchConfig = await loadSearchConfig(PITALK_DIR, process.env, PI_AUTH_FILE)
+  const webSearch = createWebSearchTool({
+    type: pi.Type,
+    config: searchConfig,
+    fetch: globalThis.fetch,
+  })
+  const sessions = createPiSessions(pi, { customTools: [webSearch] })
   await mkdir(PITALK_DIR, { recursive: true })
   await mkdir(DEFAULT_WORKSPACE, { recursive: true })
   const server = createServer({

@@ -214,10 +214,12 @@ const wrapHandle = (session, registryOf) => ({
  * is injected so the release directory is resolved by the caller and the
  * adapter stays testable without the package.
  *
- * @param {{ SessionManager: { create(cwd: string): Promise<{sessionId: string}>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<{sessionId: string}> }, createAgentSession(opts: { sessionManager: unknown }): Promise<{ session: unknown }>, ModelRegistry: new (runtime: unknown) => { find(provider: string, id: string): unknown, getAll(): unknown[] } }} pi
+ * @param {{ SessionManager: { create(cwd: string): Promise<{sessionId: string}>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<{sessionId: string}> }, createAgentSession(opts: { sessionManager: unknown, customTools?: unknown[] }): Promise<{ session: unknown }>, ModelRegistry: new (runtime: unknown) => { find(provider: string, id: string): unknown, getAll(): unknown[] } }} pi
+ * @param {{ customTools?: unknown[] }} [options] custom tool definitions
+ *   registered on every session this port creates or opens
  * @returns {SessionsPort}
  */
-export const createPiSessions = (pi) => {
+export const createPiSessions = (pi, options = {}) => {
   /** @type {{ find(provider: string, id: string): unknown, getAll(): unknown[] } | null} */
   let registry = null
   /**
@@ -230,6 +232,16 @@ export const createPiSessions = (pi) => {
     if (registry === null) registry = new pi.ModelRegistry(session.modelRuntime)
     return registry
   }
+  /**
+   * Options for createAgentSession, carrying any configured custom tools.
+   *
+   * @param {unknown} sessionManager
+   * @returns {{ sessionManager: unknown, customTools?: unknown[] }}
+   */
+  const sessionOpts = (sessionManager) =>
+    options.customTools !== undefined
+      ? { sessionManager, customTools: options.customTools }
+      : { sessionManager }
   return {
     async list(/** @type {string} */ cwd) {
       const infos = await pi.SessionManager.list(cwd)
@@ -249,7 +261,7 @@ export const createPiSessions = (pi) => {
     },
     async create(/** @type {string} */ cwd) {
       const sessionManager = await pi.SessionManager.create(cwd)
-      const { session } = await pi.createAgentSession({ sessionManager })
+      const { session } = await pi.createAgentSession(sessionOpts(sessionManager))
       registryOf(/** @type {any} */ (session))
       return wrapHandle(/** @type {any} */ (session), () =>
         registryOf(/** @type {any} */ (session)),
@@ -260,7 +272,7 @@ export const createPiSessions = (pi) => {
       const info = all.find((entry) => entry.id === id)
       if (info === undefined) throw new Error(`no session with id ${id}`)
       const sessionManager = await pi.SessionManager.open(info.path)
-      const { session } = await pi.createAgentSession({ sessionManager })
+      const { session } = await pi.createAgentSession(sessionOpts(sessionManager))
       registryOf(/** @type {any} */ (session))
       return wrapHandle(/** @type {any} */ (session), () =>
         registryOf(/** @type {any} */ (session)),

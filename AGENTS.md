@@ -108,6 +108,21 @@ privileges.
   `just`. JVM tool jars live in `tools/java/` (pure Java, fetched pinned).
 - `package-lock.json` is committed; dependencies are exact and reproducible.
 
+## Operational rules
+
+- **Never restart or kill pi-serve from inside a hosted session.** Agent
+  tool calls run as children of the server process; restarting it severs
+  the conversation mid-run. Run `just restart` from a Termux shell instead
+  (it stops the old server, starts detached with stdin from `/dev/null`,
+  and waits for the health endpoint). The server lazily re-opens known
+  sessions from disk, so clients recover across restarts.
+- **Anchor edits on the file's current state, not on memory.** Read a
+  file before the first edit to it, and re-read the target region after
+  anything could have rewritten it — `just fmt` (prettier) reflows files
+  after every write, which invalidates remembered text. An anchor that
+  no longer matches fails the whole edit batch; a stale read is the
+  usual cause.
+
 ## Definition of done
 
 1. A BDD spec exists and was seen failing (red) before its implementation.

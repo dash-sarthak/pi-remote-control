@@ -87,6 +87,7 @@ const server = createServer({
       return handle
     },
     async open(/** @type {string} */ id) {
+      if (id === 'ghost') throw new Error(`no session with id ${id}`)
       opens += 1
       const handle = controllableHandle(id)
       handles.set(id, handle)

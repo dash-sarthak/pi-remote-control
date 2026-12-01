@@ -11,6 +11,7 @@ import {
   setSessionModel,
 } from './api.js'
 import { greeting } from './greeting.js'
+import { createFrameBatch } from './frame.js'
 import { buildSkeleton, renderApp } from './render.js'
 import { isPinnedToBottom, keepPinned } from './scroll.js'
 import {
@@ -54,11 +55,18 @@ const boot = async () => {
   const refs = buildSkeleton(root)
   let pinned = true
 
+  const batch = createFrameBatch(
+    (next) => {
+      renderApp(refs, next, { pinned, greeting: greeting(new Date()), now: Date.now() })
+      pinned = isPinnedToBottom(refs.transcript)
+    },
+    (task) => requestAnimationFrame(task),
+  )
+
   /** @param {ChatState} next */
   const apply = (next) => {
     state = next
-    renderApp(refs, state, { pinned, greeting: greeting(new Date()), now: Date.now() })
-    pinned = isPinnedToBottom(refs.transcript)
+    batch.push(next)
   }
 
   const fitTextarea = () => {

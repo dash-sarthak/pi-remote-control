@@ -140,8 +140,37 @@ const resolveWorkspaceDir = async (raw) => {
 export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorkspace }) => {
   /** @type {Map<string, ReturnType<typeof createRun>>} */
   const active = new Map()
-  /** @param {string} raw */
-  const live = (raw) => active.get(decodeURIComponent(raw))
+  /** @type {Map<string, Promise<ReturnType<typeof createRun> | null>>} */
+  const opening = new Map()
+  /**
+   * The live run for a session id, lazily re-opening it from disk when the
+   * server does not hold it in memory — for example after a restart, so
+   * clients re-attach instead of losing the session. Resolves undefined
+   * when the sessions port cannot open the id.
+   *
+   * @param {string} raw possibly percent-encoded session id
+   * @returns {Promise<ReturnType<typeof createRun> | undefined>}
+   */
+  const liveRun = async (raw) => {
+    const id = decodeURIComponent(raw)
+    const run = active.get(id)
+    if (run !== undefined) return run
+    const inFlight = opening.get(id)
+    if (inFlight !== undefined) return (await inFlight) ?? undefined
+    const pending = sessions
+      .open(id)
+      .then((handle) => {
+        const created = createRun(handle)
+        active.set(handle.id, created)
+        return /** @type {ReturnType<typeof createRun>} */ (created)
+      })
+      .catch(() => null)
+      .finally(() => {
+        opening.delete(id)
+      })
+    opening.set(id, pending)
+    return (await pending) ?? undefined
+  }
   return createHttpServer(
     async (
       /** @type {import('node:http').IncomingMessage} */ req,
@@ -208,7 +237,7 @@ export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorks
         if (typeof cwd !== 'string') return sendJson(res, 400, { error: 'cwd is required' })
         const id = typeof body === 'object' && body !== null && 'id' in body ? body.id : null
         if (typeof id === 'string' && active.has(id)) {
-          const run = /** @type {ReturnType<typeof createRun>} */ (live(id))
+          const run = /** @type {ReturnType<typeof createRun>} */ (active.get(id))
           return sendJson(res, 201, { id, model: await run.handle.model() })
         }
         const handle = typeof id === 'string' ? await sessions.open(id) : await sessions.create(cwd)
@@ -225,13 +254,13 @@ export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorks
 
       const messages = url.pathname.match(/^\/api\/sessions\/([^/]+)\/messages$/)
       if (messages !== null && req.method === 'GET') {
-        const run = live(messages[1] ?? '')
+        const run = await liveRun(messages[1] ?? '')
         if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
         return sendJson(res, 200, { messages: await run.handle.transcript() })
       }
 
       if (messages !== null && req.method === 'POST') {
-        const run = live(messages[1] ?? '')
+        const run = await liveRun(messages[1] ?? '')
         if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
         const body = await readJson(req)
         const text = body !== null && typeof body === 'object' && 'text' in body ? body.text : null
@@ -253,7 +282,7 @@ export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorks
 
       const modelRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)\/model$/)
       if (modelRoute !== null && req.method === 'POST') {
-        const run = live(modelRoute[1] ?? '')
+        const run = await liveRun(modelRoute[1] ?? '')
         if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
         const body = await readJson(req)
         const id = body !== null && typeof body === 'object' && 'id' in body ? body.id : null
@@ -268,14 +297,14 @@ export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorks
 
       const stream = url.pathname.match(/^\/api\/sessions\/([^/]+)\/stream$/)
       if (stream !== null && req.method === 'GET') {
-        const run = live(stream[1] ?? '')
+        const run = await liveRun(stream[1] ?? '')
         if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
         return run.attach(res)
       }
 
       const abort = url.pathname.match(/^\/api\/sessions\/([^/]+)\/abort$/)
       if (abort !== null && req.method === 'POST') {
-        const run = live(abort[1] ?? '')
+        const run = await liveRun(abort[1] ?? '')
         if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
         await run.handle.abort()
         return sendJson(res, 200, { ok: true })

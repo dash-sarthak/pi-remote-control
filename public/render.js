@@ -42,7 +42,9 @@ const el = (tag, className, ...children) => {
 }
 
 /**
- * A photo from its wire shape (base64 data with a mime type).
+ * A photo from its wire shape (base64 data with a mime type). The wire
+ * carries no dimensions, so landscape orientation is learned at load and
+ * marked for the collage CSS.
  *
  * @param {import('./conversation.js').WireImage} image
  * @returns {HTMLImageElement}
@@ -51,6 +53,11 @@ const photoView = (image) => {
   const img = /** @type {HTMLImageElement} */ (el('img', 'photo'))
   img.src = `data:${image.mimeType};base64,${image.data}`
   img.alt = 'photo'
+  img.addEventListener(
+    'load',
+    () => img.classList.toggle('wide', img.naturalWidth > img.naturalHeight),
+    { once: true },
+  )
   return img
 }
 
@@ -206,6 +213,7 @@ const toolIcon = (name) => {
   if (name === 'bash') return 'terminal'
   if (name === 'read') return 'file'
   if (name === 'edit' || name === 'write') return 'pencil'
+  if (name === 'web_search') return 'search'
   return 'wrench'
 }
 
@@ -300,6 +308,15 @@ const activityView = (steps, key, live, expanded) => {
 }
 
 /**
+ * Photos of a user turn, grouped so the CSS can lay them out as a collage.
+ *
+ * @param {import('./conversation.js').WireImage[]} images
+ * @returns {HTMLElement[]}
+ */
+const galleryOf = (images) =>
+  images.length === 0 ? [] : [el('div', 'photo-gallery', ...images.map(photoView))]
+
+/**
  * @param {ChatState} state
  * @returns {HTMLElement[]}
  */
@@ -314,7 +331,7 @@ const transcriptNodes = (state) => {
         el(
           'div',
           'bubble',
-          ...(segment.images ?? []).map(photoView),
+          ...galleryOf(segment.images ?? []),
           ...(segment.text === '' ? [] : [el('span', 'msg-text', segment.text)]),
         ),
       )

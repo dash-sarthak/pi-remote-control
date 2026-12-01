@@ -20,6 +20,7 @@ import { createPiSessions, wireMessage } from '../src/pi-sessions.mjs'
  * @property {string | null} createdCwd
  * @property {string | null} openedPath
  * @property {unknown} builtWith
+ * @property {{ sessionManager: unknown, customTools?: unknown[] } | null} builtOpts
  * @property {FakeAgentSession | null} lastSession
  * @property {{ create(cwd: string): Promise<FakeAgentSession>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<FakeAgentSession> }} SessionManager
  * @property {(opts: { sessionManager: unknown }) => Promise<{ session: FakeAgentSession }>} createAgentSession
@@ -64,6 +65,7 @@ const makeFakePi = () => {
     createdCwd: null,
     openedPath: null,
     builtWith: null,
+    builtOpts: null,
     lastSession: null,
     ModelRegistry: class {
       constructor(/** @type {unknown} */ runtime) {
@@ -114,9 +116,10 @@ const makeFakePi = () => {
         return makeSession('opened-1', [])
       },
     },
-    async createAgentSession({ sessionManager }) {
-      fake.builtWith = sessionManager
-      fake.lastSession = /** @type {FakeAgentSession} */ (sessionManager)
+    async createAgentSession(opts) {
+      fake.builtWith = opts.sessionManager
+      fake.builtOpts = opts
+      fake.lastSession = /** @type {FakeAgentSession} */ (opts.sessionManager)
       return { session: fake.lastSession }
     },
   }
@@ -146,6 +149,26 @@ describe('the pi sessions adapter', () => {
     const handle = await port.open('a2')
     assert.equal(pi.openedPath, '/s/a2.jsonl')
     assert.equal(handle.id, 'opened-1')
+  })
+
+  it('registers custom tools on freshly created sessions', async () => {
+    const pi = makeFakePi()
+    const tools = [{ name: 'web_search' }]
+    await createPiSessions(pi, { customTools: tools }).create('/tmp/demo')
+    assert.deepEqual(pi.builtOpts?.customTools, tools)
+  })
+
+  it('registers custom tools on resumed sessions', async () => {
+    const pi = makeFakePi()
+    const tools = [{ name: 'web_search' }]
+    await createPiSessions(pi, { customTools: tools }).open('a2')
+    assert.deepEqual(pi.builtOpts?.customTools, tools)
+  })
+
+  it('leaves custom tools unset when none are configured', async () => {
+    const pi = makeFakePi()
+    await createPiSessions(pi).create('/tmp/demo')
+    assert.equal(pi.builtOpts?.customTools, undefined)
   })
 
   it('forwards pi stream events in the pitalk wire shape', async () => {

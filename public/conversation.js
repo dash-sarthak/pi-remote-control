@@ -74,6 +74,21 @@ const updateTool = (turns, id, update) => {
 }
 
 /**
+ * Pi appends a coordinate-mapping note to the text of messages whose images
+ * it resized; the note is for the model, never for the reader.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+const dropImageNote = (text) =>
+  text
+    .replace(
+      /\s*\[Image: original \d+x\d+, displayed at \d+x\d+\. Multiply coordinates by \d+\.\d+ to map to original image\.\]/g,
+      '',
+    )
+    .trim()
+
+/**
  * Build turns from a session's stored messages.
  *
  * @param {WireMessage[]} messages
@@ -83,7 +98,7 @@ export const fromWire = (messages) =>
   messages.reduce((/** @type {Turn[]} */ turns, message) => {
     if (message.role === 'user') {
       /** @type {UserTurn} */
-      const turn = { role: 'user', text: message.text }
+      const turn = { role: 'user', text: dropImageNote(message.text) }
       if (Array.isArray(message.images)) turn.images = message.images
       return [...turns, turn]
     }
@@ -158,7 +173,7 @@ export const applyEvent = (turns, event) => {
   switch (event.type) {
     case 'user_message': {
       /** @type {UserTurn} */
-      const turn = { role: 'user', text: str(event.text) }
+      const turn = { role: 'user', text: dropImageNote(str(event.text)) }
       if (Array.isArray(event.images)) turn.images = /** @type {WireImage[]} */ (event.images)
       return [...turns, turn]
     }
@@ -208,6 +223,7 @@ export const applyEvent = (turns, event) => {
  */
 export const toolSummary = (name, args) => {
   if (name === 'bash' && typeof args.command === 'string') return `$ ${args.command}`
+  if (name === 'web_search' && typeof args.query === 'string') return `web_search "${args.query}"`
   if (typeof args.path === 'string') return `${name} ${args.path}`
   const json = JSON.stringify(args)
   return json === '{}' ? name : `${name} ${json}`

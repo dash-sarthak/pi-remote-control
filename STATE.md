@@ -4,17 +4,21 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
-## Status snapshot (2026-11-30)
+## Status snapshot (2026-12-01)
 
-- **M0** done. Toolchain gates green end to end.
+- **M0** done. Toolchain gates green end to end (213 node specs).
 - **M1** done: pi-serve (HTTP + SSE + resumable runs) and the web UI work
   on-device, verified by specs, fixture screenshots, and live GLM round
   trips. The UI is a frontend for pi: it shows thinking, tool calls with
   output, text and errors in pi's order, live and on reopen alike.
-- **M2** (APK shell) not started. **M3** (boot/daemon) not started. **M4**
-  (voice) not started.
-- A background server is (usually) left running for the user to check UI work:
-  `pgrep -f "[s]rc/main"` to find it, kill before restarting with new code.
+- **M1.5** done (2026-12-01): `web_search` tool on every session (Z.ai
+  search-prime → Exa fallback, no scraping), restart-proof server
+  (session routes lazily re-open from disk), `just restart` recipe.
+- **M2** (APK shell) next — spike plan in **Next** below. **M3**
+  (boot/daemon) and **M4** (voice) not started.
+- A background server is (usually) left running for the user. Restart it
+  only with `just restart` — from a Termux shell, **never from a hosted
+  pi session** (see Gotchas).
 
 ## What exists
 
@@ -39,6 +43,9 @@ _decisions_, _gotchas_, and _next_.
   - `GET /api/sessions/:id/messages` → wire transcript (used by tooling)
   - `POST /api/sessions/:id/abort`
   - static shell from `public/` (traversal-safe resolver `static-files.mjs`)
+  - session routes lazily re-open an id not held in memory
+    (`sessions.open`, race-guarded) so clients survive server restarts;
+    ids the port cannot open still 404
 - `runs.mjs` — one live session + its in-flight run. Buffers every wire
   event until `settled` so late or reconnecting clients replay the run on
   top of the snapshot taken at run start; 15 s SSE heartbeat comments; a
@@ -48,9 +55,22 @@ _decisions_, _gotchas_, and _next_.
   pi messages (user/assistant/toolResult; others dropped); `wireEvent` maps
   pi events to the wire protocol (`message_start`, `block_start/delta`,
   `message_end`, `tool_start/update/end`, `settled`).
+- `web-search.mjs` + `search-config.mjs` — the `web_search` custom tool
+  registered on every session (`createAgentSession({ customTools })`,
+  wired in `main.mjs` with TypeBox imported from the pi release dir).
+  Provider chain, first configured provider wins:
+  **Z.ai search-prime** (reuses the pi credential in
+  `~/.pi/agent/auth.json` — zero-config; must check the 200
+  `success:false` envelope), then **Exa** (key in `~/.pitalk/search.json`
+  `"exaApiKey"` or `PITALK_EXA_API_KEY`; free tier ≈ 1k requests/month).
+  Whole-chain timeout, one Exa 429 retry, graceful `isError` results the
+  model adapts to. Keyless scraping (DuckDuckGo HTML) was built, then
+  removed: anti-bot 202s are non-deterministic. Config precedence:
+  env > `search.json` > pi credential (zai only). Design notes:
+  PLAN.md §4.1.
 - `workspaces.mjs`, `releases.mjs`, `sse.mjs`, `main.mjs` — as before
   (127.0.0.1:7777, `~/conversations` scratch dir, log at
-  `~/.pitalk/pi-serve.log`).
+  `~/.pitalk/pi-serve.log`; `just restart` stdout → `build/serve.log`).
 
 ### Web UI (`public/`, vanilla ES modules, no bundler)
 
@@ -74,7 +94,12 @@ _decisions_, _gotchas_, and _next_.
   header + copy). Markdown via AST, never innerHTML.
 - `app.js` — wiring. **Attach loop**: one AbortController-owned attachment
   per session; reconnects every 1 s while visible if the stream drops;
-  reattaches on `visibilitychange`; opening a recent = attach.
+  reattaches on `visibilitychange`; opening a recent = attach. **Renders
+  are frame-batched** (`frame.js`): state folds synchronously per stream
+  event, the DOM rebuilds at most once per animation frame — a
+  reconnect's whole-run replay collapses to one render instead of
+  hundreds of full-transcript rebuilds (the return-from-background
+  freeze).
 - `highlight.js` — small lossless tokenizer (keywords, calls, strings,
   numbers, comments) for python/js/ts/shell/go/rust/c/java/json;
   GitHub-dark token colors in `tokens.css`.
@@ -87,22 +112,29 @@ _decisions_, _gotchas_, and _next_.
   when `settled` arrived).
 - Composer features: up to four photo attachments (chips with remove,
   sent as `{data, mimeType}`), blocked client-side for text-only models
-  (`photosBlocked`) and refused 422 server-side; model chip in the
+  (`photosBlocked`) and refused 422 server-side; the transcript renders
+  photos Claude-style — a collage gallery (landscape photos take a full
+  row, portraits pair at 50%, height capped at 16rem, `flex-shrink: 0`);
+  pi's `[Image: original …]` coordinate note is model-facing and stripped
+  in the fold (`dropImageNote`); model chip in the
   composer bar opens a bottom sheet (`state.modelSheet`) backed by
   `GET /api/models?provider=` and `POST /api/sessions/:id/model`; the
   session model arrives on every snapshot and is adopted by `applyWire`.
-- Fixture views `tools/visual/photos.html` (photo chips + transcript
-  photo + model chip) and `tools/visual/models.html` (model sheet),
+- Fixture views `tools/visual/photos.html` (single photo + size-note
+  stripping + three-photo collage + draft chips) and `tools/visual/models.html` (model sheet),
   shot by `just visual`.
 - `styles/tokens.css` + `styles/app.css` — zinc-dark tokens; app.css
   consumes tokens only.
 
 ### Tests (`test/*.test.mjs`, node:test + assert/strict)
 
-161 specs: conversation, runs (HTTP-level, controllable fake session),
-state, highlight, format, markdown, server, pi-sessions, workspaces,
-releases, scroll, greeting, sse(-reader), static-files, shell, toolchain,
-Java smoke.
+213 specs: conversation, runs (HTTP-level, controllable fake session),
+state, highlight, format, markdown, server (incl. lazy re-open),
+pi-sessions (custom-tool pass-through), workspaces, releases, scroll,
+greeting, sse(-reader), static-files, shell, toolchain (incl. the
+`restart` recipe's detachment/health-check pins), web-search (provider
+chain, error contract), search-config, frame (render batching),
+read-guard, Java smoke.
 
 ## Verification loops (use them)
 
@@ -115,8 +147,13 @@ Java smoke.
   equals the streamed one. Fixtures share `tools/visual/fixture.js` (a wire
   transcript with thinking, failed + long tool output, table, code block).
 - Screenshot review workflow: fire the shots, then READ each png.
-- After UI/server changes: `pkill -f "[s]rc/main"` **in its own command**,
-  then `setsid node src/main.mjs >/dev/null 2>&1 < /dev/null &`.
+- After UI/server changes: `just restart` — stops the old server, starts
+  detached with stdin from `/dev/null`, waits for the health endpoint,
+  logs to `build/serve.log`. **Never kill or restart pi-serve from inside
+  a hosted session**: agent tool calls run as children of the server, so
+  a restart severs the conversation mid-run (that was the recurring
+  "stuck" + `attach failed: 404`). Termux shell only; the rule also
+  lives in AGENTS.md (Operational rules).
 
 ## Decisions made (don't relitigate without cause)
 
@@ -131,17 +168,63 @@ Java smoke.
   show title + age, `</>` mark on non-default-directory sessions.
 - Claude-app-style transcript (activity summary rows), shadcn-style header,
   Basecoat-style code blocks. basecoat-ui-mcp not used (dependency policy).
+- Photo collage is CSS-first: pi stores images as `{data, mimeType}` with
+  no dimensions, so aspect-aware grouping must not depend on wire data —
+  `photoView` learns landscape orientation at load and toggles a class;
+  stream and reload agree because both load the same data URLs. pi
+  auto-resizes images to provider limits server-side (Photon WASM), so no
+  client-side downscaling.
 - Own highlighter instead of Shiki (no build step, no deps).
 - Zinc-dark hex/rgba tokens (older WebView). Vendored fonts pinned by sha256.
 - Zero runtime deps; dev deps exactly 3. `node-pty` rejected; voice via
   whisper.cpp (M4).
+- Web search = agentic search APIs only (Z.ai search-prime, Exa). No
+  keyless scraping — a real index needs a keyed API. The Z.ai key reuses
+  pi's credential, so search is zero-config on this device.
+- Restart-proof server: session ids re-open from disk on demand; the UI
+  reattaches and replays the persisted transcript after any restart.
+  `just restart` is the only supported restart path.
 
 ## Gotchas learned (these bit us)
 
+- **Android kills backgrounded Termux** (Android 16): while the user works
+  the UI in the browser, phantom process killing / cached-app freezing can
+  reap Termux's children or the app itself — 2026-11-30 the whole session
+  (server included) died twice. Mitigations: `just serve` now holds a
+  `termux-wake-lock` (released on exit) and battery optimization should be
+  set to Unrestricted; the phantom killer itself needs one-time adb
+  (`device_config put activity_manager max_phantom_processes 2147483647`).
+- **Firefox headless segfaults intermittently at startup** (glean.init
+  thread, null write ~2s in, fresh profiles only). Every shot now goes
+  through `tools/visual/ff-shot.mjs`, which seeds a `user.js` disabling
+  telemetry/Glean (`telemetry.fog.enable=false` et al) and cleans the
+  profile up afterwards; verified by `test/toolchain.test.mjs`.
+
+- **Restarting pi-serve from a hosted session kills the conversation**:
+  agent tool calls run as children of the server process; the run dies
+  ("No result provided") and the UI gets `attach failed: 404` until the
+  lazy re-open fix (2026-12-01, in). `just restart` from Termux only.
+- Agent edits are guarded by `.pi/extensions/read-guard.js`: an `edit`
+  on a file not read this session, or whose mtime+size changed since the
+  last successful read/write/edit, is blocked with a re-read instruction
+  (specs: `test/read-guard.test.mjs`; known limit: a same-length rewrite
+  inside one filesystem timestamp tick slips through).
+- Z.ai APIs can answer HTTP 200 with `{"success": false, "msg": …}` —
+  check the envelope, not just the status.
+- Backgrounding a long-lived process without detaching stdin (`nohup … &`
+  keeps stdin) hangs the calling shell/harness; `just restart` uses
+  `< /dev/null` + `disown`.
+- DuckDuckGo HTML answers anti-bot 202 challenges nondeterministically
+  (UA/method dependent) — keyless scraping is not a reliability story.
 - **Mobile browsers drop long-lived streams** (app switch, screen off). A
   reply that took 3+ minutes vanished because the old client treated a
   dropped stream as "settled" and reloaded an incomplete transcript. Fixed
   by resumable runs + attach loop.
+- **Return-from-background froze the UI**: reattach replays the whole run,
+  and `apply` rebuilt the entire transcript per event (markdown, capture,
+  photo re-decode, forced reflow) — hundreds of synchronous rebuilds on
+  the main thread. Fixed by frame batching; per-event folding stays
+  synchronous, only the render is deferred.
 - pi stores one turn as several messages (thinking+toolCalls → toolResults
   → thinking+text). Filtering on "has text" loses thinking and tools.
 - Stale state lies two ways: long-running server keeps old endpoints;
@@ -161,10 +244,12 @@ Java smoke.
   are immune — they render synchronously at module eval. Real browsers
   are fine; the fix belongs to the `just shot` health check backlog
   item, not to product code.
-- Never hand-copy base64 into fixtures — generate it (see
-  `build/photo.b64` recipe in session history) and paste the full
-  string; a truncated string decodes as a broken image and the shot
-  looks empty.
+- Never hand-copy base64 into fixtures — generate it; the photos fixture
+  uses solid 256×512 / 512×256 PNGs built with node zlib + a hand-rolled
+  CRC32 (one-off `node -e`, no committed tool). Small images render at
+  natural size and hide the CSS caps — fixture photos must exceed them.
+- Flex children shrink: gallery photos distorted aspect until
+  `flex-shrink: 0`; screenshots must be measured, not glanced at.
 - pi SDK facts (v1.7.0): content block arrays; `thinking` blocks carry
   `.thinking`; toolCall blocks `{id, name, arguments}`; toolResult
   `{toolCallId, content, isError, durationMs}`; assistant `stopReason`
@@ -173,7 +258,11 @@ Java smoke.
   `tool_execution_{start,update,end}` (`partialResult`, `result.content`),
   `agent_settled`; sessions expose `model`, `setModel(model)`,
   `modelRuntime`; model objects carry `{provider, id, name, input,
-type: 'chat'}`; prompt accepts `(text, { images })`.
+type: 'chat'}`; prompt accepts `(text, { images })`;
+  `createAgentSession({ customTools: [ToolDefinition] })` registers tools
+  (ToolDefinition needs a TypeBox `parameters` schema — import `typebox`
+  from the release dir; the SDK entry does not re-export it); results are
+  `{content, details, isError?}`.
 
 ## Environment facts
 
@@ -186,9 +275,26 @@ type: 'chat'}`; prompt accepts `(text, { images })`.
 
 ## Next (in rough order)
 
-1. **M2 — APK shell**: WebView activity (minSdk 24, targetSdk 34,
-   cleartext to 127.0.0.1 only), javac → d8 → aapt2 → zipalign → apksigner,
-   pinned r8.jar + android.jar; validates app→loopback→Termux (PLAN §6).
+1. **M2 — APK shell** (validates the project's main risk: app sandbox →
+   Termux loopback). Spike steps:
+   1. Pin `r8.jar` in `tools/fetch-java-tools.sh` (URL + sha256, like
+      the other JVM jars; jars land in `tools/java/`, gitignored).
+   2. Minimal shell: one Activity, WebView → `http://127.0.0.1:7777`
+      (minSdk 24, targetSdk 34, cleartext to 127.0.0.1 only), back
+      button → WebView history, permission callback. ~200 lines of
+      Java, glue only (AGENTS.md language rules).
+   3. `build-apk.sh`: javac → r8/d8 → aapt2 link → zipalign → apksigner
+      (debug keystore); pinned r8.jar + android.jar. aapt2/apksigner/
+      zipalign already installed.
+   4. Install via adb (`android-tools` present), load the UI, send one
+      prompt **from the installed app**.
+   5. If the sandbox cannot reach 127.0.0.1: PLAN §6 fallback — bind
+      the LAN IP + token (server work, well-covered by specs now).
+
+   Acceptance (PLAN §5, M2): signed APK installs on this phone, chat
+   works from the installed app. UI polish continues inside M2 — the
+   web layer is stable and spec-pinned.
+
 2. **M3 — lifecycle**: boot script, supervisor + log rotation,
    `termux-notification` on settle with no attached client, shell helpers.
 3. **UI backlog**: steer/follow-up while a run is in flight (server returns
