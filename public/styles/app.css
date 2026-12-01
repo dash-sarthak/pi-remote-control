@@ -1262,10 +1262,13 @@ ol {
 
 .action-sheet {
   gap: var(--space-1);
+}
+
+.sheet-panel {
   padding-top: var(--space-4);
 }
 
-.action-sheet::before {
+.sheet-panel::before {
   content: '';
   position: absolute;
   top: var(--space-2);

@@ -17,6 +17,7 @@ import { greeting } from './greeting.js'
 import { createFrameBatch } from './frame.js'
 import { createHaptics } from './haptics.js'
 import { createLongPress } from './longpress.js'
+import { createSheetDrag } from './sheetdrag.js'
 import { buildSkeleton, renderApp } from './render.js'
 import { isPinnedToBottom, keepPinned } from './scroll.js'
 import {
@@ -517,6 +518,95 @@ const boot = async () => {
     }
   })
   refs.selectionClose.addEventListener('click', () => apply(closeSelection(state)))
+
+  /**
+   * Whether a touch on `target` may drag its sheet: nothing between it and
+   * the panel is scrolled away from the top.
+   *
+   * @param {Element} target
+   * @param {Element} panel
+   * @returns {boolean}
+   */
+  const atTop = (target, panel) => {
+    for (
+      let node = /** @type {Element | null} */ (target);
+      node !== null;
+      node = node.parentElement
+    ) {
+      if (node.scrollTop > 0) return false
+      if (node === panel) return true
+    }
+    return true
+  }
+
+  const sheetDrag = createSheetDrag()
+  /** @type {{ sheet: HTMLElement, panel: HTMLElement } | null} */
+  let dragged = null
+  for (const sheet of [
+    refs.picker,
+    refs.modelSheet,
+    refs.attachMenu,
+    refs.searchSheet,
+    refs.usageSheet,
+    refs.contextSheet,
+    refs.selectionSheet,
+  ]) {
+    const panel = /** @type {HTMLElement} */ (sheet.querySelector('.sheet-panel'))
+    sheet.addEventListener(
+      'touchstart',
+      (event) => {
+        const touch = event.touches[0]
+        const target = event.target instanceof Element ? event.target : null
+        const onPanel = event.touches.length === 1 && target !== null && panel.contains(target)
+        dragged = onPanel ? { sheet, panel } : null
+        if (touch !== undefined) {
+          sheetDrag.begin(
+            touch.clientX,
+            touch.clientY,
+            event.timeStamp,
+            onPanel && atTop(target, panel),
+          )
+        }
+      },
+      { passive: true },
+    )
+    sheet.addEventListener(
+      'touchmove',
+      (event) => {
+        const touch = event.touches[0]
+        if (dragged === null || touch === undefined) return
+        const offset = sheetDrag.move(touch.clientX, touch.clientY, event.timeStamp)
+        if (offset === null) return
+        event.preventDefault()
+        panel.style.transition = 'none'
+        panel.style.transform = `translateY(${offset}px)`
+        sheet.style.backgroundColor = `rgb(0 0 0 / ${0.6 * Math.max(0, 1 - offset / panel.offsetHeight)})`
+      },
+      { passive: false },
+    )
+    const release = () => {
+      if (dragged === null) return
+      dragged = null
+      const outcome = sheetDrag.end(panel.offsetHeight)
+      if (outcome === 'dismiss') {
+        apply(dismissTop(state))
+        setTimeout(() => {
+          panel.style.transform = ''
+          panel.style.transition = ''
+          sheet.style.backgroundColor = ''
+        }, 400)
+      } else if (outcome === 'restore') {
+        panel.style.transition = 'transform 200ms var(--ease-standard)'
+        panel.style.transform = ''
+        sheet.style.backgroundColor = ''
+        setTimeout(() => {
+          panel.style.transition = ''
+        }, 220)
+      }
+    }
+    sheet.addEventListener('touchend', release)
+    sheet.addEventListener('touchcancel', release)
+  }
 
   /** Back from the app shell: closes the topmost overlay, if any. */
   Object.assign(window, {

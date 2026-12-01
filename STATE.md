@@ -6,7 +6,7 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-01)
 
-- **M0** done. Toolchain gates green end to end (337 node specs, 15 JUnit).
+- **M0** done. Toolchain gates green end to end (354 node specs, 15 JUnit).
 - **M1** done: pi-serve (HTTP + SSE + resumable runs) and the web UI work
   on-device, verified by specs, fixture screenshots, and live GLM round
   trips. The UI is a frontend for pi: it shows thinking, tool calls with
@@ -200,6 +200,17 @@ _decisions_, _gotchas_, and _next_.
   (assistant = model turns, one per tool round), tool calls. Refreshed
   after every settled run and when the sheet opens. pi exposes no plan
   or quota usage.
+- **Swipe down to dismiss** (`sheetdrag.js`, pure, specced): every
+  sheet follows a downward drag (backdrop fades), dismisses past 30% of
+  its height or on a flick (>0.5 px/ms), else springs back. A gesture
+  becomes a drag only if it first moves clearly down; never when the
+  content under the finger is scrolled down. Touch events (not pointer)
+  so `preventDefault` can stop scrolling; non-passive listeners sit on
+  the sheets only, never the document. Dismissal = `dismissTop`; the
+  `.closing` animation continues from the drag offset. Every sheet panel
+  has the grab handle. Verified in the real app with synthetic touches
+  (Firefox `dom.w3c_touch_events.enabled`, load held open by a slow
+  image so `--screenshot` waits).
 - **Backdrops**: one delegated rule — a click on any `.sheet` backdrop
   runs `dismissTop` (same as Back), so every popup closes on an outside
   tap.
