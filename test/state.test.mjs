@@ -17,7 +17,6 @@ import {
   closeUsage,
   closeSelection,
   composerDirectory,
-  composerMode,
   confirmDelete,
   dismissTop,
   forgetSession,
@@ -38,8 +37,6 @@ import {
   pickDirectory,
   removeAttachment,
   resumeSession,
-  setComposerFocus,
-  setDraft,
   setModelList,
   setPicker,
   setRecents,
@@ -524,27 +521,6 @@ describe('chat usage', () => {
     assert.equal(state.usageOpen, true)
     assert.equal(closeUsage(state).usageOpen, false)
     assert.equal(dismissTop(state).usageOpen, false)
-  })
-})
-
-describe('the composer', () => {
-  it('rests compact: one row, until the user engages with it', () => {
-    assert.equal(composerMode(booted()), 'compact')
-  })
-
-  it('expands while focused', () => {
-    assert.equal(composerMode(setComposerFocus(booted(), true)), 'expanded')
-    assert.equal(composerMode(setComposerFocus(setComposerFocus(booted(), true), false)), 'compact')
-  })
-
-  it('stays expanded while it holds a draft, photos or a picked directory', () => {
-    assert.equal(composerMode(setDraft(booted(), 'half a thought')), 'expanded')
-    assert.equal(composerMode(setDraft(booted(), '   ')), 'compact')
-    assert.equal(
-      composerMode(addAttachment(booted(), { data: 'a', mimeType: 'image/png' })),
-      'expanded',
-    )
-    assert.equal(composerMode(pickDirectory(booted(), '/home/u/p/x')), 'expanded')
   })
 })
 

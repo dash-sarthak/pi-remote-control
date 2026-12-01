@@ -6,13 +6,12 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-01, later session)
 
-Resume with **Next → 0** (on-device verification of the keyboard/greeting
-fixes). Everything below is committed; `build/apk/pitalk.apk` and
-`~/shared/outbox/pitalk.apk` carry the new shell (nav-compensated keyboard
-follow) and need **install**; the server still runs the pre-fix code until
-the user runs `just restart` from a Termux shell.
+Resume with **Next → 1** (Next → 0, the keyboard jump, is fixed).
+Everything below is committed. `~/shared/outbox/pitalk.apk` is the final
+shell (no tracing); the installed one behaves the same, so reinstalling is
+optional.
 
-- **M0** done. Toolchain gates green end to end (359 node specs, 16 JUnit).
+- **M0** done. Toolchain gates green end to end (365 node specs, 23 JUnit).
 - **M1** done: pi-serve (HTTP + SSE + resumable runs) and the web UI work
   on-device, verified by specs, fixture screenshots, and live GLM round
   trips. The UI is a frontend for pi: it shows thinking, tool calls with
@@ -357,6 +356,20 @@ smoke.
   frame: the shell pads (bar-compensated) and stays silent; the page
   batches viewport events; the morph drops its height animation whenever
   the change coincides with a focus change.
+- **Android WebView handles the IME inset itself** (seen on Chrome 157): if
+  the keyboard inset reaches it, it shrinks its visual viewport to the
+  final keyboard height at once and pans to the focused field — a second
+  keyboard driver next to the shell's root padding. The root must strip
+  `Type.ime()` from the insets it passes down.
+- **Keyboards can over-report their height on re-open**: here the IME
+  reported 96 px more for the whole show animation (even onStart's upper
+  bound) and corrected after `onEnd`. Pad by the last settled height while
+  it slides open (`KeyboardHeight`).
+- **Never size the app from a measured viewport height**: a px height set
+  from `visualViewport` lags the window by a frame; with the composer
+  focused, Android WebView then scrolls it into view _centred_, so it
+  shot up and fell back on every keyboard open. `100dvh` follows the
+  WebView in the same layout; the document never scrolls.
 - **Anything computed in the render callback must be render-stable**:
   `greeting(new Date())` re-rolled a random line every frame-batched
   render, so the greeting flickered while typing. Derived display state
@@ -367,11 +380,10 @@ smoke.
   with `startViewTransition` cross-faded everything else — the pi logo
   doubled/jumped — and froze the page while the keyboard resized it.
   Animate locally (FLIP + height) instead.
-- **The keyboard must be followed frame by frame**: with one-shot IME
-  insets the page jumped when the keyboard finished sliding. The shell's
-  `KeyboardFollower` (`WindowInsetsAnimation.Callback`, deferred-insets
-  pattern) pads per frame; the bottom css inset blends as
-  max(nav − keyboard, 0).
+- **Do not follow the keyboard frame by frame in the WebView**: a
+  `WindowInsetsAnimation` follow (root padding per frame) traced clean on
+  the page side but still looked like a jump on the phone — the WebView
+  draws behind the native keyboard. The shell pads once per insets change.
 
 - **A namer handed the raw first message answers it**: "Reply with
   exactly one word: pong" was titled "pong", a link got "I'm not able to
@@ -389,8 +401,8 @@ smoke.
   heights as `--shell-inset-top/bottom` (JUnit: `ShellInsets`); CSS pads
   only via `--inset-top/bottom` = max(env(), shell var) — Android WebView
   leaves `env(safe-area-inset-*)` at 0. An edge-to-edge window no longer
-  resizes for the keyboard: the shell pads its root by the IME inset and
-  reports bottom 0 meanwhile.
+  resizes for the keyboard: the shell pads its root by the IME inset above
+  the nav bar; the page keeps clearing the bar itself.
 - **Long-press leaked into WebView text selection** on plain text that
   appeared under the finger (the sheet title). UI text is
   `user-select: none` globally; only `.selectable`, inputs and textareas
@@ -497,31 +509,13 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 ## Next (in rough order)
 
-0. **PENDING VERIFICATION — keyboard jank + greeting flicker fixes built
-   (2026-12-01, after `0d15aa6`).** The user must: install the new APK
-   (`~/shared/outbox/pitalk.apk`), run `just restart` from Termux, then tap
-   the composer and type on home. What changed, all spec-first:
-   - **Shell**: mid-slide the keyboard follow now pads only
-     `max(0, ime − navBar)` (`ShellInsets.followPadding`, JUnit-specced) and
-     **stops the per-frame `evaluateJavascript`** — the page is told the
-     settled insets once, at `onEnd`. Pad + page's stale bar clearance
-     always totals `max(ime, bar)`, so the composer rides flush with no
-     snap; one relayout per frame instead of three.
-   - **Composer morph**: a layout change that coincides with a focus change
-     (keyboard coming or going) skips the height animation
-     (`composerMorphsHeight` in motion.js, specced; render.js tracks
-     `composerFocus` in refs) — slides and fades still run. Keyboard-free
-     changes keep the full morph.
-   - **fitViewport**: `visualViewport` resize events (which fire per frame
-     while the WebView resizes) are now rAF-batched through
-     `createFrameBatch` and skip no-op height writes.
-   - **Greeting**: `greetingHolder()` (greeting.js, specced) holds the line
-     while home stays up; it re-rolled per render before, which is why it
-     flickered while typing. Re-rolls only when home (re)appears.
-     If the jank survives: the remaining per-frame work is the WebView resize
-     itself; the next isolated change is the translate follow
-     (`setTranslationY(-ime)`, GPU-only, padding applied in `onEnd`) — the
-     header slides up briefly — or dropping compact mode.
+0. **Done — keyboard / composer jump fixed (2026-12-01, user confirmed
+   "looks perfect").** The page moves once per keyboard change, sized by
+   css (`100dvh`); the shell strips the IME inset before the WebView, pads
+   by `keyboardPadding(KeyboardHeight.height(...), bar)` and the page
+   always clears the nav bar. Claude-style card panes and the compact
+   composer are gone (the user disliked them). The layout recorder used to
+   find all this was removed. Pick the next item below.
 
 1. **M2 follow-ups** (shell APK, done; see What exists → Shell APK):
    spot-check in the installed app — photo attach via the system picker

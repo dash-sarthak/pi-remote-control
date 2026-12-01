@@ -56,8 +56,6 @@ import {
   resumeSession,
   setModelList,
   setPicker,
-  setComposerFocus,
-  setDraft,
   setRecents,
   setSearchQuery,
   setSearchResults,
@@ -329,15 +327,9 @@ const boot = async () => {
     if (text.trim() === '' || state.status === 'streaming') return
     refs.textarea.value = ''
     fitTextarea()
-    apply(setDraft(state, ''))
     send(text)
   })
-  refs.textarea.addEventListener('input', () => {
-    fitTextarea()
-    apply(setDraft(state, refs.textarea.value))
-  })
-  refs.textarea.addEventListener('focus', () => apply(setComposerFocus(state, true)))
-  refs.textarea.addEventListener('blur', () => apply(setComposerFocus(state, false)))
+  refs.textarea.addEventListener('input', fitTextarea)
   refs.sendButton.addEventListener('pointerdown', (event) => {
     if (document.activeElement === refs.textarea) event.preventDefault()
   })
@@ -636,21 +628,9 @@ const boot = async () => {
     },
   })
 
-  let appliedViewportHeight = 0
-  const applyViewport = (/** @type {number} */ height) => {
-    if (height === appliedViewportHeight) return
-    appliedViewportHeight = height
-    root.style.height = `${height}px`
+  new ResizeObserver(() => {
     refs.transcript.scrollTop = keepPinned(refs.transcript, pinned)
-  }
-  const viewportBatch = createFrameBatch(applyViewport, (task) => requestAnimationFrame(task))
-
-  const fitViewport = () => {
-    const viewport = window.visualViewport
-    if (viewport !== null && viewport !== undefined) viewportBatch.push(viewport.height)
-  }
-  window.visualViewport?.addEventListener('resize', fitViewport)
-  window.addEventListener('orientationchange', fitViewport)
+  }).observe(refs.transcript)
 
   const { home, workspaces, defaultPath } = await fetchWorkspaces()
   apply(setWorkspaces(state, workspaces, defaultPath, home))

@@ -30,8 +30,8 @@ public final class ShellActivity extends Activity {
 
   private WebView web;
   private ValueCallback<Uri[]> pendingFiles;
+  private final KeyboardHeight keyboardHeight = new KeyboardHeight();
   private String insetScript = ShellInsets.script(new int[] {0, 0});
-  private boolean keyboardAnimating;
 
   @Override
   protected void onCreate(Bundle state) {
@@ -57,89 +57,87 @@ public final class ShellActivity extends Activity {
    * Lets the page draw under the transparent status and navigation bars, so overlays (drawer,
    * sheets, backdrops) cover them like the rest of the UI. The page learns the bar heights as css
    * variables; the keyboard pads the root instead, since an edge-to-edge window no longer resizes
-   * for it — following the keyboard's slide frame by frame, not jumping at its end.
+   * for it. The page moves once per keyboard change, not frame by frame with its slide: following
+   * the slide made the composer visibly jump behind the keyboard. The height comes from {@link
+   * KeyboardHeight}, since a re-opening keyboard over-reports it until its slide ends.
+   *
+   * <p>The keyboard inset is removed before the insets reach the WebView. Left in, the WebView
+   * shrinks its own visual viewport for the keyboard and pans the page to keep the focused composer
+   * in view, on top of the root padding shrinking the WebView.
    */
   private void drawEdgeToEdge(FrameLayout root) {
     getWindow().setDecorFitsSystemWindows(false);
     root.setOnApplyWindowInsetsListener(
         (view, insets) -> {
-          if (!keyboardAnimating) {
-            applyInsets(view, insets);
-          }
-          return insets;
+          applyInsets(view, insets);
+          return withoutKeyboard(insets);
         });
-    root.setWindowInsetsAnimationCallback(new KeyboardFollower(root));
+    root.setWindowInsetsAnimationCallback(new KeyboardSlide());
   }
 
   /**
-   * Pads the root by the keyboard and tells the page how much of the system bars to clear. The
-   * final path: full keyboard padding, one insets report. Mid-animation the keyboard is followed by
-   * {@link KeyboardFollower} instead, so the page is not re-styled every frame.
-   *
-   * @param view the shell's root view
-   * @param insets the window insets to apply, settled
+   * Tells {@link KeyboardHeight} when the keyboard slides, so a re-opening keyboard's oversized
+   * report is padded at its settled height. Lays nothing out itself and lets the insets continue to
+   * the WebView.
    */
-  private void applyInsets(View view, WindowInsets insets) {
-    Insets bars =
-        insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-    int keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
-    view.setPadding(0, 0, 0, keyboard);
-    float density = getResources().getDisplayMetrics().density;
-    insetScript =
-        ShellInsets.script(ShellInsets.cssInsets(bars.top, bars.bottom, keyboard, density));
-    web.evaluateJavascript(insetScript, null);
-  }
-
-  /**
-   * Follows the keyboard mid-slide: pads only what rises above the navigation bar (the page still
-   * clears the bar itself until the slide ends) and stays silent — no script, no style churn
-   * between frames.
-   *
-   * @param view the shell's root view
-   * @param insets the window insets at this animation frame
-   */
-  private void followInsets(View view, WindowInsets insets) {
-    Insets bars =
-        insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-    int keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
-    view.setPadding(0, 0, 0, ShellInsets.followPadding(keyboard, bars.bottom));
-  }
-
-  /**
-   * Moves the page with the keyboard frame by frame while it slides in or out, the way native apps
-   * do; without it the page would jump once the keyboard had finished moving. The follow only
-   * touches the root's padding — the page itself is told the settled insets once, at the end.
-   */
-  private final class KeyboardFollower extends WindowInsetsAnimation.Callback {
-    private final FrameLayout root;
-
-    KeyboardFollower(FrameLayout root) {
-      super(DISPATCH_MODE_STOP);
-      this.root = root;
+  private final class KeyboardSlide extends WindowInsetsAnimation.Callback {
+    KeyboardSlide() {
+      super(DISPATCH_MODE_CONTINUE_ON_SUBTREE);
     }
 
     @Override
     public void onPrepare(WindowInsetsAnimation animation) {
       if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
-        keyboardAnimating = true;
+        keyboardHeight.slideStarted();
       }
     }
 
     @Override
     public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) {
-      followInsets(root, insets);
       return insets;
     }
 
     @Override
     public void onEnd(WindowInsetsAnimation animation) {
-      if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
-        keyboardAnimating = false;
-        WindowInsets current = root.getRootWindowInsets();
-        if (current != null) {
-          applyInsets(root, current);
-        }
+      if ((animation.getTypeMask() & WindowInsets.Type.ime()) == 0) {
+        return;
       }
+      WindowInsets now = getWindow().getDecorView().getRootWindowInsets();
+      keyboardHeight.slideEnded(
+          now == null ? 0 : now.getInsets(WindowInsets.Type.ime()).bottom,
+          now != null && now.isVisible(WindowInsets.Type.ime()));
+    }
+  }
+
+  /**
+   * @param insets window insets as the root receives them
+   * @return the same insets with the keyboard zeroed, for the WebView
+   */
+  private static WindowInsets withoutKeyboard(WindowInsets insets) {
+    return new WindowInsets.Builder(insets).setInsets(WindowInsets.Type.ime(), Insets.NONE).build();
+  }
+
+  /**
+   * Pads the root by the keyboard above the navigation bar and tells the page the bar heights, only
+   * when they changed. The page clears the navigation bar itself, keyboard or not, so the keyboard
+   * never re-styles the page.
+   *
+   * @param view the shell's root view
+   * @param insets the window insets to apply
+   */
+  private void applyInsets(View view, WindowInsets insets) {
+    Insets bars =
+        insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+    int keyboard =
+        keyboardHeight.height(
+            insets.getInsets(WindowInsets.Type.ime()).bottom,
+            insets.isVisible(WindowInsets.Type.ime()));
+    view.setPadding(0, 0, 0, ShellInsets.keyboardPadding(keyboard, bars.bottom));
+    float density = getResources().getDisplayMetrics().density;
+    String script = ShellInsets.script(ShellInsets.cssInsets(bars.top, bars.bottom, density));
+    if (!script.equals(insetScript)) {
+      insetScript = script;
+      web.evaluateJavascript(insetScript, null);
     }
   }
 

@@ -66,3 +66,38 @@ describe('text selection', () => {
     assert.match(app, /\.selectable,\s*input,\s*textarea \{[^}]*user-select: text;/)
   })
 })
+
+describe('following the keyboard', () => {
+  const source = (/** @type {string} */ path) =>
+    readFile(new URL(`../public/${path}`, import.meta.url), 'utf8')
+
+  it('sizes the app by css alone, so it shrinks in the same frame as the window', async () => {
+    assert.match(await source('styles/app.css'), /#app \{[^}]*height: 100dvh;/)
+    assert.doesNotMatch(
+      await source('app.js'),
+      /root\.style\.height/,
+      'a measured pixel height lags the window by a frame; the WebView then centres the focused composer',
+    )
+  })
+
+  it('never lets the document itself scroll', async () => {
+    assert.match(await source('styles/app.css'), /html,\s*body \{[^}]*overflow: hidden;/)
+  })
+
+  it('keeps a pinned transcript at the bottom whenever its box resizes', async () => {
+    assert.match(await source('app.js'), /new ResizeObserver\(/)
+  })
+})
+
+describe('the plain chat layout', () => {
+  it('keeps one composer layout whether or not it has focus, so tapping it moves nothing', async () => {
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    assert.doesNotMatch(css, /\.composer\.compact/)
+  })
+
+  it('draws home and chat flat under the header, not as a rounded card', async () => {
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const panes = /** @type {RegExpMatchArray} */ (css.match(/\.home,\s*\.chat \{([^}]*)\}/))
+    assert.doesNotMatch(panes[1] ?? '', /border-radius/)
+  })
+})

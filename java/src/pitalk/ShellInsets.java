@@ -1,21 +1,21 @@
 package pitalk;
 
-/** Turns the window's system bar and keyboard insets into css variables for the page. */
+/** Turns the window's system bar and keyboard insets into page clearance and shell padding. */
 final class ShellInsets {
   private ShellInsets() {}
 
   /**
+   * The page always clears the full navigation bar itself, keyboard or not; the shell's root
+   * padding ({@link #keyboardPadding}) covers only what of the keyboard rises above the bar, so the
+   * two never hand over when the keyboard settles.
+   *
    * @param top status bar (and cutout) inset in device pixels
    * @param bottom navigation bar inset in device pixels
-   * @param keyboard keyboard inset in device pixels, also mid-animation; the shell pads the WebView
-   *     by it, so the page only clears what of the navigation bar the keyboard does not yet cover
    * @param density device pixels per css pixel
    * @return {@code {top, bottom}} in css pixels, rounded
    */
-  static int[] cssInsets(int top, int bottom, int keyboard, float density) {
-    return new int[] {
-      Math.round(top / density), Math.round(Math.max(0, bottom - keyboard) / density)
-    };
+  static int[] cssInsets(int top, int bottom, float density) {
+    return new int[] {Math.round(top / density), Math.round(bottom / density)};
   }
 
   /**
@@ -33,17 +33,14 @@ final class ShellInsets {
   }
 
   /**
-   * Mid-animation keyboard padding. While the keyboard slides, the page still clears the full
-   * navigation bar (the shell reports insets only once the slide ends, so the page is not re-styled
-   * every frame), so the shell pads only the part of the keyboard above the bar. The composer rides
-   * the keyboard exactly, and the page's own clearance takes over seamlessly at the end: pad plus
-   * bar always totals {@code max(keyboard, bar)}.
+   * The shell root's bottom padding for a keyboard. The page clears the navigation bar itself, so
+   * pad plus bar always totals {@code max(keyboard, bar)}: the composer sits flush on the keyboard.
    *
-   * @param keyboard keyboard inset in device pixels, mid-animation
+   * @param keyboard keyboard inset in device pixels, which includes the navigation bar it covers
    * @param bar navigation bar (and cutout) inset in device pixels
-   * @return the bottom padding to apply to the shell's root for this frame
+   * @return the bottom padding to apply to the shell's root
    */
-  static int followPadding(int keyboard, int bar) {
+  static int keyboardPadding(int keyboard, int bar) {
     return Math.max(0, keyboard - bar);
   }
 }
