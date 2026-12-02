@@ -7,11 +7,11 @@ const SCRATCH = `${HOME}/conversations`
 /** A booted state with a remembered project directory and a few recents. */
 export const booted = () =>
   s.setRecents(
-    s.setWorkspaces(s.initialState(), [SCRATCH, `${HOME}/projects/pitalk`], SCRATCH, HOME),
+    s.setWorkspaces(s.initialState(), [SCRATCH, `${HOME}/projects/pichat`], SCRATCH, HOME),
     [
-      { id: 'r1', title: 'why is the build red?', modified: Date.now() - 4 * 60_000, cwd: `${HOME}/projects/pitalk` },
+      { id: 'r1', title: 'why is the build red?', modified: Date.now() - 4 * 60_000, cwd: `${HOME}/projects/pichat` },
       { id: 'r2', title: "what's the time in ohio right now", modified: Date.now() - 3 * 3_600_000, cwd: SCRATCH },
-      { id: 'r3', title: 'plan the APK shell', modified: Date.now() - 2 * 86_400_000, cwd: `${HOME}/projects/pitalk` },
+      { id: 'r3', title: 'plan the APK shell', modified: Date.now() - 2 * 86_400_000, cwd: `${HOME}/projects/pichat` },
     ],
   )
 

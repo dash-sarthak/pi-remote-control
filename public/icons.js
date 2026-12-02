@@ -41,6 +41,37 @@ const paths = {
  */
 export const LOGO_PATH = 'M0 0h3v2H2v1H1v1H0zM1 1v1h1V1zM3 2h1v2H3z'
 
+/**
+ * @param {readonly string[]} rows pixel grid, `#` filled and anything else empty
+ * @returns {string} one path drawing each horizontal run of filled cells as a
+ *   unit-high rectangle; runs never overlap, so the default fill rule applies
+ */
+export const pixelPath = (rows) =>
+  rows
+    .flatMap((row, y) =>
+      [...row.matchAll(/#+/g)].map(
+        (run) => `M${run.index} ${y}h${run[0].length}v1h-${run[0].length}z`,
+      ),
+    )
+    .join('')
+
+/**
+ * The PiChat wordmark on an 8-row grid: the pi mark at double scale, then
+ * "chat" in single-size pixels (x-height 5, ascenders 7), the same blocky style.
+ */
+export const WORDMARK = Object.freeze([
+  '######...................',
+  '######........#..........',
+  '##..##........#........#.',
+  '##..##....###.###.###.###',
+  '####..##..#...#.#...#..#.',
+  '####..##..#...#.#.###..#.',
+  '##....##..#...#.#.#.#..#.',
+  '##....##..###.#.#.###..##',
+])
+
+export const WORDMARK_PATH = pixelPath(WORDMARK)
+
 /** @typedef {keyof typeof paths} IconName */
 
 /**

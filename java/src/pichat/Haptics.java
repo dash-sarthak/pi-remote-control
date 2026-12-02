@@ -1,4 +1,4 @@
-package pitalk;
+package pichat;
 
 import android.view.HapticFeedbackConstants;
 

@@ -10,7 +10,7 @@ import {
   writeWorkspacesFile,
 } from '../src/workspaces.mjs'
 
-const dir = join(tmpdir(), 'pitalk-workspaces-spec')
+const dir = join(tmpdir(), 'pichat-workspaces-spec')
 mkdirSync(dir, { recursive: true })
 const file = join(dir, 'workspaces.json')
 const home = '/home/u'
@@ -25,8 +25,8 @@ describe('the workspace list', () => {
 
   it('adding a path appends it after the default', () => {
     let list = loadWorkspaces(file, conv)
-    list = addWorkspacePath(list, join(home, 'projects/pitalk'))
-    assert.deepEqual(list, [conv, join(home, 'projects/pitalk')])
+    list = addWorkspacePath(list, join(home, 'projects/pichat'))
+    assert.deepEqual(list, [conv, join(home, 'projects/pichat')])
   })
 
   it('adding an existing path does not duplicate it', () => {

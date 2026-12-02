@@ -7,14 +7,14 @@ import { after, describe, it } from 'node:test'
 import { createServer } from '../src/server.mjs'
 
 const publicDir = new URL('../public', import.meta.url).pathname
-const stateDir = join(tmpdir(), 'pitalk-server-spec')
+const stateDir = join(tmpdir(), 'pichat-server-spec')
 mkdirSync(stateDir, { recursive: true })
 const workspacesFile = join(stateDir, 'workspaces.json')
 const defaultWorkspace = join(stateDir, 'conversations')
 rmSync(workspacesFile, { force: true })
 after(() => {
   rmSync(stateDir, { recursive: true, force: true })
-  rmSync(join(homedir(), 'pitalk-tilde-spec'), { recursive: true, force: true })
+  rmSync(join(homedir(), 'pichat-tilde-spec'), { recursive: true, force: true })
 })
 
 /** The model every fake session runs. */
@@ -449,10 +449,10 @@ describe('the pi-serve HTTP API', () => {
     const res = await fetch(`${base}/api/workspaces`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: '~/pitalk-tilde-spec/ws' }),
+      body: JSON.stringify({ path: '~/pichat-tilde-spec/ws' }),
     })
     assert.equal(res.status, 201)
-    assert.deepEqual(await res.json(), { path: `${homedir()}/pitalk-tilde-spec/ws` })
+    assert.deepEqual(await res.json(), { path: `${homedir()}/pichat-tilde-spec/ws` })
   })
 
   it('returns 200 when the workspace directory already exists', async () => {

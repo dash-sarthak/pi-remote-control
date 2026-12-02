@@ -10,7 +10,7 @@
       import { booted, show, s, transcript, HOME } from './fixture.js'
       const base = s.resumeSession(booted(), 'r2', `${HOME}/conversations`, transcript)
       const titles = ['Earendil Pi Durability Post', 'Adding Seamless Web Search Capability', 'Checking Active Pi Sessions', 'Adding Photos In The UI', 'Continuing Photo Capability Development', 'Current State Check-In', 'Starting Work Session', 'Claude Remote Control Setup Review', 'Pong Reply Test', 'Casual Greeting']
-      const recents = titles.map((title, i) => ({ id: `m${i}`, title, modified: Date.now() - i * 3_600_000, cwd: `${HOME}/projects/pitalk` }))
+      const recents = titles.map((title, i) => ({ id: `m${i}`, title, modified: Date.now() - i * 3_600_000, cwd: `${HOME}/projects/pichat` }))
       show(s.openDrawer(s.setRecents(base, [base.recents[1], ...recents])))
     </script>
   </head>

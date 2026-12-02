@@ -1,4 +1,4 @@
-package pitalk;
+package pichat;
 
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -29,7 +29,7 @@ final class ShellPolicy {
   }
 
   /**
-   * Whether the page consumed a Back press, given what {@code window.piTalkBack()} evaluated to.
+   * Whether the page consumed a Back press, given what {@code window.piChatBack()} evaluated to.
    *
    * @param jsResult the JSON-encoded result of the evaluation; may be null
    * @return true only when the page reported closing an overlay

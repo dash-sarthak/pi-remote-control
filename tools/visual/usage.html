@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="../../public/styles/app.css" />
     <script type="module">
       import { booted, show, s, transcript, HOME } from './fixture.js'
-      let state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pitalk`, transcript)
+      let state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, transcript)
       state = s.setUsage(state, 'r1', {
         context: { tokens: 34_210, window: 200_000, percent: 17.1 },
         tokens: { input: 18_400, output: 2_310, cacheRead: 412_000, cacheWrite: 9_800, total: 442_510 },

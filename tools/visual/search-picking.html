@@ -12,12 +12,12 @@
       let state = s.openSearch(s.openDrawer(booted()))
       state = s.setSearchQuery(state, query)
       state = s.setSearchResults(state, query, [
-        { id: 'r1', title: 'why is the build red?', modified: Date.now() - 4 * 60_000, cwd: `${HOME}/projects/pitalk`, snippet: '' },
+        { id: 'r1', title: 'why is the build red?', modified: Date.now() - 4 * 60_000, cwd: `${HOME}/projects/pichat`, snippet: '' },
         {
           id: 'r9',
           title: 'plan the APK shell',
           modified: Date.now() - 2 * 86_400_000,
-          cwd: `${HOME}/projects/pitalk`,
+          cwd: `${HOME}/projects/pichat`,
           snippet: '…so the shell build stays green: javac -Werror, then D8. A red gate blocks the APK until the build is fixed…',
         },
         {

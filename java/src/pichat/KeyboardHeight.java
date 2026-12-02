@@ -1,4 +1,4 @@
-package pitalk;
+package pichat;
 
 /**
  * Which keyboard height the shell pads for. Some keyboards (seen on this phone) report a taller

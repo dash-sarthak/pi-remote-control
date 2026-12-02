@@ -1,4 +1,4 @@
-package pitalk;
+package pichat;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
@@ -43,7 +43,7 @@ public final class ShellActivity extends Activity {
     settings.setDomStorageEnabled(true);
     web.setWebViewClient(new ShellClient());
     web.setWebChromeClient(new ShellChrome());
-    web.addJavascriptInterface(new ShellBridge(), "PiTalkShell");
+    web.addJavascriptInterface(new ShellBridge(), "PiChatShell");
     FrameLayout root = new FrameLayout(this);
     root.addView(web);
     setContentView(root);
@@ -160,7 +160,7 @@ public final class ShellActivity extends Activity {
   }
 
   /**
-   * Back first asks the page to close its topmost overlay ({@code window.piTalkBack}); with nothing
+   * Back first asks the page to close its topmost overlay ({@code window.piChatBack}); with nothing
    * to close, the app goes to the background like a native chat app, and runs keep going.
    */
   @Override
@@ -169,7 +169,7 @@ public final class ShellActivity extends Activity {
       return super.onKeyDown(keyCode, event);
     }
     web.evaluateJavascript(
-        "typeof window.piTalkBack === 'function' && window.piTalkBack() === true",
+        "typeof window.piChatBack === 'function' && window.piChatBack() === true",
         result -> {
           if (!ShellPolicy.pageHandledBack(result)) {
             moveTaskToBack(true);
@@ -236,7 +236,7 @@ public final class ShellActivity extends Activity {
   }
 
   /**
-   * Native services for the web layer, exposed as {@code window.PiTalkShell}. Only pi-serve pages
+   * Native services for the web layer, exposed as {@code window.PiChatShell}. Only pi-serve pages
    * load in this WebView; every other url is handed to the system by {@link ShellClient}.
    */
   private final class ShellBridge {

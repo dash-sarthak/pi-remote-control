@@ -183,7 +183,7 @@ describe('the pi sessions adapter', () => {
     assert.equal(pi.builtOpts?.customTools, undefined)
   })
 
-  it('forwards pi stream events in the pitalk wire shape', async () => {
+  it('forwards pi stream events in the pichat wire shape', async () => {
     const pi = makeFakePi()
     const port = createPiSessions(pi)
     const handle = await port.open('a2')
@@ -501,7 +501,7 @@ describe('naming chats through the pi adapter', () => {
 })
 
 describe('trashing sessions through the pi adapter', () => {
-  const root = mkdtempSync(join(tmpdir(), 'pitalk-trash-spec-'))
+  const root = mkdtempSync(join(tmpdir(), 'pichat-trash-spec-'))
   after(() => rmSync(root, { recursive: true, force: true }))
 
   /**

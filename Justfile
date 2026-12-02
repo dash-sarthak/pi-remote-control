@@ -1,4 +1,4 @@
-# pitalk toolchain hub. Standards: AGENTS.md. Plan: PLAN.md. Run `just` to list recipes.
+# pichat toolchain hub. Standards: AGENTS.md. Plan: PLAN.md. Run `just` to list recipes.
 
 set shell := ["/data/data/com.termux/files/usr/bin/bash", "-cu"]
 
@@ -35,18 +35,18 @@ test:
 test-java:
     set -euo pipefail
     mkdir -p build/java/test-classes
-    javac -Xlint:all -Werror -cp {{junit-jar}}:{{android-jar}} -d build/java/test-classes java/src/pitalk/*.java java/test/pitalk/*.java
+    javac -Xlint:all -Werror -cp {{junit-jar}}:{{android-jar}} -d build/java/test-classes java/src/pichat/*.java java/test/pichat/*.java
     java -jar {{junit-jar}} execute --class-path build/java/test-classes --scan-class-path
 
 check: fmt-check typecheck test test-java apk
 
-# Build and sign the shell APK into build/apk/pitalk.apk (no Gradle).
+# Build and sign the shell APK into build/apk/pichat.apk (no Gradle).
 apk:
     bash tools/build-apk.sh
 
 # Install the built APK over adb (pair wireless debugging first).
 install-apk:
-    adb install -r build/apk/pitalk.apk
+    adb install -r build/apk/pichat.apk
 
 # Screenshot a server page with a phone-sized viewport into build/shots/.
 # Usage: just shot [path] — the server must be running on 127.0.0.1:7777.
@@ -77,8 +77,8 @@ restart:
     #!/usr/bin/env bash
     set -euo pipefail
     mkdir -p build
-    pkill -f 'pi-serve-daemon' 2>/dev/null || true
-    old=$(ps aux | grep '[n]ode src/main.mjs' | awk '{print $2}')
+    pkill -f '^bash .*tools/pi-serve-daemon' 2>/dev/null || true
+    old=$(pgrep -f '^node src/main[.]mjs' || true)
     if [ -n "$old" ]; then
         kill $old 2>/dev/null || true
         sleep 1
@@ -89,7 +89,7 @@ restart:
     setsid nohup bash tools/pi-serve-daemon > build/daemon.log 2>&1 < /dev/null &
     for _i in $(seq 1 40); do
         if node -e "fetch('http://127.0.0.1:7777/api/workspaces').then(() => process.exit(0), () => process.exit(1))" 2>/dev/null; then
-            echo "pi-serve up (pid $(pgrep -f 'node src/main.mjs' | head -1), supervisor $(pgrep -f 'pi-serve-daemon' | head -1)); logs: build/daemon.log build/serve.log"
+            echo "pi-serve up (pid $(pgrep -f '^node src/main[.]mjs' | head -1), supervisor $(pgrep -f '^bash .*tools/pi-serve-daemon' | head -1)); logs: build/daemon.log build/serve.log"
             exit 0
         fi
         sleep 0.5
@@ -106,11 +106,11 @@ lifecycle:
     #!/usr/bin/env bash
     set -euo pipefail
     mkdir -p ~/.termux/boot
-    install -m 700 tools/start-pitalk ~/.termux/boot/start-pitalk
+    install -m 700 tools/start-pichat ~/.termux/boot/start-pichat
     touch ~/.bashrc
-    grep -qF 'pitalk/tools/pi-serve-helpers.sh' ~/.bashrc || \
-        printf '\n# pitalk server helpers (see projects/pitalk/tools/pi-serve-helpers.sh)\n[ -f "$HOME/projects/pitalk/tools/pi-serve-helpers.sh" ] && . "$HOME/projects/pitalk/tools/pi-serve-helpers.sh"\n' >> ~/.bashrc
-    echo "boot: ~/.termux/boot/start-pitalk; helpers: ~/.bashrc sources tools/pi-serve-helpers.sh"
+    grep -qF 'pichat/tools/pi-serve-helpers.sh' ~/.bashrc || \
+        printf '\n# pichat server helpers (see projects/pichat/tools/pi-serve-helpers.sh)\n[ -f "$HOME/projects/pichat/tools/pi-serve-helpers.sh" ] && . "$HOME/projects/pichat/tools/pi-serve-helpers.sh"\n' >> ~/.bashrc
+    echo "boot: ~/.termux/boot/start-pichat; helpers: ~/.bashrc sources tools/pi-serve-helpers.sh"
 
 # Serve the repo tree for visual fixtures on 127.0.0.1:8899 (foreground).
 visual-serve:

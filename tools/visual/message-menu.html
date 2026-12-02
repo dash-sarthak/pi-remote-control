@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="../../public/styles/app.css" />
     <script type="module">
       import { booted, show, s, transcript, HOME } from './fixture.js'
-      const base = s.resumeSession(booted(), 'r1', `${HOME}/projects/pitalk`, transcript)
+      const base = s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, transcript)
       let state = base
       for (let i = 0; i < 20; i++) {
         const next = s.openMessageMenu(base, i)

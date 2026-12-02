@@ -20,7 +20,7 @@ describe('fuzzy matching', () => {
   })
 
   it('treats a swap of two neighbouring letters as one typo', () => {
-    assert.ok(termScore('pitlak', 'pitalk') > 0)
+    assert.ok(termScore('pichta', 'pichat') > 0)
   })
 
   it('lets three-letter terms swap neighbouring letters, but nothing looser', () => {

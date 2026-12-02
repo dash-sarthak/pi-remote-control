@@ -11,7 +11,7 @@ import { createServer } from '../src/server.mjs'
  * @typedef {import('../public/conversation.js').WireMessage} WireMessage
  */
 
-const stateDir = join(tmpdir(), 'pitalk-runs-spec')
+const stateDir = join(tmpdir(), 'pichat-runs-spec')
 mkdirSync(stateDir, { recursive: true })
 after(() => rmSync(stateDir, { recursive: true, force: true }))
 

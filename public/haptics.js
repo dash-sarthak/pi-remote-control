@@ -11,7 +11,7 @@ const PULSE = { press: 15, confirm: 8 }
  * @param {{
  *   shell?: { haptic?: (kind: string) => void },
  *   vibrate?: (ms: number) => boolean,
- * }} host in the page: `{ shell: window.PiTalkShell, vibrate: (ms) => navigator.vibrate?.(ms) ?? false }`
+ * }} host in the page: `{ shell: window.PiChatShell, vibrate: (ms) => navigator.vibrate?.(ms) ?? false }`
  * @returns {(kind: HapticKind) => void}
  */
 export const createHaptics = (host) => (kind) => {

@@ -1,4 +1,4 @@
-package pitalk;
+package pichat;
 
 /** The page the shell shows while pi-serve is unreachable; it retries on its own. */
 final class OfflinePage {

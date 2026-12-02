@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # Keeps pi-serve running; restarts it if it exits, backing off between tries.
-# Started detached by ~/.termux/boot/start-pitalk and by `just restart`; stop
+# Started detached by ~/.termux/boot/start-pichat and by `just restart`; stop
 # both the supervisor and the server with pi-serve-stop (Termux shell only —
 # never from a hosted pi session).
 #
@@ -9,16 +9,16 @@
 # server later dies the next probe fails and the supervisor takes over.
 #
 # Logs: build/daemon.log — supervisor lifecycle lines (why the server died)
-#       build/serve.log  — server output, rotated past PITALK_LOG_MAX bytes
+#       build/serve.log  — server output, rotated past PICHAT_LOG_MAX bytes
 #       (one old copy kept as .1)
 set -u
 # Fix up PATH only when it cannot already run node; a caller with a working
 # PATH (boot script, `just restart`, tests with shims) is trusted as-is.
 command -v node >/dev/null 2>&1 || \
   export PATH="$HOME/.local/bin:/data/data/com.termux/files/usr/bin:$PATH"
-ROOT="${PITALK_ROOT:-$HOME/projects/pitalk}"
-BACKOFF="${PITALK_BACKOFF:-15}"
-LOG_MAX="${PITALK_LOG_MAX:-10485760}"
+ROOT="${PICHAT_ROOT:-$HOME/projects/pichat}"
+BACKOFF="${PICHAT_BACKOFF:-15}"
+LOG_MAX="${PICHAT_LOG_MAX:-10485760}"
 LOG="$ROOT/build/serve.log"
 HEALTH='fetch("http://127.0.0.1:7777/api/workspaces").then(() => process.exit(0), () => process.exit(1))'
 cd "$ROOT" || exit 1

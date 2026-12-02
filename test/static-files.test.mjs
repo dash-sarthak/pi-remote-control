@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { resolveStatic } from '../src/static-files.mjs'
 
-const root = join(tmpdir(), 'pitalk-static-spec')
+const root = join(tmpdir(), 'pichat-static-spec')
 
 mkdirSync(join(root, 'styles'), { recursive: true })
 writeFileSync(join(root, 'index.html'), '<!doctype html>')

@@ -81,7 +81,7 @@ describe('search snippets', () => {
 })
 
 describe('the session search index', () => {
-  const root = mkdtempSync(join(tmpdir(), 'pitalk-index-spec-'))
+  const root = mkdtempSync(join(tmpdir(), 'pichat-index-spec-'))
   after(() => rmSync(root, { recursive: true, force: true }))
   mkdirSync(join(root, '--home--'))
   mkdirSync(join(root, '--home-projects-x--'))

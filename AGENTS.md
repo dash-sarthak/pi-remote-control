@@ -1,4 +1,4 @@
-# pitalk
+# pichat
 
 pi + GLM remote control for this phone. Architecture, milestones and risks: [PLAN.md](PLAN.md).
 This file is the binding engineering standard. Pi auto-loads it for every session in this repo.

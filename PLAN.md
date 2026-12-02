@@ -1,10 +1,10 @@
-# PiTalk — pi + GLM remote control for this phone
+# PiChat — pi + GLM remote control for this phone
 
 Goal: use pi (with GLM) from a native-feeling Android app on this phone, the way
 `claude rc` + the Claude mobile app already work here. One device, both ends:
 
 ```
-PiTalk APK (Java + WebView, ~1 MB)     built on-device with:
+PiChat APK (Java + WebView, ~1 MB)     built on-device with:
   chat UI ← rendered from pi-serve       javac + r8.jar + aapt2 + zipalign + apksigner
   (later: mic → POST audio)              (all already installed except r8.jar)
             │ HTTP + SSE, 127.0.0.1:7777
@@ -130,8 +130,8 @@ ever grows.
      non-200 statuses *or* a 200 envelope with `success: false`; both are
      handled.
   2. **Exa** — agentic index (page text, `startPublishedDate` freshness);
-     key in `~/.pitalk/search.json` (`"exaApiKey"`) or
-     `PITALK_EXA_API_KEY`. Free tier ≈ 1,000 requests/month.
+     key in `~/.pichat/search.json` (`"exaApiKey"`) or
+     `PICHAT_EXA_API_KEY`. Free tier ≈ 1,000 requests/month.
 - No scraping fallbacks: keyless engines (DuckDuckGo HTML) were tried and
   rejected — anti-bot challenges (HTTP 202) make them non-deterministic.
 - Reliability: per-chain timeout (`AbortSignal.any` + `AbortSignal.timeout`),
@@ -147,7 +147,7 @@ ever grows.
 - Mic permission + audio recording hook reserved for M4 (stub now).
 - Manifest: `minSdk 26` (adaptive icon only; was 24), `targetSdk 34`, `usesCleartextTraffic` limited to
   127.0.0.1 (network security config), no INTERNET-wide cleartext.
-- App name: **open decision** (see §8). Icon: the pi logo (decided).
+- App name: **PiChat** (decided 2026-12-02). Icon: the pi logo (decided).
 
 ### 4.3 Build pipeline for the APK (no Gradle, no Kotlin, no NDK)
 
@@ -160,7 +160,7 @@ Everything already present except r8 and android.jar:
 4. add `classes.dex` (+ assets) into the APK zip
 5. `zipalign` (Termux)
 6. `apksigner sign` (Termux) with a `keytool`-generated keystore in
-   `~/projects/pitalk/.keystore` (never leave the device)
+   `~/projects/pichat/.keystore` (never leave the device)
 
 `android.jar`: community-hosted (Sable/android-platforms, API 34) — download
 once, cache. Install the APK via `termux-open` (system package installer) or
@@ -184,7 +184,7 @@ tolerates fuzzy transcriptions. Alternative if whisper.cpp misbehaves: vosk.
 - `.bashrc` helpers: `pi-serve-status`, `pi-serve-log`, `pi-serve-stop`.
 - Log discipline like the claude setup: small event log + why-it-died lines;
   verbose debug rotated separately.
-- `~/projects/pitalk/AGENTS.md` (or in each project) so pi sessions know the
+- `~/projects/pichat/AGENTS.md` (or in each project) so pi sessions know the
   Termux environment; pi auto-discovers AGENTS.md.
 
 ## 5. Milestones
@@ -220,7 +220,6 @@ incremental work inside M1–M4, not a milestone of its own.
 
 ## 8. Open decisions
 
-- App name (placeholder: "PiTalk"). Icon decided: the pi logo (STATE.md).
 - Port (placeholder: 7777; anything free).
 - Whether resume UI shows sessions from all `~/projects/*` dirs or per-project.
 - Tailscale/tailnet exposure + token auth (deferred until asked for).

@@ -113,7 +113,7 @@ export const wireMessage = (message) => {
 const blockStarts = { text_start: 'text', thinking_start: 'thinking', toolcall_start: 'toolCall' }
 
 /**
- * Map one pi event to the pitalk wire protocol, dropping everything the UI
+ * Map one pi event to the pichat wire protocol, dropping everything the UI
  * does not render.
  *
  * @param {any} event a pi AgentSession event
@@ -186,7 +186,7 @@ const modelInfo = (model) => {
 }
 
 /**
- * Wrap a pi AgentSession in the pitalk session-handle contract.
+ * Wrap a pi AgentSession in the pichat session-handle contract.
  *
  * @param {{ sessionId: string, subscribe(fn: (e: unknown) => void): () => void, prompt(text: string, options?: { images?: WireImage[] }): Promise<void>, abort(): Promise<void>, messages: Array<{ role: string, content: unknown }>, model?: unknown, setModel(model: unknown): Promise<void>, modelRuntime?: unknown, sessionName?: string, setSessionName?(name: string): void, getSessionStats(): Parameters<typeof usageOf>[0], getContextUsage(): Parameters<typeof usageOf>[1] }} session
  * @param {() => { find(provider: string, id: string): unknown }} registryOf the shared model registry

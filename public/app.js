@@ -130,9 +130,9 @@ const boot = async () => {
   }
 
   const haptic = createHaptics({
-    shell: /** @type {{ PiTalkShell?: { haptic?: (kind: string) => void } }} */ (
+    shell: /** @type {{ PiChatShell?: { haptic?: (kind: string) => void } }} */ (
       /** @type {unknown} */ (window)
-    ).PiTalkShell,
+    ).PiChatShell,
     vibrate: (ms) => navigator.vibrate?.(ms) ?? false,
   })
 
@@ -702,7 +702,7 @@ const boot = async () => {
 
   /** Back from the app shell: closes the topmost overlay, if any. */
   Object.assign(window, {
-    piTalkBack: () => {
+    piChatBack: () => {
       const next = dismissTop(state)
       if (next === state) return false
       apply(next)

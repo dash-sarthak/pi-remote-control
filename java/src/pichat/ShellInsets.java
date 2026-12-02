@@ -1,4 +1,4 @@
-package pitalk;
+package pichat;
 
 /** Turns the window's system bar and keyboard insets into page clearance and shell padding. */
 final class ShellInsets {

@@ -22,7 +22,7 @@ describe('the search config loader', () => {
    * @returns {Promise<string>}
    */
   const configDir = async (fileBody) => {
-    const dir = await mkdtemp(join(tmpdir(), 'pitalk-search-'))
+    const dir = await mkdtemp(join(tmpdir(), 'pichat-search-'))
     dirs.push(dir)
     if (fileBody !== undefined) await writeFile(join(dir, 'search.json'), fileBody)
     return dir
@@ -33,23 +33,23 @@ describe('the search config loader', () => {
     assert.deepEqual(await loadSearchConfig(dir, {}), { exaApiKey: 'file-exa' })
   })
 
-  it('lets PITALK_EXA_API_KEY override the file', async () => {
+  it('lets PICHAT_EXA_API_KEY override the file', async () => {
     const dir = await configDir('{"exaApiKey": "file-exa"}')
-    assert.deepEqual(await loadSearchConfig(dir, { PITALK_EXA_API_KEY: 'env-exa' }), {
+    assert.deepEqual(await loadSearchConfig(dir, { PICHAT_EXA_API_KEY: 'env-exa' }), {
       exaApiKey: 'env-exa',
     })
   })
 
-  it('lets PITALK_ZAI_API_KEY override the file', async () => {
+  it('lets PICHAT_ZAI_API_KEY override the file', async () => {
     const dir = await configDir('{"zaiApiKey": "file-zai"}')
-    assert.deepEqual(await loadSearchConfig(dir, { PITALK_ZAI_API_KEY: 'env-zai' }), {
+    assert.deepEqual(await loadSearchConfig(dir, { PICHAT_ZAI_API_KEY: 'env-zai' }), {
       zaiApiKey: 'env-zai',
     })
   })
 
   it('falls back to the pi auth.json credential for zai search', async () => {
     const dir = await configDir()
-    const piAuth = await mkdtemp(join(tmpdir(), 'pitalk-piauth-'))
+    const piAuth = await mkdtemp(join(tmpdir(), 'pichat-piauth-'))
     dirs.push(piAuth)
     await writeFile(
       join(piAuth, 'auth.json'),
@@ -62,7 +62,7 @@ describe('the search config loader', () => {
 
   it('prefers an explicit zai key over the pi credential', async () => {
     const dir = await configDir('{"zaiApiKey": "file-zai"}')
-    const piAuth = await mkdtemp(join(tmpdir(), 'pitalk-piauth-'))
+    const piAuth = await mkdtemp(join(tmpdir(), 'pichat-piauth-'))
     dirs.push(piAuth)
     await writeFile(
       join(piAuth, 'auth.json'),
@@ -76,7 +76,7 @@ describe('the search config loader', () => {
   it('ignores a missing or malformed pi auth file', async () => {
     const dir = await configDir()
     assert.deepEqual(await loadSearchConfig(dir, {}, '/nonexistent/auth.json'), {})
-    const piAuth = await mkdtemp(join(tmpdir(), 'pitalk-piauth-'))
+    const piAuth = await mkdtemp(join(tmpdir(), 'pichat-piauth-'))
     dirs.push(piAuth)
     await writeFile(join(piAuth, 'auth.json'), 'not json')
     assert.deepEqual(await loadSearchConfig(dir, {}, join(piAuth, 'auth.json')), {})
@@ -84,7 +84,7 @@ describe('the search config loader', () => {
 
   it('falls back to the environment variable when no config file exists', async () => {
     const dir = await configDir()
-    assert.deepEqual(await loadSearchConfig(dir, { PITALK_EXA_API_KEY: 'env-exa' }), {
+    assert.deepEqual(await loadSearchConfig(dir, { PICHAT_EXA_API_KEY: 'env-exa' }), {
       exaApiKey: 'env-exa',
     })
   })
@@ -97,7 +97,7 @@ describe('the search config loader', () => {
   it('ignores a malformed config file instead of failing startup', async () => {
     const dir = await configDir('{ not json')
     assert.deepEqual(await loadSearchConfig(dir, {}), {})
-    assert.deepEqual(await loadSearchConfig(dir, { PITALK_EXA_API_KEY: 'env-exa' }), {
+    assert.deepEqual(await loadSearchConfig(dir, { PICHAT_EXA_API_KEY: 'env-exa' }), {
       exaApiKey: 'env-exa',
     })
   })

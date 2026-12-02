@@ -14,8 +14,8 @@ const PORT = 7777
 const HOST = '127.0.0.1'
 const RELEASES = join(process.env.HOME ?? '', '.pi/agent/install/releases')
 const PUBLIC_DIR = new URL('../public', import.meta.url).pathname
-const PITALK_DIR = join(process.env.HOME ?? '', '.pitalk')
-const WORKSPACES_FILE = join(PITALK_DIR, 'workspaces.json')
+const PICHAT_DIR = join(process.env.HOME ?? '', '.pichat')
+const WORKSPACES_FILE = join(PICHAT_DIR, 'workspaces.json')
 const PI_AUTH_FILE = join(process.env.HOME ?? '', '.pi/agent/auth.json')
 const DEFAULT_WORKSPACE = join(process.env.HOME ?? '', 'conversations')
 
@@ -47,7 +47,7 @@ const importPi = async () => {
 
 const main = async () => {
   const pi = await importPi()
-  const searchConfig = await loadSearchConfig(PITALK_DIR, process.env, PI_AUTH_FILE)
+  const searchConfig = await loadSearchConfig(PICHAT_DIR, process.env, PI_AUTH_FILE)
   const webSearch = createWebSearchTool({
     type: pi.Type,
     config: searchConfig,
@@ -57,7 +57,7 @@ const main = async () => {
   const sessions = {
     ...createPiSessions(pi, {
       customTools: [webSearch],
-      trashDir: join(PITALK_DIR, 'trash'),
+      trashDir: join(PICHAT_DIR, 'trash'),
       settingsDefault: () => {
         const settings = pi.SettingsManager.create(DEFAULT_WORKSPACE, pi.getAgentDir())
         return { provider: settings.getDefaultProvider(), id: settings.getDefaultModel() }
@@ -65,7 +65,7 @@ const main = async () => {
     }),
     search: index.search,
   }
-  await mkdir(PITALK_DIR, { recursive: true })
+  await mkdir(PICHAT_DIR, { recursive: true })
   await mkdir(DEFAULT_WORKSPACE, { recursive: true })
   const server = createServer({
     sessions,

@@ -7,12 +7,12 @@
 # `just restart` or `just serve`. Network not up yet at boot is fine: the
 # supervisor keeps retrying.
 #
-# Logs: ~/projects/pitalk/build/daemon.log (old copies kept as .1 .2 .3 .4)
+# Logs: ~/projects/pichat/build/daemon.log (old copies kept as .1 .2 .3 .4)
 PATH=/data/data/com.termux/files/usr/bin:$PATH
 termux-wake-lock
-pgrep -f 'pi-serve-daemon|node src/main.mjs' >/dev/null 2>&1 && exit 0
-D="$HOME/projects/pitalk/build/daemon.log"
-mkdir -p "$HOME/projects/pitalk/build"
+pgrep -f '^(bash .*tools/pi-serve-daemon|node src/main[.]mjs)' >/dev/null 2>&1 && exit 0
+D="$HOME/projects/pichat/build/daemon.log"
+mkdir -p "$HOME/projects/pichat/build"
 for i in 4 3 2 1; do [ -f "$D.$i" ] && mv -f "$D.$i" "$D.$((i + 1))"; done
 [ -f "$D" ] && mv -f "$D" "$D.1"
-cd "$HOME" && setsid nohup bash "$HOME/projects/pitalk/tools/pi-serve-daemon" >"$D" 2>&1 </dev/null &
+cd "$HOME" && setsid nohup bash "$HOME/projects/pichat/tools/pi-serve-daemon" >"$D" 2>&1 </dev/null &

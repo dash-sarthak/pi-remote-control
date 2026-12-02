@@ -1,4 +1,4 @@
-# STATE.md — where pitalk stands
+# STATE.md — where pichat stands
 
 Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
@@ -6,12 +6,36 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-02)
 
-Resume with **Next → 1** (user installs the new APK from
-`~/shared/outbox/pitalk.apk`, then the on-device spot-checks). Everything
-below is committed and `just check` is green (407 node specs, 26 JUnit).
-The installed APK is still the 2026-12-01 shell; every change since is
-web-only (`public/`), server-side, or in the new shell build waiting in
-the outbox.
+Resume with **Next → 1** (user uninstalls the old PiTalk app, installs
+`~/shared/outbox/pichat.apk`, then the on-device spot-checks). Everything
+below is committed and `just check` is green (414 node specs, 50 JUnit).
+
+**Done 2026-12-02, evening — renamed pitalk → PiChat:**
+
+- Every mention renamed (code, specs, docs, Java package `pichat`, bridge
+  `window.PiChatShell` / `window.piChatBack`, env `PICHAT_EXA_API_KEY`,
+  keystore alias `pichat` — same key, alias changed with
+  `keytool -changealias`; pre-rename copy in `build/keystore.pitalk.bak`).
+- **The APK is a new app**: application id `local.pichat`, label "PiChat".
+  It installs beside the old `local.pitalk`, which the user uninstalls.
+- Moved on-device: project `~/projects/pitalk` → `~/projects/pichat`
+  (`~/projects/pitalk` is a symlink to it, because older chats recorded that
+  cwd), data `~/.pitalk` → `~/.pichat` (workspaces entry rewritten),
+  boot script `~/.termux/boot/start-pichat` (old one removed), `.bashrc`
+  helper lines point at the new path. Server restarted from the new dir
+  under the supervisor.
+- **Sidebar wordmark**: the drawer shows a pixel "Pichat" wordmark instead
+  of mark + text: `WORDMARK` in `icons.js` is the pi mark at double scale
+  then "chat" in single-size pixels (x-height 5, ascenders 7, Pi is 8),
+  drawn by `pixelPath` (one rect per run). Chosen over an x-height-4
+  variant whose "a" read as "o". Home screen and launcher keep the plain
+  pi mark.
+- Fixed `just restart` dying silently when no server was running
+  (`ps | grep` exit 1 under `pipefail`). All `pgrep`/`pkill` patterns are
+  now anchored (`^node src/main[.]mjs`, `^bash .*tools/pi-serve-daemon`) —
+  the unanchored ones killed any shell whose command line mentioned them
+  (it killed the agent's shell twice during the rename). Specs check every
+  pattern against real launch lines and bystander shells.
 
 **Done 2026-12-02, later (the "Next → 1" build; `just check` green):**
 
@@ -37,8 +61,8 @@ the outbox.
   (`just serve`) is left alone and taken over only when it dies.
   Behavioral specs run it against a fake `node` (restart on death,
   rotation, wait-while-healthy).
-- **Boot + helpers**: `tools/start-pitalk` installed to
-  `~/.termux/boot/start-pitalk` (no-op if supervisor or server alive,
+- **Boot + helpers**: `tools/start-pichat` installed to
+  `~/.termux/boot/start-pichat` (no-op if supervisor or server alive,
   wake lock, daemon-log rotation, setsid/nohup detach); `pi-serve-start /
 status / log / stop` helpers sourced from `~/.bashrc`; `just lifecycle`
   installs both idempotently (was run 2026-12-02).
@@ -49,7 +73,7 @@ status / log / stop` helpers sourced from `~/.bashrc`; `just lifecycle`
   rule stands: never restart pi-serve from inside a hosted pi session.
 - **Offline page wording**: says the supervisor restarts the server
   automatically and that `just restart` starts it right now.
-- The new APK (21 KB) is copied to `~/shared/outbox/pitalk.apk`; user
+- The new APK (21 KB) is copied to `~/shared/outbox/pichat.apk`; user
   installs by hand, then spot-checks (see Next → 1).
 
 **Done 2026-12-02 (all confirmed or screenshot-checked):**
@@ -77,7 +101,7 @@ status / log / stop` helpers sourced from `~/.bashrc`; `just lifecycle`
 - **M1.5** done (2026-12-01): `web_search` tool on every session (Z.ai
   search-prime → Exa fallback, no scraping), restart-proof server
   (session routes lazily re-open from disk), `just restart` recipe.
-- **M2** done (2026-12-01): the shell APK (`local.pitalk`, 17 KB) built
+- **M2** done (2026-12-01): the shell APK (`local.pichat`, 17 KB) built
   by `just apk` (inside `just check`) installs on the phone and a pong
   round trip works **from the installed app** — the app sandbox reaches
   Termux's 127.0.0.1 listener, so PLAN §6's main risk is retired (no LAN
@@ -95,7 +119,7 @@ status / log / stop` helpers sourced from `~/.bashrc`; `just lifecycle`
   - `GET /api/workspaces` → `{home, defaultPath, workspaces}` (default first)
   - `POST /api/workspaces {path}` → mkdir -p semantics, `~` expansion,
     idempotent 200/created 201, rejects relative + non-directory targets,
-    persists to `~/.pitalk/workspaces.json` (these are the picker's
+    persists to `~/.pichat/workspaces.json` (these are the picker's
     "Recent" directories)
   - `GET /api/dirs?path=` → `{path, dirs}` non-hidden subdirs (picker)
   - `GET /api/sessions?cwd=` / `POST /api/sessions {cwd, id?}` — opening
@@ -119,7 +143,7 @@ status / log / stop` helpers sourced from `~/.bashrc`; `just lifecycle`
   - `GET /api/sessions/search?q=&limit=` → fuzzy chat search (limit 30,
     max 100; 400 without `q`) via the port's `search`
   - `DELETE /api/sessions/:id` → moves the session's `.jsonl` into
-    `~/.pitalk/trash/` (port `trash`, never overwrites; pi has no delete
+    `~/.pichat/trash/` (port `trash`, never overwrites; pi has no delete
     API); **409** while a run is in flight; drops the live handle
   - static shell from `public/` (traversal-safe resolver `static-files.mjs`)
   - session routes lazily re-open an id not held in memory
@@ -162,8 +186,8 @@ status / log / stop` helpers sourced from `~/.bashrc`; `just lifecycle`
   Provider chain, first configured provider wins:
   **Z.ai search-prime** (reuses the pi credential in
   `~/.pi/agent/auth.json` — zero-config; must check the 200
-  `success:false` envelope), then **Exa** (key in `~/.pitalk/search.json`
-  `"exaApiKey"` or `PITALK_EXA_API_KEY`; free tier ≈ 1k requests/month).
+  `success:false` envelope), then **Exa** (key in `~/.pichat/search.json`
+  `"exaApiKey"` or `PICHAT_EXA_API_KEY`; free tier ≈ 1k requests/month).
   Whole-chain timeout, one Exa 429 retry, graceful `isError` results the
   model adapts to. Keyless scraping (DuckDuckGo HTML) was built, then
   removed: anti-bot 202s are non-deterministic. Config precedence:
@@ -171,7 +195,7 @@ status / log / stop` helpers sourced from `~/.bashrc`; `just lifecycle`
   PLAN.md §4.1.
 - `workspaces.mjs`, `releases.mjs`, `sse.mjs`, `main.mjs` — as before
   (127.0.0.1:7777, `~/conversations` scratch dir, log at
-  `~/.pitalk/pi-serve.log`; `just restart` stdout → `build/serve.log`).
+  `~/.pichat/pi-serve.log`; `just restart` stdout → `build/serve.log`).
 
 ### Web UI (`public/`, vanilla ES modules, no bundler)
 
@@ -259,7 +283,7 @@ status / log / stop` helpers sourced from `~/.bashrc`; `just lifecycle`
   swallowed (`takeClick`), and every touch calls `down` so a swallowed
   click Chrome never delivered cannot eat the next tap. State:
   `contextMenu`, `selection`, `forgetSession`.
-- **Back** (`dismissTop` via `window.piTalkBack`): closes the topmost
+- **Back** (`dismissTop` via `window.piChatBack`): closes the topmost
   overlay (selection → context menu → model sheet → picker → + menu →
   drawer); the shell backgrounds the app only when nothing was open.
 - **Motion**: tokens `--ease-enter/exit/standard`, `--dur-enter` 320 ms /
@@ -331,7 +355,7 @@ status / log / stop` helpers sourced from `~/.bashrc`; `just lifecycle`
   previous request; `setSearchResults` drops answers to older queries and
   records `answered` so "No chats match" never flashes early. Enter opens
   the top hit; Back closes the sheet before the drawer.
-- **Haptics** (`haptics.js`): `window.PiTalkShell.haptic('press' |
+- **Haptics** (`haptics.js`): `window.PiChatShell.haptic('press' |
 'confirm')` from the APK (native `performHapticFeedback`, no permission),
   else `navigator.vibrate`. press = long press, confirm = send + delete.
 - Fixture views `tools/visual/photos.html` (single photo + size-note
@@ -343,10 +367,10 @@ status / log / stop` helpers sourced from `~/.bashrc`; `just lifecycle`
 
 ### Shell APK (`java/`, `tools/build-apk.sh`)
 
-- `java/src/pitalk/ShellActivity.java` — glue only: WebView →
+- `java/src/pichat/ShellActivity.java` — glue only: WebView →
   `http://127.0.0.1:7777/`, file chooser (multi-select ClipData) for
   photo attachments, non-pi-serve links → `ACTION_VIEW`, Back asks
-  `window.piTalkBack()` and else `moveTaskToBack`, `window.PiTalkShell`
+  `window.piChatBack()` and else `moveTaskToBack`, `window.PiChatShell`
   bridge (`haptic(kind)`, posted to the UI thread), main-frame load errors →
   `OfflinePage` (auto-retry every 2 s). Config changes don't recreate
   the WebView; `adjustResize` for the keyboard.
@@ -354,7 +378,7 @@ status / log / stop` helpers sourced from `~/.bashrc`; `just lifecycle`
   127.0.0.1:7777 only, `pageHandledBack`), `OfflinePage` (html +
   background token), `Haptics` (kind → `HapticFeedbackConstants`).
 - `java/AndroidManifest.xml` (minSdk 26, targetSdk 34, INTERNET only,
-  `local.pitalk`), `java/res/` (cleartext for 127.0.0.1 only, dark
+  `local.pichat`), `java/res/` (cleartext for 127.0.0.1 only, dark
   Material theme, adaptive icon = the pi mark (`LOGO_PATH`, 44 dp of the
   108 dp canvas, inside the circle safe zone; monochrome layer too)).
 - `tools/build-apk.sh`: javac -Werror --release 17 → D8 (r8 9.5.34) →
@@ -554,7 +578,8 @@ smoke.
   → thinking+text). Filtering on "has text" loses thinking and tools.
 - Stale state lies two ways: long-running server keeps old endpoints;
   headless Firefox caches modules (`--profile "$(mktemp -d)"`).
-- `pkill -f` matches your own shell if the pattern is in the command line.
+- `pkill -f` matches your own shell if the pattern is in the command line —
+  anchor every pattern with `^` to the real launch line.
 - Prettier reflows files; re-read before anchored edits.
 - node:test runs `describe` bodies after module top-level code.
 - `direction: rtl` for left-ellipsis mangles paths (`projects/x/~`).
@@ -603,8 +628,8 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 1. **Install the APK and spot-check on-device** (needs the user's hands;
    the build itself is done and green). Install
-   `~/shared/outbox/pitalk.apk` by hand, then check in the installed app:
-   - a link opening as a Custom Tab (Firefox sheet over pitalk; Back
+   `~/shared/outbox/pichat.apk` by hand, then check in the installed app:
+   - a link opening as a Custom Tab (Firefox sheet over pichat; Back
      returns to the chat) — the one behavior the JVM specs cannot prove;
    - the offline page (stop the server from a Termux shell → page
      retries → supervisor brings it back → app recovers);

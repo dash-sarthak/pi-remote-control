@@ -3,7 +3,7 @@ import { activityLabel, replyCopies, segments, toolSummary } from './conversatio
 import { compactNumber, formatCost, relativeTime } from './format.js'
 import { highlightRanges } from './fuzzy.js'
 import { highlight, languageLabel } from './highlight.js'
-import { LOGO_PATH, icon } from './icons.js'
+import { LOGO_PATH, WORDMARK, WORDMARK_PATH, icon } from './icons.js'
 import { composerMorphsHeight, createDisclosures, createEntrances, titleLands } from './motion.js'
 import { keepPinned } from './scroll.js'
 import { composerMode, headerText, heldChat, tildePath, visibleRecents } from './state.js'
@@ -94,6 +94,15 @@ const button = (className, label, ...children) => {
 const logo = () => {
   const span = el('span', 'logo')
   span.innerHTML = `<svg viewBox="0 0 4 4" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${LOGO_PATH}"/></svg>`
+  return span
+}
+
+/** @returns {HTMLElement} the pixel "Pichat" wordmark, labelled for screen readers */
+const wordmark = () => {
+  const span = el('span', 'wordmark')
+  span.setAttribute('role', 'img')
+  span.setAttribute('aria-label', 'PiChat')
+  span.innerHTML = `<svg viewBox="0 0 ${WORDMARK[0]?.length ?? 0} ${WORDMARK.length}" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="${WORDMARK_PATH}"/></svg>`
   return span
 }
 
@@ -643,7 +652,7 @@ const contextActions = (menu, inSearch) => {
     const count = menu.ids.length
     return deleteQuestion(
       count === 1 ? 'Delete 1 chat?' : `Delete ${count} chats?`,
-      `${count === 1 ? 'It moves' : 'They move'} to ~/.pitalk/trash, where ${count === 1 ? 'it' : 'they'} can be restored.`,
+      `${count === 1 ? 'It moves' : 'They move'} to ~/.pichat/trash, where ${count === 1 ? 'it' : 'they'} can be restored.`,
     )
   }
   const title = menu.title || 'Untitled'
@@ -656,7 +665,7 @@ const contextActions = (menu, inSearch) => {
   }
   return deleteQuestion(
     `Delete “${title}”?`,
-    'It moves to ~/.pitalk/trash, where it can be restored.',
+    'It moves to ~/.pichat/trash, where it can be restored.',
   )
 }
 
@@ -747,7 +756,7 @@ export const buildSkeleton = (root) => {
   const drawerPane = el(
     'aside',
     'drawer',
-    el('div', 'drawer-brand', logo(), el('span', '', 'PiTalk')),
+    el('div', 'drawer-brand', wordmark()),
     el('div', 'drawer-label', 'Recents'),
     recentsList,
     drawerMore,

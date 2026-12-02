@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { latestVersionDir } from '../src/releases.mjs'
 
-const root = join(tmpdir(), 'pitalk-releases-spec')
+const root = join(tmpdir(), 'pichat-releases-spec')
 mkdirSync(join(root, '1.7.0'), { recursive: true })
 mkdirSync(join(root, '1.10.1'), { recursive: true })
 mkdirSync(join(root, '2.0.0-rc.1'), { recursive: true })

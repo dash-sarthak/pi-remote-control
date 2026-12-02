@@ -64,8 +64,8 @@ const piZaiKey = async (file) => {
 export const loadSearchConfig = async (dir, env, piAuthFile) => {
   const file = await readSearchFile(dir)
   const piKey = piAuthFile === undefined ? undefined : await piZaiKey(piAuthFile)
-  const exaApiKey = env.PITALK_EXA_API_KEY || file.exaApiKey
-  const zaiApiKey = env.PITALK_ZAI_API_KEY || file.zaiApiKey || piKey
+  const exaApiKey = env.PICHAT_EXA_API_KEY || file.exaApiKey
+  const zaiApiKey = env.PICHAT_ZAI_API_KEY || file.zaiApiKey || piKey
   /** @type {SearchConfig} */
   const config = {}
   if (exaApiKey !== undefined && exaApiKey !== '') config.exaApiKey = exaApiKey
