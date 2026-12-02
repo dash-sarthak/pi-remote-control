@@ -174,6 +174,11 @@ describe('the composer directory', () => {
     assert.equal(chatDirectory(newSession(booted(), 's1', '/home/u/p/x')), '~/p/x')
   })
 
+  it('labels the directory a new chat will use, once it is picked', () => {
+    assert.equal(chatDirectory(pickDirectory(booted(), '/home/u/p/x')), '~/p/x')
+    assert.equal(chatDirectory(pickDirectory(booted(), SCRATCH)), null)
+  })
+
   it('abbreviates the home directory as a tilde', () => {
     assert.equal(tildePath('/home/u/p', HOME), '~/p')
     assert.equal(tildePath('/home/u', HOME), '~')
@@ -189,6 +194,20 @@ describe('the composer directory', () => {
 describe('the header', () => {
   it('invites a new chat on home', () => {
     assert.deepEqual(headerText(booted()), {
+      title: 'New chat',
+      subtitle: 'Ask pi to read, run or change anything.',
+    })
+  })
+
+  it('shows the picked directory under the title as soon as it is selected', () => {
+    assert.deepEqual(headerText(pickDirectory(booted(), '/home/u/p/x')), {
+      title: 'New chat',
+      subtitle: '~/p/x',
+    })
+  })
+
+  it('keeps the invitation when the picked directory is the default', () => {
+    assert.deepEqual(headerText(pickDirectory(booted(), SCRATCH)), {
       title: 'New chat',
       subtitle: 'Ask pi to read, run or change anything.',
     })

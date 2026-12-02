@@ -172,14 +172,15 @@ export const tildePath = (path, home) => {
 }
 
 /**
- * The open chat's directory as the header shows it under the title, or
- * null when the chat runs in the default scratch directory.
+ * The directory the header shows under the title: the open chat's
+ * folder, or the folder a new chat will use once it is picked; null for
+ * the default scratch directory.
  *
  * @param {ChatState} state
  * @returns {string | null}
  */
 export const chatDirectory = (state) => {
-  const path = state.sessionCwd
+  const path = state.view === 'chat' ? state.sessionCwd : state.cwd
   if (path === null || path === state.defaultWorkspace) return null
   return tildePath(path, state.home)
 }
@@ -645,7 +646,11 @@ export const backToHome = (state) => ({
  */
 export const headerText = (state) => {
   if (state.view === 'home') {
-    return { title: 'New chat', subtitle: 'Ask pi to read, run or change anything.' }
+    const picked = chatDirectory(state)
+    return {
+      title: 'New chat',
+      subtitle: picked ?? 'Ask pi to read, run or change anything.',
+    }
   }
   const recent = state.recents.find((entry) => entry.id === state.sessionId)
   const first = state.turns.find((turn) => turn.role === 'user')
