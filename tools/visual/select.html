@@ -9,7 +9,7 @@
     <script type="module">
       import { booted, show, s, transcript, HOME } from './fixture.js'
       let state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pitalk`, transcript)
-      state = s.openSelection(s.openMessageMenu(state, 0))
+      state = s.openSelection(s.openMessageMenu(state, 2))
       show(state)
     </script>
   </head>

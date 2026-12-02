@@ -102,14 +102,16 @@ const dots = () => el('span', 'dots', el('i', ''), el('i', ''), el('i', ''))
 
 /**
  * @param {md.Inline[]} parts
+ * @param {boolean} [inert] render links as styled spans, not anchors
  * @returns {Node[]}
  */
-const inlineNodes = (parts) =>
+const inlineNodes = (parts, inert = false) =>
   parts.map((part) => {
     if (part.type === 'bold') return el('strong', '', part.text)
     if (part.type === 'italic') return el('em', '', part.text)
     if (part.type === 'code') return el('code', '', part.text)
     if (part.type === 'link') {
+      if (inert) return el('span', 'md-link', part.text)
       const a = document.createElement('a')
       a.href = part.url ?? ''
       a.textContent = part.text
@@ -148,22 +150,29 @@ const codeBlock = (code, lang) => {
 
 /**
  * Render markdown into DOM nodes. Only the AST survives; model output can
- * never inject raw markup. `basic` (thought blocks) keeps paragraphs,
- * headings, lists and inline styles, but draws code as a plain listing and
- * tables as their rows in plain text.
+ * never inject raw markup. Modes:
+ *
+ * - `full` — chat replies: clickable links, rich code blocks with a copy
+ *   button, real tables.
+ * - `basic` — thought blocks: paragraphs, headings, lists and inline
+ *   styles, code as a plain listing, tables as their rows in plain text.
+ * - `select` — the select-text sheet: like `full`, but nothing is
+ *   interactive (links are styled spans, code a plain listing), so a
+ *   long-press always selects text and a copy yields rendered plain text.
  *
  * @param {string} source
- * @param {boolean} [basic]
+ * @param {'full' | 'basic' | 'select'} [mode]
  * @returns {Node[]}
  */
-const markdownNodes = (source, basic = false) =>
+const markdownNodes = (source, mode = 'full') =>
   md.parseMarkdown(source).flatMap((block) => {
     if (block.type === 'paragraph')
-      return [el('p', '', ...inlineNodes(md.parseInline(block.text ?? '')))]
+      return [el('p', '', ...inlineNodes(md.parseInline(block.text ?? ''), mode === 'select'))]
     if (block.type === 'heading') return [el('h3', '', block.text ?? '')]
-    if (block.type === 'code' && basic) return [el('pre', '', el('code', '', block.text ?? ''))]
+    if (block.type === 'code' && mode !== 'full')
+      return [el('pre', '', el('code', '', block.text ?? ''))]
     if (block.type === 'code') return [codeBlock(block.text ?? '', block.lang ?? '')]
-    if (block.type === 'table' && basic) {
+    if (block.type === 'table' && mode === 'basic') {
       return (block.rows ?? []).map((row) => el('p', '', row.join(' · ')))
     }
     if (block.type === 'table') {
@@ -194,7 +203,7 @@ const markdownNodes = (source, basic = false) =>
                 'tr',
                 '',
                 ...(headerRow ?? []).map((cellText, i) =>
-                  cell('th', i, ...inlineNodes(md.parseInline(cellText))),
+                  cell('th', i, ...inlineNodes(md.parseInline(cellText), mode === 'select')),
                 ),
               ),
             ),
@@ -206,7 +215,7 @@ const markdownNodes = (source, basic = false) =>
                   'tr',
                   '',
                   ...row.map((cellText, i) =>
-                    cell('td', i, ...inlineNodes(md.parseInline(cellText))),
+                    cell('td', i, ...inlineNodes(md.parseInline(cellText), mode === 'select')),
                   ),
                 ),
               ),
@@ -220,7 +229,9 @@ const markdownNodes = (source, basic = false) =>
         el(
           block.ordered ? 'ol' : 'ul',
           '',
-          ...(block.items ?? []).map((item) => el('li', '', ...inlineNodes(md.parseInline(item)))),
+          ...(block.items ?? []).map((item) =>
+            el('li', '', ...inlineNodes(md.parseInline(item), mode === 'select')),
+          ),
         ),
       ]
     }
@@ -278,7 +289,7 @@ const stepView = (step, key, disclose) => {
   if (!isTool) {
     item.append(
       disclosure(
-        el('div', 'step-body thinking-text', ...markdownNodes(step.text, true)),
+        el('div', 'step-body thinking-text', ...markdownNodes(step.text, 'basic')),
         key,
         motion,
       ),
@@ -1231,7 +1242,8 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
   if (state.contextMenu !== null)
     refs.contextPanel.replaceChildren(...contextActions(state.contextMenu, state.search.open))
   setPresence(refs.contextSheet, state.contextMenu !== null)
-  if (state.selection !== null) refs.selectionText.textContent = state.selection
+  if (state.selection !== null)
+    refs.selectionText.replaceChildren(...markdownNodes(state.selection, 'select'))
   setPresence(refs.selectionSheet, state.selection !== null)
 
   const session = state.sessionId ?? ''

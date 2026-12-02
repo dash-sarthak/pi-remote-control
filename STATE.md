@@ -15,6 +15,16 @@ the outbox.
 
 **Done 2026-12-02, later (the "Next → 1" build; `just check` green):**
 
+- **Select-text sheet renders markdown** (web-only; reaches the phone on
+  app reopen). The sheet used to hold the raw markdown source, so a copy
+  carried `**bold**`, pipe tables and fences. It now renders the message
+  like the chat does (`markdownNodes` gained modes `full`/`basic`/
+  `select`): inline styles, real tables, plain code listings, and links
+  as styled but inert spans (a long-press always selects, never
+  navigates). Verified with before/after fixture screenshots
+  (`build/shots/select-{before,after}.png`); the select fixture now opens
+  the markdown reply (segment 2). Whole-message copy-as-markdown is
+  unchanged — that's the "I wanted markdown" path.
 - **Links → Custom Tab** (`CustomTab.java`): external urls open as a
   Custom Tab over the app — `ACTION_VIEW` plus the protocol extras
   (`SESSION` Bundle carrying a null binder, `TOOLBAR_COLOR` = app
