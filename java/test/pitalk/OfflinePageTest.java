@@ -17,9 +17,10 @@ class OfflinePageTest {
   }
 
   @Test
-  @DisplayName("tells the user how to start pi-serve")
-  void explains_how_to_start_the_server() {
-    assertTrue(html.contains("just serve"));
+  @DisplayName("says the supervisor restarts the server and how to start it now")
+  void explains_the_supervisor_and_manual_start() {
+    assertTrue(html.contains("supervisor"));
+    assertTrue(html.contains("just restart"));
   }
 
   @Test

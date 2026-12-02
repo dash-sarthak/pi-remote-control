@@ -1,0 +1,18 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# Starts the pi-serve supervisor (tools/pi-serve-daemon) so the server is
+# always up. Run by Termux:Boot at phone boot; also usable by hand or from
+# the pi-serve-start helper.
+#
+# No-op if the supervisor or a server is already running, so it never fights
+# `just restart` or `just serve`. Network not up yet at boot is fine: the
+# supervisor keeps retrying.
+#
+# Logs: ~/projects/pitalk/build/daemon.log (old copies kept as .1 .2 .3 .4)
+PATH=/data/data/com.termux/files/usr/bin:$PATH
+termux-wake-lock
+pgrep -f 'pi-serve-daemon|node src/main.mjs' >/dev/null 2>&1 && exit 0
+D="$HOME/projects/pitalk/build/daemon.log"
+mkdir -p "$HOME/projects/pitalk/build"
+for i in 4 3 2 1; do [ -f "$D.$i" ] && mv -f "$D.$i" "$D.$((i + 1))"; done
+[ -f "$D" ] && mv -f "$D" "$D.1"
+cd "$HOME" && setsid nohup bash "$HOME/projects/pitalk/tools/pi-serve-daemon" >"$D" 2>&1 </dev/null &

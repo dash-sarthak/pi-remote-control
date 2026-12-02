@@ -22,7 +22,8 @@ final class OfflinePage {
         + ";color:#a1a1aa;font:16px/1.5 system-ui,sans-serif;text-align:center;padding:2rem;"
         + "box-sizing:border-box}h1{color:#fafafa;font-size:1.25rem;font-weight:600}"
         + "code{color:#fafafa}</style></head><body><div><h1>pi-serve is not running</h1>"
-        + "<p>Start it in Termux with <code>just serve</code>.</p><p>Retrying…</p></div>"
+        + "<p>A supervisor restarts it automatically; this page retries every two seconds.</p>"
+        + "<p>To start it right now, run <code>just restart</code> in Termux.</p></div>"
         + "</body></html>";
   }
 }

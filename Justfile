@@ -67,33 +67,50 @@ serve:
     trap 'termux-wake-unlock' EXIT
     node src/main.mjs
 
-# Restart pi-serve in the background, fully detached from this shell's
-# stdin: a long-lived server that inherits stdin keeps its caller's pipe
-# open, which makes any scripted restart hang until timeout. Waits for the
-# health endpoint, reports the log on failure. Use this everywhere instead
-# of hand-rolled kill/nohup.
+# Restart pi-serve in the background under the supervisor, fully detached
+# from this shell's stdin: a long-lived server that inherits stdin keeps its
+# caller's pipe open, which makes any scripted restart hang until timeout.
+# Stops the supervisor first so it cannot resurrect the server mid-restart,
+# then starts it again detached; the supervisor owns the server from here on.
+# Waits for the health endpoint, reports the logs on failure.
 restart:
     #!/usr/bin/env bash
     set -euo pipefail
     mkdir -p build
+    pkill -f 'pi-serve-daemon' 2>/dev/null || true
     old=$(ps aux | grep '[n]ode src/main.mjs' | awk '{print $2}')
     if [ -n "$old" ]; then
         kill $old 2>/dev/null || true
         sleep 1
     fi
     termux-wake-lock
-    nohup node src/main.mjs > build/serve.log 2>&1 < /dev/null &
-    disown
+    for i in 4 3 2 1; do [ -f build/daemon.log.$i ] && mv -f build/daemon.log.$i build/daemon.log.$((i + 1)); done || true
+    [ -f build/daemon.log ] && mv -f build/daemon.log build/daemon.log.1 || true
+    setsid nohup bash tools/pi-serve-daemon > build/daemon.log 2>&1 < /dev/null &
     for _i in $(seq 1 40); do
         if node -e "fetch('http://127.0.0.1:7777/api/workspaces').then(() => process.exit(0), () => process.exit(1))" 2>/dev/null; then
-            echo "pi-serve up (pid $(pgrep -f 'node src/main.mjs' | head -1)); log: build/serve.log"
+            echo "pi-serve up (pid $(pgrep -f 'node src/main.mjs' | head -1), supervisor $(pgrep -f 'pi-serve-daemon' | head -1)); logs: build/daemon.log build/serve.log"
             exit 0
         fi
         sleep 0.5
     done
     echo "pi-serve did not come up within 20s; last log lines:" >&2
     tail -5 build/serve.log >&2
+    tail -5 build/daemon.log >&2
     exit 1
+
+# Install the always-on lifecycle: the boot script for Termux:Boot and the
+# shell helpers in ~/.bashrc. Idempotent; safe to re-run after edits. Never
+# restarts the server — the supervisor only starts pi-serve when it is down.
+lifecycle:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p ~/.termux/boot
+    install -m 700 tools/start-pitalk ~/.termux/boot/start-pitalk
+    touch ~/.bashrc
+    grep -qF 'pitalk/tools/pi-serve-helpers.sh' ~/.bashrc || \
+        printf '\n# pitalk server helpers (see projects/pitalk/tools/pi-serve-helpers.sh)\n[ -f "$HOME/projects/pitalk/tools/pi-serve-helpers.sh" ] && . "$HOME/projects/pitalk/tools/pi-serve-helpers.sh"\n' >> ~/.bashrc
+    echo "boot: ~/.termux/boot/start-pitalk; helpers: ~/.bashrc sources tools/pi-serve-helpers.sh"
 
 # Serve the repo tree for visual fixtures on 127.0.0.1:8899 (foreground).
 visual-serve:
