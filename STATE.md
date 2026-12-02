@@ -34,6 +34,13 @@ below is committed and `just check` is green (414 node specs, 50 JUnit).
   the search sheet's list) so the button knows whether more exist. Search
   is only the search button now. Not click-tested on device: the phone has
   14 live chats (53 in trash), below the 15 that shows the button.
+- **Fixed: "Show more" pushed the drawer footer off-screen** (user report:
+  sidebar "freezes", can't scroll, search/trash/New chat vanish).
+  `.recents` was `flex: none` (so "Show more" hugs the list), so it never
+  shrank: 25 rows overflowed the fixed drawer and nothing scrolled. Now
+  `flex: 0 1 auto; min-height: 0` — still hugs short lists, scrolls inside
+  the drawer when long. Reproduced and verified with the new
+  `drawer-expanded` fixture (30 chats after one Show more).
 - **Trash + restore** (user's ask): an archive-icon button (the trash icon felt "threatening") beside search in the
   drawer footer opens a "Trash" sheet listing deleted chats, most
   recently deleted first, aged by deletion time (the trashed file's
