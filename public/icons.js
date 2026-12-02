@@ -57,17 +57,18 @@ export const pixelPath = (rows) =>
 
 /**
  * The PiChat wordmark on an 8-row grid: the pi mark at double scale, then
- * "chat" in single-size pixels (x-height 5, ascenders 7), the same blocky style.
+ * "chat" in single-size pixels: its x-height matches the i, h rises to the
+ * top of the P, t a little lower.
  */
 export const WORDMARK = Object.freeze([
-  '######...................',
+  '######........#..........',
   '######........#..........',
   '##..##........#........#.',
-  '##..##....###.###.###.###',
+  '##..##........#........#.',
+  '####..##..###.###.##..###',
   '####..##..#...#.#...#..#.',
-  '####..##..#...#.#.###..#.',
   '##....##..#...#.#.#.#..#.',
-  '##....##..###.#.#.###..##',
+  '##....##..###.#.#..##..##',
 ])
 
 export const WORDMARK_PATH = pixelPath(WORDMARK)

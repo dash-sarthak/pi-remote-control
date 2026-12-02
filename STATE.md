@@ -26,10 +26,12 @@ below is committed and `just check` is green (414 node specs, 50 JUnit).
   under the supervisor.
 - **Sidebar wordmark**: the drawer shows a pixel "Pichat" wordmark instead
   of mark + text: `WORDMARK` in `icons.js` is the pi mark at double scale
-  then "chat" in single-size pixels (x-height 5, ascenders 7, Pi is 8),
-  drawn by `pixelPath` (one rect per run). Chosen over an x-height-4
-  variant whose "a" read as "o". Home screen and launcher keep the plain
-  pi mark.
+  then "chat" in single-size pixels drawn by `pixelPath` (one rect per run).
+  The user asked that "chat" match the i in Pi: its x-height equals the
+  i's height (top of c/a level with the i), h rises to the top of the P,
+  t a little lower. Rejected: x-height 5 (first version, user disliked),
+  chat at the i's full pixel size (taller than the i, too wide). Home
+  screen and launcher keep the plain pi mark.
 - Fixed `just restart` dying silently when no server was running
   (`ps | grep` exit 1 under `pipefail`). All `pgrep`/`pkill` patterns are
   now anchored (`^node src/main[.]mjs`, `^bash .*tools/pi-serve-daemon`) —
