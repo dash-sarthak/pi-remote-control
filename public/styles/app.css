@@ -887,15 +887,9 @@ ol {
   padding: var(--space-1) var(--space-2) var(--space-3);
 }
 
-.wordmark {
-  display: inline-flex;
+.drawer-brand .logo {
+  width: 1.75rem;
   height: 1.75rem;
-  color: var(--primary);
-}
-
-.wordmark svg {
-  height: 100%;
-  width: auto;
 }
 
 .drawer-footer {

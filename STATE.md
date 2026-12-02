@@ -24,14 +24,10 @@ below is committed and `just check` is green (414 node specs, 50 JUnit).
   boot script `~/.termux/boot/start-pichat` (old one removed), `.bashrc`
   helper lines point at the new path. Server restarted from the new dir
   under the supervisor.
-- **Sidebar wordmark**: the drawer shows a pixel "Pichat" wordmark instead
-  of mark + text: `WORDMARK` in `icons.js` is the pi mark at double scale
-  then "chat" in single-size pixels drawn by `pixelPath` (one rect per run).
-  The user asked that "chat" match the i in Pi: its x-height equals the
-  i's height (top of c/a level with the i), h rises to the top of the P,
-  t a little lower. Rejected: x-height 5 (first version, user disliked),
-  chat at the i's full pixel size (taller than the i, too wide). Home
-  screen and launcher keep the plain pi mark.
+- **Sidebar brand = the Pi mark alone** (no name text, no wordmark). Two
+  pixel "Pichat" wordmarks were tried and dropped the same evening: chat at
+  x-height 5, then chat matching the i's x-height; the user then asked for
+  the Pi logo only. Don't reintroduce a wordmark unless asked.
 - Fixed `just restart` dying silently when no server was running
   (`ps | grep` exit 1 under `pipefail`). All `pgrep`/`pkill` patterns are
   now anchored (`^node src/main[.]mjs`, `^bash .*tools/pi-serve-daemon`) —
