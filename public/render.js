@@ -40,6 +40,9 @@ import { composerMode, headerText, heldChat, tildePath, visibleRecents } from '.
  *   searchResults: HTMLElement, pickBar: HTMLElement, pickCount: HTMLElement,
  *   pickClose: HTMLButtonElement, pickDelete: HTMLButtonElement,
  *   selectionSheet: HTMLElement, selectionClose: HTMLButtonElement, selectionText: HTMLElement,
+ *   preview: HTMLElement, previewTrack: HTMLElement, previewCount: HTMLElement,
+ *   previewClose: HTMLButtonElement,
+ *   shownPreview: { value: import('./conversation.js').WireImage[] | null },
  *   entrances: ReturnType<typeof createEntrances>, disclosures: ReturnType<typeof createDisclosures>,
  *   recentTitles: ReturnType<typeof createEntrances>,
  *   shownTitle: { value: import('./motion.js').ShownTitle | null },
@@ -377,12 +380,25 @@ const activityView = (steps, key, live, disclose) => {
 
 /**
  * Photos of a user turn, grouped so the CSS can lay them out as a collage.
+ * Each carries `data-photo`, its index in the turn, so a tap can open it.
  *
  * @param {import('./conversation.js').WireImage[]} images
  * @returns {HTMLElement[]}
  */
 const galleryOf = (images) =>
-  images.length === 0 ? [] : [el('div', 'photo-gallery', ...images.map(photoView))]
+  images.length === 0
+    ? []
+    : [
+        el(
+          'div',
+          'photo-gallery',
+          ...images.map((image, i) => {
+            const photo = photoView(image)
+            photo.setAttribute('data-photo', String(i))
+            return photo
+          }),
+        ),
+      ]
 
 /**
  * @param {ChatState} state
@@ -436,12 +452,10 @@ const segmentView = (segment, index, live, disclose) => {
       ? el(
           'div',
           'message user',
-          el(
-            'div',
-            'bubble',
-            ...galleryOf(segment.images ?? []),
-            ...(segment.text === '' ? [] : [el('span', 'msg-text', segment.text)]),
-          ),
+          ...galleryOf(segment.images ?? []),
+          ...(segment.text === ''
+            ? []
+            : [el('div', 'bubble', el('span', 'msg-text', segment.text))]),
         )
       : el('div', 'message assistant md', ...markdownNodes(segment.text))
   node.setAttribute('data-segment', String(index))
@@ -944,6 +958,17 @@ export const buildSkeleton = (root) => {
   )
   selectionSheet.hidden = true
 
+  const previewTrack = el('div', 'preview-track')
+  const previewCount = el('div', 'preview-count')
+  const previewClose = button('icon-button outlined', 'Close photo', icon('x'))
+  const preview = el(
+    'div',
+    'preview',
+    previewTrack,
+    el('div', 'preview-head', el('span', 'icon-button-space'), previewCount, previewClose),
+  )
+  preview.hidden = true
+
   scrim.hidden = true
   root.replaceChildren(
     header,
@@ -960,9 +985,15 @@ export const buildSkeleton = (root) => {
     usageSheet,
     contextSheet,
     selectionSheet,
+    preview,
   )
   homePane.append(composer)
   return {
+    preview,
+    previewTrack,
+    previewCount,
+    previewClose,
+    shownPreview: { value: null },
     menu,
     title,
     subtitle,
@@ -1117,6 +1148,36 @@ const setComposerLayout = (refs, layout, focusChanged) => {
 }
 
 /**
+ * The full-screen photo preview: one slide per photo of the set, the track
+ * scrolled to the shown one, and its place in the set when there are
+ * several. Slides are rebuilt only when the set changes, so a zoom or drag
+ * the app applies to them survives renders.
+ *
+ * @param {Refs} refs
+ * @param {import('./state.js').PhotoPreview | null} preview
+ */
+const renderPreview = (refs, preview) => {
+  setPresence(refs.preview, preview !== null)
+  if (preview === null) {
+    refs.shownPreview.value = null
+    return
+  }
+  if (refs.shownPreview.value !== preview.photos) {
+    refs.shownPreview.value = preview.photos
+    refs.previewTrack.replaceChildren(
+      ...preview.photos.map((image) => {
+        const photo = photoView(image)
+        photo.className = 'preview-photo'
+        return el('div', 'preview-slide', photo)
+      }),
+    )
+  }
+  refs.previewTrack.style.setProperty('--index', String(preview.index))
+  const many = preview.photos.length > 1
+  refs.previewCount.textContent = many ? `${preview.index + 1} / ${preview.photos.length}` : ''
+}
+
+/**
  * The usage sheet's contents: the context ring and pi's numbers for the chat.
  *
  * @param {import('./state.js').ChatUsage | null} usage
@@ -1230,6 +1291,7 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
   refs.composerFocus.value = state.composer.focused
   setComposerLayout(refs, composerMode(state), focusChanged)
   setPresence(refs.attachMenu, state.menuOpen)
+  renderPreview(refs, state.preview)
   refs.menuDirectory.hidden = inChat
   const streaming = state.status === 'streaming'
   refs.sendButton.replaceChildren(icon(streaming ? 'stop' : 'arrowUp'))
@@ -1267,7 +1329,9 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
     ...state.attachments.map((image, i) => {
       const remove = button('photo-remove', 'Remove photo', icon('x'))
       remove.setAttribute('data-remove', String(i))
-      return el('span', 'photo-chip', photoView(image), remove)
+      const photo = photoView(image)
+      photo.setAttribute('data-attachment', String(i))
+      return el('span', 'photo-chip', photo, remove)
     }),
   )
   setPresence(refs.modelSheet, state.modelSheet.open)

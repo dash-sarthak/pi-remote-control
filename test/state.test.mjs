@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   addAttachment,
+  closePreview,
+  openMessagePhoto,
+  openPreview,
+  showPreviewPhoto,
   applyWire,
   backToHome,
   beginTurn,
@@ -732,6 +736,11 @@ describe('chat usage', () => {
     assert.equal(backToHome(state).usage, null)
   })
 
+  it('keeps the usage when the chat already open is opened again', () => {
+    const state = setUsage(newSession(booted(), 's1', SCRATCH), 's1', usage)
+    assert.deepEqual(resumeSession(state, 's1', SCRATCH, []).usage, usage)
+  })
+
   it('ignores usage that arrives for a chat no longer open', () => {
     const state = newSession(booted(), 's2', SCRATCH)
     assert.equal(setUsage(state, 's1', usage), state)
@@ -742,6 +751,55 @@ describe('chat usage', () => {
     assert.equal(state.usageOpen, true)
     assert.equal(closeUsage(state).usageOpen, false)
     assert.equal(dismissTop(state).usageOpen, false)
+  })
+})
+
+describe('the photo preview', () => {
+  /** @param {string} data */
+  const photo = (data) => ({ data, mimeType: 'image/png' })
+  const photos = [photo('a'), photo('b'), photo('c')]
+
+  it('opens on the chosen photo of its set', () => {
+    const state = openPreview(newSession(booted(), 's1', SCRATCH), photos, 1)
+    assert.deepEqual(state.preview, { photos, index: 1 })
+  })
+
+  it('pages through the set without running off either end', () => {
+    const state = openPreview(booted(), photos, 0)
+    assert.equal(showPreviewPhoto(state, 2).preview?.index, 2)
+    assert.equal(showPreviewPhoto(state, 3), state)
+    assert.equal(showPreviewPhoto(state, -1), state)
+    assert.equal(showPreviewPhoto(booted(), 1).preview, null)
+  })
+
+  it('closes on Back before anything underneath it', () => {
+    const state = openPreview(openUsage(newSession(booted(), 's1', SCRATCH)), photos, 0)
+    const closed = dismissTop(state)
+    assert.equal(closed.preview, null)
+    assert.equal(closed.usageOpen, true)
+    assert.equal(closePreview(state).preview, null)
+  })
+
+  it("opens a sent message's photos at the one tapped", () => {
+    const chat = newSession(booted(), 's1', SCRATCH)
+    const state = beginTurn(
+      photos.reduce((acc, each) => addAttachment(acc, each), chat),
+      'look',
+    )
+    assert.deepEqual(openMessagePhoto(state, 0, 2).preview, { photos, index: 2 })
+  })
+
+  it('leaves rows without that photo alone', () => {
+    const chat = newSession(booted(), 's1', SCRATCH)
+    const state = beginTurn(chat, 'no photos')
+    assert.equal(openMessagePhoto(state, 0, 0), state)
+    assert.equal(openMessagePhoto(state, 5, 0), state)
+  })
+
+  it('closes when the chat changes or the app goes home', () => {
+    const state = openPreview(newSession(booted(), 's1', SCRATCH), photos, 0)
+    assert.equal(newSession(state, 's2', SCRATCH).preview, null)
+    assert.equal(backToHome(state).preview, null)
   })
 })
 

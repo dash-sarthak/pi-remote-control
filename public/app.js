@@ -23,6 +23,7 @@ import { createFrameBatch } from './frame.js'
 import { createHaptics } from './haptics.js'
 import { keyboardDismissed } from './keyboard.js'
 import { createLongPress } from './longpress.js'
+import { createPhotoGesture } from './photogesture.js'
 import { createSheetDrag } from './sheetdrag.js'
 import { buildSkeleton, renderApp } from './render.js'
 import { isPinnedToBottom, keepPinned } from './scroll.js'
@@ -38,6 +39,7 @@ import {
   closeDrawer,
   closeMenu,
   closeModels,
+  closePreview,
   closePicker,
   closeSearch,
   closeTrash,
@@ -61,6 +63,8 @@ import {
   newSession,
   openDrawer,
   openMessageMenu,
+  openMessagePhoto,
+  openPreview,
   openModels,
   openPicker,
   openRecentMenu,
@@ -85,6 +89,7 @@ import {
   setSearchQuery,
   setSearchResults,
   setUsage,
+  showPreviewPhoto,
   setWorkspaces,
   toggleExpanded,
   toggleMenu,
@@ -92,7 +97,8 @@ import {
 
 /**
  * @typedef {import('./state.js').ChatState} ChatState
- * @typedef {{ kind: 'segment', index: number } | { kind: 'recent', id: string } | { kind: 'trashed', id: string }} PressTarget
+ * @typedef {{ kind: 'segment', index: number } | { kind: 'photo', index: number, photo: number }
+ *   | { kind: 'recent', id: string } | { kind: 'trashed', id: string }} PressTarget
  */
 
 const boot = async () => {
@@ -178,6 +184,7 @@ const boot = async () => {
     detach()
     const controller = new AbortController()
     attachment = controller
+    refreshUsage(id)
     while (attachment === controller && state.sessionId === id) {
       try {
         const settled = await attachStream(
@@ -433,6 +440,11 @@ const boot = async () => {
     apply((current) => images.reduce((acc, image) => addAttachment(acc, image), current))
   })
   refs.photoRow.addEventListener('click', (event) => {
+    const shown = /** @type {HTMLElement} */ (event.target).closest('[data-attachment]')
+    if (shown !== null) {
+      apply(openPreview(state, state.attachments, Number(shown.getAttribute('data-attachment'))))
+      return
+    }
     const chip = /** @type {HTMLElement} */ (event.target).closest('[data-remove]')
     if (chip === null) return
     const index = Number(chip.getAttribute('data-remove'))
@@ -529,6 +541,11 @@ const boot = async () => {
 
   refs.transcript.addEventListener('click', (event) => {
     if (!press.takeClick()) return
+    const photo = photoTargetOf(event.target)
+    if (photo !== null) {
+      apply(openMessagePhoto(state, photo.index, photo.photo))
+      return
+    }
     const copy = /** @type {HTMLElement} */ (event.target).closest('[data-copy]')
     if (copy !== null) {
       navigator.clipboard?.writeText(copy.getAttribute('data-copy') ?? '').then(
@@ -547,7 +564,25 @@ const boot = async () => {
     pinned = isPinnedToBottom(refs.transcript)
   })
   /**
-   * The long-press target under a touch: a message row in the transcript or
+   * The sent photo under a touch, with its message row.
+   *
+   * @param {EventTarget | null} target
+   * @returns {{ kind: 'photo', index: number, photo: number } | null}
+   */
+  const photoTargetOf = (target) => {
+    if (!(target instanceof Element)) return null
+    const photo = target.closest('.transcript [data-photo]')
+    const row = photo?.closest('[data-segment]')
+    if (photo === null || row === null || row === undefined) return null
+    return {
+      kind: 'photo',
+      index: Number(row.getAttribute('data-segment')),
+      photo: Number(photo.getAttribute('data-photo')),
+    }
+  }
+
+  /**
+   * The long-press target under a touch: a sent photo, a message row in the transcript or
    * a chat in the drawer or the search sheet; null elsewhere.
    *
    * @param {EventTarget | null} target
@@ -555,6 +590,8 @@ const boot = async () => {
    */
   const pressTargetOf = (target) => {
     if (!(target instanceof Element)) return null
+    const photo = photoTargetOf(target)
+    if (photo !== null) return photo
     const message = target.closest('.transcript [data-segment]')
     if (message !== null) {
       return { kind: 'segment', index: Number(message.getAttribute('data-segment')) }
@@ -582,13 +619,15 @@ const boot = async () => {
       }
       const recent = target.kind === 'recent' ? findChat(state, target.id) : undefined
       const next =
-        target.kind === 'segment'
-          ? openMessageMenu(state, target.index)
-          : recent === undefined
-            ? state
-            : state.search.picked !== null
-              ? togglePicked(state, recent.id)
-              : openRecentMenu(state, recent)
+        target.kind === 'photo'
+          ? openMessagePhoto(state, target.index, target.photo)
+          : target.kind === 'segment'
+            ? openMessageMenu(state, target.index)
+            : recent === undefined
+              ? state
+              : state.search.picked !== null
+                ? togglePicked(state, recent.id)
+                : openRecentMenu(state, recent)
       if (next === state) return
       haptic('press')
       apply(next)
@@ -793,6 +832,97 @@ const boot = async () => {
     sheet.addEventListener('touchend', release)
     sheet.addEventListener('touchcancel', release)
   }
+
+  const photoGesture = createPhotoGesture()
+  /** @type {import('./state.js').PhotoPreview | null} */
+  let gestureLaidOut = null
+
+  /** @returns {HTMLImageElement | null} the preview's shown photo */
+  const shownPhoto = () =>
+    refs.previewTrack.children[state.preview?.index ?? 0]?.querySelector('img') ?? null
+
+  /** Lay the gesture out over the shown photo when the preview shows another. */
+  const layOutGesture = () => {
+    const preview = state.preview
+    if (preview === null) return
+    if (gestureLaidOut?.photos === preview.photos && gestureLaidOut.index === preview.index) return
+    gestureLaidOut = preview
+    for (const photo of refs.previewTrack.querySelectorAll('img')) photo.style.transform = ''
+    const viewport = { width: refs.preview.clientWidth, height: refs.preview.clientHeight }
+    const photo = shownPhoto()
+    photoGesture.layout(
+      viewport,
+      {
+        width: photo?.naturalWidth || viewport.width,
+        height: photo?.naturalHeight || viewport.height,
+      },
+      preview.index,
+      preview.photos.length,
+    )
+  }
+
+  /** @param {import('./photogesture.js').Frame} frame */
+  const paintPreview = (frame) => {
+    refs.previewTrack.style.setProperty('--drag-x', `${frame.dragX}px`)
+    refs.previewTrack.style.setProperty('--drag-y', `${frame.dragY}px`)
+    const fade = Math.min(1, frame.dragY / Math.max(1, refs.preview.clientHeight / 2))
+    refs.preview.style.setProperty('--dismiss', String(fade))
+    const photo = shownPhoto()
+    if (photo === null) return
+    photo.style.transform =
+      frame.scale === 1 && frame.x === 0 && frame.y === 0
+        ? ''
+        : `translate(${frame.x}px, ${frame.y}px) scale(${frame.scale})`
+  }
+
+  /** @param {TouchList} touches */
+  const touchPoints = (touches) => [...touches].map((t) => ({ x: t.clientX, y: t.clientY }))
+
+  const closePhotoPreview = () => {
+    gestureLaidOut = null
+    apply(closePreview(state))
+    setTimeout(() => {
+      if (state.preview !== null) return
+      refs.previewTrack.style.removeProperty('--drag-x')
+      refs.previewTrack.style.removeProperty('--drag-y')
+      refs.preview.style.removeProperty('--dismiss')
+    }, 400)
+  }
+
+  refs.previewClose.addEventListener('click', closePhotoPreview)
+  refs.preview.addEventListener('contextmenu', (event) => event.preventDefault())
+  refs.preview.addEventListener('touchstart', (event) => {
+    if (/** @type {Element} */ (event.target).closest('button') !== null) return
+    layOutGesture()
+    refs.preview.classList.add('dragging')
+    photoGesture.down(touchPoints(event.touches), event.timeStamp)
+  })
+  refs.preview.addEventListener(
+    'touchmove',
+    (event) => {
+      if (!refs.preview.classList.contains('dragging')) return
+      event.preventDefault()
+      paintPreview(photoGesture.move(touchPoints(event.touches), event.timeStamp))
+    },
+    { passive: false },
+  )
+  /** @param {TouchEvent} event */
+  const releasePreview = (event) => {
+    if (!refs.preview.classList.contains('dragging')) return
+    const { frame, outcome } = photoGesture.up(touchPoints(event.touches), event.timeStamp)
+    if (event.touches.length > 0) return paintPreview(frame)
+    refs.preview.classList.remove('dragging')
+    const index = state.preview?.index ?? 0
+    if (outcome === 'dismiss') {
+      paintPreview({ ...frame, dragY: refs.preview.clientHeight })
+      return closePhotoPreview()
+    }
+    if (outcome === 'next') apply(showPreviewPhoto(state, index + 1))
+    if (outcome === 'previous') apply(showPreviewPhoto(state, index - 1))
+    paintPreview(frame)
+  }
+  refs.preview.addEventListener('touchend', releasePreview)
+  refs.preview.addEventListener('touchcancel', releasePreview)
 
   /** Back from the app shell: closes the topmost overlay, if any. */
   Object.assign(window, {

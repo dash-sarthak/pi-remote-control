@@ -49,8 +49,10 @@ import { applyEvent, fromWire, segments } from './conversation.js'
  *   trash: { open: boolean, chats: TrashedChat[] | null, picked: string[] | null },
  *   usage: ChatUsage | null,
  *   usageOpen: boolean,
+ *   preview: PhotoPreview | null,
  *   composer: { focused: boolean, empty: boolean },
  * }} ChatState
+ * @typedef {{ photos: import('./conversation.js').WireImage[], index: number }} PhotoPreview
  */
 
 const closedPicker = () => ({ open: false, path: null, dirs: [] })
@@ -95,6 +97,7 @@ export const initialState = () => ({
   trash: { open: false, chats: null, picked: null },
   usage: null,
   usageOpen: false,
+  preview: null,
   composer: { focused: false, empty: true },
 })
 
@@ -327,8 +330,9 @@ export const newSession = (state, sessionId, cwd, model) => ({
   sessionId,
   sessionCwd: cwd,
   sessionTitle: null,
-  usage: null,
+  usage: sessionId === state.sessionId ? state.usage : null,
   usageOpen: false,
+  preview: null,
   turns: [],
   expanded: [],
   error: null,
@@ -843,7 +847,51 @@ export const openUsage = (state) => ({ ...state, usageOpen: true, menuOpen: fals
 export const closeUsage = (state) => ({ ...state, usageOpen: false })
 
 /**
- * Close the topmost open overlay, as Android's Back does: selection sheet,
+ * Show a set of photos full screen, starting at one of them.
+ *
+ * @param {ChatState} state
+ * @param {import('./conversation.js').WireImage[]} photos
+ * @param {number} index
+ * @returns {ChatState}
+ */
+export const openPreview = (state, photos, index) => ({ ...state, preview: { photos, index } })
+
+/**
+ * Page the preview to another photo of its set; the same state when the
+ * preview is closed or the index is outside the set.
+ *
+ * @param {ChatState} state
+ * @param {number} index
+ * @returns {ChatState}
+ */
+export const showPreviewPhoto = (state, index) =>
+  state.preview === null || index < 0 || index >= state.preview.photos.length
+    ? state
+    : { ...state, preview: { ...state.preview, index } }
+
+/**
+ * Preview the photos of a sent message, starting at the one tapped; the
+ * same state when that row has no such photo.
+ *
+ * @param {ChatState} state
+ * @param {number} index the row's position in `segments(state.turns)`
+ * @param {number} photo the photo's index within the message
+ * @returns {ChatState}
+ */
+export const openMessagePhoto = (state, index, photo) => {
+  const segment = segments(state.turns)[index]
+  const photos = segment?.kind === 'user' ? (segment.images ?? []) : []
+  return photo >= 0 && photo < photos.length ? openPreview(state, photos, photo) : state
+}
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const closePreview = (state) => ({ ...state, preview: null })
+
+/**
+ * Close the topmost open overlay, as Android's Back does: photo preview, selection sheet,
  * context menu, picking in search, search, picking in the trash, trash, usage, model sheet, directory picker, + menu,
  * then the drawer.
  * Returns the same state object when nothing is open.
@@ -852,6 +900,7 @@ export const closeUsage = (state) => ({ ...state, usageOpen: false })
  * @returns {ChatState}
  */
 export const dismissTop = (state) => {
+  if (state.preview !== null) return closePreview(state)
   if (state.selection !== null) return closeSelection(state)
   if (state.contextMenu !== null) return closeContextMenu(state)
   if (state.search.picked !== null) return endPicking(state)
@@ -913,6 +962,7 @@ export const backToHome = (state) => ({
   thinking: null,
   usage: null,
   usageOpen: false,
+  preview: null,
   turns: [],
   expanded: [],
   status: 'idle',
