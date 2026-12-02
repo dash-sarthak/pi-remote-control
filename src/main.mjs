@@ -23,7 +23,7 @@ const DEFAULT_WORKSPACE = join(process.env.HOME ?? '', 'conversations')
  * Import the pi SDK entry and its TypeBox schema builder from the newest
  * installed release.
  *
- * @returns {Promise<Parameters<typeof createPiSessions>[0] & { Type: Parameters<typeof createWebSearchTool>[0]['type'], getAgentDir: () => string }>}
+ * @returns {Promise<Parameters<typeof createPiSessions>[0] & { Type: Parameters<typeof createWebSearchTool>[0]['type'], getAgentDir: () => string, SettingsManager: { create(cwd: string, agentDir: string): { getDefaultProvider(): string | undefined, getDefaultModel(): string | undefined } } }>}
  */
 const importPi = async () => {
   const release = latestVersionDir(RELEASES)
@@ -58,6 +58,10 @@ const main = async () => {
     ...createPiSessions(pi, {
       customTools: [webSearch],
       trashDir: join(PITALK_DIR, 'trash'),
+      settingsDefault: () => {
+        const settings = pi.SettingsManager.create(DEFAULT_WORKSPACE, pi.getAgentDir())
+        return { provider: settings.getDefaultProvider(), id: settings.getDefaultModel() }
+      },
     }),
     search: index.search,
   }

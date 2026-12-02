@@ -20,7 +20,7 @@ after(() => {
 /** The model every fake session runs. */
 const GLM = { provider: 'zai-coding-cn', id: 'glm-5.3', name: 'GLM 5.3', input: ['text'] }
 
-/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], trashed: string[], searched: Array<[string, number]>, storedNames: Array<[string, string]>, live: Map<string, import('../src/server.mjs').SessionHandle>, usage: import('../src/server.mjs').TitleUsage, namedToo: boolean, recentLimit: number | null, listedProvider: string | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[] } | null }} */
+/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], trashed: string[], searched: Array<[string, number]>, storedNames: Array<[string, string]>, live: Map<string, import('../src/server.mjs').SessionHandle>, usage: import('../src/server.mjs').TitleUsage, namedToo: boolean, recentLimit: number | null, listedProvider: string | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null } | null }} */
 const fakeSessions = {
   listed: /** @type {string[]} */ ([]),
   created: /** @type {string[]} */ ([]),
@@ -32,7 +32,7 @@ const fakeSessions = {
   namedToo: false,
   recentLimit: /** @type {number | null} */ (null),
   listedProvider: /** @type {string | null} */ (null),
-  /** @type {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[] } | null} */
+  /** @type {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null } | null} */
   lastHandle: null,
   async list(/** @type {string} */ cwd) {
     this.listed.push(cwd)
@@ -94,6 +94,9 @@ const fakeSessions = {
       { id: 's3', title: 'project chat', modified: 100, cwd: '/tmp/other' },
     ]
   },
+  async defaultModel() {
+    return GLM
+  },
   async listModels(/** @type {string} */ provider) {
     this.listedProvider = provider
     return [
@@ -108,7 +111,7 @@ const fakeSessions = {
  * or, with `settles: false`, stays in flight forever.
  * @param {string} id
  * @param {{ settles?: boolean }} [options]
- * @returns {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[] }}
+ * @returns {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null }}
  */
 const fakeHandle = (id, { settles = true } = {}) => {
   /** @type {import('../src/server.mjs').SessionListener | null} */
@@ -117,6 +120,7 @@ const fakeHandle = (id, { settles = true } = {}) => {
   const handle = {
     id,
     promptImages: /** @type {unknown[]} */ ([]),
+    modelSet: /** @type {string | null} */ (null),
     subscribe(/** @type {import('../src/server.mjs').SessionListener} */ fn) {
       listener = fn
       return () => {
@@ -137,6 +141,7 @@ const fakeHandle = (id, { settles = true } = {}) => {
     },
     async setModel(/** @type {string} */ modelId) {
       if (modelId === 'glm-nope') throw new Error('no such model')
+      handle.modelSet = modelId
     },
     async abort() {
       aborted = true
@@ -212,6 +217,26 @@ describe('the pi-serve HTTP API', () => {
     assert.equal(res.status, 201)
     assert.deepEqual(await res.json(), { id: 's2', model: GLM })
     assert.deepEqual(fakeSessions.created, ['/tmp/demo'])
+  })
+
+  it('creates a session on the model picked before it existed', async () => {
+    const res = await fetch(`${base}/api/sessions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cwd: '/tmp/demo', model: 'glm-5.4' }),
+    })
+    assert.equal(res.status, 201)
+    assert.equal(fakeSessions.lastHandle?.modelSet, 'glm-5.4')
+  })
+
+  it('still creates the session on its default model when the picked one is unknown', async () => {
+    const res = await fetch(`${base}/api/sessions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cwd: '/tmp/demo', model: 'glm-nope' }),
+    })
+    assert.equal(res.status, 201)
+    assert.deepEqual(await res.json(), { id: 's2', model: GLM })
   })
 
   it('rejects a create request without a cwd', async () => {
@@ -521,6 +546,12 @@ describe('the pi-serve HTTP API', () => {
       ],
     })
     assert.equal(fakeSessions.listedProvider, 'zai-coding-cn')
+  })
+
+  it('reports the model a new chat starts on, before any chat exists', async () => {
+    const res = await fetch(`${base}/api/models/default`)
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), { model: GLM })
   })
 
   it('rejects a model list without a provider', async () => {

@@ -107,6 +107,7 @@ const server = createServer({
     list: async () => [],
     recent: async () => [],
     listModels: async () => [],
+    defaultModel: async () => null,
     trash: async () => false,
     search: async () => [],
     suggestTitle: (/** @type {string} */ firstMessage) => naming.suggest(firstMessage),

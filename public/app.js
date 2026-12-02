@@ -1,8 +1,10 @@
 import {
   abortSession,
   attachStream,
+  createSession,
   createWorkspace,
   deleteSession,
+  fetchDefaultModel,
   fetchDirs,
   fetchUsage,
   fetchModels,
@@ -59,6 +61,7 @@ import {
   pickDirectory,
   removeAttachment,
   resumeSession,
+  setDefaultModel,
   setModelList,
   setPicker,
   setRecents,
@@ -201,8 +204,8 @@ const boot = async () => {
       if (state.sessionId === null) {
         const cwd = state.cwd ?? state.defaultWorkspace
         if (cwd === null) return
-        const created = await openSession(cwd, null)
-        apply((current) => newSession(current, created, cwd))
+        const created = await createSession(cwd, state.model?.id ?? null)
+        apply((current) => newSession(current, created.id, cwd, created.model ?? undefined))
       }
       const id = /** @type {string} */ (state.sessionId)
       apply(beginTurn(state, text))
@@ -393,9 +396,15 @@ const boot = async () => {
   refs.modelClose.addEventListener('click', () => apply(closeModels(state)))
   refs.modelList.addEventListener('click', async (event) => {
     const item = /** @type {HTMLElement} */ (event.target).closest('[data-model-id]')
-    if (item === null || state.sessionId === null) return
+    if (item === null) return
+    const id = item.getAttribute('data-model-id') ?? ''
+    if (state.sessionId === null) {
+      const picked = state.modelSheet.list.find((model) => model.id === id)
+      if (picked !== undefined) apply(chooseModel(state, picked))
+      return
+    }
     try {
-      const model = await setSessionModel(state.sessionId, item.getAttribute('data-model-id') ?? '')
+      const model = await setSessionModel(state.sessionId, id)
       apply((current) => chooseModel(current, model))
     } catch (error) {
       apply((current) => fail(closeModels(current), `model: ${String(error)}`))
@@ -691,6 +700,10 @@ const boot = async () => {
   const { home, workspaces, defaultPath } = await fetchWorkspaces()
   apply(setWorkspaces(state, workspaces, defaultPath, home))
   refreshRecents()
+  fetchDefaultModel().then(
+    (model) => apply((current) => setDefaultModel(current, model)),
+    (error) => console.warn('default model unavailable', error),
+  )
 }
 
 boot().catch((error) => {

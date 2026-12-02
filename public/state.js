@@ -31,6 +31,7 @@ import { applyEvent, fromWire, segments } from './conversation.js'
  *   picker: { open: boolean, path: string | null, dirs: string[] },
  *   attachments: import('./conversation.js').WireImage[],
  *   model: ModelInfo | null,
+ *   defaultModel: ModelInfo | null,
  *   modelSheet: { open: boolean, list: ModelInfo[] },
  *   contextMenu: ContextMenu | null,
  *   selection: string | null,
@@ -72,6 +73,7 @@ export const initialState = () => ({
   picker: closedPicker(),
   attachments: [],
   model: null,
+  defaultModel: null,
   modelSheet: closedModelSheet(),
   contextMenu: null,
   selection: null,
@@ -411,6 +413,20 @@ export const chooseModel = (state, model) => ({
 })
 
 /**
+ * Adopt the model new chats start on. Home shows it unless a model was
+ * already picked there; an open chat keeps its own.
+ *
+ * @param {ChatState} state
+ * @param {ModelInfo | null} model
+ * @returns {ChatState}
+ */
+export const setDefaultModel = (state, model) => ({
+  ...state,
+  defaultModel: model,
+  model: state.sessionId === null && state.model === null ? model : state.model,
+})
+
+/**
  * Close the model sheet without choosing.
  *
  * @param {ChatState} state
@@ -699,7 +715,7 @@ export const fail = (state, message) => ({ ...state, status: 'idle', error: mess
 export const clearError = (state) => ({ ...state, error: null })
 
 /**
- * Start over on home with the default directory.
+ * Start over on home with the default directory and model.
  *
  * @param {ChatState} state
  * @returns {ChatState}
@@ -719,7 +735,7 @@ export const backToHome = (state) => ({
   expanded: [],
   status: 'idle',
   error: null,
-  model: null,
+  model: state.defaultModel,
 })
 
 /**

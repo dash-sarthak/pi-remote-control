@@ -23,6 +23,38 @@ export const openSession = async (cwd, id = null) => {
 }
 
 /**
+ * Create a new session, on `model` when given (an unknown model leaves the
+ * session on its default).
+ *
+ * @param {string} cwd
+ * @param {string | null} model the id of the model picked before the session existed
+ * @returns {Promise<{ id: string, model: import('./state.js').ModelInfo | null }>}
+ */
+export const createSession = async (cwd, model) => {
+  const res = await fetch('/api/sessions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(model === null ? { cwd } : { cwd, model }),
+  })
+  if (!res.ok) throw new Error(`create session: status ${res.status}`)
+  const body = /** @type {{ id: string, model?: import('./state.js').ModelInfo | null }} */ (
+    await res.json()
+  )
+  return { id: body.id, model: body.model ?? null }
+}
+
+/**
+ * The model a new chat starts on, from pi's settings; null when unknown.
+ *
+ * @returns {Promise<import('./state.js').ModelInfo | null>}
+ */
+export const fetchDefaultModel = async () => {
+  const res = await fetch('/api/models/default')
+  if (!res.ok) throw new Error(`default model: status ${res.status}`)
+  return /** @type {{ model: import('./state.js').ModelInfo | null }} */ (await res.json()).model
+}
+
+/**
  * @returns {Promise<{ home: string, defaultPath: string, workspaces: string[] }>}
  */
 export const fetchWorkspaces = async () => {

@@ -265,9 +265,10 @@ const freePath = (dir, name) => {
  * adapter stays testable without the package.
  *
  * @param {{ SessionManager: { create(cwd: string): Promise<{sessionId: string}>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<{sessionId: string}> }, createAgentSession(opts: { sessionManager: unknown, customTools?: unknown[] }): Promise<{ session: unknown }>, ModelRegistry: new (runtime: unknown) => { find(provider: string, id: string): unknown, getAll(): unknown[] } }} pi
- * @param {{ customTools?: unknown[], trashDir?: string }} [options] custom tool
- *   definitions registered on every session this port creates or opens, and
- *   the directory `trash` moves session files into
+ * @param {{ customTools?: unknown[], trashDir?: string, settingsDefault?: () => { provider?: string, id?: string } }} [options]
+ *   custom tool definitions registered on every session this port creates
+ *   or opens; the directory `trash` moves session files into; and the
+ *   default model pi's settings name for new sessions
  * @returns {Omit<SessionsPort, 'search'>} everything but chat search,
  *   which the session index provides
  */
@@ -315,12 +316,20 @@ export const createPiSessions = (pi, options = {}) => {
       }))
     },
     async listModels(/** @type {string} */ provider) {
-      if (registry === null) return []
-      return registry
+      /** @type {{ find(provider: string, id: string): unknown, getAll(): unknown[] }} */
+      const models = registry ?? (await titleRegistryOf())
+      return models
         .getAll()
         .filter((/** @type {any} */ model) => model.type === 'chat' && model.provider === provider)
         .map((/** @type {any} */ model) => modelInfo(model))
         .flatMap((model) => (model === null ? [] : [model]))
+    },
+    async defaultModel() {
+      const named = options.settingsDefault?.()
+      if (named?.provider === undefined || named.id === undefined) return null
+      /** @type {{ find(provider: string, id: string): unknown, getAll(): unknown[] }} */
+      const models = registry ?? (await titleRegistryOf())
+      return modelInfo(models.find(named.provider, named.id))
     },
     async create(/** @type {string} */ cwd) {
       const sessionManager = await pi.SessionManager.create(cwd)

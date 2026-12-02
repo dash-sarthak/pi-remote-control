@@ -162,6 +162,15 @@ optional.
   composer bar opens a bottom sheet (`state.modelSheet`) backed by
   `GET /api/models?provider=` and `POST /api/sessions/:id/model`; the
   session model arrives on every snapshot and is adopted by `applyWire`.
+  **New chats show the chip too**: `GET /api/models/default` (port
+  `defaultModel`, from pi's `SettingsManager` defaultProvider/defaultModel,
+  resolved on the settings registry so it works before any session) →
+  `setDefaultModel` on boot; home shows it, `backToHome` returns to it.
+  Picking on home only sets `state.model`; the first send creates the
+  session with `POST /api/sessions {cwd, model}` (`createSession`; an
+  unknown model is ignored, the session keeps its default). The choice is
+  per chat — pi's settings default is never rewritten. `listModels` also
+  falls back to the settings registry before any session exists.
 - **Long-press menus** (`longpress.js`, pure controller, 450 ms / 10 px
   slop, injected timers): messages (`data-segment`) → Copy (pi's reply as
   markdown source) / Select text (a sheet with selectable text); drawer

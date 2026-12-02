@@ -698,8 +698,41 @@ describe('model awareness through the pi adapter', () => {
     ])
   })
 
-  it('lists no models before any session exists', async () => {
-    const port = createPiSessions(makeModelAwarePi())
-    assert.deepEqual(await port.listModels('zai-coding-cn'), [])
+  /**
+   * A model-aware fake whose settings runtime (used before any session
+   * exists) knows the same models.
+   */
+  const settingsAwarePi = () => {
+    const pi = /** @type {any} */ (makeModelAwarePi())
+    pi.ModelRuntime = { create: async () => ({ runtime: 'settings' }) }
+    return pi
+  }
+
+  it("lists models from pi's settings before any session exists", async () => {
+    const port = createPiSessions(settingsAwarePi())
+    assert.deepEqual(
+      (await port.listModels('zai-coding-cn')).map((model) => model.id),
+      ['glm-5.3', 'glm-5.4'],
+    )
+  })
+
+  it("reports the default model from pi's settings, before any session exists", async () => {
+    const port = createPiSessions(settingsAwarePi(), {
+      settingsDefault: () => ({ provider: 'zai-coding-cn', id: 'glm-5.4' }),
+    })
+    assert.deepEqual(await port.defaultModel(), {
+      provider: 'zai-coding-cn',
+      id: 'glm-5.4',
+      name: 'GLM 5.4',
+      input: ['text', 'image'],
+    })
+  })
+
+  it('reports no default model when settings name none or an unknown one', async () => {
+    assert.equal(await createPiSessions(settingsAwarePi()).defaultModel(), null)
+    const port = createPiSessions(settingsAwarePi(), {
+      settingsDefault: () => ({ provider: 'zai-coding-cn', id: 'glm-gone' }),
+    })
+    assert.equal(await port.defaultModel(), null)
   })
 })

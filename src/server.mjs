@@ -47,6 +47,7 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   create(cwd: string): Promise<SessionHandle>,
  *   open(id: string): Promise<SessionHandle>,
  *   listModels(provider: string): Promise<ModelInfo[]>,
+ *   defaultModel(): Promise<ModelInfo | null>,
  *   trash(id: string): Promise<boolean>,
  *   search(query: string, limit: number): Promise<SearchResult[]>,
  *   suggestTitle(firstMessage: string): Promise<string | null>,
@@ -302,8 +303,17 @@ export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorks
           return sendJson(res, 201, { id, model: await run.handle.model() })
         }
         const handle = typeof id === 'string' ? await sessions.open(id) : await sessions.create(cwd)
+        const model =
+          typeof body === 'object' && body !== null && 'model' in body ? body.model : null
+        if (typeof id !== 'string' && typeof model === 'string') {
+          await handle.setModel(model).catch(() => {})
+        }
         active.set(handle.id, runFor(handle))
         return sendJson(res, 201, { id: handle.id, model: await handle.model() })
+      }
+
+      if (url.pathname === '/api/models/default' && req.method === 'GET') {
+        return sendJson(res, 200, { model: await sessions.defaultModel() })
       }
 
       if (url.pathname === '/api/models' && req.method === 'GET') {

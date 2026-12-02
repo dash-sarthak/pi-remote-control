@@ -43,6 +43,7 @@ import {
   pickDirectory,
   removeAttachment,
   resumeSession,
+  setDefaultModel,
   setModelList,
   setPicker,
   setRecents,
@@ -310,14 +311,37 @@ describe('model switching', () => {
     assert.equal(state.modelSheet.open, false)
   })
 
-  it('returns home without the session model but keeps the photo draft', () => {
-    const state = addAttachment(newSession(booted(), 's1', SCRATCH, glm), {
+  it("returns home on the default model, not the chat's, and keeps the photo draft", () => {
+    let state = setDefaultModel(booted(), glm)
+    state = addAttachment(newSession(state, 's1', SCRATCH, vision), {
       data: 'a',
       mimeType: 'image/png',
     })
     const home = backToHome(state)
-    assert.equal(home.model, null)
+    assert.deepEqual(home.model, glm)
     assert.equal(home.attachments.length, 1)
+  })
+
+  it('shows the default model on home, before any chat exists', () => {
+    assert.deepEqual(setDefaultModel(booted(), glm).model, glm)
+  })
+
+  it("keeps an open chat's model when the default arrives late", () => {
+    const state = setDefaultModel(newSession(booted(), 's1', SCRATCH, vision), glm)
+    assert.deepEqual(state.model, vision)
+    assert.deepEqual(state.defaultModel, glm)
+  })
+
+  it('keeps a model picked on home when the default arrives late', () => {
+    const state = setDefaultModel(chooseModel(booted(), vision), glm)
+    assert.deepEqual(state.model, vision)
+  })
+
+  it('lets a new chat start on another model without changing the default', () => {
+    let state = chooseModel(openModels(setDefaultModel(booted(), glm)), vision)
+    assert.deepEqual(state.model, vision)
+    state = backToHome(newSession(state, 's1', SCRATCH, vision))
+    assert.deepEqual(state.model, glm)
   })
 })
 
