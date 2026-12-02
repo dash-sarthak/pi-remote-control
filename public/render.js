@@ -1,5 +1,5 @@
 import * as md from './markdown.js'
-import { activityLabel, replyCopies, segments, toolSummary } from './conversation.js'
+import { activityLabel, replyCopies, segmentPhotos, segments, toolSummary } from './conversation.js'
 import { compactNumber, formatCost, relativeTime } from './format.js'
 import { highlightRanges } from './fuzzy.js'
 import { highlight, languageLabel } from './highlight.js'
@@ -344,13 +344,17 @@ const liveLabel = (steps) => {
 }
 
 /**
+ * An activity row, with any images its tools handed back (an app
+ * screenshot) shown under it whether or not the steps are open.
+ *
  * @param {Array<ThinkingBlock | ToolBlock>} steps
- * @param {string} key
+ * @param {number} index the row's position in `segments`
  * @param {boolean} live
  * @param {Disclose} disclose
  * @returns {HTMLElement}
  */
-const activityView = (steps, key, live, disclose) => {
+const activityView = (steps, index, live, disclose) => {
+  const key = `a${index}`
   const { open, shown, motion } = disclose(key)
   const chevron = icon('chevronRight')
   if (motion !== undefined) {
@@ -375,12 +379,25 @@ const activityView = (steps, key, live, disclose) => {
     )
     wrap.append(disclosure(list, key, motion))
   }
+  const photos = galleryOf(segmentPhotos({ kind: 'activity', steps }))
+  for (const gallery of photos) gallery.setAttribute('data-segment', String(index))
+  wrap.append(...photos)
   return wrap
 }
 
 /**
- * Photos of a user turn, grouped so the CSS can lay them out as a collage.
- * Each carries `data-photo`, its index in the turn, so a tap can open it.
+ * Transcript thumbnails by photo. The transcript is rebuilt every frame
+ * while a reply streams; reusing a photo's element spares decoding a
+ * multi-megabyte screenshot again each frame.
+ *
+ * @type {WeakMap<import('./conversation.js').WireImage, HTMLImageElement>}
+ */
+const thumbnails = new WeakMap()
+
+/**
+ * Photos of a transcript row, grouped so the CSS can lay them out as a
+ * collage. Each carries `data-photo`, its index in the row, so a tap can
+ * open it.
  *
  * @param {import('./conversation.js').WireImage[]} images
  * @returns {HTMLElement[]}
@@ -393,7 +410,8 @@ const galleryOf = (images) =>
           'div',
           'photo-gallery',
           ...images.map((image, i) => {
-            const photo = photoView(image)
+            const photo = thumbnails.get(image) ?? photoView(image)
+            thumbnails.set(image, photo)
             photo.setAttribute('data-photo', String(i))
             return photo
           }),
@@ -446,7 +464,7 @@ const transcriptNodes = (state, disclose) => {
  */
 const segmentView = (segment, index, live, disclose) => {
   if (segment.kind === 'error') return el('div', 'message error', icon('alert'), segment.text)
-  if (segment.kind === 'activity') return activityView(segment.steps, `a${index}`, live, disclose)
+  if (segment.kind === 'activity') return activityView(segment.steps, index, live, disclose)
   const node =
     segment.kind === 'user'
       ? el(

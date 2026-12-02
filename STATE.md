@@ -7,11 +7,28 @@ _decisions_, _gotchas_, and _next_.
 ## Status snapshot (2026-12-03)
 
 Resume with **Next → 1** (UI backlog: steer/follow-up while a run is in
-flight). Everything below is committed and `just check` is green (498
-node specs, 55 JUnit). **Waiting on the user** (2026-12-03): `just
-restart`, install the new APK (screenshot bridge), then try the photo
-preview gestures and a `screenshot_app` call on the phone — neither has
-run on a device yet.
+flight). Everything below is committed and `just check` is green (503
+node specs, 55 JUnit). **Verified on device 2026-12-03**: screenshot
+bridge end to end — plain `screenshot_app` capture of the live app and
+a `models` fixture capture (iframe up + taken down, real fonts, PixelCopy
+path); user sent a real 3-photo message (delivery + transcript render
+OK). **Still waiting on the user**: photo preview gestures
+(tap/long-press, pinch, swipe) — nothing on device exercises them yet.
+
+**Done 2026-12-03 — tool images show in the chat (user ask):**
+
+- Any image a tool hands back to the model (a `screenshot_app` capture,
+  also `read` of an image file) now shows as a thumbnail under that
+  reply's activity row, outside the collapsible steps; tap or long-press
+  opens the photo preview over all of that row's images. Wire:
+  `toolResult.images` / `tool_end.images` → `ToolBlock.images` →
+  `segmentPhotos`. Fixture: `screenshot`.
+- Transcript thumbnails are cached per image (`thumbnails` WeakMap in
+  render.js), so a streaming reply does not re-decode screenshots every
+  frame.
+- The preview has a vignette: a top fade behind the counter and ✕ plus a
+  soft radial darkening at the edges (kept light; a 0.5 one looked like a
+  grey oval on bright photos). It fades out with swipe-down.
 
 **Done 2026-12-03 — `screenshot_app`: pi sees the real app.**
 

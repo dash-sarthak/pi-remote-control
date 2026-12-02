@@ -398,3 +398,36 @@ describe('photo attachments in the conversation model', () => {
     ])
   })
 })
+
+describe('images a tool hands back', () => {
+  const shot = { data: 'iVBOR', mimeType: 'image/png' }
+  const call = {
+    role: /** @type {const} */ ('assistant'),
+    content: [
+      { type: /** @type {const} */ ('toolCall'), id: 't1', name: 'screenshot_app', args: {} },
+    ],
+  }
+
+  it('stay on the tool call when a chat is reopened', () => {
+    const turns = fromWire([
+      call,
+      { role: 'toolResult', toolCallId: 't1', text: 'Screenshot', isError: false, images: [shot] },
+    ])
+    assert.deepEqual(/** @type {any} */ (turns[0]).blocks[0].images, [shot])
+  })
+
+  it('land on the tool call as it finishes', () => {
+    const started = applyEvent(applyEvent([], { type: 'message_start' }), {
+      type: 'message_end',
+      message: call,
+    })
+    const ended = applyEvent(started, {
+      type: 'tool_end',
+      id: 't1',
+      output: 'Screenshot',
+      isError: false,
+      images: [shot],
+    })
+    assert.deepEqual(/** @type {any} */ (ended[0]).blocks[0].images, [shot])
+  })
+})

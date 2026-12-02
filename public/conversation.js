@@ -8,7 +8,9 @@
  * @typedef {{
  *   type: 'tool', id: string, name: string, args: Record<string, unknown>,
  *   status: 'pending' | 'running' | 'done' | 'error', output: string, durationMs: number | null,
+ *   images?: WireImage[],
  * }} ToolBlock
+ *   `images` are what the tool handed back to the model, such as an app screenshot
  * @typedef {ThinkingBlock | TextBlock | ToolBlock} Block
  * @typedef {{ data: string, mimeType: string }} WireImage
  * @typedef {{ role: 'user', text: string, images?: WireImage[] }} UserTurn
@@ -20,7 +22,7 @@
  *   | { type: 'toolCall', id: string, name: string, args: Record<string, unknown> }} WireBlock
  * @typedef {{ role: 'user', text: string, images?: WireImage[] }
  *   | { role: 'assistant', content: WireBlock[], stopReason?: string, errorMessage?: string }
- *   | { role: 'toolResult', toolCallId: string, text: string, isError: boolean, durationMs?: number }} WireMessage
+ *   | { role: 'toolResult', toolCallId: string, text: string, isError: boolean, durationMs?: number, images?: WireImage[] }} WireMessage
  * @typedef {{ type: string } & Record<string, unknown>} WireEvent
  */
 
@@ -113,6 +115,7 @@ export const fromWire = (messages) =>
       status: message.isError ? 'error' : 'done',
       output: message.text,
       durationMs: message.durationMs ?? tool.durationMs,
+      ...(Array.isArray(message.images) ? { images: message.images } : {}),
     }))
   }, [])
 
@@ -208,10 +211,26 @@ export const applyEvent = (turns, event) => {
         status: event.isError === true ? 'error' : 'done',
         output: str(event.output),
         durationMs: typeof event.durationMs === 'number' ? event.durationMs : null,
+        ...(Array.isArray(event.images)
+          ? { images: /** @type {WireImage[]} */ (event.images) }
+          : {}),
       }))
     default:
       return turns
   }
+}
+
+/**
+ * The photos a transcript row shows: a user message's attachments, or every
+ * image an activity row's tools handed back, in order.
+ *
+ * @param {Segment} segment
+ * @returns {WireImage[]}
+ */
+export const segmentPhotos = (segment) => {
+  if (segment.kind === 'user') return segment.images ?? []
+  if (segment.kind !== 'activity') return []
+  return segment.steps.flatMap((step) => (step.type === 'tool' ? (step.images ?? []) : []))
 }
 
 /**

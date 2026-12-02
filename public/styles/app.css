@@ -253,6 +253,28 @@ ol {
   max-width: 100%;
 }
 
+.activity-wrap > .photo-gallery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: 85%;
+  margin-top: var(--space-2);
+}
+
+.activity-wrap > .photo-gallery .photo {
+  display: block;
+  flex-shrink: 0;
+  max-width: calc(50% - var(--space-2) / 2);
+  max-height: 16rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.activity-wrap > .photo-gallery .photo.wide {
+  max-width: 100%;
+}
+
 /* A landscape photo takes its own full row, the way Claude's collage does. */
 .message.user .photo-gallery .photo.wide {
   flex-basis: 100%;
@@ -1429,7 +1451,19 @@ ol {
   transition: none;
 }
 
+.preview::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, rgb(0 0 0 / 0.5), transparent 6rem),
+    radial-gradient(ellipse at center, transparent 70%, rgb(0 0 0 / 0.3) 100%);
+  opacity: calc(1 - var(--dismiss, 0));
+}
+
 .preview-head {
+  z-index: 1;
   position: absolute;
   top: 0;
   left: 0;

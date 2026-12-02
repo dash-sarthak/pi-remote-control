@@ -789,6 +789,33 @@ describe('the photo preview', () => {
     assert.deepEqual(openMessagePhoto(state, 0, 2).preview, { photos, index: 2 })
   })
 
+  it("opens the photos a reply's tools handed back, across its steps", () => {
+    const chat = newSession(booted(), 's1', SCRATCH)
+    /** @param {string} id @param {import('../public/conversation.js').WireImage[]} images */
+    const tool = (id, images) => ({
+      type: /** @type {const} */ ('tool'),
+      id,
+      name: 'screenshot_app',
+      args: {},
+      status: /** @type {const} */ ('done'),
+      output: '',
+      durationMs: 1,
+      images,
+    })
+    const state = {
+      ...chat,
+      turns: [
+        { role: /** @type {const} */ ('user'), text: 'check it' },
+        {
+          role: /** @type {const} */ ('assistant'),
+          blocks: [tool('t1', [photo('a')]), tool('t2', [photo('b'), photo('c')])],
+          error: null,
+        },
+      ],
+    }
+    assert.deepEqual(openMessagePhoto(state, 1, 2).preview, { photos, index: 2 })
+  })
+
   it('leaves rows without that photo alone', () => {
     const chat = newSession(booted(), 's1', SCRATCH)
     const state = beginTurn(chat, 'no photos')

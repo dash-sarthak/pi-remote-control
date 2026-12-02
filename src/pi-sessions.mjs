@@ -37,7 +37,8 @@ const textOf = (content) =>
         .join('')
 
 /**
- * Image attachments a user message carries, with malformed blocks dropped.
+ * Image blocks a user message or a tool result carries, with malformed
+ * blocks dropped.
  *
  * @param {unknown} content a string, or an array of content blocks
  * @returns {WireImage[]}
@@ -105,6 +106,8 @@ export const wireMessage = (message) => {
       isError: message.isError === true,
     }
     if (typeof message.durationMs === 'number') out.durationMs = message.durationMs
+    const images = imagesOf(message.content)
+    if (images.length > 0) out.images = images
     return out
   }
   return null
@@ -162,6 +165,8 @@ export const wireEvent = (event) => {
       isError: event.isError === true,
     }
     if (typeof event.durationMs === 'number') out.durationMs = event.durationMs
+    const images = imagesOf(event.result?.content)
+    if (images.length > 0) out.images = images
     return out
   }
   if (event.type === 'agent_settled') return { type: 'settled' }

@@ -1,4 +1,4 @@
-import { applyEvent, fromWire, segments } from './conversation.js'
+import { applyEvent, fromWire, segmentPhotos, segments } from './conversation.js'
 
 /**
  * The app state machine: conversation, streaming status, drawer, composer
@@ -870,8 +870,9 @@ export const showPreviewPhoto = (state, index) =>
     : { ...state, preview: { ...state.preview, index } }
 
 /**
- * Preview the photos of a sent message, starting at the one tapped; the
- * same state when that row has no such photo.
+ * Preview the photos of a transcript row (a sent message's, or those its
+ * tools handed back), starting at the one tapped; the same state when that
+ * row has no such photo.
  *
  * @param {ChatState} state
  * @param {number} index the row's position in `segments(state.turns)`
@@ -880,7 +881,7 @@ export const showPreviewPhoto = (state, index) =>
  */
 export const openMessagePhoto = (state, index, photo) => {
   const segment = segments(state.turns)[index]
-  const photos = segment?.kind === 'user' ? (segment.images ?? []) : []
+  const photos = segment === undefined ? [] : segmentPhotos(segment)
   return photo >= 0 && photo < photos.length ? openPreview(state, photos, photo) : state
 }
 

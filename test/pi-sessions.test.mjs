@@ -1020,3 +1020,43 @@ n   * map and record thinking-level changes the way pi clamps and applies them.
     })
   })
 })
+
+describe('images a tool hands back', () => {
+  const png = { type: 'image', data: 'iVBOR', mimeType: 'image/png' }
+
+  it('travel with a stored tool result', () => {
+    assert.deepEqual(
+      wireMessage({
+        role: 'toolResult',
+        toolCallId: 't1',
+        content: [{ type: 'text', text: 'Screenshot' }, png],
+        isError: false,
+      }),
+      {
+        role: 'toolResult',
+        toolCallId: 't1',
+        text: 'Screenshot',
+        isError: false,
+        images: [{ data: 'iVBOR', mimeType: 'image/png' }],
+      },
+    )
+  })
+
+  it('travel with a tool that just finished', () => {
+    assert.deepEqual(
+      wireEvent({
+        type: 'tool_execution_end',
+        toolCallId: 't1',
+        result: { content: [{ type: 'text', text: 'Screenshot' }, png] },
+        isError: false,
+      }),
+      {
+        type: 'tool_end',
+        id: 't1',
+        output: 'Screenshot',
+        isError: false,
+        images: [{ data: 'iVBOR', mimeType: 'image/png' }],
+      },
+    )
+  })
+})
