@@ -238,6 +238,33 @@ export const deleteSession = async (sessionId) => {
 }
 
 /**
+ * @returns {Promise<import('../src/server.mjs').TrashedChat[]>} deleted chats,
+ *   most recently deleted first
+ */
+export const fetchTrash = async () => {
+  const res = await fetch('/api/trash')
+  if (!res.ok) throw new Error(`trash: status ${res.status}`)
+  return /** @type {{ sessions: import('../src/server.mjs').TrashedChat[] }} */ (await res.json())
+    .sessions
+}
+
+/**
+ * Move a deleted chat back among the chats.
+ *
+ * @param {string} sessionId
+ * @returns {Promise<void>}
+ */
+export const restoreSession = async (sessionId) => {
+  const res = await fetch(`/api/trash/${encodeURIComponent(sessionId)}/restore`, {
+    method: 'POST',
+  })
+  if (!res.ok) {
+    const body = /** @type {{ error?: string }} */ (await res.json().catch(() => ({})))
+    throw new Error(body.error ?? `restore: status ${res.status}`)
+  }
+}
+
+/**
  * Fuzzy-search every chat's title and text on the server.
  *
  * @param {string} query

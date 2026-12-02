@@ -4,6 +4,8 @@ import {
   createSession,
   createWorkspace,
   deleteSession,
+  fetchTrash,
+  restoreSession,
   fetchDefaultModel,
   fetchDirs,
   fetchUsage,
@@ -36,6 +38,8 @@ import {
   closeModels,
   closePicker,
   closeSearch,
+  closeTrash,
+  forgetTrashed,
   closeSelection,
   confirmDelete,
   dismissTop,
@@ -56,6 +60,9 @@ import {
   openPicker,
   openRecentMenu,
   openSearch,
+  openTrash,
+  openTrashedMenu,
+  setTrash,
   openSelection,
   openUsage,
   photosBlocked,
@@ -352,6 +359,21 @@ const boot = async () => {
     openStored(id, item.getAttribute('data-cwd') ?? '')
   })
   refs.searchClose.addEventListener('click', () => apply(closeSearch(state)))
+
+  refs.drawerTrash.addEventListener('click', async () => {
+    apply(openTrash(state))
+    try {
+      const chats = await fetchTrash()
+      apply((current) => setTrash(current, chats))
+    } catch (error) {
+      apply((current) => fail(current, `trash: ${String(error)}`))
+    }
+  })
+  refs.trashList.addEventListener('click', (event) => {
+    const item = /** @type {HTMLElement} */ (event.target).closest('[data-id]')
+    if (item !== null) apply(openTrashedMenu(state, item.getAttribute('data-id') ?? ''))
+  })
+  refs.trashClose.addEventListener('click', () => apply(closeTrash(state)))
   refs.pickClose.addEventListener('click', () => apply(endPicking(state)))
   refs.pickDelete.addEventListener('click', () => apply(confirmDeletePicked(state)))
 
@@ -594,6 +616,17 @@ const boot = async () => {
     if (action === 'delete') return apply(confirmDelete(state))
     if (action === 'pick' && menu.kind === 'recent') return apply(pickChat(state, menu.id))
     if (action === 'confirm-delete' && menu.kind === 'chats') return deleteChats(menu.ids)
+    if (action === 'restore' && menu.kind === 'trashed') {
+      haptic('confirm')
+      try {
+        await restoreSession(menu.id)
+        apply((current) => forgetTrashed(current, menu.id))
+        refreshRecents()
+      } catch (error) {
+        apply((current) => fail(closeContextMenu(current), `restore: ${String(error)}`))
+      }
+      return
+    }
     if (action === 'copy' && menu.kind === 'message') {
       apply(closeContextMenu(state))
       try {
@@ -644,6 +677,7 @@ const boot = async () => {
     refs.modelSheet,
     refs.attachMenu,
     refs.searchSheet,
+    refs.trashSheet,
     refs.usageSheet,
     refs.contextSheet,
     refs.selectionSheet,

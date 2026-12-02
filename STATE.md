@@ -34,6 +34,18 @@ below is committed and `just check` is green (414 node specs, 50 JUnit).
   the search sheet's list) so the button knows whether more exist. Search
   is only the search button now. Not click-tested on device: the phone has
   14 live chats (53 in trash), below the 15 that shows the button.
+- **Trash + restore** (user's ask): a trash button beside search in the
+  drawer footer opens a "Trash" sheet listing deleted chats, most
+  recently deleted first, aged by deletion time (the trashed file's
+  ctime: `rename` sets it, no sidecar needed); tap a chat → Restore.
+  Server: `GET /api/trash`, `POST /api/trash/:id/restore` (404 if not in
+  the trash); port `listTrash()` reads the trash dir with pi's own
+  `listAll(dir)`, `restore(id)` moves the file back into the dir pi uses
+  for its cwd (`SessionManager.create(cwd).getSessionDir()` — creates the
+  dir, writes no file), never overwriting. Delete prompts now say "moves
+  to Trash". Verified live: 53 trashed chats listed; a throwaway copy
+  restored into recents then deleted and removed again. No "delete
+  forever" yet (not asked). Fixtures: `trash`, `trash-restore`.
 - Fixed `just restart` dying silently when no server was running
   (`ps | grep` exit 1 under `pipefail`). All `pgrep`/`pkill` patterns are
   now anchored (`^node src/main[.]mjs`, `^bash .*tools/pi-serve-daemon`) —

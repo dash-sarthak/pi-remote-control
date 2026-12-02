@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { createPiSessions, usageOf, wireMessage } from '../src/pi-sessions.mjs'
 import { TITLE_PROMPT } from '../src/titles.mjs'
@@ -548,6 +548,132 @@ describe('trashing sessions through the pi adapter', () => {
     const port = createPiSessions(makeFakePi(), { trashDir: join(root, 'unused') })
     assert.equal(await port.trash('nope'), false)
     assert.equal(existsSync(join(root, 'unused')), false)
+  })
+})
+
+describe('the trash through the pi adapter', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pichat-restore-spec-'))
+  after(() => rmSync(root, { recursive: true, force: true }))
+
+  /**
+   * Pi's view of a directory of session files: one entry per file, read
+   * from the header line the spec writes.
+   * @param {string} dir
+   */
+  const infosIn = (dir) =>
+    existsSync(dir)
+      ? readdirSync(dir).map((name) => {
+          const header = JSON.parse(readFileSync(join(dir, name), 'utf8'))
+          return {
+            id: header.id,
+            path: join(dir, name),
+            name: header.name,
+            firstMessage: header.first,
+            modified: new Date(header.modified),
+            cwd: header.cwd,
+          }
+        })
+      : []
+
+  /**
+   * A fake pi over real files: live chats live under `<base>/sessions/<cwd
+   * name>/`, the directory `create(cwd)` reports for that cwd.
+   * @param {string} base
+   */
+  const piOver = (base) => {
+    const sessions = join(base, 'sessions')
+    const dirFor = (/** @type {string} */ cwd) => join(sessions, basename(cwd))
+    const pi = makeFakePi()
+    pi.SessionManager.listAll = /** @type {any} */ (
+      async (/** @type {string | undefined} */ dir) =>
+        dir === undefined
+          ? (existsSync(sessions) ? readdirSync(sessions) : []).flatMap((each) =>
+              infosIn(join(sessions, each)),
+            )
+          : infosIn(dir)
+    )
+    pi.SessionManager.create = /** @type {any} */ (
+      async (/** @type {string} */ cwd) => {
+        mkdirSync(dirFor(cwd), { recursive: true })
+        return { getSessionDir: () => dirFor(cwd) }
+      }
+    )
+    /**
+     * @param {string} id
+     * @param {string} cwd
+     * @param {string} [name]
+     */
+    const store = (id, cwd, name) => {
+      mkdirSync(dirFor(cwd), { recursive: true })
+      const file = join(dirFor(cwd), `2026-12-01_${id}.jsonl`)
+      writeFileSync(file, JSON.stringify({ id, cwd, name, first: `about ${id}`, modified: 5000 }))
+      return file
+    }
+    return { pi, store, dirFor }
+  }
+
+  it('lists deleted chats, the most recently deleted first', async () => {
+    const base = join(root, 'list')
+    const { pi, store } = piOver(base)
+    store('older', '/w/notes', 'Older Chat')
+    store('newer', '/w/notes')
+    const port = createPiSessions(pi, { trashDir: join(base, 'trash') })
+    await port.trash('older')
+    await new Promise((done) => setTimeout(done, 20))
+    await port.trash('newer')
+    const trashed = await port.listTrash()
+    assert.deepEqual(
+      trashed.map(({ id, title, modified, cwd }) => ({ id, title, modified, cwd })),
+      [
+        { id: 'newer', title: 'about newer', modified: 5000, cwd: '/w/notes' },
+        { id: 'older', title: 'Older Chat', modified: 5000, cwd: '/w/notes' },
+      ],
+    )
+    assert.ok(trashed.every((chat) => chat.trashedAt > 0))
+    assert.ok((trashed[0]?.trashedAt ?? 0) >= (trashed[1]?.trashedAt ?? 0))
+  })
+
+  it('lists nothing when nothing was ever deleted', async () => {
+    const { pi } = piOver(join(root, 'empty'))
+    assert.deepEqual(
+      await createPiSessions(pi, { trashDir: join(root, 'empty', 'trash') }).listTrash(),
+      [],
+    )
+  })
+
+  it("restores a chat to the directory pi keeps its working directory's chats in", async () => {
+    const base = join(root, 'restore')
+    const { pi, store, dirFor } = piOver(base)
+    const file = store('back', '/w/project')
+    const trashDir = join(base, 'trash')
+    const port = createPiSessions(pi, { trashDir })
+    await port.trash('back')
+    rmSync(dirFor('/w/project'), { recursive: true })
+    assert.equal(await port.restore('back'), true)
+    assert.equal(existsSync(file), true)
+    assert.deepEqual(readdirSync(trashDir), [])
+    assert.deepEqual(
+      (await port.recent(10)).map((chat) => chat.id),
+      ['back'],
+    )
+  })
+
+  it('never overwrites a chat file when restoring', async () => {
+    const base = join(root, 'clash')
+    const { pi, store } = piOver(base)
+    const file = store('twin', '/w/clash')
+    const port = createPiSessions(pi, { trashDir: join(base, 'trash') })
+    await port.trash('twin')
+    writeFileSync(file, 'a newer file that took the name')
+    assert.equal(await port.restore('twin'), true)
+    assert.equal(readFileSync(file, 'utf8'), 'a newer file that took the name')
+    assert.equal(readdirSync(join(base, 'sessions', 'clash')).length, 2)
+  })
+
+  it('reports false when restoring an id that is not in the trash', async () => {
+    const { pi } = piOver(join(root, 'none'))
+    const port = createPiSessions(pi, { trashDir: join(root, 'none', 'trash') })
+    assert.equal(await port.restore('nope'), false)
   })
 })
 

@@ -9,9 +9,11 @@ import { applyEvent, fromWire, segments } from './conversation.js'
  * @typedef {{ provider: string, id: string, name: string, input: string[] }} ModelInfo
  * @typedef {{ id: string, title: string, modified: number, cwd: string, snippet: string }} SearchHit
  * @typedef {import('../src/server.mjs').ChatUsage} ChatUsage
+ * @typedef {import('../src/server.mjs').TrashedChat} TrashedChat
  * @typedef {{ kind: 'message', text: string }
  *   | { kind: 'recent', id: string, title: string, confirming: boolean }
- *   | { kind: 'chats', ids: string[] }} ContextMenu
+ *   | { kind: 'chats', ids: string[] }
+ *   | { kind: 'trashed', id: string, title: string }} ContextMenu
  * @typedef {{
  *   view: 'home' | 'chat',
  *   drawerOpen: boolean,
@@ -43,6 +45,7 @@ import { applyEvent, fromWire, segments } from './conversation.js'
  *     answered: string | null,
  *     picked: string[] | null,
  *   },
+ *   trash: { open: boolean, chats: TrashedChat[] | null },
  *   usage: ChatUsage | null,
  *   usageOpen: boolean,
  *   composer: { focused: boolean, empty: boolean },
@@ -87,6 +90,7 @@ export const initialState = () => ({
   contextMenu: null,
   selection: null,
   search: { open: false, query: '', results: [], answered: null, picked: null },
+  trash: { open: false, chats: null },
   usage: null,
   usageOpen: false,
   composer: { focused: false, empty: true },
@@ -704,6 +708,61 @@ export const setSearchResults = (state, query, results) =>
 export const closeSearch = (state) => ({ ...state, search: { ...state.search, open: false } })
 
 /**
+ * Open the trash sheet over whatever is open. The last list it showed
+ * stays until a fresh one arrives (`null` before the first load).
+ *
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const openTrash = (state) => ({
+  ...state,
+  menuOpen: false,
+  trash: { ...state.trash, open: true },
+})
+
+/**
+ * @param {ChatState} state
+ * @param {TrashedChat[]} chats deleted chats, most recently deleted first
+ * @returns {ChatState}
+ */
+export const setTrash = (state, chats) => ({ ...state, trash: { ...state.trash, chats } })
+
+/**
+ * Close the trash sheet; its list stays for the closing animation.
+ *
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const closeTrash = (state) => ({ ...state, trash: { ...state.trash, open: false } })
+
+/**
+ * Open the restore menu of a deleted chat; unchanged when it is not listed.
+ *
+ * @param {ChatState} state
+ * @param {string} id
+ * @returns {ChatState}
+ */
+export const openTrashedMenu = (state, id) => {
+  const chat = state.trash.chats?.find((each) => each.id === id)
+  return chat === undefined
+    ? state
+    : { ...state, contextMenu: { kind: 'trashed', id, title: chat.title } }
+}
+
+/**
+ * Drop a restored chat from the trash list and close its menu.
+ *
+ * @param {ChatState} state
+ * @param {string} id
+ * @returns {ChatState}
+ */
+export const forgetTrashed = (state, id) => ({
+  ...state,
+  contextMenu: null,
+  trash: { ...state.trash, chats: state.trash.chats?.filter((chat) => chat.id !== id) ?? null },
+})
+
+/**
  * Adopt a chat's usage, unless another chat opened while it was fetched.
  *
  * @param {ChatState} state
@@ -728,7 +787,8 @@ export const closeUsage = (state) => ({ ...state, usageOpen: false })
 
 /**
  * Close the topmost open overlay, as Android's Back does: selection sheet,
- * context menu, picking in search, search, usage, model sheet, directory picker, + menu, then the drawer.
+ * context menu, picking in search, search, trash, usage, model sheet, directory picker, + menu,
+ * then the drawer.
  * Returns the same state object when nothing is open.
  *
  * @param {ChatState} state
@@ -739,6 +799,7 @@ export const dismissTop = (state) => {
   if (state.contextMenu !== null) return closeContextMenu(state)
   if (state.search.picked !== null) return endPicking(state)
   if (state.search.open) return closeSearch(state)
+  if (state.trash.open) return closeTrash(state)
   if (state.usageOpen) return closeUsage(state)
   if (state.modelSheet.open) return closeModels(state)
   if (state.picker.open) return closePicker(state)

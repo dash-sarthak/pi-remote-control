@@ -33,6 +33,8 @@ import { composerMode, headerText, heldChat, tildePath, visibleRecents } from '.
  *   newFolderForm: HTMLFormElement, newFolderInput: HTMLInputElement, pickerUse: HTMLButtonElement,
  *   contextSheet: HTMLElement, contextPanel: HTMLElement, drawerSearch: HTMLButtonElement,
  *   searchSheet: HTMLElement, searchInput: HTMLInputElement, searchClose: HTMLButtonElement,
+ *   drawerTrash: HTMLButtonElement, trashSheet: HTMLElement, trashClose: HTMLButtonElement,
+ *   trashList: HTMLElement,
  *   searchResults: HTMLElement, pickBar: HTMLElement, pickCount: HTMLElement,
  *   pickClose: HTMLButtonElement, pickDelete: HTMLButtonElement,
  *   selectionSheet: HTMLElement, selectionClose: HTMLButtonElement, selectionText: HTMLElement,
@@ -556,6 +558,41 @@ const searchRows = (state, now) => {
   return results.map((hit) => searchHitView(hit, query, state, now))
 }
 
+/**
+ * The trash sheet's list: deleted chats, most recently deleted first, each
+ * aged by when it was deleted; a note when the trash is empty, nothing
+ * while it loads.
+ *
+ * @param {ChatState} state
+ * @param {number} now
+ * @returns {HTMLElement[]}
+ */
+const trashRows = (state, now) => {
+  const chats = state.trash.chats
+  if (chats === null) return []
+  if (chats.length === 0) return [el('li', 'search-empty', 'Trash is empty')]
+  return chats.map((chat) => {
+    const isProject = chat.cwd !== '' && chat.cwd !== state.defaultWorkspace
+    const item = el(
+      'li',
+      `search-hit${state.contextMenu?.kind === 'trashed' && state.contextMenu.id === chat.id ? ' held' : ''}`,
+      el(
+        'span',
+        'hit-body',
+        el(
+          'span',
+          'hit-line',
+          el('span', 'hit-title', chat.title || 'Untitled'),
+          ...(isProject ? [icon('code')] : []),
+          el('span', 'hit-meta', relativeTime(chat.trashedAt, now)),
+        ),
+      ),
+    )
+    item.setAttribute('data-id', chat.id)
+    return item
+  })
+}
+
 /** How long `.closing` exit animations run (app.css `--dur-exit`). */
 const EXIT_MS = 200
 
@@ -639,11 +676,17 @@ const contextActions = (menu, inSearch) => {
   if (menu.kind === 'message') {
     return [actionItem('copy', 'copy', 'Copy'), actionItem('select', 'textSelect', 'Select text')]
   }
+  if (menu.kind === 'trashed') {
+    return [
+      el('div', 'action-title', menu.title || 'Untitled'),
+      actionItem('restore', 'restore', 'Restore'),
+    ]
+  }
   if (menu.kind === 'chats') {
     const count = menu.ids.length
     return deleteQuestion(
       count === 1 ? 'Delete 1 chat?' : `Delete ${count} chats?`,
-      `${count === 1 ? 'It moves' : 'They move'} to ~/.pichat/trash, where ${count === 1 ? 'it' : 'they'} can be restored.`,
+      `${count === 1 ? 'It moves' : 'They move'} to Trash, where ${count === 1 ? 'it' : 'they'} can be restored.`,
     )
   }
   const title = menu.title || 'Untitled'
@@ -654,10 +697,7 @@ const contextActions = (menu, inSearch) => {
       actionItem('delete', 'trash', 'Delete', true),
     ]
   }
-  return deleteQuestion(
-    `Delete “${title}”?`,
-    'It moves to ~/.pichat/trash, where it can be restored.',
-  )
+  return deleteQuestion(`Delete “${title}”?`, 'It moves to Trash, where it can be restored.')
 }
 
 /**
@@ -740,6 +780,7 @@ export const buildSkeleton = (root) => {
   )
 
   const drawerSearch = button('icon-button outlined', 'Search chats', icon('search'))
+  const drawerTrash = button('icon-button outlined', 'Trash', icon('trash'))
   const drawerNew = button('drawer-new', 'New chat', icon('plus'), el('span', '', 'New chat'))
   const recentsList = el('ul', 'recents')
   const drawerMore = button('drawer-more', 'Show more chats', 'Show more')
@@ -751,7 +792,7 @@ export const buildSkeleton = (root) => {
     el('div', 'drawer-label', 'Recents'),
     recentsList,
     drawerMore,
-    el('div', 'drawer-footer', drawerSearch, drawerNew),
+    el('div', 'drawer-footer', el('div', 'drawer-tools', drawerSearch, drawerTrash), drawerNew),
   )
   drawerPane.hidden = true
   const scrim = el('div', 'scrim')
@@ -848,6 +889,20 @@ export const buildSkeleton = (root) => {
   )
   searchSheet.hidden = true
 
+  const trashClose = button('icon-button outlined', 'Close trash', icon('x'))
+  const trashList = el('ul', 'search-results')
+  const trashSheet = el(
+    'div',
+    'sheet',
+    el(
+      'div',
+      'sheet-panel search-panel',
+      el('div', 'search-head', el('h2', 'trash-title', 'Trash'), trashClose),
+      trashList,
+    ),
+  )
+  trashSheet.hidden = true
+
   const contextPanel = el('div', 'sheet-panel action-sheet')
   const contextSheet = el('div', 'sheet', contextPanel)
   contextSheet.hidden = true
@@ -884,6 +939,7 @@ export const buildSkeleton = (root) => {
     modelSheet,
     attachMenu,
     searchSheet,
+    trashSheet,
     usageSheet,
     contextSheet,
     selectionSheet,
@@ -936,6 +992,10 @@ export const buildSkeleton = (root) => {
     searchInput,
     searchClose,
     searchResults,
+    drawerTrash,
+    trashSheet,
+    trashClose,
+    trashList,
     pickBar,
     pickCount,
     pickClose,
@@ -1239,6 +1299,8 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
   refs.pickBar.hidden = state.search.picked === null
   refs.pickCount.textContent = `${state.search.picked?.length ?? 0} selected`
   setPresence(refs.searchSheet, state.search.open)
+  if (state.trash.open) refs.trashList.replaceChildren(...trashRows(state, now))
+  setPresence(refs.trashSheet, state.trash.open)
   if (state.contextMenu !== null)
     refs.contextPanel.replaceChildren(...contextActions(state.contextMenu, state.search.open))
   setPresence(refs.contextSheet, state.contextMenu !== null)

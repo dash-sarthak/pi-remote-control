@@ -29,6 +29,11 @@ import {
   joinWorkspacePath,
   newSession,
   openDrawer,
+  openTrash,
+  setTrash,
+  closeTrash,
+  openTrashedMenu,
+  forgetTrashed,
   openMessageMenu,
   openModels,
   openPicker,
@@ -755,5 +760,57 @@ describe('the drawer recents', () => {
     assert.equal(recentsToLoad(booted()), 40)
     const deep = showMoreRecents(showMoreRecents(showMoreRecents(booted())))
     assert.equal(recentsToLoad(deep), 55)
+  })
+})
+
+describe('the trash', () => {
+  const gone = [
+    { id: 't1', title: 'deleted chat', modified: 100, cwd: SCRATCH, trashedAt: 300 },
+    { id: 't2', title: 'older one', modified: 50, cwd: SCRATCH, trashedAt: 200 },
+  ]
+
+  it('opens over the drawer with nothing listed until the trash loads', () => {
+    const state = openTrash(openDrawer(booted()))
+    assert.equal(state.trash.open, true)
+    assert.equal(state.trash.chats, null)
+    assert.equal(state.drawerOpen, true)
+  })
+
+  it('lists the deleted chats it was given', () => {
+    assert.deepEqual(setTrash(openTrash(booted()), gone).trash.chats, gone)
+  })
+
+  it('keeps the last list while reopening, so it never flashes empty', () => {
+    const reopened = openTrash(closeTrash(setTrash(openTrash(booted()), gone)))
+    assert.deepEqual(reopened.trash, { open: true, chats: gone })
+  })
+
+  it('offers to restore a deleted chat from its menu', () => {
+    const state = openTrashedMenu(setTrash(openTrash(booted()), gone), 't1')
+    assert.deepEqual(state.contextMenu, { kind: 'trashed', id: 't1', title: 'deleted chat' })
+  })
+
+  it('opens no menu for a chat no longer in the trash', () => {
+    const state = setTrash(openTrash(booted()), gone)
+    assert.equal(openTrashedMenu(state, 'nope'), state)
+  })
+
+  it('drops a restored chat from the list and closes its menu', () => {
+    const state = forgetTrashed(openTrashedMenu(setTrash(openTrash(booted()), gone), 't1'), 't1')
+    assert.equal(state.contextMenu, null)
+    assert.deepEqual(
+      state.trash.chats?.map((chat) => chat.id),
+      ['t2'],
+    )
+  })
+
+  it('closes with Back after its menu, before the drawer', () => {
+    const menu = openTrashedMenu(setTrash(openTrash(openDrawer(booted())), gone), 't1')
+    const sheet = dismissTop(menu)
+    assert.equal(sheet.contextMenu, null)
+    assert.equal(sheet.trash.open, true)
+    const drawer = dismissTop(sheet)
+    assert.equal(drawer.trash.open, false)
+    assert.equal(drawer.drawerOpen, true)
   })
 })

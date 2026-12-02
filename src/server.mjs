@@ -49,12 +49,16 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   listModels(provider: string): Promise<ModelInfo[]>,
  *   defaultModel(): Promise<ModelInfo | null>,
  *   trash(id: string): Promise<boolean>,
+ *   listTrash(): Promise<TrashedChat[]>,
+ *   restore(id: string): Promise<boolean>,
  *   search(query: string, limit: number): Promise<SearchResult[]>,
  *   suggestTitle(firstMessage: string): Promise<string | null>,
  *   namingCandidates(options?: { includeNamed?: boolean }): Promise<Array<{ id: string, firstMessage: string }>>,
  *   renameStored(id: string, name: string): Promise<boolean>,
  *   titleUsage(): TitleUsage,
  * }} SessionsPort
+ * @typedef {{ id: string, title: string, modified: number, cwd: string, trashedAt: number }} TrashedChat
+ *   a deleted chat: `trashedAt` is when it moved to the trash (ms epoch)
  * @typedef {{ calls: number, input: number, output: number, total: number, cost: number }} TitleUsage
  *   tokens and cost spent naming chats since the server started
  * @typedef {import('./session-index.mjs').SearchResult} SearchResult
@@ -321,6 +325,17 @@ export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorks
         if (provider === null)
           return sendJson(res, 400, { error: 'provider query parameter is required' })
         return sendJson(res, 200, { models: await sessions.listModels(provider) })
+      }
+
+      if (url.pathname === '/api/trash' && req.method === 'GET') {
+        return sendJson(res, 200, { sessions: await sessions.listTrash() })
+      }
+
+      const restoreRoute = url.pathname.match(/^\/api\/trash\/([^/]+)\/restore$/)
+      if (restoreRoute !== null && req.method === 'POST') {
+        const id = decodeURIComponent(restoreRoute[1] ?? '')
+        if (!(await sessions.restore(id))) return sendJson(res, 404, { error: 'not in the trash' })
+        return sendJson(res, 200, { ok: true })
       }
 
       const sessionRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)$/)

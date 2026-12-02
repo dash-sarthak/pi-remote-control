@@ -20,12 +20,13 @@ after(() => {
 /** The model every fake session runs. */
 const GLM = { provider: 'zai-coding-cn', id: 'glm-5.3', name: 'GLM 5.3', input: ['text'] }
 
-/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], trashed: string[], searched: Array<[string, number]>, storedNames: Array<[string, string]>, live: Map<string, import('../src/server.mjs').SessionHandle>, usage: import('../src/server.mjs').TitleUsage, namedToo: boolean, recentLimit: number | null, listedProvider: string | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null } | null }} */
+/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], trashed: string[], restored: string[], searched: Array<[string, number]>, storedNames: Array<[string, string]>, live: Map<string, import('../src/server.mjs').SessionHandle>, usage: import('../src/server.mjs').TitleUsage, namedToo: boolean, recentLimit: number | null, listedProvider: string | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null } | null }} */
 const fakeSessions = {
   listed: /** @type {string[]} */ ([]),
   created: /** @type {string[]} */ ([]),
   opened: /** @type {string[]} */ ([]),
   trashed: /** @type {string[]} */ ([]),
+  restored: /** @type {string[]} */ ([]),
   searched: /** @type {Array<[string, number]>} */ ([]),
   storedNames: /** @type {Array<[string, string]>} */ ([]),
   live: new Map(),
@@ -85,6 +86,16 @@ const fakeSessions = {
   async trash(/** @type {string} */ id) {
     if (id === 'ghost') return false
     this.trashed.push(id)
+    return true
+  },
+  async listTrash() {
+    return [
+      { id: 'gone-1', title: 'deleted chat', modified: 100, cwd: '/tmp/other', trashedAt: 300 },
+    ]
+  },
+  async restore(/** @type {string} */ id) {
+    if (id !== 'gone-1') return false
+    this.restored.push(id)
     return true
   },
   async recent(/** @type {number} */ limit) {
@@ -389,6 +400,29 @@ describe('the pi-serve HTTP API', () => {
     assert.equal(res.status, 200)
     assert.deepEqual(await res.json(), { ok: true })
     assert.ok(fakeSessions.trashed.includes('old-1'))
+  })
+
+  it('lists deleted chats through the sessions port', async () => {
+    const res = await fetch(`${base}/api/trash`)
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), {
+      sessions: [
+        { id: 'gone-1', title: 'deleted chat', modified: 100, cwd: '/tmp/other', trashedAt: 300 },
+      ],
+    })
+  })
+
+  it('restores a deleted chat through the sessions port', async () => {
+    const res = await fetch(`${base}/api/trash/gone-1/restore`, { method: 'POST' })
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), { ok: true })
+    assert.deepEqual(fakeSessions.restored, ['gone-1'])
+  })
+
+  it('answers restoring a chat that is not in the trash with a JSON 404', async () => {
+    const res = await fetch(`${base}/api/trash/ghost/restore`, { method: 'POST' })
+    assert.equal(res.status, 404)
+    assert.match(res.headers.get('content-type') ?? '', /^application\/json/)
   })
 
   it('answers deleting an unknown session with a JSON 404', async () => {

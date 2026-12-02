@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
-import { mkdir, rename } from 'node:fs/promises'
+import { mkdir, rename, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { TITLE_PROMPT, cleanTitle, pickTitleModel, titleRequest } from './titles.mjs'
 
@@ -264,7 +265,7 @@ const freePath = (dir, name) => {
  * is injected so the release directory is resolved by the caller and the
  * adapter stays testable without the package.
  *
- * @param {{ SessionManager: { create(cwd: string): Promise<{sessionId: string}>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<{sessionId: string}> }, createAgentSession(opts: { sessionManager: unknown, customTools?: unknown[] }): Promise<{ session: unknown }>, ModelRegistry: new (runtime: unknown) => { find(provider: string, id: string): unknown, getAll(): unknown[] } }} pi
+ * @param {{ SessionManager: { create(cwd: string): Promise<{sessionId: string}>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(dir?: string): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<{sessionId: string}> }, createAgentSession(opts: { sessionManager: unknown, customTools?: unknown[] }): Promise<{ session: unknown }>, ModelRegistry: new (runtime: unknown) => { find(provider: string, id: string): unknown, getAll(): unknown[] } }} pi
  * @param {{ customTools?: unknown[], trashDir?: string, settingsDefault?: () => { provider?: string, id?: string } }} [options]
  *   custom tool definitions registered on every session this port creates
  *   or opens; the directory `trash` moves session files into; and the
@@ -416,6 +417,32 @@ export const createPiSessions = (pi, options = {}) => {
       if (options.trashDir === undefined) throw new Error('no trash directory configured')
       await mkdir(options.trashDir, { recursive: true })
       await rename(info.path, freePath(options.trashDir, basename(info.path)))
+      return true
+    },
+    async listTrash() {
+      if (options.trashDir === undefined) return []
+      const infos = await pi.SessionManager.listAll(options.trashDir)
+      const chats = await Promise.all(
+        infos.map(async (info) => ({
+          id: info.id,
+          title: info.name ?? info.firstMessage,
+          modified: info.modified.getTime(),
+          cwd: info.cwd ?? '',
+          trashedAt: (await stat(info.path)).ctimeMs,
+        })),
+      )
+      return chats.sort((a, b) => b.trashedAt - a.trashedAt)
+    },
+    async restore(/** @type {string} */ id) {
+      if (options.trashDir === undefined) return false
+      const info = (await pi.SessionManager.listAll(options.trashDir)).find(
+        (entry) => entry.id === id,
+      )
+      if (info === undefined) return false
+      const manager = /** @type {any} */ (await pi.SessionManager.create(info.cwd || homedir()))
+      const home = /** @type {string} */ (manager.getSessionDir())
+      await mkdir(home, { recursive: true })
+      await rename(info.path, freePath(home, basename(info.path)))
       return true
     },
     async recent(/** @type {number} */ limit) {
