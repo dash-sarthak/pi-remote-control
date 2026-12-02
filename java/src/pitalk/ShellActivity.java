@@ -215,7 +215,7 @@ public final class ShellActivity extends Activity {
         return false;
       }
       try {
-        startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
+        startActivity(CustomTab.intent(request.getUrl(), Color.parseColor(OfflinePage.BACKGROUND)));
       } catch (ActivityNotFoundException e) {
         return true;
       }
