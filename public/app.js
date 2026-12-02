@@ -40,6 +40,9 @@ import {
   closeSearch,
   closeTrash,
   forgetTrashed,
+  pickTrashed,
+  toggleTrashedPick,
+  endTrashPicking,
   closeSelection,
   confirmDelete,
   dismissTop,
@@ -87,7 +90,7 @@ import {
 
 /**
  * @typedef {import('./state.js').ChatState} ChatState
- * @typedef {{ kind: 'segment', index: number } | { kind: 'recent', id: string }} PressTarget
+ * @typedef {{ kind: 'segment', index: number } | { kind: 'recent', id: string } | { kind: 'trashed', id: string }} PressTarget
  */
 
 const boot = async () => {
@@ -370,10 +373,17 @@ const boot = async () => {
     }
   })
   refs.trashList.addEventListener('click', (event) => {
+    if (!press.takeClick()) return
     const item = /** @type {HTMLElement} */ (event.target).closest('[data-id]')
-    if (item !== null) apply(openTrashedMenu(state, item.getAttribute('data-id') ?? ''))
+    if (item === null) return
+    const id = item.getAttribute('data-id') ?? ''
+    apply(state.trash.picked !== null ? toggleTrashedPick(state, id) : openTrashedMenu(state, id))
   })
   refs.trashClose.addEventListener('click', () => apply(closeTrash(state)))
+  refs.trashPickClose.addEventListener('click', () => apply(endTrashPicking(state)))
+  refs.trashPickRestore.addEventListener('click', () => {
+    if (state.trash.picked !== null) restoreChats(state.trash.picked)
+  })
   refs.pickClose.addEventListener('click', () => apply(endPicking(state)))
   refs.pickDelete.addEventListener('click', () => apply(confirmDeletePicked(state)))
 
@@ -536,6 +546,8 @@ const boot = async () => {
     if (message !== null) {
       return { kind: 'segment', index: Number(message.getAttribute('data-segment')) }
     }
+    const trashed = target.closest('.trash-results [data-id]')
+    if (trashed !== null) return { kind: 'trashed', id: trashed.getAttribute('data-id') ?? '' }
     const recent = target.closest('.recents [data-id], .search-results [data-id]')
     if (recent !== null) return { kind: 'recent', id: recent.getAttribute('data-id') ?? '' }
     return null
@@ -546,6 +558,15 @@ const boot = async () => {
     schedule: (task, ms) => window.setTimeout(task, ms),
     cancel: (id) => window.clearTimeout(id),
     onPress: (/** @type {PressTarget} */ target) => {
+      if (target.kind === 'trashed') {
+        const next =
+          state.trash.picked !== null
+            ? toggleTrashedPick(state, target.id)
+            : openTrashedMenu(state, target.id)
+        if (next === state) return
+        haptic('press')
+        return apply(next)
+      }
       const recent = target.kind === 'recent' ? findChat(state, target.id) : undefined
       const next =
         target.kind === 'segment'
@@ -606,6 +627,35 @@ const boot = async () => {
     )
   }
 
+  /**
+   * Restore deleted chats one by one, drop those that came back from the
+   * trash list, and report any that could not be restored.
+   *
+   * @param {string[]} ids
+   */
+  const restoreChats = async (ids) => {
+    haptic('confirm')
+    /** @type {string[]} */
+    const restored = []
+    /** @type {string[]} */
+    const failures = []
+    for (const id of ids) {
+      try {
+        await restoreSession(id)
+        restored.push(id)
+      } catch (error) {
+        failures.push(String(error))
+      }
+    }
+    apply((current) => {
+      const next = forgetTrashed(current, restored)
+      return failures.length === 0
+        ? next
+        : fail(next, `restore: ${failures.length} of ${ids.length} failed (${failures[0]})`)
+    })
+    refreshRecents()
+  }
+
   refs.contextSheet.addEventListener('click', async (event) => {
     const actionEl = /** @type {HTMLElement} */ (event.target).closest('[data-action]')
     const menu = state.contextMenu
@@ -616,17 +666,9 @@ const boot = async () => {
     if (action === 'delete') return apply(confirmDelete(state))
     if (action === 'pick' && menu.kind === 'recent') return apply(pickChat(state, menu.id))
     if (action === 'confirm-delete' && menu.kind === 'chats') return deleteChats(menu.ids)
-    if (action === 'restore' && menu.kind === 'trashed') {
-      haptic('confirm')
-      try {
-        await restoreSession(menu.id)
-        apply((current) => forgetTrashed(current, menu.id))
-        refreshRecents()
-      } catch (error) {
-        apply((current) => fail(closeContextMenu(current), `restore: ${String(error)}`))
-      }
-      return
-    }
+    if (action === 'restore' && menu.kind === 'trashed') return restoreChats([menu.id])
+    if (action === 'pick-trashed' && menu.kind === 'trashed')
+      return apply(pickTrashed(state, menu.id))
     if (action === 'copy' && menu.kind === 'message') {
       apply(closeContextMenu(state))
       try {

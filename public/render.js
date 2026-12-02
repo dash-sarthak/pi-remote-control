@@ -34,7 +34,8 @@ import { composerMode, headerText, heldChat, tildePath, visibleRecents } from '.
  *   contextSheet: HTMLElement, contextPanel: HTMLElement, drawerSearch: HTMLButtonElement,
  *   searchSheet: HTMLElement, searchInput: HTMLInputElement, searchClose: HTMLButtonElement,
  *   drawerTrash: HTMLButtonElement, trashSheet: HTMLElement, trashClose: HTMLButtonElement,
- *   trashList: HTMLElement,
+ *   trashList: HTMLElement, trashPickBar: HTMLElement, trashPickCount: HTMLElement,
+ *   trashPickClose: HTMLButtonElement, trashPickRestore: HTMLButtonElement,
  *   searchResults: HTMLElement, pickBar: HTMLElement, pickCount: HTMLElement,
  *   pickClose: HTMLButtonElement, pickDelete: HTMLButtonElement,
  *   selectionSheet: HTMLElement, selectionClose: HTMLButtonElement, selectionText: HTMLElement,
@@ -560,8 +561,8 @@ const searchRows = (state, now) => {
 
 /**
  * The trash sheet's list: deleted chats, most recently deleted first, each
- * aged by when it was deleted; a note when the trash is empty, nothing
- * while it loads.
+ * aged by when it was deleted, with check circles while picking; a note
+ * when the trash is empty, nothing while it loads.
  *
  * @param {ChatState} state
  * @param {number} now
@@ -571,11 +572,17 @@ const trashRows = (state, now) => {
   const chats = state.trash.chats
   if (chats === null) return []
   if (chats.length === 0) return [el('li', 'search-empty', 'Trash is empty')]
+  const picking = state.trash.picked
   return chats.map((chat) => {
     const isProject = chat.cwd !== '' && chat.cwd !== state.defaultWorkspace
+    const picked = picking?.includes(chat.id) ?? false
+    const held = state.contextMenu?.kind === 'trashed' && state.contextMenu.id === chat.id
     const item = el(
       'li',
-      `search-hit${state.contextMenu?.kind === 'trashed' && state.contextMenu.id === chat.id ? ' held' : ''}`,
+      `search-hit${held || picked ? ' held' : ''}`,
+      ...(picking === null
+        ? []
+        : [el('span', `pick-mark${picked ? ' picked' : ''}`, ...(picked ? [icon('check')] : []))]),
       el(
         'span',
         'hit-body',
@@ -680,6 +687,7 @@ const contextActions = (menu, inSearch) => {
     return [
       el('div', 'action-title', menu.title || 'Untitled'),
       actionItem('restore', 'restore', 'Restore'),
+      actionItem('pick-trashed', 'circleCheck', 'Select'),
     ]
   }
   if (menu.kind === 'chats') {
@@ -890,7 +898,12 @@ export const buildSkeleton = (root) => {
   searchSheet.hidden = true
 
   const trashClose = button('icon-button outlined', 'Close trash', icon('x'))
-  const trashList = el('ul', 'search-results')
+  const trashList = el('ul', 'search-results trash-results')
+  const trashPickClose = button('icon-button', 'Stop selecting', icon('x'))
+  const trashPickCount = el('span', 'pick-count', '')
+  const trashPickRestore = button('icon-button', 'Restore selected', icon('restore'))
+  const trashPickBar = el('div', 'pick-bar', trashPickClose, trashPickCount, trashPickRestore)
+  trashPickBar.hidden = true
   const trashSheet = el(
     'div',
     'sheet',
@@ -898,6 +911,7 @@ export const buildSkeleton = (root) => {
       'div',
       'sheet-panel search-panel',
       el('div', 'search-head', el('h2', 'trash-title', 'Trash'), trashClose),
+      trashPickBar,
       trashList,
     ),
   )
@@ -996,6 +1010,10 @@ export const buildSkeleton = (root) => {
     trashSheet,
     trashClose,
     trashList,
+    trashPickBar,
+    trashPickCount,
+    trashPickClose,
+    trashPickRestore,
     pickBar,
     pickCount,
     pickClose,
@@ -1300,6 +1318,8 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
   refs.pickCount.textContent = `${state.search.picked?.length ?? 0} selected`
   setPresence(refs.searchSheet, state.search.open)
   if (state.trash.open) refs.trashList.replaceChildren(...trashRows(state, now))
+  refs.trashPickBar.hidden = state.trash.picked === null
+  refs.trashPickCount.textContent = `${state.trash.picked?.length ?? 0} selected`
   setPresence(refs.trashSheet, state.trash.open)
   if (state.contextMenu !== null)
     refs.contextPanel.replaceChildren(...contextActions(state.contextMenu, state.search.open))

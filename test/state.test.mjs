@@ -34,6 +34,9 @@ import {
   closeTrash,
   openTrashedMenu,
   forgetTrashed,
+  pickTrashed,
+  toggleTrashedPick,
+  endTrashPicking,
   openMessageMenu,
   openModels,
   openPicker,
@@ -782,7 +785,7 @@ describe('the trash', () => {
 
   it('keeps the last list while reopening, so it never flashes empty', () => {
     const reopened = openTrash(closeTrash(setTrash(openTrash(booted()), gone)))
-    assert.deepEqual(reopened.trash, { open: true, chats: gone })
+    assert.deepEqual(reopened.trash, { open: true, chats: gone, picked: null })
   })
 
   it('offers to restore a deleted chat from its menu', () => {
@@ -796,12 +799,44 @@ describe('the trash', () => {
   })
 
   it('drops a restored chat from the list and closes its menu', () => {
-    const state = forgetTrashed(openTrashedMenu(setTrash(openTrash(booted()), gone), 't1'), 't1')
+    const state = forgetTrashed(openTrashedMenu(setTrash(openTrash(booted()), gone), 't1'), ['t1'])
     assert.equal(state.contextMenu, null)
     assert.deepEqual(
       state.trash.chats?.map((chat) => chat.id),
       ['t2'],
     )
+  })
+
+  it("starts picking from a deleted chat's menu, with that chat picked", () => {
+    const state = pickTrashed(openTrashedMenu(setTrash(openTrash(booted()), gone), 't1'), 't1')
+    assert.equal(state.contextMenu, null)
+    assert.deepEqual(state.trash.picked, ['t1'])
+  })
+
+  it('picks and unpicks chats; unpicking the last one stops picking', () => {
+    const picking = pickTrashed(setTrash(openTrash(booted()), gone), 't1')
+    assert.deepEqual(toggleTrashedPick(picking, 't2').trash.picked, ['t1', 't2'])
+    assert.equal(toggleTrashedPick(picking, 't1').trash.picked, null)
+  })
+
+  it('drops every restored chat and stops picking', () => {
+    const picking = toggleTrashedPick(pickTrashed(setTrash(openTrash(booted()), gone), 't1'), 't2')
+    const state = forgetTrashed(picking, ['t1', 't2'])
+    assert.deepEqual(state.trash.chats, [])
+    assert.equal(state.trash.picked, null)
+  })
+
+  it('reopens without leftover picks', () => {
+    const picking = pickTrashed(setTrash(openTrash(booted()), gone), 't1')
+    assert.equal(openTrash(closeTrash(picking)).trash.picked, null)
+  })
+
+  it('stops picking with Back before closing the sheet', () => {
+    const picking = pickTrashed(setTrash(openTrash(booted()), gone), 't1')
+    const stopped = dismissTop(picking)
+    assert.equal(stopped.trash.picked, null)
+    assert.equal(stopped.trash.open, true)
+    assert.equal(endTrashPicking(picking).trash.picked, null)
   })
 
   it('closes with Back after its menu, before the drawer', () => {

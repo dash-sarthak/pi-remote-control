@@ -45,7 +45,11 @@ below is committed and `just check` is green (414 node specs, 50 JUnit).
   dir, writes no file), never overwriting. Delete prompts now say "moves
   to Trash". Verified live: 53 trashed chats listed; a throwaway copy
   restored into recents then deleted and removed again. No "delete
-  forever" yet (not asked). Fixtures: `trash`, `trash-restore`.
+  forever" yet (not asked). Fixtures: `trash`, `trash-restore`,
+  `trash-picking`. **Multi-select** like search: "Select" in a trashed
+  chat's menu (tap or long-press) starts picking; taps toggle; the pick
+  bar's Restore button restores all picked (no confirm — not destructive);
+  Back stops picking before closing the sheet.
 - Fixed `just restart` dying silently when no server was running
   (`ps | grep` exit 1 under `pipefail`). All `pgrep`/`pkill` patterns are
   now anchored (`^node src/main[.]mjs`, `^bash .*tools/pi-serve-daemon`) —

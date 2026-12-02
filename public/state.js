@@ -45,7 +45,7 @@ import { applyEvent, fromWire, segments } from './conversation.js'
  *     answered: string | null,
  *     picked: string[] | null,
  *   },
- *   trash: { open: boolean, chats: TrashedChat[] | null },
+ *   trash: { open: boolean, chats: TrashedChat[] | null, picked: string[] | null },
  *   usage: ChatUsage | null,
  *   usageOpen: boolean,
  *   composer: { focused: boolean, empty: boolean },
@@ -90,7 +90,7 @@ export const initialState = () => ({
   contextMenu: null,
   selection: null,
   search: { open: false, query: '', results: [], answered: null, picked: null },
-  trash: { open: false, chats: null },
+  trash: { open: false, chats: null, picked: null },
   usage: null,
   usageOpen: false,
   composer: { focused: false, empty: true },
@@ -717,7 +717,7 @@ export const closeSearch = (state) => ({ ...state, search: { ...state.search, op
 export const openTrash = (state) => ({
   ...state,
   menuOpen: false,
-  trash: { ...state.trash, open: true },
+  trash: { ...state.trash, open: true, picked: null },
 })
 
 /**
@@ -750,17 +750,53 @@ export const openTrashedMenu = (state, id) => {
 }
 
 /**
- * Drop a restored chat from the trash list and close its menu.
+ * Drop restored chats from the trash list, close the menu, stop picking.
+ *
+ * @param {ChatState} state
+ * @param {string[]} ids
+ * @returns {ChatState}
+ */
+export const forgetTrashed = (state, ids) => ({
+  ...state,
+  contextMenu: null,
+  trash: {
+    ...state.trash,
+    picked: null,
+    chats: state.trash.chats?.filter((chat) => !ids.includes(chat.id)) ?? null,
+  },
+})
+
+/**
+ * Start picking deleted chats, from the menu of one, which starts picked.
  *
  * @param {ChatState} state
  * @param {string} id
  * @returns {ChatState}
  */
-export const forgetTrashed = (state, id) => ({
+export const pickTrashed = (state, id) => ({
   ...state,
   contextMenu: null,
-  trash: { ...state.trash, chats: state.trash.chats?.filter((chat) => chat.id !== id) ?? null },
+  trash: { ...state.trash, picked: [id] },
 })
+
+/**
+ * Pick or unpick a deleted chat; unpicking the last one stops picking.
+ *
+ * @param {ChatState} state
+ * @param {string} id
+ * @returns {ChatState}
+ */
+export const toggleTrashedPick = (state, id) => {
+  const picked = state.trash.picked ?? []
+  const next = picked.includes(id) ? picked.filter((each) => each !== id) : [...picked, id]
+  return { ...state, trash: { ...state.trash, picked: next.length === 0 ? null : next } }
+}
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const endTrashPicking = (state) => ({ ...state, trash: { ...state.trash, picked: null } })
 
 /**
  * Adopt a chat's usage, unless another chat opened while it was fetched.
@@ -787,7 +823,7 @@ export const closeUsage = (state) => ({ ...state, usageOpen: false })
 
 /**
  * Close the topmost open overlay, as Android's Back does: selection sheet,
- * context menu, picking in search, search, trash, usage, model sheet, directory picker, + menu,
+ * context menu, picking in search, search, picking in the trash, trash, usage, model sheet, directory picker, + menu,
  * then the drawer.
  * Returns the same state object when nothing is open.
  *
@@ -799,6 +835,7 @@ export const dismissTop = (state) => {
   if (state.contextMenu !== null) return closeContextMenu(state)
   if (state.search.picked !== null) return endPicking(state)
   if (state.search.open) return closeSearch(state)
+  if (state.trash.picked !== null) return endTrashPicking(state)
   if (state.trash.open) return closeTrash(state)
   if (state.usageOpen) return closeUsage(state)
   if (state.modelSheet.open) return closeModels(state)
