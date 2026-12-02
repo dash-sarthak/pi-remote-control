@@ -26,7 +26,6 @@ import {
   backToHome,
   beginTurn,
   chooseModel,
-  clearDirectory,
   clearError,
   closeContextMenu,
   closeDrawer,
@@ -369,7 +368,6 @@ const boot = async () => {
     const image = state.attachments[index]
     if (image !== undefined) apply(removeAttachment(state, image))
   })
-  refs.dirClear.addEventListener('click', () => apply(clearDirectory(state)))
   refs.modelChip.addEventListener('click', async () => {
     if (state.model === null) return
     apply(openModels(state))

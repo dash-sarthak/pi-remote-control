@@ -6,7 +6,7 @@ import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
 import { createDisclosures, createEntrances, titleLands } from './motion.js'
 import { keepPinned } from './scroll.js'
-import { composerDirectory, headerText, tildePath, visibleRecents } from './state.js'
+import { headerText, tildePath, visibleRecents } from './state.js'
 
 /**
  * @typedef {import('./state.js').ChatState} ChatState
@@ -22,7 +22,6 @@ import { composerDirectory, headerText, tildePath, visibleRecents } from './stat
  *   drawerMore: HTMLButtonElement,
  *   homePane: HTMLElement, greetingEl: HTMLElement, chatPane: HTMLElement, transcript: HTMLElement,
  *   composer: HTMLFormElement, textarea: HTMLTextAreaElement, plus: HTMLButtonElement,
- *   dirChip: HTMLElement, dirLabel: HTMLElement, dirClear: HTMLButtonElement,
  *   photoRow: HTMLElement, photoInput: HTMLInputElement, menuPhoto: HTMLButtonElement,
  *   modelChip: HTMLButtonElement, modelLabel: HTMLElement,
  *   modelSheet: HTMLElement, modelClose: HTMLButtonElement, modelList: HTMLElement,
@@ -635,9 +634,6 @@ export const buildSkeleton = (root) => {
   photoInput.multiple = true
   photoInput.hidden = true
   const plus = button('round ghost', 'Add', icon('plus'))
-  const dirLabel = el('span', 'dir-label', '')
-  const dirClear = button('dir-clear', 'Use default directory', icon('x'))
-  const dirChip = el('span', 'dir-chip', icon('folder'), dirLabel, dirClear)
   const modelLabel = el('span', 'model-label', '')
   const modelChip = button(
     'model-chip',
@@ -668,7 +664,7 @@ export const buildSkeleton = (root) => {
       'composer-shell',
       photoRow,
       textarea,
-      el('div', 'composer-bar', plus, dirChip, modelChip, el('span', 'spacer'), sendButton),
+      el('div', 'composer-bar', plus, modelChip, el('span', 'spacer'), sendButton),
     ),
   )
 
@@ -828,9 +824,6 @@ export const buildSkeleton = (root) => {
     composer,
     textarea,
     plus,
-    dirChip,
-    dirLabel,
-    dirClear,
     photoRow,
     photoInput,
     menuPhoto,
@@ -1005,10 +998,6 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
   refs.banner.classList.toggle('hidden', state.error === null)
   refs.greetingEl.textContent = greeting
 
-  const directory = composerDirectory(state)
-  refs.dirChip.hidden = directory === null
-  refs.dirLabel.textContent = directory?.label ?? ''
-  refs.dirClear.hidden = directory === null || !directory.removable
   refs.modelChip.hidden = state.model === null
   refs.modelLabel.textContent = state.model?.name ?? ''
   setPresence(refs.attachMenu, state.menuOpen)

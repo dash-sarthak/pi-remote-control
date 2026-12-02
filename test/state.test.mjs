@@ -6,7 +6,7 @@ import {
   backToHome,
   beginTurn,
   chooseModel,
-  clearDirectory,
+  chatDirectory,
   clearError,
   closeDrawer,
   closeMenu,
@@ -16,7 +16,6 @@ import {
   closeSearch,
   closeUsage,
   closeSelection,
-  composerDirectory,
   confirmDelete,
   dismissTop,
   forgetSession,
@@ -164,27 +163,15 @@ describe('the composer directory', () => {
     const state = pickDirectory(openPicker(booted()), '/home/u/p/x')
     assert.equal(state.cwd, '/home/u/p/x')
     assert.equal(state.picker.open, false)
-    assert.equal(clearDirectory(state).cwd, null)
   })
 
   it('shows nothing for the default directory', () => {
-    assert.equal(composerDirectory(booted()), null)
-    assert.equal(composerDirectory(pickDirectory(booted(), SCRATCH)), null)
+    assert.equal(chatDirectory(booted()), null)
+    assert.equal(chatDirectory(newSession(booted(), 's1', SCRATCH)), null)
   })
 
-  it('shows a picked directory on home as removable', () => {
-    assert.deepEqual(composerDirectory(pickDirectory(booted(), '/home/u/p/x')), {
-      label: '~/p/x',
-      removable: true,
-    })
-  })
-
-  it('shows a running session directory as fixed', () => {
-    assert.deepEqual(composerDirectory(newSession(booted(), 's1', '/home/u/p/x')), {
-      label: '~/p/x',
-      removable: false,
-    })
-    assert.equal(composerDirectory(newSession(booted(), 's1', SCRATCH)), null)
+  it('labels a project chat with its tilde path', () => {
+    assert.equal(chatDirectory(newSession(booted(), 's1', '/home/u/p/x')), '~/p/x')
   })
 
   it('abbreviates the home directory as a tilde', () => {

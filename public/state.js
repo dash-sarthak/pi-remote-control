@@ -154,12 +154,6 @@ export const closePicker = (state) => ({ ...state, picker: closedPicker() })
 export const pickDirectory = (state, path) => ({ ...state, cwd: path, picker: closedPicker() })
 
 /**
- * @param {ChatState} state
- * @returns {ChatState}
- */
-export const clearDirectory = (state) => ({ ...state, cwd: null })
-
-/**
  * @param {string} path browsed directory
  * @param {string} child name to create or enter
  * @returns {string} path with the child joined by a single slash
@@ -178,18 +172,16 @@ export const tildePath = (path, home) => {
 }
 
 /**
- * The directory chip the composer shows: the picked directory before a
- * session starts (removable), the session's directory once it runs
- * (fixed), nothing for the default scratch directory.
+ * The open chat's directory as the header shows it under the title, or
+ * null when the chat runs in the default scratch directory.
  *
  * @param {ChatState} state
- * @returns {{ label: string, removable: boolean } | null}
+ * @returns {string | null}
  */
-export const composerDirectory = (state) => {
-  const inSession = state.view === 'chat'
-  const path = inSession ? state.sessionCwd : state.cwd
+export const chatDirectory = (state) => {
+  const path = state.sessionCwd
   if (path === null || path === state.defaultWorkspace) return null
-  return { label: tildePath(path, state.home), removable: !inSession }
+  return tildePath(path, state.home)
 }
 
 /** How many chats the drawer lists before offering "Show more". */
@@ -659,6 +651,6 @@ export const headerText = (state) => {
   const first = state.turns.find((turn) => turn.role === 'user')
   const title =
     state.sessionTitle || recent?.title || (first?.role === 'user' ? first.text : '') || 'New chat'
-  const directory = composerDirectory(state)
-  return { title, subtitle: directory === null ? 'Conversation' : directory.label }
+  const directory = chatDirectory(state)
+  return { title, subtitle: directory === null ? 'Conversation' : directory }
 }
