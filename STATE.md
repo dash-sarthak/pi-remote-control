@@ -6,8 +6,10 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-02)
 
-Resume with **Next → 1** (user uninstalls the old PiTalk app, installs
-`~/shared/outbox/pichat.apk`, then the on-device spot-checks). Everything
+Resume with **Next → 1** (M3 rest: `termux-notification` on settle). The
+PiChat APK (`local.pichat`) is installed and the user ran every on-device
+check on it (2026-12-02): Custom Tab links, offline page + supervisor
+recovery, photo attach, Back. Everything
 below is committed and `just check` is green (432 node specs, 50 JUnit).
 
 **Done 2026-12-02, evening — renamed pitalk → PiChat:**
@@ -662,36 +664,26 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 ## Next (in rough order)
 
-1. **Install the APK and spot-check on-device** (needs the user's hands;
-   the build itself is done and green). Install
-   `~/shared/outbox/pichat.apk` by hand, then check in the installed app:
-   - a link opening as a Custom Tab (Firefox sheet over pichat; Back
-     returns to the chat) — the one behavior the JVM specs cannot prove;
-   - the offline page (stop the server from a Termux shell → page
-     retries → supervisor brings it back → app recovers);
-   - photo attach via the system picker (single + multi), Back
-     backgrounding the app. Code-block copy is confirmed working
-     (2026-12-02). Open: app name (PLAN §8; the icon is decided — the
-     user's pi logo).
-   - Skip-listed by agreement: "start the server" from the app via
-     Termux `RUN_COMMAND` — the supervisor + offline page make it
-     unnecessary unless the user asks again (it would need
-     `allow-external-apps = true`, currently explicitly `false`).
-2. **M3 rest**: `termux-notification` on settle with no attached SSE
+1. **M3 rest**: `termux-notification` on settle with no attached SSE
    client (needs the Termux:API app — check availability when here).
-3. **UI backlog**: steer/follow-up while a run is in flight (server returns
+2. **UI backlog**: steer/follow-up while a run is in flight (server returns
    409 today); scroll-to-bottom button; `just shot` health check (the
    product-home screenshot race); model sheet could show provider grouping
    once more than one provider exists; fixture font path. Motion ideas not
    built: edge-swipe to open / drag to close the drawer, collapse
    animations (rows snap shut).
-4. **M4 — voice**: whisper.cpp in Termux, mic in APK, POST audio → text.
+3. **M4 — voice**: whisper.cpp in Termux, mic in APK, POST audio → text.
 
 **Model notes (asked 2026-12-02)**: GLM-5.3-Flash (default; 1M context,
 131K output, images, low/high/max thinking) beats GLM-4.6V (Dec 2025 vision
 specialist, 128K context) for normal use; 4.6V only as a fallback for
 dense screenshots/OCR. Flash is reported wordy/slow on hard tasks; GLM-5.3
 is the faster, terser option there.
+
+- Skip-listed by agreement: "start the server" from the app via Termux
+  `RUN_COMMAND` — the supervisor + offline page make it unnecessary unless
+  the user asks again (it would need `allow-external-apps = true`, currently
+  explicitly `false`).
 
 ## Definition of done (binding)
 

@@ -65,5 +65,13 @@ committed. Keep a backup: a new key means uninstalling the app first.
 - [PLAN.md](PLAN.md): architecture, milestones, risks.
 - [STATE.md](STATE.md): where the project stands, decisions, gotchas, next steps.
 
+## Credits
+
+PiChat is Sarthak Dash's project, heavily co-authored by AI: Claude
+(Anthropic, through Claude Code) and GLM (Z.ai, through pi, often from inside
+PiChat itself) wrote much of the code, specs and docs, under Sarthak's
+direction. Commits are credited to Sarthak alone; this note is where the AIs
+get theirs.
+
 Bundled fonts (Inter, JetBrains Mono) are under the SIL Open Font License;
 see `public/vendor/fonts/*-OFL.txt`.
