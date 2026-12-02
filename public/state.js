@@ -193,7 +193,7 @@ export const composerDirectory = (state) => {
 }
 
 /** How many chats the drawer lists before offering "Show more". */
-const DRAWER_RECENTS = 12
+const DRAWER_RECENTS = 15
 
 /**
  * The drawer's share of the recents: the newest few, and whether more exist.

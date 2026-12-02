@@ -529,16 +529,32 @@ describe('the drawer recents', () => {
   const recents = (count) =>
     Array.from({ length: count }, (_, i) => ({ id: `s${i}`, title: `chat ${i}`, modified: i }))
 
-  it('shows the twelve newest chats and offers more when there are more', () => {
-    const { shown, more } = visibleRecents(setRecents(booted(), recents(14)))
+  it('shows the fifteen newest chats and offers more when there are more', () => {
+    const { shown, more } = visibleRecents(setRecents(booted(), recents(16)))
     assert.deepEqual(
       shown.map((recent) => recent.id),
-      ['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10', 's11'],
+      [
+        's0',
+        's1',
+        's2',
+        's3',
+        's4',
+        's5',
+        's6',
+        's7',
+        's8',
+        's9',
+        's10',
+        's11',
+        's12',
+        's13',
+        's14',
+      ],
     )
     assert.equal(more, true)
   })
 
   it('offers no more when everything fits', () => {
-    assert.equal(visibleRecents(setRecents(booted(), recents(12))).more, false)
+    assert.equal(visibleRecents(setRecents(booted(), recents(15))).more, false)
   })
 })
