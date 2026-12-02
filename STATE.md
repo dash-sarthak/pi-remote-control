@@ -171,6 +171,13 @@ optional.
   unknown model is ignored, the session keeps its default). The choice is
   per chat — pi's settings default is never rewritten. `listModels` also
   falls back to the settings registry before any session exists.
+- **Reply copy** (2026-12-02): a copy button under every finished reply
+  (`replyCopies` over `segments`: a reply = the rows between user
+  messages; its text rows join with blank lines as markdown); hidden on the
+  reply still streaming. Reuses the transcript's `[data-copy]` handler and
+  the code-copy icon swap. **Thought blocks render basic markdown**
+  (`markdownNodes(text, true)`: paragraphs, headings, lists, inline styles;
+  code as a plain listing, tables as plain rows), muted, no longer italic.
 - **Long-press menus** (`longpress.js`, pure controller, 450 ms / 10 px
   slop, injected timers): messages (`data-segment`) → Copy (pi's reply as
   markdown source) / Select text (a sheet with selectable text); drawer
@@ -547,7 +554,7 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
    spot-check in the installed app — photo attach via the system picker
    (single + multi), an external link opening outside the app, the
    offline page (server stopped → retries → recovers), Back backgrounding
-   the app, copy-to-clipboard on code blocks. Open: app name (PLAN §8; the
+   the app, copy-to-clipboard on code blocks (confirmed working 2026-12-02). Open: app name (PLAN §8; the
    icon is decided — the user's pi logo). Install path: the user installs by hand from
    `~/shared/outbox/pitalk.apk` (copy it there after `just apk`);
    `termux-open --view` did not raise the installer on this phone.

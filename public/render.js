@@ -1,5 +1,5 @@
 import * as md from './markdown.js'
-import { activityLabel, segments, toolSummary } from './conversation.js'
+import { activityLabel, replyCopies, segments, toolSummary } from './conversation.js'
 import { compactNumber, formatCost, relativeTime } from './format.js'
 import { highlightRanges } from './fuzzy.js'
 import { highlight, languageLabel } from './highlight.js'
@@ -148,17 +148,24 @@ const codeBlock = (code, lang) => {
 
 /**
  * Render markdown into DOM nodes. Only the AST survives; model output can
- * never inject raw markup.
+ * never inject raw markup. `basic` (thought blocks) keeps paragraphs,
+ * headings, lists and inline styles, but draws code as a plain listing and
+ * tables as their rows in plain text.
  *
  * @param {string} source
+ * @param {boolean} [basic]
  * @returns {Node[]}
  */
-const markdownNodes = (source) =>
+const markdownNodes = (source, basic = false) =>
   md.parseMarkdown(source).flatMap((block) => {
     if (block.type === 'paragraph')
       return [el('p', '', ...inlineNodes(md.parseInline(block.text ?? '')))]
     if (block.type === 'heading') return [el('h3', '', block.text ?? '')]
+    if (block.type === 'code' && basic) return [el('pre', '', el('code', '', block.text ?? ''))]
     if (block.type === 'code') return [codeBlock(block.text ?? '', block.lang ?? '')]
+    if (block.type === 'table' && basic) {
+      return (block.rows ?? []).map((row) => el('p', '', row.join(' · ')))
+    }
     if (block.type === 'table') {
       const align = block.align ?? []
       const [headerRow, ...bodyRows] = block.rows ?? []
@@ -269,7 +276,13 @@ const stepView = (step, key, disclose) => {
   const item = el('li', `step${open ? ' open' : ''}`, head)
   if (!shown) return item
   if (!isTool) {
-    item.append(disclosure(el('div', 'step-body thinking-text', step.text), key, motion))
+    item.append(
+      disclosure(
+        el('div', 'step-body thinking-text', ...markdownNodes(step.text, true)),
+        key,
+        motion,
+      ),
+    )
     return item
   }
   const body = el('div', 'step-body')
@@ -365,9 +378,18 @@ const transcriptNodes = (state, disclose) => {
   const laid = segments(state.turns)
   const streaming = state.status === 'streaming'
   const session = state.sessionId ?? ''
-  const nodes = laid.map((segment, i) => {
+  const copies = new Map(replyCopies(laid).map((copy) => [copy.after, copy.text]))
+  const nodes = laid.flatMap((segment, i) => {
     const node = segmentView(segment, i, streaming && i === laid.length - 1, disclose)
-    return entering(node, `seg:${session}:${i}`)
+    const copy = copies.get(i)
+    const answering = streaming && i === laid.length - 1
+    if (copy === undefined || answering) return [entering(node, `seg:${session}:${i}`)]
+    const copyButton = button('code-copy reply-copy', 'Copy reply', icon('copy'), icon('check'))
+    copyButton.setAttribute('data-copy', copy)
+    return [
+      entering(node, `seg:${session}:${i}`),
+      entering(el('div', 'reply-actions', copyButton), `seg:${session}:${i}:copy`),
+    ]
   })
   const last = laid.at(-1)
   if (streaming && (last === undefined || last.kind !== 'activity')) {

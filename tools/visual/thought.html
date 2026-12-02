@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>thought fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, HOME } from './fixture.js'
+      const thinking = [
+        'The user wants the **build** fixed. Plan:',
+        '',
+        '1. Read the failing gate output',
+        '2. Find the file it names',
+        '3. Restore the `@param` annotation',
+        '',
+        '### Risks',
+        '',
+        '- the refactor may have moved *other* annotations too',
+        '- run `just check` before claiming done',
+        '',
+        '```',
+        'just check 2>&1 | tail -20',
+        '```',
+      ].join('\n')
+      let state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pitalk`, [
+        { role: 'user', text: 'why is the build red?' },
+        { role: 'assistant', content: [{ type: 'thinking', text: thinking }, { type: 'text', text: 'The typecheck fails in `server.mjs`: the **res** parameter lost its annotation.\n\n- add the `@param` back\n- run `just check`' }] },
+        { role: 'user', text: 'thanks' },
+        { role: 'assistant', content: [{ type: 'text', text: 'Anytime.' }] },
+      ])
+      state = s.toggleExpanded(state, 'a1')
+      state = s.toggleExpanded(state, 'a1:0')
+      show(state)
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

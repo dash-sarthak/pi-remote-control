@@ -4,6 +4,7 @@ import {
   activityLabel,
   applyEvent,
   fromWire,
+  replyCopies,
   segments,
   toolSummary,
 } from '../public/conversation.js'
@@ -281,6 +282,33 @@ describe('conversation segments', () => {
       segments([{ role: 'assistant', error: null, blocks: [{ type: 'text', text: '' }] }]),
       [],
     )
+  })
+})
+
+describe('copying a whole reply', () => {
+  /** @type {import('../public/conversation.js').Segment[]} */
+  const laid = [
+    { kind: 'user', text: 'first' },
+    { kind: 'activity', steps: [{ type: 'thinking', text: 'hm' }] },
+    { kind: 'text', text: 'Part **one**.' },
+    { kind: 'activity', steps: [{ type: 'thinking', text: 'more' }] },
+    { kind: 'text', text: '- part two' },
+    { kind: 'user', text: 'second' },
+    { kind: 'error', text: 'rate limited' },
+    { kind: 'user', text: 'third' },
+    { kind: 'text', text: 'Short answer.' },
+  ]
+
+  it('puts one copy after the last row of each reply, holding all its text as markdown', () => {
+    assert.deepEqual(replyCopies(laid), [
+      { after: 4, text: 'Part **one**.\n\n- part two' },
+      { after: 8, text: 'Short answer.' },
+    ])
+  })
+
+  it('offers no copy for a reply without text, nor before the first reply', () => {
+    assert.deepEqual(replyCopies([{ kind: 'user', text: 'hi' }]), [])
+    assert.deepEqual(replyCopies([]), [])
   })
 })
 

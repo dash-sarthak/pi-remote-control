@@ -280,6 +280,30 @@ export const segments = (turns) => {
 const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`
 
 /**
+ * Where each reply ends and its whole text as markdown, for the copy
+ * button under it. A reply is the run of rows between two user messages;
+ * its text rows join with blank lines. Replies without text get none.
+ *
+ * @param {Segment[]} laid the rows from `segments`
+ * @returns {Array<{ after: number, text: string }>} `after` is the index of
+ *   the reply's last row
+ */
+export const replyCopies = (laid) => {
+  /** @type {Array<{ after: number, text: string }>} */
+  const out = []
+  /** @type {string[]} */
+  let texts = []
+  laid.forEach((segment, i) => {
+    if (segment.kind === 'text') texts.push(segment.text)
+    const next = laid[i + 1]
+    const ends = segment.kind !== 'user' && (next === undefined || next.kind === 'user')
+    if (ends && texts.length > 0) out.push({ after: i, text: texts.join('\n\n') })
+    if (ends || segment.kind === 'user') texts = []
+  })
+  return out
+}
+
+/**
  * Summarize an activity row: "Ran 3 commands (1 failed), read 2 files".
  *
  * @param {Array<ThinkingBlock | ToolBlock>} steps
