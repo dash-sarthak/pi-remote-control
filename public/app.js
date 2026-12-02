@@ -91,10 +91,17 @@ const boot = async () => {
     (task) => requestAnimationFrame(task),
   )
 
-  /** @param {ChatState} next */
+  /**
+   * Fold a new state — or a function of the current one — into the app.
+   * Updaters keep late responses from rolling the state back: the fold
+   * sees the state as it is at apply time, not as it was when the fetch
+   * began, and guards like `setUsage`'s session check evaluate against
+   * the live session.
+   *
+   * @param {ChatState | ((state: ChatState) => ChatState)} next
+   */
   const apply = (next) => {
-    state = next
-    batch.push(next)
+    state = batch.push(next)
   }
 
   const fitTextarea = () => {
@@ -104,9 +111,10 @@ const boot = async () => {
 
   const refreshRecents = async () => {
     try {
-      apply(setRecents(state, await fetchRecent(40)))
+      const recents = await fetchRecent(40)
+      apply((current) => setRecents(current, recents))
     } catch (error) {
-      apply(fail(state, `recents: ${String(error)}`))
+      apply((current) => fail(current, `recents: ${String(error)}`))
     }
   }
 
@@ -120,7 +128,8 @@ const boot = async () => {
   /** @param {string} id */
   const refreshUsage = async (id) => {
     try {
-      apply(setUsage(state, id, await fetchUsage(id)))
+      const usage = await fetchUsage(id)
+      apply((current) => setUsage(current, id, usage))
     } catch {
       return
     }
@@ -187,7 +196,8 @@ const boot = async () => {
       if (state.sessionId === null) {
         const cwd = state.cwd ?? state.defaultWorkspace
         if (cwd === null) return
-        apply(newSession(state, await openSession(cwd, null), cwd))
+        const created = await openSession(cwd, null)
+        apply((current) => newSession(current, created, cwd))
       }
       const id = /** @type {string} */ (state.sessionId)
       apply(beginTurn(state, text))
@@ -196,7 +206,7 @@ const boot = async () => {
       await sendPrompt(id, text, photos)
       attach(id)
     } catch (error) {
-      apply(fail(state, String(error)))
+      apply((current) => fail(current, String(error)))
     }
   }
 
@@ -230,9 +240,10 @@ const boot = async () => {
   /** @param {string} path */
   const browse = async (path) => {
     try {
-      apply(setPicker(state, await fetchDirs(path)))
+      const listing = await fetchDirs(path)
+      apply((current) => setPicker(current, listing))
     } catch (error) {
-      apply(fail(state, String(error)))
+      apply((current) => fail(current, String(error)))
     }
   }
 
@@ -302,9 +313,10 @@ const boot = async () => {
     const controller = new AbortController()
     searching = controller
     try {
-      apply(setSearchResults(state, query, await searchSessions(query, controller.signal)))
+      const results = await searchSessions(query, controller.signal)
+      apply((current) => setSearchResults(current, query, results))
     } catch (error) {
-      if (!controller.signal.aborted) apply(fail(state, `search: ${String(error)}`))
+      if (!controller.signal.aborted) apply((current) => fail(current, `search: ${String(error)}`))
     }
   })
   refs.searchInput.addEventListener('keydown', (event) => {
@@ -347,9 +359,8 @@ const boot = async () => {
   refs.photoInput.addEventListener('change', async () => {
     const files = [...(refs.photoInput.files ?? [])]
     refs.photoInput.value = ''
-    let next = state
-    for (const image of await readPhotos(files)) next = addAttachment(next, image)
-    apply(next)
+    const images = await readPhotos(files)
+    apply((current) => images.reduce((acc, image) => addAttachment(acc, image), current))
   })
   refs.photoRow.addEventListener('click', (event) => {
     const chip = /** @type {HTMLElement} */ (event.target).closest('[data-remove]')
@@ -363,9 +374,10 @@ const boot = async () => {
     if (state.model === null) return
     apply(openModels(state))
     try {
-      apply(setModelList(state, await fetchModels(state.model.provider)))
+      const models = await fetchModels(state.model.provider)
+      apply((current) => setModelList(current, models))
     } catch (error) {
-      apply(fail(closeModels(state), `models: ${String(error)}`))
+      apply((current) => fail(closeModels(current), `models: ${String(error)}`))
     }
   })
   refs.modelClose.addEventListener('click', () => apply(closeModels(state)))
@@ -374,9 +386,9 @@ const boot = async () => {
     if (item === null || state.sessionId === null) return
     try {
       const model = await setSessionModel(state.sessionId, item.getAttribute('data-model-id') ?? '')
-      apply(chooseModel(state, model))
+      apply((current) => chooseModel(current, model))
     } catch (error) {
-      apply(fail(closeModels(state), `model: ${String(error)}`))
+      apply((current) => fail(closeModels(current), `model: ${String(error)}`))
     }
   })
   refs.menuDirectory.addEventListener('click', async () => {
@@ -409,9 +421,11 @@ const boot = async () => {
     try {
       const resolved = await createWorkspace(path)
       const { home, workspaces, defaultPath } = await fetchWorkspaces()
-      apply(pickDirectory(setWorkspaces(state, workspaces, defaultPath, home), resolved))
+      apply((current) =>
+        pickDirectory(setWorkspaces(current, workspaces, defaultPath, home), resolved),
+      )
     } catch (error) {
-      apply(fail(state, `directory: ${String(error)}`))
+      apply((current) => fail(current, `directory: ${String(error)}`))
     }
   })
   refs.newFolderForm.addEventListener('submit', async (event) => {
