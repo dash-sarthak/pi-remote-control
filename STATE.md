@@ -4,14 +4,32 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
-## Status snapshot (2026-12-01, later session)
+## Status snapshot (2026-12-02)
 
-Resume with **Next → 1** (Next → 0, the keyboard jump, is fixed).
-Everything below is committed. `~/shared/outbox/pitalk.apk` is the final
-shell (no tracing); the installed one behaves the same, so reinstalling is
-optional.
+Resume with **Next → 1** (links in a Custom Tab, boot/supervisor, offline
+page wording — one new APK). Everything below is committed and
+`just check` is green (398 node specs, 23 JUnit). The installed APK is
+still the 2026-12-01 shell; every change since is web-only (`public/`) or
+server-side, so it reaches the phone on app reopen / `just restart`.
 
-- **M0** done. Toolchain gates green end to end (365 node specs, 23 JUnit).
+**Done 2026-12-02 (all confirmed or screenshot-checked):**
+
+- Search sheet: long-press delete, multi-select (Select → check circles →
+  trash → confirm), roomier rows; the long-pressed chat stays highlighted
+  until its menu closes (drawer and search).
+- Header: title + subtitle tightened into one block centred on the menu
+  button (user: "looks great").
+- Model chip on new chats: the server reports pi's default model
+  (`GET /api/models/default`) and lists models before any session exists;
+  a model picked on home is used when the first send creates the session.
+  The choice is per chat — pi's settings default is never rewritten (the
+  user was told; switch to "last pick becomes the default" if they ask).
+- Compact composer restored (user: "looks so good"); the height never
+  animates during a focus/keyboard change.
+- Copy button under every finished reply (whole reply as markdown); thought
+  blocks render basic markdown.
+
+- **M0** done. Toolchain gates green end to end.
 - **M1** done: pi-serve (HTTP + SSE + resumable runs) and the web UI work
   on-device, verified by specs, fixture screenshots, and live GLM round
   trips. The UI is a frontend for pi: it shows thinking, tool calls with
@@ -542,35 +560,66 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 ## Next (in rough order)
 
-0. **Done — keyboard / composer jump fixed (2026-12-01, user confirmed
-   "looks perfect").** The page moves once per keyboard change, sized by
-   css (`100dvh`); the shell strips the IME inset before the WebView, pads
-   by `keyboardPadding(KeyboardHeight.height(...), bar)` and the page
-   always clears the nav bar. Claude-style card panes and the compact
-   composer are gone (the user disliked them). The layout recorder used to
-   find all this was removed. Pick the next item below.
+1. **One new APK: links, lifecycle, offline page** (agreed direction,
+   2026-12-02; confirm the one open choice below before building). The
+   user installs by hand from `~/shared/outbox/pitalk.apk` (copy it there
+   after `just apk`).
+   - **Links → Custom Tab.** Today `ShellClient.shouldOverrideUrlLoading`
+     hands every non-pi-serve url to `ACTION_VIEW` (opens the browser app).
+     Open it as a Custom Tab instead, with no library: an `ACTION_VIEW`
+     intent plus a Bundle carrying
+     `putBinder("android.support.customtabs.extra.SESSION", null)` (and
+     optionally `android.support.customtabs.extra.TOOLBAR_COLOR` = the app
+     background). **The user's default browser is Firefox**, which supports
+     Custom Tabs, so links open in a Firefox sheet over pitalk with their
+     Firefox logins; Back/close returns to the chat. A browser without
+     Custom Tabs support just opens normally. Keep `ShellPolicy` deciding
+     what stays in the shell; spec the intent extras in a pure class.
+   - **M3 boot + supervisor (no security change).** Termux:Boot is already
+     set up (`~/.termux/boot/start-claude-rc` exists). Add a pitalk boot
+     script that starts pi-serve detached at boot under a small supervisor
+     loop that restarts it if it dies (with backoff and log rotation of
+     `build/serve.log`). It must not fight `just restart`; consider having
+     `just restart` go through the supervisor. Keep the rule: never
+     restart pi-serve from inside a hosted pi session.
+   - **Offline page wording.** `OfflinePage.html()` tells the user to run
+     `just serve`; it should say `just restart` (background) — or, once the
+     supervisor exists, that the server restarts on its own.
+   - **Open choice — "start the server" from the app (user undecided; my
+     recommendation: skip unless the offline page still bothers them after
+     the supervisor).** Possible via Termux's `RUN_COMMAND` intent
+     (`com.termux/com.termux.app.RunCommandService`, Termux 0.118.3 here):
+     needs `allow-external-apps = true` in `~/.termux/termux.properties` —
+     currently **explicitly `false`**, set in a "dev setup (added by
+     Claude)" block, so changing it needs the user's OK — plus
+     `<uses-permission android:name="com.termux.permission.RUN_COMMAND"/>`
+     and a one-time runtime grant. It must run a **start-only-if-down**
+     command (new `just ensure`: start when the health endpoint fails,
+     else do nothing), never `just restart` — the offline page can show
+     during a brief glitch while a run is in flight, and a restart would
+     kill it.
+   - Then spot-check in the installed app: photo attach via the system
+     picker (single + multi), a link opening in the Custom Tab, the offline
+     page (server stopped → retries → recovers), Back backgrounding the
+     app. Code-block copy is confirmed working (2026-12-02). Open: app name
+     (PLAN §8; the icon is decided — the user's pi logo).
+     `just install-apk` exists if adb wireless debugging is ever paired.
 
-1. **M2 follow-ups** (shell APK, done; see What exists → Shell APK):
-   spot-check in the installed app — photo attach via the system picker
-   (single + multi), an external link opening outside the app, the
-   offline page (server stopped → retries → recovers), Back backgrounding
-   the app, copy-to-clipboard on code blocks (confirmed working 2026-12-02). Open: app name (PLAN §8; the
-   icon is decided — the user's pi logo). Install path: the user installs by hand from
-   `~/shared/outbox/pitalk.apk` (copy it there after `just apk`);
-   `termux-open --view` did not raise the installer on this phone.
-   `just install-apk` exists if adb wireless debugging is ever paired.
-   Feel-test the motion + long-press build on the phone (APK with the
-   haptics bridge + Back-closes-overlays must be reinstalled).
-   Motion ideas not built: edge-swipe to open / drag to close the drawer,
-   swipe-down to dismiss sheets, collapse animations (rows snap shut).
-
-2. **M3 — lifecycle**: boot script, supervisor + log rotation,
-   `termux-notification` on settle with no attached client, shell helpers.
+2. **M3 rest**: `termux-notification` on settle with no attached client,
+   shell helpers.
 3. **UI backlog**: steer/follow-up while a run is in flight (server returns
    409 today); scroll-to-bottom button; `just shot` health check (the
    product-home screenshot race); model sheet could show provider grouping
-   once more than one provider exists; fixture font path.
+   once more than one provider exists; fixture font path. Motion ideas not
+   built: edge-swipe to open / drag to close the drawer, collapse
+   animations (rows snap shut).
 4. **M4 — voice**: whisper.cpp in Termux, mic in APK, POST audio → text.
+
+**Model notes (asked 2026-12-02)**: GLM-5.3-Flash (default; 1M context,
+131K output, images, low/high/max thinking) beats GLM-4.6V (Dec 2025 vision
+specialist, 128K context) for normal use; 4.6V only as a fallback for
+dense screenshots/OCR. Flash is reported wordy/slow on hard tasks; GLM-5.3
+is the faster, terser option there.
 
 ## Definition of done (binding)
 
