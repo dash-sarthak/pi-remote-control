@@ -798,8 +798,7 @@ export const buildSkeleton = (root) => {
     'drawer',
     el('div', 'drawer-brand', logo()),
     el('div', 'drawer-label', 'Recents'),
-    recentsList,
-    drawerMore,
+    el('div', 'drawer-scroll', recentsList, drawerMore),
     el('div', 'drawer-footer', el('div', 'drawer-tools', drawerSearch, drawerTrash), drawerNew),
   )
   drawerPane.hidden = true

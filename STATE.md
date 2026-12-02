@@ -36,11 +36,13 @@ below is committed and `just check` is green (414 node specs, 50 JUnit).
   14 live chats (53 in trash), below the 15 that shows the button.
 - **Fixed: "Show more" pushed the drawer footer off-screen** (user report:
   sidebar "freezes", can't scroll, search/trash/New chat vanish).
-  `.recents` was `flex: none` (so "Show more" hugs the list), so it never
-  shrank: 25 rows overflowed the fixed drawer and nothing scrolled. Now
-  `flex: 0 1 auto; min-height: 0` — still hugs short lists, scrolls inside
-  the drawer when long. Reproduced and verified with the new
-  `drawer-expanded` fixture (30 chats after one Show more).
+  `.recents` was `flex: none`, so 25 rows overflowed the fixed drawer and
+  nothing scrolled. Now the list and "Show more" share one scroller
+  (`.drawer-scroll`: `flex: 0 1 auto; min-height: 0; overflow-y: auto`):
+  "Show more" is the end of the list, reached by scrolling — the user
+  rejected it sticky under the list. Fixtures: `drawer-expanded`,
+  `drawer-expanded-end` (scrolled to the bottom synchronously; ff-shot
+  captures at load, so timers never run).
 - **Trash + restore** (user's ask): an archive-icon button (the trash icon felt "threatening") beside search in the
   drawer footer opens a "Trash" sheet listing deleted chats, most
   recently deleted first, aged by deletion time (the trashed file's

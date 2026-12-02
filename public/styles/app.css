@@ -938,8 +938,10 @@ ol {
   font-weight: var(--font-medium);
 }
 
-.recents {
+.drawer-scroll {
+  display: flex;
   flex: 0 1 auto;
+  flex-direction: column;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
