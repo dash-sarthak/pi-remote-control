@@ -123,6 +123,12 @@ privileges.
   no longer matches fails the whole edit batch; a stale read is the
   usual cause.
 
+## Commits
+
+- Commits are credited to the repository owner alone: no `Co-Authored-By`
+  trailers and no other AI attribution in commit messages, whichever agent
+  wrote the change.
+
 ## Definition of done
 
 1. A BDD spec exists and was seen failing (red) before its implementation.
