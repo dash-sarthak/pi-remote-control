@@ -36,8 +36,9 @@ below is committed and `just check` is green (432 node specs, 50 JUnit).
   the search sheet's list) so the button knows whether more exist. Search
   is only the search button now. Not click-tested on device: the phone has
   14 live chats (53 in trash), below the 15 that shows the button.
-- **GitHub prep** (remote `github.com/dash-sarthak/PiChat`, private by the
-  user's choice): README.md added; the fonts' OFL license texts are pinned
+- **On GitHub**: `main` pushed to `github.com/dash-sarthak/PiChat` (private,
+  by the user's choice; `gh` logged in as dash-sarthak, git uses its HTTPS
+  credential helper). Push after each commit batch. Prep before the first push: README.md added; the fonts' OFL license texts are pinned
   in `tools/fetch-fonts.sh` and shipped beside them; visual fixtures use
   made-up chat titles, never the user's real ones (keep it that way).
 - **Fixed: "Show more" pushed the drawer footer off-screen** (user report:
