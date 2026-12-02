@@ -4,13 +4,57 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
-## Status snapshot (2026-12-02)
+## Status snapshot (2026-12-03)
 
 Resume with **Next → 1** (UI backlog: steer/follow-up while a run is in
-flight). The PiChat APK (`local.pichat`) is installed and the user ran
-every on-device check on it (2026-12-02): Custom Tab links, offline
-page + supervisor recovery, photo attach, Back. Everything below is
-committed and `just check` is green (454 node specs, 50 JUnit).
+flight). Everything below is committed and `just check` is green (498
+node specs, 55 JUnit). **Waiting on the user** (2026-12-03): `just
+restart`, install the new APK (screenshot bridge), then try the photo
+preview gestures and a `screenshot_app` call on the phone — neither has
+run on a device yet.
+
+**Done 2026-12-03 — `screenshot_app`: pi sees the real app.**
+
+- A pi tool registered by pi-serve (`src/screenshot-tool.mjs`), not a
+  GLM feature: any model pi drives gets it, but pi-serve declares it only
+  while the chat's model takes images (`visionTools` →
+  `syncVisionTools` in the adapter, via pi's `setActiveToolsByName`, on
+  open/create and after every model switch; verified against the real
+  SDK: on for GLM-5.3-Flash, off for GLM-5.3).
+- `screenshot_app {}` captures the app as it is on screen;
+  `screenshot_app { fixture: "models" }` briefly covers the app with
+  `tools/visual/models.html` in a full-screen iframe and captures that
+  (the user sees a ~0.5 s flash). Fixture pages are served by pi-serve at
+  `/tools/visual/*` with their imports at `/public/*`, so on the device
+  they get the real vendored fonts (unlike Firefox shots).
+- Path: tool → `src/captures.mjs` broker → SSE `capture {id, fixture}`
+  on `/api/captures/stream` (the page holds it open only while visible;
+  newest connection wins) → `public/capture.js` → `PiChatShell.capture(id)`
+  → `PixelCopy` of the window → shell POSTs the PNG to
+  `/api/captures/:id` itself (no base64 through JS) →
+  `window.piChatCaptured(id)` takes a fixture down. Failures post
+  `{error}`; no app open → instant error; 20 s timeout.
+- A browser tab or the old APK answers with "cannot take screenshots …
+  install the new APK" instead of hanging.
+- Why not adb: Wireless debugging needs pairing, Wi-Fi and re-pairing
+  after reboots. Why not an offscreen second WebView: Android may not
+  draw a WebView that isn't on screen, and it could not be tested here.
+
+**Done 2026-12-03 — photos and usage (user asks):**
+
+- Sent photos sit above the text bubble, right-aligned, no bubble behind
+  them; a photos-only message has no bubble.
+- Photo preview: tap (or long-press) a sent photo, or tap a composer
+  thumbnail → full-screen preview, ✕ in the app's outlined icon-button
+  style, "2 / 3" counter, swipe between that message's photos, pinch to
+  zoom (1–4×), double-tap zoom, pan while zoomed, swipe down or Back to
+  close. Gestures are a pure state machine (`public/photogesture.js`,
+  17 specs); state is `preview: { photos, index }`.
+- Composer photo row now lines up with the textarea text (was 8 px in
+  and 12 px low: its own padding stacked on the shell's).
+- Usage ring is fetched whenever a chat attaches (it was fetched only
+  when a reply settled, so opening a chat mid-reply showed it empty).
+  Reopening the chat already open keeps its usage.
 
 **Done 2026-12-02, later — effort control in the model sheet:**
 
@@ -496,6 +540,10 @@ smoke.
   equals the streamed one. Fixtures share `tools/visual/fixture.js` (a wire
   transcript with thinking, failed + long tool output, table, code block).
 - Screenshot review workflow: fire the shots, then READ each png.
+- `screenshot_app` (when the APK is in front) is the ground truth for UI
+  work: look at a device capture first; Firefox shots differ (engine,
+  fonts). Measure pixels only when looking cannot settle a question —
+  never write a PNG decoder before looking.
 - After UI/server changes: `just restart` — stops the old server, starts
   detached with stdin from `/dev/null`, waits for the health endpoint,
   logs to `build/serve.log`. **Never kill or restart pi-serve from inside
@@ -682,7 +730,8 @@ smoke.
   CRC32 (one-off `node -e`, no committed tool). Small images render at
   natural size and hide the CSS caps — fixture photos must exceed them.
 - Flex children shrink: gallery photos distorted aspect until
-  `flex-shrink: 0`; screenshots must be measured, not glanced at.
+  `flex-shrink: 0`; look at screenshots closely (and on the device),
+  and measure only what looking can't settle.
 - pi SDK facts (v1.7.0): content block arrays; `thinking` blocks carry
   `.thinking`; toolCall blocks `{id, name, arguments}`; toolResult
   `{toolCallId, content, isError, durationMs}`; assistant `stopReason`

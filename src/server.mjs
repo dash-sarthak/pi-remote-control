@@ -116,13 +116,53 @@ const sendJson = (res, status, body) => {
  * @returns {Promise<unknown>} the parsed body, or null when it is not JSON.
  */
 const readJson = async (req) => {
-  const chunks = []
-  for await (const chunk of req) chunks.push(/** @type {Buffer} */ (chunk))
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    return JSON.parse((await readBody(req)).toString('utf8'))
   } catch {
     return null
   }
+}
+
+/**
+ * @param {import('node:http').IncomingMessage} req
+ * @returns {Promise<Buffer>} the whole request body
+ */
+const readBody = async (req) => {
+  const chunks = []
+  for await (const chunk of req) chunks.push(/** @type {Buffer} */ (chunk))
+  return Buffer.concat(chunks)
+}
+
+/**
+ * The reason an app gave for a failed capture.
+ *
+ * @param {Buffer} body a JSON `{ error }` body
+ * @returns {string}
+ */
+const errorOf = (body) => {
+  try {
+    const parsed = JSON.parse(body.toString('utf8'))
+    return typeof parsed?.error === 'string' ? parsed.error : 'the app could not capture'
+  } catch {
+    return 'the app could not capture'
+  }
+}
+
+/**
+ * The file a fixture page asks for: fixture pages under `/tools/visual/`
+ * and the app files they import under `/public/`.
+ *
+ * @param {string} fixturesDir
+ * @param {string} publicDir
+ * @param {string} urlPath
+ */
+const resolveFixtureFile = (fixturesDir, publicDir, urlPath) => {
+  if (urlPath.startsWith('/tools/visual/')) {
+    return resolveStatic(fixturesDir, urlPath.slice('/tools/visual'.length))
+  }
+  if (urlPath.startsWith('/public/'))
+    return resolveStatic(publicDir, urlPath.slice('/public'.length))
+  return Promise.resolve(null)
 }
 
 /**
@@ -167,10 +207,21 @@ const resolveWorkspaceDir = async (raw) => {
  *   workspacesFile: string,
  *   defaultWorkspace: string,
  *   notify?: (name: string | null) => void,
- * }} deps
+ *   captures?: ReturnType<typeof import('./captures.mjs').createCaptureBroker>,
+ *   fixturesDir?: string,
+ * }} deps `captures` relays app screenshots; `fixturesDir` serves the UI
+ *   fixture pages (with the app files they import) that captures can show
  * @returns {import('node:http').Server}
  */
-export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorkspace, notify }) => {
+export const createServer = ({
+  sessions,
+  publicDir,
+  workspacesFile,
+  defaultWorkspace,
+  notify,
+  captures,
+  fixturesDir,
+}) => {
   /**
    * A run for a live session, naming the chat when it is unnamed.
    *
@@ -439,11 +490,30 @@ export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorks
         return sendJson(res, 200, { ok: true })
       }
 
+      if (url.pathname === '/api/captures/stream' && req.method === 'GET' && captures) {
+        return captures.connect(res)
+      }
+
+      const captureRoute = url.pathname.match(/^\/api\/captures\/([^/]+)$/)
+      if (captureRoute !== null && req.method === 'POST' && captures) {
+        const id = decodeURIComponent(captureRoute[1] ?? '')
+        const png = (req.headers['content-type'] ?? '').startsWith('image/png')
+        const body = await readBody(req)
+        const answered = png ? captures.deliver(id, body) : captures.fail(id, errorOf(body))
+        return answered
+          ? sendJson(res, 200, { ok: true })
+          : sendJson(res, 404, { error: 'no capture is waiting for that id' })
+      }
+
       if (url.pathname.startsWith('/api/')) {
         return sendJson(res, 404, { error: `no route for ${req.method} ${url.pathname}` })
       }
 
-      const file = await resolveStatic(publicDir, url.pathname)
+      const file =
+        (fixturesDir === undefined
+          ? null
+          : await resolveFixtureFile(fixturesDir, publicDir, url.pathname)) ??
+        (await resolveStatic(publicDir, url.pathname))
       if (file === null) {
         res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
         return res.end('not found')

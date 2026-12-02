@@ -216,13 +216,44 @@ export const thinkingLevelsOf = (model) => {
 }
 
 /**
+ * Declare tools that return images to the model only while the session's
+ * model can see images; a text-only model would get pictures it cannot
+ * read. Leaves sessions without pi's active-tool controls alone.
+ *
+ * @param {{ model?: unknown, getActiveToolNames?(): string[], setActiveToolsByName?(names: string[]): void }} session
+ * @param {string[]} visionTools
+ */
+const syncVisionTools = (session, visionTools) => {
+  if (visionTools.length === 0 || !session.getActiveToolNames || !session.setActiveToolsByName) {
+    return
+  }
+  const active = session.getActiveToolNames()
+  const sees = modelInfo(session.model)?.input.includes('image') === true
+  const others = active.filter((name) => !visionTools.includes(name))
+  const next = sees ? [...others, ...visionTools] : others
+  if (next.join() !== active.join()) session.setActiveToolsByName(next)
+}
+
+/**
  * Wrap a pi AgentSession in the pichat session-handle contract.
  *
  * @param {{ sessionId: string, subscribe(fn: (e: unknown) => void): () => void, prompt(text: string, options?: { images?: WireImage[] }): Promise<void>, abort(): Promise<void>, messages: Array<{ role: string, content: unknown }>, model?: unknown, setModel(model: unknown): Promise<void>, thinkingLevel?: string, setThinkingLevel?(level: string): void, modelRuntime?: unknown, sessionName?: string, setSessionName?(name: string): void, getSessionStats(): Parameters<typeof usageOf>[0], getContextUsage(): Parameters<typeof usageOf>[1] }} session
  * @param {() => { find(provider: string, id: string): unknown }} registryOf the shared model registry
+ * @param {string[]} visionTools tools to declare only while the model sees images
  * @returns {SessionHandle}
  */
-const wrapHandle = (session, registryOf) => ({
+const wrapHandle = (session, registryOf, visionTools) => {
+  syncVisionTools(session, visionTools)
+  return wrapSession(session, registryOf, visionTools)
+}
+
+/**
+ * @param {Parameters<typeof wrapHandle>[0]} session
+ * @param {Parameters<typeof wrapHandle>[1]} registryOf
+ * @param {string[]} visionTools
+ * @returns {SessionHandle}
+ */
+const wrapSession = (session, registryOf, visionTools) => ({
   id: session.sessionId,
   subscribe(/** @type {import('./server.mjs').SessionListener} */ listener) {
     return session.subscribe((event) => {
@@ -238,6 +269,7 @@ const wrapHandle = (session, registryOf) => ({
     const model = registryOf().find(provider, id)
     if (model === undefined || model === null) throw new Error(`no such model: ${id}`)
     await session.setModel(model)
+    syncVisionTools(session, visionTools)
   },
   abort: () => session.abort(),
   thinkingLevel: async () =>
@@ -301,7 +333,7 @@ const freePath = (dir, name) => {
  * adapter stays testable without the package.
  *
  * @param {{ SessionManager: { create(cwd: string): Promise<{sessionId: string}>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(dir?: string): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<{sessionId: string}> }, createAgentSession(opts: { sessionManager: unknown, customTools?: unknown[] }): Promise<{ session: unknown }>, ModelRegistry: new (runtime: unknown) => { find(provider: string, id: string): unknown, getAll(): unknown[] } }} pi
- * @param {{ customTools?: unknown[], trashDir?: string, settingsDefault?: () => { provider?: string, id?: string } }} [options]
+ * @param {{ customTools?: unknown[], visionTools?: string[], trashDir?: string, settingsDefault?: () => { provider?: string, id?: string } }} [options]
  *   custom tool definitions registered on every session this port creates
  *   or opens; the directory `trash` moves session files into; and the
  *   default model pi's settings name for new sessions
@@ -371,8 +403,10 @@ export const createPiSessions = (pi, options = {}) => {
       const sessionManager = await pi.SessionManager.create(cwd)
       const { session } = await pi.createAgentSession(sessionOpts(sessionManager))
       registryOf(/** @type {any} */ (session))
-      return wrapHandle(/** @type {any} */ (session), () =>
-        registryOf(/** @type {any} */ (session)),
+      return wrapHandle(
+        /** @type {any} */ (session),
+        () => registryOf(/** @type {any} */ (session)),
+        options.visionTools ?? [],
       )
     },
     async open(/** @type {string} */ id) {
@@ -382,8 +416,10 @@ export const createPiSessions = (pi, options = {}) => {
       const sessionManager = await pi.SessionManager.open(info.path)
       const { session } = await pi.createAgentSession(sessionOpts(sessionManager))
       registryOf(/** @type {any} */ (session))
-      return wrapHandle(/** @type {any} */ (session), () =>
-        registryOf(/** @type {any} */ (session)),
+      return wrapHandle(
+        /** @type {any} */ (session),
+        () => registryOf(/** @type {any} */ (session)),
+        options.visionTools ?? [],
       )
     },
     async suggestTitle(/** @type {string} */ firstMessage) {

@@ -4,12 +4,16 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.KeyEvent;
+import android.view.PixelCopy;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
@@ -22,7 +26,15 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Full-screen WebView onto pi-serve; all product behavior lives in the web layer. */
 public final class ShellActivity extends Activity {
@@ -32,6 +44,7 @@ public final class ShellActivity extends Activity {
   private ValueCallback<Uri[]> pendingFiles;
   private final KeyboardHeight keyboardHeight = new KeyboardHeight();
   private String insetScript = ShellInsets.script(new int[] {0, 0});
+  private final ExecutorService uploads = Executors.newSingleThreadExecutor();
 
   @Override
   protected void onCreate(Bundle state) {
@@ -155,6 +168,7 @@ public final class ShellActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    uploads.shutdown();
     web.destroy();
     super.onDestroy();
   }
@@ -252,6 +266,83 @@ public final class ShellActivity extends Activity {
         web.post(() -> web.performHapticFeedback(feedback));
       }
     }
+
+    /**
+     * Captures the app's window and posts the PNG to pi-serve's capture {@code id}, then calls
+     * {@code window.piChatCaptured(id)}; called from the WebView's binder thread.
+     *
+     * @param id the capture request's id; anything but a pi-serve id is ignored
+     */
+    @JavascriptInterface
+    public void capture(String id) {
+      if (ScreenCapture.isCaptureId(id)) {
+        web.post(() -> copyWindow(id));
+      }
+    }
+  }
+
+  /**
+   * Copies the app's window, as the user sees it, and hands the pixels to {@link #upload}. Runs on
+   * the main thread; the copy's result arrives there too.
+   *
+   * @param id a valid capture id
+   */
+  private void copyWindow(String id) {
+    View decor = getWindow().getDecorView();
+    if (decor.getWidth() <= 0 || decor.getHeight() <= 0) {
+      uploads.execute(() -> fail(id, "the app window has no size"));
+      return;
+    }
+    Bitmap bitmap =
+        Bitmap.createBitmap(decor.getWidth(), decor.getHeight(), Bitmap.Config.ARGB_8888);
+    PixelCopy.request(
+        getWindow(),
+        bitmap,
+        result -> {
+          if (result == PixelCopy.SUCCESS) {
+            uploads.execute(() -> upload(id, bitmap));
+          } else {
+            bitmap.recycle();
+            uploads.execute(() -> fail(id, "PixelCopy failed with result " + result));
+          }
+        },
+        new Handler(Looper.getMainLooper()));
+  }
+
+  /** Encodes the capture as PNG and posts it to pi-serve; runs on the upload thread. */
+  private void upload(String id, Bitmap bitmap) {
+    ByteArrayOutputStream png = new ByteArrayOutputStream();
+    bitmap.compress(Bitmap.CompressFormat.PNG, 100, png);
+    bitmap.recycle();
+    post(id, "image/png", png.toByteArray());
+  }
+
+  /** Reports why a capture failed; runs on the upload thread. */
+  private void fail(String id, String message) {
+    post(id, "application/json", ScreenCapture.errorJson(message).getBytes(StandardCharsets.UTF_8));
+  }
+
+  /**
+   * Posts a capture's result to pi-serve, then tells the page the capture is done. A failed post is
+   * dropped: pi-serve times the request out and reports that to the model.
+   */
+  private void post(String id, String contentType, byte[] body) {
+    try {
+      HttpURLConnection connection =
+          (HttpURLConnection) URI.create(ScreenCapture.uploadUrl(id)).toURL().openConnection();
+      connection.setRequestMethod("POST");
+      connection.setDoOutput(true);
+      connection.setRequestProperty("Content-Type", contentType);
+      connection.setFixedLengthStreamingMode(body.length);
+      try (OutputStream out = connection.getOutputStream()) {
+        out.write(body);
+      }
+      connection.getResponseCode();
+      connection.disconnect();
+    } catch (IOException e) {
+      // pi-serve times the request out.
+    }
+    web.post(() -> web.evaluateJavascript(ScreenCapture.doneScript(id), null));
   }
 
   private final class ShellChrome extends WebChromeClient {

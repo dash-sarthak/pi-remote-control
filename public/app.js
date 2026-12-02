@@ -25,6 +25,7 @@ import { keyboardDismissed } from './keyboard.js'
 import { createLongPress } from './longpress.js'
 import { createPhotoGesture } from './photogesture.js'
 import { createSheetDrag } from './sheetdrag.js'
+import { startCaptures } from './capture.js'
 import { buildSkeleton, renderApp } from './render.js'
 import { isPinnedToBottom, keepPinned } from './scroll.js'
 import {
@@ -933,6 +934,12 @@ const boot = async () => {
       return true
     },
   })
+
+  startCaptures(
+    /** @type {{ PiChatShell?: import('./capture.js').CaptureShell }} */ (
+      /** @type {unknown} */ (window)
+    ).PiChatShell,
+  )
 
   new ResizeObserver(() => {
     refs.transcript.scrollTop = keepPinned(refs.transcript, pinned)

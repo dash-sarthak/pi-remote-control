@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 import { existsSync } from 'node:fs'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { createCaptureBroker } from './captures.mjs'
 import { createPiSessions } from './pi-sessions.mjs'
 import { notifyReply } from './notify.mjs'
 import { latestVersionDir } from './releases.mjs'
 import { loadSearchConfig } from './search-config.mjs'
+import { createScreenshotTool } from './screenshot-tool.mjs'
 import { createServer } from './server.mjs'
 import { createSessionIndex } from './session-index.mjs'
 import { createWebSearchTool } from './web-search.mjs'
@@ -15,6 +17,7 @@ const PORT = 7777
 const HOST = '127.0.0.1'
 const RELEASES = join(process.env.HOME ?? '', '.pi/agent/install/releases')
 const PUBLIC_DIR = new URL('../public', import.meta.url).pathname
+const FIXTURES_DIR = new URL('../tools/visual', import.meta.url).pathname
 const PICHAT_DIR = join(process.env.HOME ?? '', '.pichat')
 const WORKSPACES_FILE = join(PICHAT_DIR, 'workspaces.json')
 const PI_AUTH_FILE = join(process.env.HOME ?? '', '.pi/agent/auth.json')
@@ -54,10 +57,21 @@ const main = async () => {
     config: searchConfig,
     fetch: globalThis.fetch,
   })
+  const captures = createCaptureBroker()
+  const screenshot = createScreenshotTool({
+    type: pi.Type,
+    captures,
+    fixtures: async () =>
+      (await readdir(FIXTURES_DIR).catch(() => []))
+        .filter((file) => file.endsWith('.html'))
+        .map((file) => file.slice(0, -'.html'.length))
+        .sort(),
+  })
   const index = createSessionIndex({ root: join(pi.getAgentDir(), 'sessions') })
   const sessions = {
     ...createPiSessions(pi, {
-      customTools: [webSearch],
+      customTools: [webSearch, screenshot],
+      visionTools: [screenshot.name],
       trashDir: join(PICHAT_DIR, 'trash'),
       settingsDefault: () => {
         const settings = pi.SettingsManager.create(DEFAULT_WORKSPACE, pi.getAgentDir())
@@ -74,6 +88,8 @@ const main = async () => {
     publicDir: PUBLIC_DIR,
     workspacesFile: WORKSPACES_FILE,
     defaultWorkspace: DEFAULT_WORKSPACE,
+    captures,
+    fixturesDir: FIXTURES_DIR,
   })
   server.listen(PORT, HOST, () => {
     console.log(`pi-serve listening on http://${HOST}:${PORT}`)

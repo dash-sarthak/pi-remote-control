@@ -826,6 +826,43 @@ describe('model awareness through the pi adapter', () => {
     assert.equal((await handle.model())?.id, 'glm-5.4')
   })
 
+  /**
+   * Give the next session pi's active-tool controls over a starting loadout.
+   *
+   * @param {any} pi
+   * @param {string[]} loadout
+   */
+  const withToolControls = (pi, loadout) => {
+    const build = pi.createAgentSession
+    pi.createAgentSession = async (/** @type {any} */ opts) => {
+      const built = await build(opts)
+      let active = loadout
+      built.session.getActiveToolNames = () => active
+      built.session.setActiveToolsByName = (/** @type {string[]} */ names) => {
+        active = names
+      }
+      return built
+    }
+  }
+
+  it('declares image-only tools only while the chat model can see images', async () => {
+    const pi = makeModelAwarePi()
+    withToolControls(pi, ['read', 'bash', 'web_search', 'screenshot_app'])
+    const port = createPiSessions(pi, { visionTools: ['screenshot_app'] })
+    const handle = await port.create('/tmp/demo')
+    const session = /** @type {any} */ (pi.lastSession)
+    assert.deepEqual(session.getActiveToolNames(), ['read', 'bash', 'web_search'])
+    await handle.setModel('glm-5.4')
+    assert.deepEqual(session.getActiveToolNames(), ['read', 'bash', 'web_search', 'screenshot_app'])
+  })
+
+  it('leaves the loadout alone when no tool needs images', async () => {
+    const pi = makeModelAwarePi()
+    withToolControls(pi, ['read', 'bash'])
+    await createPiSessions(pi).create('/tmp/demo')
+    assert.deepEqual(/** @type {any} */ (pi.lastSession).getActiveToolNames(), ['read', 'bash'])
+  })
+
   it('refuses to switch to a model it cannot find', async () => {
     const port = createPiSessions(makeModelAwarePi())
     const handle = await port.create('/tmp/demo')

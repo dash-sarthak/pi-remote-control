@@ -3,7 +3,9 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { after, describe, it } from 'node:test'
+import { after, before, describe, it } from 'node:test'
+import { readSse } from '../public/sse-reader.js'
+import { createCaptureBroker } from '../src/captures.mjs'
 import { createServer } from '../src/server.mjs'
 
 const publicDir = new URL('../public', import.meta.url).pathname
@@ -733,6 +735,105 @@ describe("a chat's thinking level", () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ level: 'high' }),
     })
+    assert.equal(res.status, 404)
+  })
+})
+
+describe('app captures over HTTP', () => {
+  const captures = createCaptureBroker({ timeoutMs: 2000 })
+  const fixturesDir = new URL('../tools/visual', import.meta.url).pathname
+  const captureServer = createServer({
+    sessions: fakeSessions,
+    publicDir,
+    workspacesFile,
+    defaultWorkspace,
+    captures,
+    fixturesDir,
+  })
+  /** @type {string} */
+  let at = ''
+  before(async () => {
+    await new Promise((resolveListen) => {
+      captureServer.listen({ host: '127.0.0.1', port: 0 }, () => resolveListen(null))
+    })
+    at = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (captureServer.address()).port}`
+  })
+  after(() => captureServer.closeAllConnections())
+  after(() => captureServer.close())
+
+  /**
+   * Open the app's capture stream and resolve with the id of the first
+   * request that arrives on it.
+   *
+   * @param {AbortController} controller closes the stream
+   */
+  const listen = async (controller) => {
+    const res = await fetch(`${at}/api/captures/stream`, { signal: controller.signal })
+    assert.equal(res.status, 200)
+    const body = /** @type {AsyncIterable<Uint8Array>} */ (/** @type {unknown} */ (res.body))
+    return {
+      nextRequest: async () => {
+        for await (const frame of readSse(body)) {
+          if (frame.event === 'capture') return /** @type {{ id: string }} */ (frame.data).id
+        }
+        throw new Error('stream ended')
+      },
+    }
+  }
+
+  it("relays a capture request to the app's stream and the png it posts back", async () => {
+    const controller = new AbortController()
+    const app = await listen(controller)
+    const asked = app.nextRequest()
+    const captured = captures.request({ fixture: null })
+    const id = await asked
+    const posted = await fetch(`${at}/api/captures/${id}`, {
+      method: 'POST',
+      headers: { 'content-type': 'image/png' },
+      body: Buffer.from('png bytes'),
+    })
+    assert.equal(posted.status, 200)
+    assert.equal((await captured).toString(), 'png bytes')
+    controller.abort()
+  })
+
+  it('relays an error the app reports instead of a png', async () => {
+    const controller = new AbortController()
+    const app = await listen(controller)
+    const asked = app.nextRequest()
+    const captured = assert.rejects(captures.request({ fixture: null }), /PixelCopy failed/)
+    const id = await asked
+    await fetch(`${at}/api/captures/${id}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ error: 'PixelCopy failed: 2' }),
+    })
+    await captured
+    controller.abort()
+  })
+
+  it('answers 404 for a capture nobody is waiting for', async () => {
+    const res = await fetch(`${at}/api/captures/ghost`, {
+      method: 'POST',
+      headers: { 'content-type': 'image/png' },
+      body: Buffer.from('late'),
+    })
+    assert.equal(res.status, 404)
+  })
+
+  it('serves fixture pages and the app modules they import, nothing outside them', async () => {
+    const page = await fetch(`${at}/tools/visual/models.html`)
+    assert.equal(page.status, 200)
+    assert.match(page.headers.get('content-type') ?? '', /^text\/html/)
+    const module = await fetch(`${at}/public/state.js`)
+    assert.equal(module.status, 200)
+    assert.match(module.headers.get('content-type') ?? '', /^text\/javascript/)
+    const escape = await fetch(`${at}/tools/visual/%2e%2e%2f%2e%2e%2fpackage.json`)
+    assert.equal(escape.status, 404)
+  })
+
+  it('serves no fixtures when the server has none configured', async () => {
+    const res = await fetch(`${base}/tools/visual/models.html`)
     assert.equal(res.status, 404)
   })
 })

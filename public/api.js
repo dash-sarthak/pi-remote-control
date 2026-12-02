@@ -237,6 +237,38 @@ export const attachStream = async (sessionId, onEvent, signal) => {
 }
 
 /**
+ * Hold the app's screenshot-request stream open, handing each request's
+ * data to `onRequest`, until the stream ends or the signal aborts.
+ *
+ * @param {(data: unknown) => void} onRequest
+ * @param {AbortSignal} signal
+ * @returns {Promise<void>}
+ * @throws {Error} when the server refuses the stream
+ */
+export const listenForCaptures = async (onRequest, signal) => {
+  const res = await fetch('/api/captures/stream', { signal })
+  if (!res.ok || res.body === null) throw new Error(`captures: status ${res.status}`)
+  for await (const frame of readSse(chunksOf(res.body))) {
+    if (frame.event === 'capture') onRequest(frame.data)
+  }
+}
+
+/**
+ * Tell pi-serve why a screenshot could not be taken.
+ *
+ * @param {string} id the capture request's id
+ * @param {string} message
+ * @returns {Promise<void>}
+ */
+export const reportCaptureFailure = async (id, message) => {
+  await fetch(`/api/captures/${encodeURIComponent(id)}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ error: message }),
+  }).catch(() => undefined)
+}
+
+/**
  * @param {string} sessionId
  * @returns {Promise<void>}
  */
