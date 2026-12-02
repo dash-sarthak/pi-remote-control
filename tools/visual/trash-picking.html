@@ -11,11 +11,11 @@
       let state = s.openDrawer(s.resumeSession(booted(), 'r2', `${HOME}/conversations`, transcript))
       const now = Date.now()
       const chats = [
-        ['Checking Raspberry Pi Sessions', `${HOME}/projects/pichat`, 20],
-        ['Simple Greeting', `${HOME}/conversations`, 95],
-        ['Pong Request', `${HOME}/projects/pichat`, 300],
-        ['Vegan Protein Options', `${HOME}/conversations`, 1500],
-        ['Termux Boot Script Review', `${HOME}/projects/pichat`, 4000],
+        ['Sketch the logging format', `${HOME}/projects/pichat`, 20],
+        ['Quick hello', `${HOME}/conversations`, 95],
+        ['Ping test', `${HOME}/projects/pichat`, 300],
+        ['Grocery list ideas', `${HOME}/conversations`, 1500],
+        ['Review the deploy script', `${HOME}/projects/pichat`, 4000],
       ].map(([title, cwd, minutes], i) => ({ id: `t${i}`, title, cwd, modified: 0, trashedAt: now - Number(minutes) * 60_000 }))
       show(s.toggleTrashedPick(s.toggleTrashedPick(s.pickTrashed(s.setTrash(s.openTrash(state), chats), 't0'), 't2'), 't3'))
     </script>
