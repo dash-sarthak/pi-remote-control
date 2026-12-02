@@ -37,6 +37,7 @@ import {
   confirmDelete,
   dismissTop,
   fail,
+  findChat,
   forgetSession,
   initialState,
   joinWorkspacePath,
@@ -326,6 +327,7 @@ const boot = async () => {
       openStored(first.getAttribute('data-id') ?? '', first.getAttribute('data-cwd') ?? '')
   })
   refs.searchResults.addEventListener('click', (event) => {
+    if (!press.takeClick()) return
     const item = /** @type {HTMLElement} */ (event.target).closest('[data-id]')
     if (item !== null)
       openStored(item.getAttribute('data-id') ?? '', item.getAttribute('data-cwd') ?? '')
@@ -460,7 +462,7 @@ const boot = async () => {
   })
   /**
    * The long-press target under a touch: a message row in the transcript or
-   * a recent chat in the drawer; null elsewhere.
+   * a chat in the drawer or the search sheet; null elsewhere.
    *
    * @param {EventTarget | null} target
    * @returns {PressTarget | null}
@@ -471,7 +473,7 @@ const boot = async () => {
     if (message !== null) {
       return { kind: 'segment', index: Number(message.getAttribute('data-segment')) }
     }
-    const recent = target.closest('.recents [data-id]')
+    const recent = target.closest('.recents [data-id], .search-results [data-id]')
     if (recent !== null) return { kind: 'recent', id: recent.getAttribute('data-id') ?? '' }
     return null
   }
@@ -481,8 +483,7 @@ const boot = async () => {
     schedule: (task, ms) => window.setTimeout(task, ms),
     cancel: (id) => window.clearTimeout(id),
     onPress: (/** @type {PressTarget} */ target) => {
-      const recent =
-        target.kind === 'recent' ? state.recents.find((entry) => entry.id === target.id) : undefined
+      const recent = target.kind === 'recent' ? findChat(state, target.id) : undefined
       const next =
         target.kind === 'segment'
           ? openMessageMenu(state, target.index)

@@ -6,7 +6,7 @@ import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
 import { createDisclosures, createEntrances, titleLands } from './motion.js'
 import { keepPinned } from './scroll.js'
-import { headerText, tildePath, visibleRecents } from './state.js'
+import { headerText, heldChat, tildePath, visibleRecents } from './state.js'
 
 /**
  * @typedef {import('./state.js').ChatState} ChatState
@@ -476,7 +476,7 @@ const searchHitView = (hit, query, state, now) => {
   const isProject = hit.cwd !== undefined && hit.cwd !== '' && hit.cwd !== state.defaultWorkspace
   const item = el(
     'li',
-    'search-hit',
+    hit.id === heldChat(state) ? 'search-hit held' : 'search-hit',
     el(
       'span',
       'hit-line',
@@ -1019,7 +1019,7 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
       const isProject = recent.cwd !== undefined && recent.cwd !== state.defaultWorkspace
       const item = el(
         'li',
-        `recent${recent.id === state.sessionId ? ' current' : ''}`,
+        `recent${recent.id === state.sessionId ? ' current' : ''}${recent.id === heldChat(state) ? ' held' : ''}`,
         el('span', 'recent-text', el('span', 'recent-title', recent.title || 'Untitled')),
         ...(isProject ? [icon('code')] : []),
       )

@@ -165,7 +165,11 @@ optional.
 - **Long-press menus** (`longpress.js`, pure controller, 450 ms / 10 px
   slop, injected timers): messages (`data-segment`) → Copy (pi's reply as
   markdown source) / Select text (a sheet with selectable text); drawer
-  recents → Delete → confirm → `DELETE /api/sessions/:id`. The composer's
+  recents and search-sheet chats → Delete → confirm →
+  `DELETE /api/sessions/:id` (`findChat` looks in recents, then search
+  results; `forgetSession` drops it from both, search stays open). The
+  pressed chat keeps its pressed background (`.held`, from `heldChat`)
+  until the menu closes — the rebuild on open used to drop `:active`. The composer's
   **+** menu (Photo / Directory) uses the same action-sheet style (user's
   call: one popup style everywhere). Messages and
   recents are `user-select: none`; the click ending a long press is
@@ -235,7 +239,8 @@ optional.
 - **Search sheet**: drawer footer = round outlined search button (left) +
   New chat pill (right). The sheet (85dvh) has a focused input; empty
   query lists recents, else server results with `<mark>`-highlighted
-  title/snippet (fuzzy.js ranges). No debounce: each keystroke aborts the
+  title/snippet (fuzzy.js ranges); titles at `--text-base`, snippets
+  `--text-sm`, rows padded `--space-3` with a gap (user: was congested). No debounce: each keystroke aborts the
   previous request; `setSearchResults` drops answers to older queries and
   records `answered` so "No chats match" never flashes early. Enter opens
   the top hit; Back closes the sheet before the drawer.

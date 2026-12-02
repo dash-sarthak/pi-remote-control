@@ -21,6 +21,8 @@ import {
   forgetSession,
   headerText,
   fail,
+  findChat,
+  heldChat,
   initialState,
   joinWorkspacePath,
   newSession,
@@ -388,6 +390,45 @@ describe('long-press menus', () => {
     )
     assert.equal(state.contextMenu, null)
     assert.equal(state.view, 'chat', 'deleting another chat keeps the open one')
+  })
+
+  it('finds a long-pressed chat among recents or, failing that, search results', () => {
+    const recent = { id: 's9', title: 'old chat', modified: 1 }
+    const hit = { id: 's7', title: 'build triage', modified: 5, cwd: '/tmp', snippet: 'x' }
+    const searched = {
+      ...openSearch(setRecents(booted(), [recent])),
+      search: { open: true, query: 'b', results: [hit], answered: 'b' },
+    }
+    assert.equal(findChat(searched, 's9'), recent)
+    assert.equal(findChat(searched, 's7'), hit)
+    assert.equal(findChat(searched, 'nope'), undefined)
+  })
+
+  it('holds the long-pressed chat until its menu closes, through the confirm step', () => {
+    const recent = { id: 's9', title: 'old chat', modified: 1 }
+    let state = openRecentMenu(setRecents(booted(), [recent]), recent)
+    assert.equal(heldChat(state), 's9')
+    state = confirmDelete(state)
+    assert.equal(heldChat(state), 's9', 'still held while asking to confirm')
+    assert.equal(heldChat(closeContextMenu(state)), null)
+    assert.equal(heldChat(forgetSession(state, 's9')), null)
+    assert.equal(heldChat(openMessageMenu(chat(), 0)), null, 'message menus hold no chat')
+  })
+
+  it('forgets a chat deleted from search: gone from results, search stays open', () => {
+    const hit = { id: 's7', title: 'build triage', modified: 5, cwd: '/tmp', snippet: '' }
+    const keep = { ...hit, id: 's6' }
+    let state = setSearchResults(setSearchQuery(openSearch(booted()), 'build'), 'build', [
+      hit,
+      keep,
+    ])
+    state = forgetSession(openRecentMenu(state, hit), 's7')
+    assert.deepEqual(
+      state.search.results.map((each) => each.id),
+      ['s6'],
+    )
+    assert.equal(state.search.open, true)
+    assert.equal(state.contextMenu, null)
   })
 
   it('returns home when the open session is the one deleted', () => {

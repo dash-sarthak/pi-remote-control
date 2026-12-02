@@ -441,6 +441,28 @@ export const openRecentMenu = (state, recent) => ({
 })
 
 /**
+ * A chat that can be long-pressed: a drawer recent or, failing that, a
+ * search result.
+ *
+ * @param {ChatState} state
+ * @param {string} id
+ * @returns {Recent | undefined}
+ */
+export const findChat = (state, id) =>
+  state.recents.find((recent) => recent.id === id) ??
+  state.search.results.find((hit) => hit.id === id)
+
+/**
+ * The chat whose long-press menu is open, shown pressed until the menu
+ * closes; null when no chat's menu is open.
+ *
+ * @param {ChatState} state
+ * @returns {string | null}
+ */
+export const heldChat = (state) =>
+  state.contextMenu?.kind === 'recent' ? state.contextMenu.id : null
+
+/**
  * Ask for confirmation before deleting the recent the menu is open on.
  *
  * @param {ChatState} state
@@ -475,7 +497,8 @@ export const openSelection = (state) =>
 export const closeSelection = (state) => ({ ...state, selection: null })
 
 /**
- * Drop a deleted session from recents and close the menu; when it was the
+ * Drop a deleted session from recents and search results and close the
+ * menu; when it was the
  * open session, return home.
  *
  * @param {ChatState} state
@@ -487,6 +510,7 @@ export const forgetSession = (state, id) => {
     ...state,
     contextMenu: null,
     recents: state.recents.filter((recent) => recent.id !== id),
+    search: { ...state.search, results: state.search.results.filter((hit) => hit.id !== id) },
   }
   return state.sessionId === id ? backToHome(next) : next
 }

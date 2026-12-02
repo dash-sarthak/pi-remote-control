@@ -125,7 +125,7 @@ visual:
     }
     wait_for 8899
     wait_for 7777
-    for view in chat home drawer browser menu photos models message-menu delete-confirm select search search-recents usage drawer-more; do
+    for view in chat home drawer browser menu photos models message-menu delete-confirm select search search-recents search-held usage drawer-more; do
         node tools/visual/ff-shot.mjs "http://127.0.0.1:8899/tools/visual/${view}.html" \
             "$PWD/build/shots/${view}-fixture.png" 2>/dev/null
     done
