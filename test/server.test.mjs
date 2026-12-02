@@ -18,9 +18,15 @@ after(() => {
 })
 
 /** The model every fake session runs. */
-const GLM = { provider: 'zai-coding-cn', id: 'glm-5.3', name: 'GLM 5.3', input: ['text'] }
+const GLM = {
+  provider: 'zai-coding-cn',
+  id: 'glm-5.3',
+  name: 'GLM 5.3',
+  input: ['text'],
+  thinkingLevels: ['low', 'high', 'max'],
+}
 
-/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], trashed: string[], restored: string[], searched: Array<[string, number]>, storedNames: Array<[string, string]>, live: Map<string, import('../src/server.mjs').SessionHandle>, usage: import('../src/server.mjs').TitleUsage, namedToo: boolean, recentLimit: number | null, listedProvider: string | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null } | null }} */
+/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], trashed: string[], restored: string[], searched: Array<[string, number]>, storedNames: Array<[string, string]>, live: Map<string, import('../src/server.mjs').SessionHandle>, usage: import('../src/server.mjs').TitleUsage, namedToo: boolean, recentLimit: number | null, listedProvider: string | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null, thinkingSet: string | null } | null }} */
 const fakeSessions = {
   listed: /** @type {string[]} */ ([]),
   created: /** @type {string[]} */ ([]),
@@ -33,7 +39,7 @@ const fakeSessions = {
   namedToo: false,
   recentLimit: /** @type {number | null} */ (null),
   listedProvider: /** @type {string | null} */ (null),
-  /** @type {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null } | null} */
+  /** @type {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null, thinkingSet: string | null } | null} */
   lastHandle: null,
   async list(/** @type {string} */ cwd) {
     this.listed.push(cwd)
@@ -112,7 +118,13 @@ const fakeSessions = {
     this.listedProvider = provider
     return [
       GLM,
-      { provider: 'zai-coding-cn', id: 'glm-5.4', name: 'GLM 5.4', input: ['text', 'image'] },
+      {
+        provider: 'zai-coding-cn',
+        id: 'glm-5.4',
+        name: 'GLM 5.4',
+        input: ['text', 'image'],
+        thinkingLevels: ['low', 'high', 'max'],
+      },
     ]
   },
 }
@@ -122,7 +134,7 @@ const fakeSessions = {
  * or, with `settles: false`, stays in flight forever.
  * @param {string} id
  * @param {{ settles?: boolean }} [options]
- * @returns {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null }}
+ * @returns {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null, thinkingSet: string | null }}
  */
 const fakeHandle = (id, { settles = true } = {}) => {
   /** @type {import('../src/server.mjs').SessionListener | null} */
@@ -132,6 +144,7 @@ const fakeHandle = (id, { settles = true } = {}) => {
     id,
     promptImages: /** @type {unknown[]} */ ([]),
     modelSet: /** @type {string | null} */ (null),
+    thinkingSet: /** @type {string | null} */ (null),
     subscribe(/** @type {import('../src/server.mjs').SessionListener} */ fn) {
       listener = fn
       return () => {
@@ -153,6 +166,15 @@ const fakeHandle = (id, { settles = true } = {}) => {
     async setModel(/** @type {string} */ modelId) {
       if (modelId === 'glm-nope') throw new Error('no such model')
       handle.modelSet = modelId
+    },
+    thinkingLevelValue: 'off',
+    async thinkingLevel() {
+      return handle.thinkingLevelValue
+    },
+    async setThinkingLevel(/** @type {string} */ level) {
+      handle.thinkingSet = level
+      handle.thinkingLevelValue = level
+      return handle.thinkingLevelValue
     },
     async abort() {
       aborted = true
@@ -576,7 +598,13 @@ describe('the pi-serve HTTP API', () => {
     assert.deepEqual(await res.json(), {
       models: [
         GLM,
-        { provider: 'zai-coding-cn', id: 'glm-5.4', name: 'GLM 5.4', input: ['text', 'image'] },
+        {
+          provider: 'zai-coding-cn',
+          id: 'glm-5.4',
+          name: 'GLM 5.4',
+          input: ['text', 'image'],
+          thinkingLevels: ['low', 'high', 'max'],
+        },
       ],
     })
     assert.equal(fakeSessions.listedProvider, 'zai-coding-cn')
@@ -650,5 +678,61 @@ describe('the pi-serve HTTP API', () => {
     })
     assert.equal(res.status, 400)
     assert.ok('error' in (await res.json()))
+  })
+})
+
+describe("a chat's thinking level", () => {
+  /** Create a session and answer its id. */
+  const newChat = async () => {
+    const created = await (
+      await fetch(`${base}/api/sessions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cwd: '/tmp/demo' }),
+      })
+    ).json()
+    return created.id
+  }
+
+  it('changes the thinking level and reports the applied one back', async () => {
+    const id = await newChat()
+    const res = await fetch(`${base}/api/sessions/${id}/thinking`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ level: 'high' }),
+    })
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), { level: 'high' })
+    assert.equal(fakeSessions.lastHandle?.thinkingSet, 'high')
+  })
+
+  it('rejects a level the model does not support, without changing anything', async () => {
+    const id = await newChat()
+    const res = await fetch(`${base}/api/sessions/${id}/thinking`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ level: 'medium' }),
+    })
+    assert.equal(res.status, 400)
+    assert.equal(fakeSessions.lastHandle?.thinkingSet, null)
+  })
+
+  it('rejects a body without a level', async () => {
+    const id = await newChat()
+    const res = await fetch(`${base}/api/sessions/${id}/thinking`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    })
+    assert.equal(res.status, 400)
+  })
+
+  it('answers 404 for an unknown session', async () => {
+    const res = await fetch(`${base}/api/sessions/ghost/thinking`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ level: 'high' }),
+    })
+    assert.equal(res.status, 404)
   })
 })

@@ -136,6 +136,7 @@ export const createRun = (handle, { suggestTitle = async () => null, notify = ()
             messages: await handle.transcript(),
             model: await handle.model(),
             title: await handle.name(),
+            thinking: await handle.thinkingLevel(),
           }),
         )
         res.end(sseFrame('settled', {}))
@@ -147,6 +148,7 @@ export const createRun = (handle, { suggestTitle = async () => null, notify = ()
           messages: base,
           model: await handle.model(),
           title: await handle.name(),
+          thinking: await handle.thinkingLevel(),
         }),
       )
       for (const { type, ...data } of events) res.write(sseFrame(type, data))

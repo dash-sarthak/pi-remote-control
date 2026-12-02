@@ -6,6 +6,7 @@ import {
   backToHome,
   beginTurn,
   chooseModel,
+  chooseThinking,
   chatDirectory,
   clearError,
   closeDrawer,
@@ -278,7 +279,13 @@ describe('photo attachments in the composer', () => {
   })
 
   it('blocks photos a text-only model cannot see', () => {
-    const glm = { provider: 'zai-coding-cn', id: 'glm-5.3', name: 'GLM 5.3', input: ['text'] }
+    const glm = {
+      provider: 'zai-coding-cn',
+      id: 'glm-5.3',
+      name: 'GLM 5.3',
+      input: ['text'],
+      thinkingLevels: ['low', 'high', 'max'],
+    }
     const vision = { ...glm, id: 'glm-5.4', input: ['text', 'image'] }
     const withPhoto = addAttachment(newSession(booted(), 's1', SCRATCH, glm), photo('a'))
     assert.equal(photosBlocked(withPhoto), true)
@@ -288,12 +295,19 @@ describe('photo attachments in the composer', () => {
 })
 
 describe('model switching', () => {
-  const glm = { provider: 'zai-coding-cn', id: 'glm-5.3', name: 'GLM 5.3', input: ['text'] }
+  const glm = {
+    provider: 'zai-coding-cn',
+    id: 'glm-5.3',
+    name: 'GLM 5.3',
+    input: ['text'],
+    thinkingLevels: ['low', 'high', 'max'],
+  }
   const vision = {
     provider: 'zai-coding-cn',
     id: 'glm-5.4',
     name: 'GLM 5.4',
     input: ['text', 'image'],
+    thinkingLevels: ['low', 'high', 'max'],
   }
 
   it('adopts the session model from a snapshot', () => {
@@ -355,6 +369,43 @@ describe('model switching', () => {
     assert.deepEqual(state.model, vision)
     state = backToHome(newSession(state, 's1', SCRATCH, vision))
     assert.deepEqual(state.model, glm)
+  })
+})
+
+describe('the effort level', () => {
+  const glm = {
+    provider: 'zai-coding-cn',
+    id: 'glm-5.3',
+    name: 'GLM 5.3',
+    input: ['text'],
+    thinkingLevels: ['low', 'high', 'max'],
+  }
+
+  it('a new chat starts with no level until its snapshot names one', () => {
+    assert.equal(newSession(booted(), 's1', SCRATCH, glm).thinking, null)
+  })
+
+  it('adopts the thinking level from a snapshot', () => {
+    let state = newSession(booted(), 's1', SCRATCH, glm)
+    state = applyWire(state, { type: 'snapshot', running: false, messages: [], thinking: 'high' })
+    assert.equal(state.thinking, 'high')
+  })
+
+  it('keeps the level when a snapshot omits it', () => {
+    let state = chooseThinking(newSession(booted(), 's1', SCRATCH, glm), 'max')
+    state = applyWire(state, { type: 'snapshot', running: false, messages: [] })
+    assert.equal(state.thinking, 'max')
+  })
+
+  it('changes the effort when the session confirms it', () => {
+    const state = chooseThinking(newSession(booted(), 's1', SCRATCH, glm), 'max')
+    assert.equal(state.thinking, 'max')
+  })
+
+  it('follows the stream when the level changes elsewhere', () => {
+    let state = newSession(booted(), 's1', SCRATCH, glm)
+    state = applyWire(state, { type: 'thinking', level: 'low' })
+    assert.equal(state.thinking, 'low')
   })
 })
 

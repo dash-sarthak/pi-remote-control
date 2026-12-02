@@ -71,6 +71,7 @@ export const MODEL = {
   id: 'glm-5.3',
   name: 'GLM 5.3',
   input: ['text'],
+  thinkingLevels: ['low', 'high', 'max'],
 }
 
 /** A vision model, as the wire carries it. */
@@ -79,6 +80,7 @@ export const VISION = {
   id: 'glm-5.4',
   name: 'GLM 5.4',
   input: ['text', 'image'],
+  thinkingLevels: ['off', 'minimal', 'low', 'medium', 'high'],
 }
 
 /** A tiny photo, as the wire carries it. */

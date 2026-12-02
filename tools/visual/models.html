@@ -11,6 +11,7 @@
       let state = s.newSession(booted(), 'r1', `${HOME}/projects/pichat`, MODEL)
       state = s.openModels(state)
       state = s.setModelList(state, [MODEL, VISION])
+      state = s.chooseThinking(state, 'high')
       show(state)
     </script>
   </head>

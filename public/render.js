@@ -26,6 +26,7 @@ import { composerMode, headerText, heldChat, tildePath, visibleRecents } from '.
  *   photoRow: HTMLElement, photoInput: HTMLInputElement, menuPhoto: HTMLButtonElement,
  *   modelChip: HTMLButtonElement, modelLabel: HTMLElement,
  *   modelSheet: HTMLElement, modelClose: HTMLButtonElement, modelList: HTMLElement,
+ *   effortRow: HTMLElement, effortList: HTMLElement,
  *   sendButton: HTMLButtonElement, attachMenu: HTMLElement, menuDirectory: HTMLButtonElement,
  *   drawerPane: HTMLElement, drawerNew: HTMLButtonElement, recentsList: HTMLElement, scrim: HTMLElement,
  *   picker: HTMLElement, pickerClose: HTMLButtonElement, pickerPath: HTMLElement,
@@ -842,6 +843,8 @@ export const buildSkeleton = (root) => {
   picker.hidden = true
 
   const modelClose = button('icon-button outlined', 'Close', icon('x'))
+  const effortList = el('div', 'effort-list')
+  const effortRow = el('div', 'effort-row', el('span', 'picker-label', 'Effort'), effortList)
   const modelList = el('ul', 'picker-list model-list')
   const modelSheet = el(
     'div',
@@ -856,6 +859,7 @@ export const buildSkeleton = (root) => {
         el('span', 'sheet-title', 'Switch model'),
         el('span', 'icon-button-space'),
       ),
+      effortRow,
       modelList,
     ),
   )
@@ -978,6 +982,8 @@ export const buildSkeleton = (root) => {
     modelSheet,
     modelClose,
     modelList,
+    effortRow,
+    effortList,
     sendButton,
     attachMenu,
     menuDirectory,
@@ -1279,6 +1285,21 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
           item.setAttribute('data-model-id', model.id)
           return item
         })),
+  )
+  const levels = state.model?.thinkingLevels ?? []
+  refs.effortRow.hidden = state.sessionId === null || levels.length < 2
+  refs.effortList.replaceChildren(
+    ...levels.map((level) => {
+      const current = level === state.thinking
+      const chip = button(
+        `effort-chip${current ? ' current' : ''}`,
+        `Effort ${level}`,
+        el('span', '', level.charAt(0).toUpperCase() + level.slice(1)),
+        ...(current ? [icon('check')] : []),
+      )
+      chip.setAttribute('data-level', level)
+      return chip
+    }),
   )
   refs.pickerPath.textContent =
     state.picker.path === null ? '…' : tildePath(state.picker.path, state.home)

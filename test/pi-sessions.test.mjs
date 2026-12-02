@@ -11,7 +11,13 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { after, describe, it } from 'node:test'
-import { createPiSessions, usageOf, wireMessage } from '../src/pi-sessions.mjs'
+import {
+  createPiSessions,
+  thinkingLevelsOf,
+  usageOf,
+  wireEvent,
+  wireMessage,
+} from '../src/pi-sessions.mjs'
 import { TITLE_PROMPT } from '../src/titles.mjs'
 
 /**
@@ -735,6 +741,16 @@ describe('model awareness through the pi adapter', () => {
     name: 'GLM 5.3',
     input: ['text'],
     type: 'chat',
+    reasoning: true,
+    thinkingLevelMap: {
+      off: null,
+      minimal: null,
+      low: 'low',
+      medium: null,
+      high: 'high',
+      xhigh: null,
+      max: 'max',
+    },
   })
 
   /**
@@ -796,6 +812,7 @@ describe('model awareness through the pi adapter', () => {
       id: 'glm-5.3',
       name: 'GLM 5.3',
       input: ['text'],
+      thinkingLevels: ['low', 'high', 'max'],
     })
   })
 
@@ -819,8 +836,20 @@ describe('model awareness through the pi adapter', () => {
     const port = createPiSessions(makeModelAwarePi())
     await port.create('/tmp/demo')
     assert.deepEqual(await port.listModels('zai-coding-cn'), [
-      { provider: 'zai-coding-cn', id: 'glm-5.3', name: 'GLM 5.3', input: ['text'] },
-      { provider: 'zai-coding-cn', id: 'glm-5.4', name: 'GLM 5.4', input: ['text', 'image'] },
+      {
+        provider: 'zai-coding-cn',
+        id: 'glm-5.3',
+        name: 'GLM 5.3',
+        input: ['text'],
+        thinkingLevels: ['low', 'high', 'max'],
+      },
+      {
+        provider: 'zai-coding-cn',
+        id: 'glm-5.4',
+        name: 'GLM 5.4',
+        input: ['text', 'image'],
+        thinkingLevels: ['low', 'high', 'max'],
+      },
     ])
   })
 
@@ -851,6 +880,7 @@ describe('model awareness through the pi adapter', () => {
       id: 'glm-5.4',
       name: 'GLM 5.4',
       input: ['text', 'image'],
+      thinkingLevels: ['low', 'high', 'max'],
     })
   })
 
@@ -860,5 +890,96 @@ describe('model awareness through the pi adapter', () => {
       settingsDefault: () => ({ provider: 'zai-coding-cn', id: 'glm-gone' }),
     })
     assert.equal(await port.defaultModel(), null)
+  })
+})
+
+describe('thinking levels through the pi adapter', () => {
+  /** GLM's level map, exactly as the models store carries it. */
+  const GLM_MAP = {
+    off: null,
+    minimal: null,
+    low: 'low',
+    medium: null,
+    high: 'high',
+    xhigh: null,
+    max: 'max',
+  }
+
+  /**
+   * A fake pi whose fresh sessions run a reasoning model with GLM's level
+n   * map and record thinking-level changes the way pi clamps and applies them.
+   */
+  const thinkingPi = () => {
+    const pi = /** @type {any} */ (makeFakePi())
+    pi.SessionManager.create = async () => {
+      const session = /** @type {any} */ (makeSession('fresh-1', []))
+      session.model = {
+        provider: 'zai-coding-cn',
+        id: 'glm-5.3',
+        name: 'GLM 5.3',
+        input: ['text'],
+        type: 'chat',
+        reasoning: true,
+        thinkingLevelMap: GLM_MAP,
+      }
+      session.thinkingLevel = 'low'
+      session.setThinkingLevel = (/** @type {string} */ level) => {
+        session.thinkingLevel = level
+      }
+      pi.lastSession = session
+      return session
+    }
+    return pi
+  }
+
+  it('reports the levels a reasoning model supports, in pi order', () => {
+    assert.deepEqual(thinkingLevelsOf({ reasoning: true, thinkingLevelMap: GLM_MAP }), [
+      'low',
+      'high',
+      'max',
+    ])
+  })
+
+  it('reports the base levels for a reasoning model without a level map', () => {
+    assert.deepEqual(thinkingLevelsOf({ reasoning: true }), [
+      'off',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+    ])
+  })
+
+  it('reports only off for a model that cannot reason', () => {
+    assert.deepEqual(thinkingLevelsOf({ reasoning: false, thinkingLevelMap: GLM_MAP }), ['off'])
+  })
+
+  it('carries the supported levels in the wire model', async () => {
+    const port = createPiSessions(thinkingPi())
+    const handle = await port.create('/tmp/demo')
+    assert.deepEqual(await handle.model(), {
+      provider: 'zai-coding-cn',
+      id: 'glm-5.3',
+      name: 'GLM 5.3',
+      input: ['text'],
+      thinkingLevels: ['low', 'high', 'max'],
+    })
+  })
+
+  it("reads and changes a live session's thinking level, reporting the applied one", async () => {
+    const pi = thinkingPi()
+    const port = createPiSessions(pi)
+    const handle = await port.create('/tmp/demo')
+    assert.equal(await handle.thinkingLevel(), 'low')
+    assert.equal(await handle.setThinkingLevel('high'), 'high')
+    const session = /** @type {any} */ (pi.lastSession)
+    assert.equal(session.thinkingLevel, 'high')
+  })
+
+  it('tells clients when the thinking level changes', () => {
+    assert.deepEqual(wireEvent({ type: 'thinking_level_changed', level: 'high' }), {
+      type: 'thinking',
+      level: 'high',
+    })
   })
 })

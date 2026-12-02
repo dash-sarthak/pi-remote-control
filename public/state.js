@@ -6,7 +6,7 @@ import { applyEvent, fromWire, segments } from './conversation.js'
  * Pure — no DOM, no network. Rendering reads it; actions return a new state.
  *
  * @typedef {{ id: string, title: string, modified: number, cwd?: string }} Recent
- * @typedef {{ provider: string, id: string, name: string, input: string[] }} ModelInfo
+ * @typedef {{ provider: string, id: string, name: string, input: string[], thinkingLevels: string[] }} ModelInfo
  * @typedef {{ id: string, title: string, modified: number, cwd: string, snippet: string }} SearchHit
  * @typedef {import('../src/server.mjs').ChatUsage} ChatUsage
  * @typedef {import('../src/server.mjs').TrashedChat} TrashedChat
@@ -35,6 +35,7 @@ import { applyEvent, fromWire, segments } from './conversation.js'
  *   attachments: import('./conversation.js').WireImage[],
  *   model: ModelInfo | null,
  *   defaultModel: ModelInfo | null,
+ *   thinking: string | null,
  *   modelSheet: { open: boolean, list: ModelInfo[] },
  *   contextMenu: ContextMenu | null,
  *   selection: string | null,
@@ -86,6 +87,7 @@ export const initialState = () => ({
   attachments: [],
   model: null,
   defaultModel: null,
+  thinking: null,
   modelSheet: closedModelSheet(),
   contextMenu: null,
   selection: null,
@@ -331,6 +333,7 @@ export const newSession = (state, sessionId, cwd, model) => ({
   expanded: [],
   error: null,
   model: model ?? null,
+  thinking: null,
 })
 
 /**
@@ -393,6 +396,9 @@ export const applyWire = (state, event) => {
   if (event.type === 'title' && typeof event.title === 'string') {
     return named(state, event.title)
   }
+  if (event.type === 'thinking' && typeof event.level === 'string') {
+    return { ...state, thinking: event.level }
+  }
   if (event.type === 'snapshot') {
     const messages = /** @type {import('./conversation.js').WireMessage[]} */ (event.messages)
     return {
@@ -401,6 +407,7 @@ export const applyWire = (state, event) => {
       turns: fromWire(Array.isArray(messages) ? messages : []),
       model: modelFrom(event.model) ?? state.model,
       sessionTitle: typeof event.title === 'string' ? event.title : state.sessionTitle,
+      thinking: typeof event.thinking === 'string' ? event.thinking : state.thinking,
     }
   }
   return { ...state, turns: applyEvent(state.turns, event) }
@@ -431,13 +438,18 @@ const named = (state, title) => ({
 const modelFrom = (value) => {
   if (value === null || typeof value !== 'object') return null
   const model =
-    /** @type {{ provider?: unknown, id?: unknown, name?: unknown, input?: unknown }} */ (value)
+    /** @type {{ provider?: unknown, id?: unknown, name?: unknown, input?: unknown, thinkingLevels?: unknown }} */ (
+      value
+    )
   if (typeof model.id !== 'string' || model.id === '') return null
   return {
     provider: typeof model.provider === 'string' ? model.provider : '',
     id: model.id,
     name: typeof model.name === 'string' ? model.name : model.id,
     input: Array.isArray(model.input) ? model.input.map((each) => String(each)) : [],
+    thinkingLevels: Array.isArray(model.thinkingLevels)
+      ? model.thinkingLevels.map((each) => String(each))
+      : [],
   }
 }
 
@@ -477,6 +489,15 @@ export const chooseModel = (state, model) => ({
   model,
   modelSheet: closedModelSheet(),
 })
+
+/**
+ * Adopt the thinking level the session confirmed, keeping the sheet open.
+ *
+ * @param {ChatState} state
+ * @param {string} level the level pi applied (already clamped)
+ * @returns {ChatState}
+ */
+export const chooseThinking = (state, level) => ({ ...state, thinking: level })
 
 /**
  * Adopt the model new chats start on. Home shows it unless a model was
@@ -889,6 +910,7 @@ export const backToHome = (state) => ({
   sessionId: null,
   sessionCwd: null,
   sessionTitle: null,
+  thinking: null,
   usage: null,
   usageOpen: false,
   turns: [],

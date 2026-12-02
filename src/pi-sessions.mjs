@@ -165,6 +165,9 @@ export const wireEvent = (event) => {
     return out
   }
   if (event.type === 'agent_settled') return { type: 'settled' }
+  if (event.type === 'thinking_level_changed') {
+    return typeof event.level === 'string' ? { type: 'thinking', level: event.level } : null
+  }
   return null
 }
 
@@ -172,7 +175,7 @@ export const wireEvent = (event) => {
  * Map a pi Model to the wire shape the UI reasons about.
  *
  * @param {any} model
- * @returns {{ provider: string, id: string, name: string, input: string[] } | null}
+ * @returns {{ provider: string, id: string, name: string, input: string[], thinkingLevels: string[] } | null}
  */
 const modelInfo = (model) => {
   if (model === null || typeof model !== 'object') return null
@@ -183,13 +186,39 @@ const modelInfo = (model) => {
     input: Array.isArray(model.input)
       ? model.input.map((/** @type {any} */ each) => String(each))
       : [],
+    thinkingLevels: thinkingLevelsOf(model),
   }
+}
+
+/** pi's canonical thinking levels, weakest first. */
+const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+
+/**
+ * The thinking levels a model supports, in pi's canonical order. A level
+ * is supported when the model reasons and its level map does not mark it
+ * null; "xhigh" and "max" additionally need an explicit mapping.
+ *
+ * @param {any} model
+ * @returns {string[]}
+ */
+export const thinkingLevelsOf = (model) => {
+  if (model === null || typeof model !== 'object' || model.reasoning !== true) return ['off']
+  const map =
+    model.thinkingLevelMap !== null && typeof model.thinkingLevelMap === 'object'
+      ? model.thinkingLevelMap
+      : {}
+  return THINKING_LEVELS.filter((level) => {
+    const mapped = map[level]
+    if (mapped === null) return false
+    if (level === 'xhigh' || level === 'max') return mapped !== undefined
+    return true
+  })
 }
 
 /**
  * Wrap a pi AgentSession in the pichat session-handle contract.
  *
- * @param {{ sessionId: string, subscribe(fn: (e: unknown) => void): () => void, prompt(text: string, options?: { images?: WireImage[] }): Promise<void>, abort(): Promise<void>, messages: Array<{ role: string, content: unknown }>, model?: unknown, setModel(model: unknown): Promise<void>, modelRuntime?: unknown, sessionName?: string, setSessionName?(name: string): void, getSessionStats(): Parameters<typeof usageOf>[0], getContextUsage(): Parameters<typeof usageOf>[1] }} session
+ * @param {{ sessionId: string, subscribe(fn: (e: unknown) => void): () => void, prompt(text: string, options?: { images?: WireImage[] }): Promise<void>, abort(): Promise<void>, messages: Array<{ role: string, content: unknown }>, model?: unknown, setModel(model: unknown): Promise<void>, thinkingLevel?: string, setThinkingLevel?(level: string): void, modelRuntime?: unknown, sessionName?: string, setSessionName?(name: string): void, getSessionStats(): Parameters<typeof usageOf>[0], getContextUsage(): Parameters<typeof usageOf>[1] }} session
  * @param {() => { find(provider: string, id: string): unknown }} registryOf the shared model registry
  * @returns {SessionHandle}
  */
@@ -211,6 +240,12 @@ const wrapHandle = (session, registryOf) => ({
     await session.setModel(model)
   },
   abort: () => session.abort(),
+  thinkingLevel: async () =>
+    typeof session.thinkingLevel === 'string' ? session.thinkingLevel : 'off',
+  async setThinkingLevel(/** @type {string} */ level) {
+    session.setThinkingLevel?.(level)
+    return typeof session.thinkingLevel === 'string' ? session.thinkingLevel : 'off'
+  },
   name: async () => session.sessionName ?? null,
   usage: async () => usageOf(session.getSessionStats(), session.getContextUsage()),
   async rename(/** @type {string} */ name) {

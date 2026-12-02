@@ -8,10 +8,30 @@ _decisions_, _gotchas_, and _next_.
 
 Resume with **Next → 1** (UI backlog: steer/follow-up while a run is in
 flight). The PiChat APK (`local.pichat`) is installed and the user ran
-every on-device check on it (2026-12-02): Custom Tab links, offline page
+every on-device check on it (2026-12-02): Custom Tab links, offline
+page + supervisor recovery, photo attach, Back. Everything below is
+committed and `just check` is green (454 node specs, 50 JUnit).
 
-- supervisor recovery, photo attach, Back. Everything below is committed
-  and `just check` is green (438 node specs, 50 JUnit).
+**Done 2026-12-02, later — effort control in the model sheet:**
+
+- The model sheet gained an Effort row: chips for the current model's
+  supported thinking levels (GLM 5.3/5.3-flash/5.3-highspeed/5.4 →
+  Low / High / Max, straight from the models store's `thinkingLevelMap`;
+  GLM-4.6V → the base set). Tap → `POST /api/sessions/:id/thinking` →
+  pi's `setThinkingLevel` (clamps, persists per session in the
+  transcript, so resume restores it — session-only, not global).
+- Wire: snapshots carry `thinking`; pi's `thinking_level_changed`
+  translates to a `thinking` SSE event, so every attached client and a
+  reopen adopt the level. Server rejects levels the model does not
+  support (400) and unknown sessions (404); mid-run changes are allowed
+  (pi applies them to the next request, same as model switches).
+- Only the open chat shows the row (home hides it — no session to
+  change); single-level models hide it too. `ModelInfo` carries
+  `thinkingLevels` everywhere (adapter `thinkingLevelsOf`, pure,
+  mirrors pi-ai's support rule; pi does not re-export it).
+- Specs: adapter levels/clamp/event, snapshot carries the level, the
+  route's 200/400/404, UI state adoption (`chooseThinking`, snapshot,
+  stream event); models fixture shows the row (screenshot read).
 
 **Done 2026-12-02, late — the settle notification (M3 complete):**
 

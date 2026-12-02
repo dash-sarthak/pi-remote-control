@@ -194,6 +194,28 @@ export const setSessionModel = async (sessionId, modelId) => {
 }
 
 /**
+ * Change a session's thinking level; answers the level pi applied.
+ *
+ * @param {string} sessionId
+ * @param {string} level
+ * @returns {Promise<string>}
+ * @throws {Error} when the session or level is unknown
+ */
+export const setSessionThinking = async (sessionId, level) => {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/thinking`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ level }),
+  })
+  const body = /** @type {{ level?: string, error?: string }} */ (
+    await res.json().catch(() => ({}))
+  )
+  if (!res.ok || body.level === undefined)
+    throw new Error(body.error ?? `effort change failed: ${res.status}`)
+  return body.level
+}
+
+/**
  * Attach to a session: a snapshot, the in-flight run replayed, then live
  * events until settled.
  *

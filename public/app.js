@@ -16,6 +16,7 @@ import {
   searchSessions,
   sendPrompt,
   setSessionModel,
+  setSessionThinking,
 } from './api.js'
 import { greetingHolder } from './greeting.js'
 import { createFrameBatch } from './frame.js'
@@ -31,6 +32,7 @@ import {
   backToHome,
   beginTurn,
   chooseModel,
+  chooseThinking,
   clearError,
   closeContextMenu,
   closeDrawer,
@@ -462,6 +464,17 @@ const boot = async () => {
       apply((current) => chooseModel(current, model))
     } catch (error) {
       apply((current) => fail(closeModels(current), `model: ${String(error)}`))
+    }
+  })
+  refs.effortList.addEventListener('click', async (event) => {
+    const chip = /** @type {HTMLElement} */ (event.target).closest('[data-level]')
+    if (chip === null || state.sessionId === null) return
+    const level = chip.getAttribute('data-level') ?? ''
+    try {
+      const applied = await setSessionThinking(state.sessionId, level)
+      apply((current) => chooseThinking(current, applied))
+    } catch (error) {
+      apply((current) => fail(current, `effort: ${String(error)}`))
     }
   })
   refs.menuDirectory.addEventListener('click', async () => {

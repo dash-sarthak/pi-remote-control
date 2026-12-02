@@ -20,6 +20,7 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   id: string,
  *   name: string,
  *   input: string[],
+ *   thinkingLevels: string[],
  * }} ModelInfo
  * @typedef {(event: import('../public/conversation.js').WireEvent) => void} SessionListener
  * @typedef {{
@@ -30,6 +31,8 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   transcript(): Promise<import('../public/conversation.js').WireMessage[]>,
  *   model(): Promise<ModelInfo | null>,
  *   setModel(id: string): Promise<void>,
+ *   thinkingLevel(): Promise<string>,
+ *   setThinkingLevel(level: string): Promise<string>,
  *   name(): Promise<string | null>,
  *   rename(name: string): Promise<void>,
  *   usage(): Promise<ChatUsage>,
@@ -397,6 +400,21 @@ export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorks
           return sendJson(res, 400, { error: `no such model: ${id}` })
         }
         return sendJson(res, 200, { model: await run.handle.model() })
+      }
+
+      const thinkingRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)\/thinking$/)
+      if (thinkingRoute !== null && req.method === 'POST') {
+        const run = await liveRun(thinkingRoute[1] ?? '')
+        if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
+        const body = await readJson(req)
+        const level =
+          body !== null && typeof body === 'object' && 'level' in body ? body.level : null
+        if (typeof level !== 'string') return sendJson(res, 400, { error: 'level is required' })
+        const model = await run.handle.model()
+        if (model === null || !model.thinkingLevels.includes(level)) {
+          return sendJson(res, 400, { error: `no such thinking level: ${level}` })
+        }
+        return sendJson(res, 200, { level: await run.handle.setThinkingLevel(level) })
       }
 
       const usageRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)\/usage$/)

@@ -16,7 +16,13 @@ mkdirSync(stateDir, { recursive: true })
 after(() => rmSync(stateDir, { recursive: true, force: true }))
 
 /** The text-only model a fresh fake session runs. */
-const GLM = { provider: 'zai-coding-cn', id: 'glm-5.3', name: 'GLM 5.3', input: ['text'] }
+const GLM = {
+  provider: 'zai-coding-cn',
+  id: 'glm-5.3',
+  name: 'GLM 5.3',
+  input: ['text'],
+  thinkingLevels: ['low', 'high', 'max'],
+}
 
 /**
  * A session whose prompt stays in flight until the spec finishes it.
@@ -54,6 +60,10 @@ const controllableHandle = (id) => {
       })
     },
     model: async () => handle.modelInfo,
+    thinkingLevel: async () => 'off',
+    async setThinkingLevel(/** @type {string} */ level) {
+      return level
+    },
     async setModel(/** @type {string} */ modelId) {
       if (modelId !== 'glm-5.4') throw new Error(`no such model: ${modelId}`)
       handle.modelInfo = { ...GLM, id: modelId, name: 'GLM 5.4', input: ['text', 'image'] }
@@ -212,6 +222,7 @@ describe('a session run', () => {
           messages: [{ role: 'user', text: 'earlier' }],
           model: GLM,
           title: null,
+          thinking: 'off',
         },
       },
       { event: 'user_message', data: { text: 'go' } },
@@ -249,10 +260,17 @@ describe('a session run', () => {
           messages: [{ role: 'user', text: 'earlier' }],
           model: GLM,
           title: null,
+          thinking: 'off',
         },
       },
       { event: 'settled', data: {} },
     ])
+  })
+
+  it('carries the thinking level in snapshots', async () => {
+    const handle = await newSession()
+    const [snapshot] = await framesOf(await attach(handle.id))
+    assert.equal(snapshot?.data.thinking, 'off')
   })
 
   it('refuses a second prompt while a run is in flight', async () => {
