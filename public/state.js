@@ -10,7 +10,8 @@ import { applyEvent, fromWire, segments } from './conversation.js'
  * @typedef {{ id: string, title: string, modified: number, cwd: string, snippet: string }} SearchHit
  * @typedef {import('../src/server.mjs').ChatUsage} ChatUsage
  * @typedef {{ kind: 'message', text: string }
- *   | { kind: 'recent', id: string, title: string, confirming: boolean }} ContextMenu
+ *   | { kind: 'recent', id: string, title: string, confirming: boolean }
+ *   | { kind: 'chats', ids: string[] }} ContextMenu
  * @typedef {{
  *   view: 'home' | 'chat',
  *   drawerOpen: boolean,
@@ -33,7 +34,13 @@ import { applyEvent, fromWire, segments } from './conversation.js'
  *   modelSheet: { open: boolean, list: ModelInfo[] },
  *   contextMenu: ContextMenu | null,
  *   selection: string | null,
- *   search: { open: boolean, query: string, results: SearchHit[], answered: string | null },
+ *   search: {
+ *     open: boolean,
+ *     query: string,
+ *     results: SearchHit[],
+ *     answered: string | null,
+ *     picked: string[] | null,
+ *   },
  *   usage: ChatUsage | null,
  *   usageOpen: boolean,
  * }} ChatState
@@ -68,7 +75,7 @@ export const initialState = () => ({
   modelSheet: closedModelSheet(),
   contextMenu: null,
   selection: null,
-  search: { open: false, query: '', results: [], answered: null },
+  search: { open: false, query: '', results: [], answered: null, picked: null },
   usage: null,
   usageOpen: false,
 })
@@ -498,8 +505,7 @@ export const closeSelection = (state) => ({ ...state, selection: null })
 
 /**
  * Drop a deleted session from recents and search results and close the
- * menu; when it was the
- * open session, return home.
+ * menu; when it was the open session, return home.
  *
  * @param {ChatState} state
  * @param {string} id
@@ -516,6 +522,62 @@ export const forgetSession = (state, id) => {
 }
 
 /**
+ * Drop several deleted sessions, as `forgetSession` does for each, and stop
+ * picking.
+ *
+ * @param {ChatState} state
+ * @param {string[]} ids
+ * @returns {ChatState}
+ */
+export const forgetSessions = (state, ids) => {
+  const next = ids.reduce(forgetSession, state)
+  return { ...next, contextMenu: null, search: { ...next.search, picked: null } }
+}
+
+/**
+ * Start picking chats in search, from the menu of one, which starts picked.
+ *
+ * @param {ChatState} state
+ * @param {string} id
+ * @returns {ChatState}
+ */
+export const pickChat = (state, id) => ({
+  ...state,
+  contextMenu: null,
+  search: { ...state.search, picked: [id] },
+})
+
+/**
+ * Pick or unpick a chat; unpicking the last one stops picking.
+ *
+ * @param {ChatState} state
+ * @param {string} id
+ * @returns {ChatState}
+ */
+export const togglePicked = (state, id) => {
+  const picked = state.search.picked ?? []
+  const next = picked.includes(id) ? picked.filter((each) => each !== id) : [...picked, id]
+  return { ...state, search: { ...state.search, picked: next.length === 0 ? null : next } }
+}
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const endPicking = (state) => ({ ...state, search: { ...state.search, picked: null } })
+
+/**
+ * Ask before deleting the picked chats; nothing picked, nothing asked.
+ *
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const confirmDeletePicked = (state) =>
+  state.search.picked === null
+    ? state
+    : { ...state, contextMenu: { kind: 'chats', ids: state.search.picked } }
+
+/**
  * Open the chat search sheet, empty, over whatever is open.
  *
  * @param {ChatState} state
@@ -524,7 +586,7 @@ export const forgetSession = (state, id) => {
 export const openSearch = (state) => ({
   ...state,
   menuOpen: false,
-  search: { open: true, query: '', results: [], answered: null },
+  search: { open: true, query: '', results: [], answered: null, picked: null },
 })
 
 /**
@@ -588,7 +650,7 @@ export const closeUsage = (state) => ({ ...state, usageOpen: false })
 
 /**
  * Close the topmost open overlay, as Android's Back does: selection sheet,
- * context menu, search, usage, model sheet, directory picker, + menu, then the drawer.
+ * context menu, picking in search, search, usage, model sheet, directory picker, + menu, then the drawer.
  * Returns the same state object when nothing is open.
  *
  * @param {ChatState} state
@@ -597,6 +659,7 @@ export const closeUsage = (state) => ({ ...state, usageOpen: false })
 export const dismissTop = (state) => {
   if (state.selection !== null) return closeSelection(state)
   if (state.contextMenu !== null) return closeContextMenu(state)
+  if (state.search.picked !== null) return endPicking(state)
   if (state.search.open) return closeSearch(state)
   if (state.usageOpen) return closeUsage(state)
   if (state.modelSheet.open) return closeModels(state)

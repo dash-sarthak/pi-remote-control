@@ -19,6 +19,7 @@ import {
   confirmDelete,
   dismissTop,
   forgetSession,
+  forgetSessions,
   headerText,
   fail,
   findChat,
@@ -32,6 +33,10 @@ import {
   openPicker,
   openRecentMenu,
   openSearch,
+  pickChat,
+  confirmDeletePicked,
+  endPicking,
+  togglePicked,
   openUsage,
   openSelection,
   photosBlocked,
@@ -395,10 +400,11 @@ describe('long-press menus', () => {
   it('finds a long-pressed chat among recents or, failing that, search results', () => {
     const recent = { id: 's9', title: 'old chat', modified: 1 }
     const hit = { id: 's7', title: 'build triage', modified: 5, cwd: '/tmp', snippet: 'x' }
-    const searched = {
-      ...openSearch(setRecents(booted(), [recent])),
-      search: { open: true, query: 'b', results: [hit], answered: 'b' },
-    }
+    const searched = setSearchResults(
+      setSearchQuery(openSearch(setRecents(booted(), [recent])), 'b'),
+      'b',
+      [hit],
+    )
     assert.equal(findChat(searched, 's9'), recent)
     assert.equal(findChat(searched, 's7'), hit)
     assert.equal(findChat(searched, 'nope'), undefined)
@@ -470,14 +476,26 @@ describe('chat search', () => {
   const hit = { id: 's7', title: 'build triage', modified: 5, cwd: '/tmp', snippet: '' }
 
   it('starts closed and empty', () => {
-    assert.deepEqual(initialState().search, { open: false, query: '', results: [], answered: null })
+    assert.deepEqual(initialState().search, {
+      open: false,
+      query: '',
+      results: [],
+      answered: null,
+      picked: null,
+    })
   })
 
   it('opens fresh every time, over the drawer', () => {
     let state = openDrawer(booted())
     state = setSearchResults(setSearchQuery(openSearch(state), 'old'), 'old', [hit])
     state = openSearch(closeSearch(state))
-    assert.deepEqual(state.search, { open: true, query: '', results: [], answered: null })
+    assert.deepEqual(state.search, {
+      open: true,
+      query: '',
+      results: [],
+      answered: null,
+      picked: null,
+    })
     assert.equal(state.drawerOpen, true)
   })
 
@@ -510,6 +528,74 @@ describe('chat search', () => {
     const state = dismissTop(openSearch(openDrawer(booted())))
     assert.equal(state.search.open, false)
     assert.equal(state.drawerOpen, true)
+  })
+})
+
+describe('picking chats in search', () => {
+  const hits = ['s7', 's6', 's5'].map((id, i) => ({
+    id,
+    title: `chat ${id}`,
+    modified: i,
+    cwd: '/tmp',
+    snippet: '',
+  }))
+  const searching = () =>
+    setSearchResults(setSearchQuery(openSearch(openDrawer(booted())), 'chat'), 'chat', hits)
+  const picking = () => {
+    const [first] = hits
+    assert.ok(first)
+    return pickChat(openRecentMenu(searching(), first), 's7')
+  }
+
+  it("starts picking from a chat's menu with that chat picked, closing the menu", () => {
+    const state = picking()
+    assert.deepEqual(state.search.picked, ['s7'])
+    assert.equal(state.contextMenu, null)
+  })
+
+  it('toggles chats in and out, ending when the last one is unpicked', () => {
+    let state = togglePicked(picking(), 's5')
+    assert.deepEqual(state.search.picked, ['s7', 's5'])
+    state = togglePicked(state, 's7')
+    assert.deepEqual(state.search.picked, ['s5'])
+    assert.equal(togglePicked(state, 's5').search.picked, null)
+  })
+
+  it('keeps the picked chats while the query changes', () => {
+    const state = setSearchQuery(togglePicked(picking(), 's6'), 'other')
+    assert.deepEqual(state.search.picked, ['s7', 's6'])
+  })
+
+  it('asks before deleting the picked chats, deleting nothing yet', () => {
+    const state = confirmDeletePicked(togglePicked(picking(), 's6'))
+    assert.deepEqual(state.contextMenu, { kind: 'chats', ids: ['s7', 's6'] })
+    assert.equal(state.search.results.length, 3)
+    assert.equal(
+      confirmDeletePicked(searching()).contextMenu,
+      null,
+      'nothing picked, nothing asked',
+    )
+  })
+
+  it('forgets the deleted chats everywhere and stops picking', () => {
+    let state = setRecents(picking(), [{ id: 's6', title: 'chat s6', modified: 1 }])
+    state = forgetSessions(confirmDeletePicked(togglePicked(state, 's6')), ['s7', 's6'])
+    assert.deepEqual(
+      state.search.results.map((hit) => hit.id),
+      ['s5'],
+    )
+    assert.deepEqual(state.recents, [])
+    assert.equal(state.search.picked, null)
+    assert.equal(state.contextMenu, null)
+    assert.equal(state.search.open, true)
+  })
+
+  it('stops picking on Back before closing the search, and on reopening', () => {
+    let state = dismissTop(picking())
+    assert.equal(state.search.picked, null)
+    assert.equal(state.search.open, true)
+    assert.equal(endPicking(picking()).search.picked, null)
+    assert.equal(openSearch(closeSearch(picking())).search.picked, null)
   })
 })
 

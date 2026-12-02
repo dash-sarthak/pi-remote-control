@@ -37,8 +37,13 @@ import {
   confirmDelete,
   dismissTop,
   fail,
+  confirmDeletePicked,
+  endPicking,
   findChat,
   forgetSession,
+  forgetSessions,
+  pickChat,
+  togglePicked,
   initialState,
   joinWorkspacePath,
   newSession,
@@ -322,6 +327,7 @@ const boot = async () => {
   refs.searchInput.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter') return
     event.preventDefault()
+    if (state.search.picked !== null) return
     const first = refs.searchResults.querySelector('[data-id]')
     if (first !== null)
       openStored(first.getAttribute('data-id') ?? '', first.getAttribute('data-cwd') ?? '')
@@ -329,10 +335,14 @@ const boot = async () => {
   refs.searchResults.addEventListener('click', (event) => {
     if (!press.takeClick()) return
     const item = /** @type {HTMLElement} */ (event.target).closest('[data-id]')
-    if (item !== null)
-      openStored(item.getAttribute('data-id') ?? '', item.getAttribute('data-cwd') ?? '')
+    if (item === null) return
+    const id = item.getAttribute('data-id') ?? ''
+    if (state.search.picked !== null) return apply(togglePicked(state, id))
+    openStored(id, item.getAttribute('data-cwd') ?? '')
   })
   refs.searchClose.addEventListener('click', () => apply(closeSearch(state)))
+  refs.pickClose.addEventListener('click', () => apply(endPicking(state)))
+  refs.pickDelete.addEventListener('click', () => apply(confirmDeletePicked(state)))
 
   refs.composer.addEventListener('submit', (event) => {
     event.preventDefault()
@@ -489,7 +499,9 @@ const boot = async () => {
           ? openMessageMenu(state, target.index)
           : recent === undefined
             ? state
-            : openRecentMenu(state, recent)
+            : state.search.picked !== null
+              ? togglePicked(state, recent.id)
+              : openRecentMenu(state, recent)
       if (next === state) return
       haptic('press')
       apply(next)
@@ -512,6 +524,35 @@ const boot = async () => {
     if (pressTargetOf(event.target) !== null) event.preventDefault()
   })
 
+  /**
+   * Delete chats one by one, forget those that went, and report any that
+   * could not be deleted (a chat mid-run is refused).
+   *
+   * @param {string[]} ids
+   */
+  const deleteChats = async (ids) => {
+    haptic('confirm')
+    /** @type {string[]} */
+    const deleted = []
+    /** @type {string[]} */
+    const failures = []
+    for (const id of ids) {
+      try {
+        await deleteSession(id)
+        deleted.push(id)
+      } catch (error) {
+        failures.push(String(error))
+      }
+    }
+    if (state.sessionId !== null && deleted.includes(state.sessionId)) detach()
+    const next = forgetSessions(state, deleted)
+    apply(
+      failures.length === 0
+        ? next
+        : fail(next, `delete: ${failures.length} of ${ids.length} failed (${failures[0]})`),
+    )
+  }
+
   refs.contextSheet.addEventListener('click', async (event) => {
     const actionEl = /** @type {HTMLElement} */ (event.target).closest('[data-action]')
     const menu = state.contextMenu
@@ -520,6 +561,8 @@ const boot = async () => {
     if (action === 'cancel') return apply(closeContextMenu(state))
     if (action === 'select') return apply(openSelection(state))
     if (action === 'delete') return apply(confirmDelete(state))
+    if (action === 'pick' && menu.kind === 'recent') return apply(pickChat(state, menu.id))
+    if (action === 'confirm-delete' && menu.kind === 'chats') return deleteChats(menu.ids)
     if (action === 'copy' && menu.kind === 'message') {
       apply(closeContextMenu(state))
       try {

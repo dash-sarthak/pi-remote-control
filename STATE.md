@@ -169,7 +169,15 @@ optional.
   `DELETE /api/sessions/:id` (`findChat` looks in recents, then search
   results; `forgetSession` drops it from both, search stays open). The
   pressed chat keeps its pressed background (`.held`, from `heldChat`)
-  until the menu closes — the rebuild on open used to drop `:active`. The composer's
+  until the menu closes — the rebuild on open used to drop `:active`.
+  **Multi-delete in search**: a search chat's menu also offers Select →
+  pick mode (`search.picked`, null when off): rows grow a check circle,
+  taps and long presses toggle (`togglePicked`, unpicking the last ends
+  it), a bar under the field shows ×, "N selected" and a trash button →
+  confirm (`contextMenu.kind === 'chats'`) → sequential DELETEs →
+  `forgetSessions`; failures (e.g. a chat mid-run, 409) surface in the
+  banner. Back ends picking before closing search; Enter does not open
+  a chat while picking. The composer's
   **+** menu (Photo / Directory) uses the same action-sheet style (user's
   call: one popup style everywhere). Messages and
   recents are `user-select: none`; the click ending a long press is

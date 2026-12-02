@@ -32,7 +32,8 @@ import { headerText, heldChat, tildePath, visibleRecents } from './state.js'
  *   newFolderForm: HTMLFormElement, newFolderInput: HTMLInputElement, pickerUse: HTMLButtonElement,
  *   contextSheet: HTMLElement, contextPanel: HTMLElement, drawerSearch: HTMLButtonElement,
  *   searchSheet: HTMLElement, searchInput: HTMLInputElement, searchClose: HTMLButtonElement,
- *   searchResults: HTMLElement,
+ *   searchResults: HTMLElement, pickBar: HTMLElement, pickCount: HTMLElement,
+ *   pickClose: HTMLButtonElement, pickDelete: HTMLButtonElement,
  *   selectionSheet: HTMLElement, selectionClose: HTMLButtonElement, selectionText: HTMLElement,
  *   entrances: ReturnType<typeof createEntrances>, disclosures: ReturnType<typeof createDisclosures>,
  *   recentTitles: ReturnType<typeof createEntrances>,
@@ -474,17 +475,25 @@ const highlighted = (text, query) => {
  */
 const searchHitView = (hit, query, state, now) => {
   const isProject = hit.cwd !== undefined && hit.cwd !== '' && hit.cwd !== state.defaultWorkspace
+  const picked = state.search.picked?.includes(hit.id) ?? false
   const item = el(
     'li',
-    hit.id === heldChat(state) ? 'search-hit held' : 'search-hit',
+    `search-hit${hit.id === heldChat(state) || picked ? ' held' : ''}`,
+    ...(state.search.picked === null
+      ? []
+      : [el('span', `pick-mark${picked ? ' picked' : ''}`, ...(picked ? [icon('check')] : []))]),
     el(
       'span',
-      'hit-line',
-      el('span', 'hit-title', ...highlighted(hit.title || 'Untitled', query)),
-      ...(isProject ? [icon('code')] : []),
-      el('span', 'hit-meta', relativeTime(hit.modified, now)),
+      'hit-body',
+      el(
+        'span',
+        'hit-line',
+        el('span', 'hit-title', ...highlighted(hit.title || 'Untitled', query)),
+        ...(isProject ? [icon('code')] : []),
+        el('span', 'hit-meta', relativeTime(hit.modified, now)),
+      ),
+      ...(hit.snippet ? [el('span', 'hit-snippet', ...highlighted(hit.snippet, query))] : []),
     ),
-    ...(hit.snippet ? [el('span', 'hit-snippet', ...highlighted(hit.snippet, query))] : []),
   )
   item.setAttribute('data-id', hit.id)
   item.setAttribute('data-cwd', hit.cwd ?? '')
@@ -565,28 +574,56 @@ const actionItem = (action, iconName, label, destructive = false) => {
 }
 
 /**
- * The context sheet's contents for a long-pressed message or recent.
+ * Cancel / Delete buttons under a delete question.
  *
- * @param {import('./state.js').ContextMenu} menu
+ * @param {string} question
+ * @param {string} note
  * @returns {HTMLElement[]}
  */
-const contextActions = (menu) => {
+const deleteQuestion = (question, note) => {
+  const cancel = button('secondary', 'Cancel', 'Cancel')
+  cancel.setAttribute('data-action', 'cancel')
+  const confirm = button('danger', 'Delete', 'Delete')
+  confirm.setAttribute('data-action', 'confirm-delete')
+  return [
+    el('div', 'action-title', question),
+    el('p', 'action-note', note),
+    el('div', 'action-row', cancel, confirm),
+  ]
+}
+
+/**
+ * The context sheet's contents for a long-pressed message or chat, or the
+ * picked chats about to be deleted. Chats long-pressed in search can also
+ * start picking.
+ *
+ * @param {import('./state.js').ContextMenu} menu
+ * @param {boolean} inSearch
+ * @returns {HTMLElement[]}
+ */
+const contextActions = (menu, inSearch) => {
   if (menu.kind === 'message') {
     return [actionItem('copy', 'copy', 'Copy'), actionItem('select', 'textSelect', 'Select text')]
   }
+  if (menu.kind === 'chats') {
+    const count = menu.ids.length
+    return deleteQuestion(
+      count === 1 ? 'Delete 1 chat?' : `Delete ${count} chats?`,
+      `${count === 1 ? 'It moves' : 'They move'} to ~/.pitalk/trash, where ${count === 1 ? 'it' : 'they'} can be restored.`,
+    )
+  }
   const title = menu.title || 'Untitled'
   if (!menu.confirming) {
-    return [el('div', 'action-title', title), actionItem('delete', 'trash', 'Delete', true)]
+    return [
+      el('div', 'action-title', title),
+      ...(inSearch ? [actionItem('pick', 'circleCheck', 'Select')] : []),
+      actionItem('delete', 'trash', 'Delete', true),
+    ]
   }
-  const cancel = button('secondary', 'Cancel', 'Cancel')
-  cancel.setAttribute('data-action', 'cancel')
-  const confirm = button('danger', 'Delete chat', 'Delete')
-  confirm.setAttribute('data-action', 'confirm-delete')
-  return [
-    el('div', 'action-title', `Delete “${title}”?`),
-    el('p', 'action-note', 'It moves to ~/.pitalk/trash, where it can be restored.'),
-    el('div', 'action-row', cancel, confirm),
-  ]
+  return deleteQuestion(
+    `Delete “${title}”?`,
+    'It moves to ~/.pitalk/trash, where it can be restored.',
+  )
 }
 
 /**
@@ -754,6 +791,11 @@ export const buildSkeleton = (root) => {
   searchInput.enterKeyHint = 'search'
   const searchClose = button('icon-button outlined', 'Close search', icon('x'))
   const searchResults = el('ul', 'search-results')
+  const pickClose = button('icon-button', 'Stop selecting', icon('x'))
+  const pickCount = el('span', 'pick-count', '')
+  const pickDelete = button('icon-button pick-delete', 'Delete selected', icon('trash'))
+  const pickBar = el('div', 'pick-bar', pickClose, pickCount, pickDelete)
+  pickBar.hidden = true
   const searchSheet = el(
     'div',
     'sheet',
@@ -766,6 +808,7 @@ export const buildSkeleton = (root) => {
         el('label', 'search-field', icon('search'), searchInput),
         searchClose,
       ),
+      pickBar,
       searchResults,
     ),
   )
@@ -859,6 +902,10 @@ export const buildSkeleton = (root) => {
     searchInput,
     searchClose,
     searchResults,
+    pickBar,
+    pickCount,
+    pickClose,
+    pickDelete,
     selectionSheet,
     selectionClose,
     selectionText,
@@ -1090,9 +1137,11 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
 
   if (state.search.open) refs.searchResults.replaceChildren(...searchRows(state, now))
   else if (document.activeElement === refs.searchInput) refs.searchInput.blur()
+  refs.pickBar.hidden = state.search.picked === null
+  refs.pickCount.textContent = `${state.search.picked?.length ?? 0} selected`
   setPresence(refs.searchSheet, state.search.open)
   if (state.contextMenu !== null)
-    refs.contextPanel.replaceChildren(...contextActions(state.contextMenu))
+    refs.contextPanel.replaceChildren(...contextActions(state.contextMenu, state.search.open))
   setPresence(refs.contextSheet, state.contextMenu !== null)
   if (state.selection !== null) refs.selectionText.textContent = state.selection
   setPresence(refs.selectionSheet, state.selection !== null)
