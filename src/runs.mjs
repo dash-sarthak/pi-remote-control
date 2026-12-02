@@ -10,6 +10,21 @@ import { sseFrame } from './sse.mjs'
 const HEARTBEAT_MS = 15_000
 
 /**
+ * The reply finished while nobody was listening: hand the chat's name to
+ * the notifier, best-effort — a failed name lookup still notifies, with
+ * no name.
+ *
+ * @param {SessionHandle} handle
+ * @param {(name: string | null) => void} notify
+ */
+const notifyAbsentClient = (handle, notify) => {
+  handle
+    .name()
+    .then(notify)
+    .catch(() => notify(null))
+}
+
+/**
  * One live session and its in-flight run. The run outlives any client
  * connection: every event is buffered until the run settles, so a client
  * that attaches late, or reconnects after a drop, replays the whole run
@@ -21,9 +36,12 @@ const HEARTBEAT_MS = 15_000
  * no title leaves the chat unnamed.
  *
  * @param {SessionHandle} handle
- * @param {{ suggestTitle?: (firstMessage: string) => Promise<string | null> }} [options]
+ * @param {{
+ *   suggestTitle?: (firstMessage: string) => Promise<string | null>,
+ *   notify?: (name: string | null) => void,
+ * }} [options]
  */
-export const createRun = (handle, { suggestTitle = async () => null } = {}) => {
+export const createRun = (handle, { suggestTitle = async () => null, notify = () => {} } = {}) => {
   let running = false
   let naming = false
   /** @type {WireMessage[]} */
@@ -42,8 +60,10 @@ export const createRun = (handle, { suggestTitle = async () => null } = {}) => {
     if (type !== 'settled') return
     running = false
     events = []
+    const listening = clients.size > 0
     for (const client of clients) client.end()
     clients.clear()
+    if (!listening) notifyAbsentClient(handle, notify)
   }
   handle.subscribe(record)
 

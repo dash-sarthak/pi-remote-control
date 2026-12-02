@@ -4,6 +4,7 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createPiSessions } from './pi-sessions.mjs'
+import { notifyReply } from './notify.mjs'
 import { latestVersionDir } from './releases.mjs'
 import { loadSearchConfig } from './search-config.mjs'
 import { createServer } from './server.mjs'
@@ -69,6 +70,7 @@ const main = async () => {
   await mkdir(DEFAULT_WORKSPACE, { recursive: true })
   const server = createServer({
     sessions,
+    notify: notifyReply,
     publicDir: PUBLIC_DIR,
     workspacesFile: WORKSPACES_FILE,
     defaultWorkspace: DEFAULT_WORKSPACE,

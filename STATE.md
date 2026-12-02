@@ -6,11 +6,35 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-02)
 
-Resume with **Next → 1** (M3 rest: `termux-notification` on settle). The
-PiChat APK (`local.pichat`) is installed and the user ran every on-device
-check on it (2026-12-02): Custom Tab links, offline page + supervisor
-recovery, photo attach, Back. Everything
-below is committed and `just check` is green (432 node specs, 50 JUnit).
+Resume with **Next → 1** (UI backlog: steer/follow-up while a run is in
+flight). The PiChat APK (`local.pichat`) is installed and the user ran
+every on-device check on it (2026-12-02): Custom Tab links, offline page
+
+- supervisor recovery, photo attach, Back. Everything below is committed
+  and `just check` is green (438 node specs, 50 JUnit).
+
+**Done 2026-12-02, late — the settle notification (M3 complete):**
+
+- When a run settles and no SSE client is attached (the user left the
+  app), pi-serve posts an Android notification through
+  `termux-notification`: title "PiChat", content the chat's name
+  ("Reply ready" when unnamed), slot id `pichat-reply` so repeat runs
+  never stack. Fire-and-forget — a missing command or companion app is
+  swallowed, never takes the server down. A watching client suppresses
+  the notification for that settle only; the next detached settle
+  notifies again.
+- Wiring: `src/notify.mjs` (`notifyReply`) ← `main.mjs` (composition
+  root) ← `createServer({ notify })` ← `createRun({ notify })`, which
+  calls it in the `settled` branch of `record` when `clients.size === 0`,
+  handing it `handle.name()` (null on lookup failure). Tests inject
+  fakes, so `just check` never fires a real notification.
+- Termux:API app was already installed; `termux-notification` smoke test
+  exited 0 on device (user saw the notification).
+- Specs: `test/notify.test.mjs` (real spawn against a PATH shim;
+  argv contract; unnamed-chat wording; stays up when the command is
+  missing) and three end-to-end specs in `test/runs.test.mjs`
+  (notifies detached, null for unnamed, quiet-while-watching-then-
+  notifies).
 
 **Done 2026-12-02, evening — renamed pitalk → PiChat:**
 
@@ -664,15 +688,13 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 ## Next (in rough order)
 
-1. **M3 rest**: `termux-notification` on settle with no attached SSE
-   client (needs the Termux:API app — check availability when here).
-2. **UI backlog**: steer/follow-up while a run is in flight (server returns
+1. **UI backlog**: steer/follow-up while a run is in flight (server returns
    409 today); scroll-to-bottom button; `just shot` health check (the
    product-home screenshot race); model sheet could show provider grouping
    once more than one provider exists; fixture font path. Motion ideas not
    built: edge-swipe to open / drag to close the drawer, collapse
    animations (rows snap shut).
-3. **M4 — voice**: whisper.cpp in Termux, mic in APK, POST audio → text.
+2. **M4 — voice**: whisper.cpp in Termux, mic in APK, POST audio → text.
 
 **Model notes (asked 2026-12-02)**: GLM-5.3-Flash (default; 1M context,
 131K output, images, low/high/max thinking) beats GLM-4.6V (Dec 2025 vision

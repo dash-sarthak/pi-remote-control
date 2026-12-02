@@ -158,16 +158,22 @@ const resolveWorkspaceDir = async (raw) => {
  * Create the pi-serve HTTP server: static shell plus JSON API over a
  * sessions port.
  *
- * @param {{ sessions: SessionsPort, publicDir: string, workspacesFile: string, defaultWorkspace: string }} deps
+ * @param {{
+ *   sessions: SessionsPort,
+ *   publicDir: string,
+ *   workspacesFile: string,
+ *   defaultWorkspace: string,
+ *   notify?: (name: string | null) => void,
+ * }} deps
  * @returns {import('node:http').Server}
  */
-export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorkspace }) => {
+export const createServer = ({ sessions, publicDir, workspacesFile, defaultWorkspace, notify }) => {
   /**
    * A run for a live session, naming the chat when it is unnamed.
    *
    * @param {SessionHandle} handle
    */
-  const runFor = (handle) => createRun(handle, { suggestTitle: sessions.suggestTitle })
+  const runFor = (handle) => createRun(handle, { suggestTitle: sessions.suggestTitle, notify })
   /** @type {Map<string, ReturnType<typeof createRun>>} */
   const active = new Map()
   /** @type {Map<string, Promise<ReturnType<typeof createRun> | null>>} */

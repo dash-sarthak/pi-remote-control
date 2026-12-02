@@ -99,6 +99,11 @@ const naming = {
   },
 }
 
+/** Names the fake notifier was handed, one entry per detached settle. */
+const notifications = {
+  sent: /** @type {Array<string | null>} */ ([]),
+}
+
 /** @type {Map<string, ReturnType<typeof controllableHandle>>} */
 const handles = new Map()
 let opens = 0
@@ -129,6 +134,7 @@ const server = createServer({
       return handle
     },
   },
+  notify: (name) => notifications.sent.push(name),
   publicDir: new URL('../public', import.meta.url).pathname,
   workspacesFile: join(stateDir, 'workspaces.json'),
   defaultWorkspace: join(stateDir, 'conversations'),
@@ -176,6 +182,9 @@ const framesOf = async (res) =>
 
 /** @param {string} id */
 const attach = (id) => fetch(`${base}/api/sessions/${id}/stream`)
+
+/** Let pending promise callbacks run. */
+const tick = () => new Promise((resolve) => setTimeout(resolve, 20))
 
 describe('a session run', () => {
   it('starts on a prompt without waiting for the agent to finish', async () => {
@@ -338,9 +347,6 @@ describe('a session run', () => {
 })
 
 describe('naming a chat', () => {
-  /** Let pending promise callbacks run. */
-  const tick = () => new Promise((resolve) => setTimeout(resolve, 20))
-
   it('names an unnamed chat from its first message while the run streams, telling clients', async () => {
     const handle = await newSession()
     naming.asked = []
@@ -384,5 +390,41 @@ describe('naming a chat', () => {
     handle.nameValue = 'Build Triage'
     const [snapshot] = await framesOf(await attach(handle.id))
     assert.equal(snapshot?.data.title, 'Build Triage')
+  })
+})
+
+describe('notifying a phone that stopped listening', () => {
+  it('hands the chat to the notifier when a run settles with no client attached', async () => {
+    const handle = await newSession()
+    handle.nameValue = 'Build Triage'
+    notifications.sent = []
+    await prompt(handle.id, 'go')
+    handle.settle()
+    await tick()
+    assert.deepEqual(notifications.sent, ['Build Triage'])
+  })
+
+  it('hands no name when the chat is unnamed', async () => {
+    const handle = await newSession()
+    notifications.sent = []
+    await prompt(handle.id, 'go')
+    handle.settle()
+    await tick()
+    assert.deepEqual(notifications.sent, [null])
+  })
+
+  it('stays quiet while a client watches, then notifies once nobody is listening', async () => {
+    const handle = await newSession()
+    notifications.sent = []
+    await prompt(handle.id, 'go')
+    const stream = await attach(handle.id)
+    handle.settle()
+    await framesOf(stream)
+    await tick()
+    assert.deepEqual(notifications.sent, [], 'the watching client made a notification pointless')
+    await prompt(handle.id, 'again')
+    handle.settle()
+    await tick()
+    assert.deepEqual(notifications.sent, [null])
   })
 })
