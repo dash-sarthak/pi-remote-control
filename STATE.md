@@ -34,7 +34,7 @@ below is committed and `just check` is green (414 node specs, 50 JUnit).
   the search sheet's list) so the button knows whether more exist. Search
   is only the search button now. Not click-tested on device: the phone has
   14 live chats (53 in trash), below the 15 that shows the button.
-- **Trash + restore** (user's ask): a trash button beside search in the
+- **Trash + restore** (user's ask): an archive-icon button (the trash icon felt "threatening") beside search in the
   drawer footer opens a "Trash" sheet listing deleted chats, most
   recently deleted first, aged by deletion time (the trashed file's
   ctime: `rename` sets it, no sidecar needed); tap a chat → Restore.

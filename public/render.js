@@ -780,7 +780,7 @@ export const buildSkeleton = (root) => {
   )
 
   const drawerSearch = button('icon-button outlined', 'Search chats', icon('search'))
-  const drawerTrash = button('icon-button outlined', 'Trash', icon('trash'))
+  const drawerTrash = button('icon-button outlined', 'Trash', icon('archive'))
   const drawerNew = button('drawer-new', 'New chat', icon('plus'), el('span', '', 'New chat'))
   const recentsList = el('ul', 'recents')
   const drawerMore = button('drawer-more', 'Show more chats', 'Show more')
