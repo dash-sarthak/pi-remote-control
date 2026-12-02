@@ -90,9 +90,12 @@ describe('following the keyboard', () => {
 })
 
 describe('the plain chat layout', () => {
-  it('keeps one composer layout whether or not it has focus, so tapping it moves nothing', async () => {
-    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
-    assert.doesNotMatch(css, /\.composer\.compact/)
+  it('morphs the composer without animating its height while the keyboard comes or goes', async () => {
+    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
+    assert.match(
+      render,
+      /if \(composerMorphsHeight\(focusChanged\)[^)]*\) \{\s*shell\.style\.overflow/,
+    )
   })
 
   it('draws home and chat flat under the header, not as a rounded card', async () => {

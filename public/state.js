@@ -44,6 +44,7 @@ import { applyEvent, fromWire, segments } from './conversation.js'
  *   },
  *   usage: ChatUsage | null,
  *   usageOpen: boolean,
+ *   composer: { focused: boolean, empty: boolean },
  * }} ChatState
  */
 
@@ -80,6 +81,7 @@ export const initialState = () => ({
   search: { open: false, query: '', results: [], answered: null, picked: null },
   usage: null,
   usageOpen: false,
+  composer: { focused: false, empty: true },
 })
 
 /**
@@ -207,6 +209,39 @@ export const visibleRecents = (state) => ({
   shown: state.recents.slice(0, DRAWER_RECENTS),
   more: state.recents.length > DRAWER_RECENTS,
 })
+
+/**
+ * @param {ChatState} state
+ * @param {boolean} focused whether the composer's text field has focus
+ * @returns {ChatState}
+ */
+export const setComposerFocus = (state, focused) => ({
+  ...state,
+  composer: { ...state.composer, focused },
+})
+
+/**
+ * @param {ChatState} state
+ * @param {string} text the composer's current draft
+ * @returns {ChatState}
+ */
+export const setDraft = (state, text) => ({
+  ...state,
+  composer: { ...state.composer, empty: text.trim() === '' },
+})
+
+/**
+ * How the composer lays out: one compact row at rest, two rows (text over
+ * the + / model / send bar) while the user is engaged — focused, or
+ * holding a draft or photos.
+ *
+ * @param {ChatState} state
+ * @returns {'compact' | 'expanded'}
+ */
+export const composerMode = (state) =>
+  !state.composer.focused && state.composer.empty && state.attachments.length === 0
+    ? 'compact'
+    : 'expanded'
 
 /**
  * Attach a photo to the composer draft; at most four.

@@ -4,9 +4,9 @@ import { compactNumber, formatCost, relativeTime } from './format.js'
 import { highlightRanges } from './fuzzy.js'
 import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
-import { createDisclosures, createEntrances, titleLands } from './motion.js'
+import { composerMorphsHeight, createDisclosures, createEntrances, titleLands } from './motion.js'
 import { keepPinned } from './scroll.js'
-import { headerText, heldChat, tildePath, visibleRecents } from './state.js'
+import { composerMode, headerText, heldChat, tildePath, visibleRecents } from './state.js'
 
 /**
  * @typedef {import('./state.js').ChatState} ChatState
@@ -19,7 +19,8 @@ import { headerText, heldChat, tildePath, visibleRecents } from './state.js'
  * @typedef {{
  *   menu: HTMLButtonElement, title: HTMLElement, subtitle: HTMLElement, banner: HTMLElement,
  *   usageButton: HTMLButtonElement, usageSheet: HTMLElement, usagePanel: HTMLElement,
- *   drawerMore: HTMLButtonElement,
+ *   drawerMore: HTMLButtonElement, composerLayout: { value: 'compact' | 'expanded' | null },
+ *   composerFocus: { value: boolean | null },
  *   homePane: HTMLElement, greetingEl: HTMLElement, chatPane: HTMLElement, transcript: HTMLElement,
  *   composer: HTMLFormElement, textarea: HTMLTextAreaElement, plus: HTMLButtonElement,
  *   photoRow: HTMLElement, photoInput: HTMLInputElement, menuPhoto: HTMLButtonElement,
@@ -913,6 +914,8 @@ export const buildSkeleton = (root) => {
     disclosures: createDisclosures({ duration: ENTER_MS }),
     recentTitles: createEntrances({ duration: LAND_MS, burst: 1 }),
     shownTitle: { value: null },
+    composerLayout: { value: null },
+    composerFocus: { value: null },
   }
 }
 
@@ -935,6 +938,66 @@ const ring = (percent, className) => {
       : `<circle class="ring-fill" cx="18" cy="18" r="15" pathLength="100" stroke-dasharray="${filled} 100" transform="rotate(-90 18 18)"/>`) +
     '</svg>'
   return span
+}
+
+/** How long the composer takes to morph between its layouts. */
+const MORPH_MS = 260
+
+/** The composer's morph easing (app.css `--ease-standard`). */
+const MORPH_EASE = 'cubic-bezier(0.2, 0, 0, 1)'
+
+/**
+ * Lay the composer out compact (one row) or expanded (text over the bar).
+ * A change morphs locally, never touching the rest of the page: the
+ * composer's parts slide from where they were to where they now sit
+ * (FLIP), its height animates, and the model chip fades in. The page around
+ * it follows the height through ordinary layout. Without motion it
+ * switches. A change that coincides with a focus change (the keyboard is
+ * coming or going) skips the height animation; the slides and fade still
+ * run.
+ *
+ * @param {Refs} refs
+ * @param {'compact' | 'expanded'} layout
+ * @param {boolean} focusChanged whether the change coincides with a composer
+ *   focus change
+ * @returns {void}
+ */
+const setComposerLayout = (refs, layout, focusChanged) => {
+  const previous = refs.composerLayout.value
+  if (previous === layout) return
+  refs.composerLayout.value = layout
+  const switchLayout = () => refs.composer.classList.toggle('compact', layout === 'compact')
+  const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+  const shell = /** @type {HTMLElement | null} */ (refs.composer.querySelector('.composer-shell'))
+  if (previous === null || calm || shell === null || typeof shell.animate !== 'function') {
+    switchLayout()
+    return
+  }
+  const moving = [refs.plus, refs.textarea, refs.sendButton]
+  const before = moving.map((part) => part.getBoundingClientRect())
+  const fromHeight = shell.getBoundingClientRect().height
+  switchLayout()
+  const toHeight = shell.getBoundingClientRect().height
+  const timing = { duration: MORPH_MS, easing: MORPH_EASE }
+  moving.forEach((part, i) => {
+    const was = before[i]
+    const now = part.getBoundingClientRect()
+    if (was === undefined) return
+    const dx = was.left - now.left
+    const dy = was.top - now.top
+    if (dx === 0 && dy === 0) return
+    part.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], timing)
+  })
+  if (composerMorphsHeight(focusChanged) && fromHeight !== toHeight) {
+    shell.style.overflow = 'hidden'
+    shell
+      .animate([{ height: `${fromHeight}px` }, { height: `${toHeight}px` }], timing)
+      .finished.then(
+        () => (shell.style.overflow = ''),
+        () => (shell.style.overflow = ''),
+      )
+  }
+  if (layout === 'expanded') refs.modelChip.animate([{ opacity: 0 }, { opacity: 1 }], timing)
 }
 
 /**
@@ -1047,6 +1110,9 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
 
   refs.modelChip.hidden = state.model === null
   refs.modelLabel.textContent = state.model?.name ?? ''
+  const focusChanged = state.composer.focused !== refs.composerFocus.value
+  refs.composerFocus.value = state.composer.focused
+  setComposerLayout(refs, composerMode(state), focusChanged)
   setPresence(refs.attachMenu, state.menuOpen)
   refs.menuDirectory.hidden = inChat
   const streaming = state.status === 'streaming'

@@ -218,14 +218,18 @@ optional.
   motion.js): same chat, real name, changed. Drawer titles use an
   entrances tracker keyed `id|title` with burst 1. The header has no
   new-chat button any more (drawer only, user's call).
-- **Chat window (Claude-app style)**: the home/chat panes are a raised
-  card (`--surface`, rounded top corners) under the darker header. The
+- **Compact composer (restored 2026-12-02, after the keyboard fix)**: home
+  and chat are flat under the header (card panes stay removed). The
   composer rests **compact** (one row: + · field · send) and **expands**
-  (field over the +/chips/send bar) while focused or holding a draft,
-  photos or a picked directory (`composerMode`, pure). Layout switches
-  morph **locally** (FLIP in `setComposerLayout`: +/field/send slide
-  from their old rects, the shell's height animates, chips fade in); the
-  page follows the height through layout. Pressing send keeps focus
+  (field over the + / model chip / send bar) while focused or holding a
+  draft or photos (`composerMode`, pure). Switches morph **locally** (FLIP
+  in `setComposerLayout`: +/field/send slide, the model chip fades in);
+  the shell's height animates only when the change is not a focus change
+  (`composerMorphsHeight`) — on focus/blur the keyboard is moving and the
+  height switches at once, so one layout driver per frame still holds.
+  The shell leaves the field focused when the keyboard's own hide button
+  closes it; a page that grows by ≥120 px (`keyboardDismissed`) blurs the
+  field so the composer can go compact. Pressing send keeps focus
   (pointerdown preventDefault). Headless Firefox never fires `focus`
   (window unfocused) — verify on device or dispatch the event.
 - **Drawer**: 8 newest chats (`visibleRecents`), no ages, a muted "Show

@@ -18,6 +18,7 @@ import {
 import { greetingHolder } from './greeting.js'
 import { createFrameBatch } from './frame.js'
 import { createHaptics } from './haptics.js'
+import { keyboardDismissed } from './keyboard.js'
 import { createLongPress } from './longpress.js'
 import { createSheetDrag } from './sheetdrag.js'
 import { buildSkeleton, renderApp } from './render.js'
@@ -61,7 +62,9 @@ import {
   pickDirectory,
   removeAttachment,
   resumeSession,
+  setComposerFocus,
   setDefaultModel,
+  setDraft,
   setModelList,
   setPicker,
   setRecents,
@@ -353,9 +356,23 @@ const boot = async () => {
     if (text.trim() === '' || state.status === 'streaming') return
     refs.textarea.value = ''
     fitTextarea()
+    apply(setDraft(state, ''))
     send(text)
   })
-  refs.textarea.addEventListener('input', fitTextarea)
+  refs.textarea.addEventListener('input', () => {
+    fitTextarea()
+    apply(setDraft(state, refs.textarea.value))
+  })
+  refs.textarea.addEventListener('focus', () => apply(setComposerFocus(state, true)))
+  refs.textarea.addEventListener('blur', () => apply(setComposerFocus(state, false)))
+  let pageHeight = window.innerHeight
+  window.addEventListener('resize', () => {
+    const before = pageHeight
+    pageHeight = window.innerHeight
+    if (keyboardDismissed(before, pageHeight) && document.activeElement === refs.textarea) {
+      refs.textarea.blur()
+    }
+  })
   refs.sendButton.addEventListener('pointerdown', (event) => {
     if (document.activeElement === refs.textarea) event.preventDefault()
   })
