@@ -8,7 +8,7 @@ _decisions_, _gotchas_, and _next_.
 
 Resume with **Next → 1** (user uninstalls the old PiTalk app, installs
 `~/shared/outbox/pichat.apk`, then the on-device spot-checks). Everything
-below is committed and `just check` is green (414 node specs, 50 JUnit).
+below is committed and `just check` is green (432 node specs, 50 JUnit).
 
 **Done 2026-12-02, evening — renamed pitalk → PiChat:**
 
@@ -28,6 +28,8 @@ below is committed and `just check` is green (414 node specs, 50 JUnit).
   pixel "Pichat" wordmarks were tried and dropped the same evening: chat at
   x-height 5, then chat matching the i's x-height; the user then asked for
   the Pi logo only. Don't reintroduce a wordmark unless asked.
+  Its left edge lines up with the "Recents" label and chat titles
+  (`.drawer-brand` inline padding `--space-3`, same as the rows).
 - **Drawer "Show more" pages instead of opening search** (user's ask):
   each tap lists 10 more chats (`showMoreRecents`; starts at 15); recents
   are fetched one page beyond what is shown (`recentsToLoad`, min 40 for
