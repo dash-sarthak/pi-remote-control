@@ -118,17 +118,18 @@ ol {
   overflow: hidden;
   font-size: 1.25rem;
   font-weight: var(--font-semibold);
-  line-height: var(--leading-tight);
+  line-height: 1.2;
   letter-spacing: -0.015em;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .heading .subtitle {
-  margin: var(--space-1) 0 0;
+  margin: 0.125rem 0 0;
   overflow: hidden;
   color: var(--muted-foreground);
   font-size: var(--text-sm);
+  line-height: var(--leading-tight);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
