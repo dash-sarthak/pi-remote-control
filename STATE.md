@@ -6,11 +6,41 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-02)
 
-Resume with **Next → 1** (links in a Custom Tab, boot/supervisor, offline
-page wording — one new APK). Everything below is committed and
-`just check` is green (398 node specs, 23 JUnit). The installed APK is
-still the 2026-12-01 shell; every change since is web-only (`public/`) or
-server-side, so it reaches the phone on app reopen / `just restart`.
+Resume with **Next → 1** (user installs the new APK from
+`~/shared/outbox/pitalk.apk`, then the on-device spot-checks). Everything
+below is committed and `just check` is green (407 node specs, 26 JUnit).
+The installed APK is still the 2026-12-01 shell; every change since is
+web-only (`public/`), server-side, or in the new shell build waiting in
+the outbox.
+
+**Done 2026-12-02, later (the "Next → 1" build; `just check` green):**
+
+- **Links → Custom Tab** (`CustomTab.java`): external urls open as a
+  Custom Tab over the app — `ACTION_VIEW` plus the protocol extras
+  (`SESSION` Bundle carrying a null binder, `TOOLBAR_COLOR` = app
+  background), no support library, verified against Chrome's low-level
+  API doc. Browsers without Custom Tabs open the url normally. Specs pin
+  the exact extra names.
+- **M3 supervisor** (`tools/pi-serve-daemon`): keeps pi-serve running,
+  15 s backoff, rotates `build/serve.log` past 10 MB, why-it-died lines
+  in `build/daemon.log`. Health-probe first: a server it did not start
+  (`just serve`) is left alone and taken over only when it dies.
+  Behavioral specs run it against a fake `node` (restart on death,
+  rotation, wait-while-healthy).
+- **Boot + helpers**: `tools/start-pitalk` installed to
+  `~/.termux/boot/start-pitalk` (no-op if supervisor or server alive,
+  wake lock, daemon-log rotation, setsid/nohup detach); `pi-serve-start /
+status / log / stop` helpers sourced from `~/.bashrc`; `just lifecycle`
+  installs both idempotently (was run 2026-12-02).
+- **`just restart` goes through the supervisor**: stops the supervisor
+  first (so it cannot resurrect the server mid-restart), then starts it
+  detached and waits for health. The supervisor is live as of 2026-12-02
+  (waiting beside the running server; it takes over if that dies). The
+  rule stands: never restart pi-serve from inside a hosted pi session.
+- **Offline page wording**: says the supervisor restarts the server
+  automatically and that `just restart` starts it right now.
+- The new APK (21 KB) is copied to `~/shared/outbox/pitalk.apk`; user
+  installs by hand, then spot-checks (see Next → 1).
 
 **Done 2026-12-02 (all confirmed or screenshot-checked):**
 
@@ -41,7 +71,8 @@ server-side, so it reaches the phone on app reopen / `just restart`.
   by `just apk` (inside `just check`) installs on the phone and a pong
   round trip works **from the installed app** — the app sandbox reaches
   Termux's 127.0.0.1 listener, so PLAN §6's main risk is retired (no LAN
-  bind needed). **M3** (boot/daemon) next; **M4** (voice) not started.
+  bind needed). **M3** boot/supervisor done (2026-12-02);
+  `termux-notification` on settle still open. **M4** (voice) not started.
 - A background server is (usually) left running for the user. Restart it
   only with `just restart` — from a Termux shell, **never from a hosted
   pi session** (see Gotchas).
@@ -560,53 +591,23 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 ## Next (in rough order)
 
-1. **One new APK: links, lifecycle, offline page** (agreed direction,
-   2026-12-02; confirm the one open choice below before building). The
-   user installs by hand from `~/shared/outbox/pitalk.apk` (copy it there
-   after `just apk`).
-   - **Links → Custom Tab.** Today `ShellClient.shouldOverrideUrlLoading`
-     hands every non-pi-serve url to `ACTION_VIEW` (opens the browser app).
-     Open it as a Custom Tab instead, with no library: an `ACTION_VIEW`
-     intent plus a Bundle carrying
-     `putBinder("android.support.customtabs.extra.SESSION", null)` (and
-     optionally `android.support.customtabs.extra.TOOLBAR_COLOR` = the app
-     background). **The user's default browser is Firefox**, which supports
-     Custom Tabs, so links open in a Firefox sheet over pitalk with their
-     Firefox logins; Back/close returns to the chat. A browser without
-     Custom Tabs support just opens normally. Keep `ShellPolicy` deciding
-     what stays in the shell; spec the intent extras in a pure class.
-   - **M3 boot + supervisor (no security change).** Termux:Boot is already
-     set up (`~/.termux/boot/start-claude-rc` exists). Add a pitalk boot
-     script that starts pi-serve detached at boot under a small supervisor
-     loop that restarts it if it dies (with backoff and log rotation of
-     `build/serve.log`). It must not fight `just restart`; consider having
-     `just restart` go through the supervisor. Keep the rule: never
-     restart pi-serve from inside a hosted pi session.
-   - **Offline page wording.** `OfflinePage.html()` tells the user to run
-     `just serve`; it should say `just restart` (background) — or, once the
-     supervisor exists, that the server restarts on its own.
-   - **Open choice — "start the server" from the app (user undecided; my
-     recommendation: skip unless the offline page still bothers them after
-     the supervisor).** Possible via Termux's `RUN_COMMAND` intent
-     (`com.termux/com.termux.app.RunCommandService`, Termux 0.118.3 here):
-     needs `allow-external-apps = true` in `~/.termux/termux.properties` —
-     currently **explicitly `false`**, set in a "dev setup (added by
-     Claude)" block, so changing it needs the user's OK — plus
-     `<uses-permission android:name="com.termux.permission.RUN_COMMAND"/>`
-     and a one-time runtime grant. It must run a **start-only-if-down**
-     command (new `just ensure`: start when the health endpoint fails,
-     else do nothing), never `just restart` — the offline page can show
-     during a brief glitch while a run is in flight, and a restart would
-     kill it.
-   - Then spot-check in the installed app: photo attach via the system
-     picker (single + multi), a link opening in the Custom Tab, the offline
-     page (server stopped → retries → recovers), Back backgrounding the
-     app. Code-block copy is confirmed working (2026-12-02). Open: app name
-     (PLAN §8; the icon is decided — the user's pi logo).
-     `just install-apk` exists if adb wireless debugging is ever paired.
-
-2. **M3 rest**: `termux-notification` on settle with no attached client,
-   shell helpers.
+1. **Install the APK and spot-check on-device** (needs the user's hands;
+   the build itself is done and green). Install
+   `~/shared/outbox/pitalk.apk` by hand, then check in the installed app:
+   - a link opening as a Custom Tab (Firefox sheet over pitalk; Back
+     returns to the chat) — the one behavior the JVM specs cannot prove;
+   - the offline page (stop the server from a Termux shell → page
+     retries → supervisor brings it back → app recovers);
+   - photo attach via the system picker (single + multi), Back
+     backgrounding the app. Code-block copy is confirmed working
+     (2026-12-02). Open: app name (PLAN §8; the icon is decided — the
+     user's pi logo).
+   - Skip-listed by agreement: "start the server" from the app via
+     Termux `RUN_COMMAND` — the supervisor + offline page make it
+     unnecessary unless the user asks again (it would need
+     `allow-external-apps = true`, currently explicitly `false`).
+2. **M3 rest**: `termux-notification` on settle with no attached SSE
+   client (needs the Termux:API app — check availability when here).
 3. **UI backlog**: steer/follow-up while a run is in flight (server returns
    409 today); scroll-to-bottom button; `just shot` health check (the
    product-home screenshot race); model sheet could show provider grouping
