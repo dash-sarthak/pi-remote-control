@@ -23,12 +23,25 @@ Everything builds and runs on the phone: no desktop, no cloud bridge.
 | `tools/visual/` | UI fixtures rendered to screenshots by `just visual`          |
 | `build/`        | all build output (gitignored)                                 |
 
-## Requirements
+## Install the dependencies (Termux)
 
-Termux with `node`, `just`, OpenJDK 21 (`javac`, `java`, `keytool`), and the
-Android build tools (`aapt2`, `zipalign`, `apksigner`). pi must be installed
-and signed in under `~/.pi/agent`. Termux:Boot is optional, for starting the
-server at boot.
+```sh
+pkg update
+pkg install nodejs-lts just git curl unzip   # server, task runner, fetchers
+pkg install openjdk-21 aapt aapt2 apksigner  # APK build: javac, zipalign, aapt2, apksigner
+pkg install x11-repo && pkg install firefox  # optional: screenshots for `just visual`
+```
+
+`nodejs-lts` brings `npm`. `aapt` provides `zipalign`. The pinned
+jars (D8, android.jar, JUnit, google-java-format) and web fonts are not Termux
+packages: `just setup` downloads them and checks their sha256 hashes.
+
+Also needed:
+
+- **pi**, installed and signed in to your model provider under `~/.pi/agent`
+  (see the [pi docs](https://github.com/earendil-works/pi)).
+- **Termux:Boot** (optional, from the same store as Termux) to start the
+  server when the phone boots; `just lifecycle` installs the boot script.
 
 ## Use
 
