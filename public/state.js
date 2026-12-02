@@ -17,6 +17,7 @@ import { applyEvent, fromWire, segments } from './conversation.js'
  *   drawerOpen: boolean,
  *   menuOpen: boolean,
  *   recents: Recent[],
+ *   drawerRecents: number,
  *   workspaces: string[],
  *   defaultWorkspace: string | null,
  *   home: string | null,
@@ -51,6 +52,12 @@ import { applyEvent, fromWire, segments } from './conversation.js'
 const closedPicker = () => ({ open: false, path: null, dirs: [] })
 const closedModelSheet = () => ({ open: false, list: [] })
 
+/** How many chats the drawer lists before the first "Show more". */
+const DRAWER_RECENTS = 15
+
+/** How many more chats each "Show more" lists. */
+const DRAWER_PAGE = 10
+
 /**
  * The state before anything is loaded or chosen.
  * @returns {ChatState}
@@ -60,6 +67,7 @@ export const initialState = () => ({
   drawerOpen: false,
   menuOpen: false,
   recents: [],
+  drawerRecents: DRAWER_RECENTS,
   workspaces: [],
   defaultWorkspace: null,
   home: null,
@@ -196,19 +204,38 @@ export const chatDirectory = (state) => {
   return tildePath(path, state.home)
 }
 
-/** How many chats the drawer lists before offering "Show more". */
-const DRAWER_RECENTS = 15
-
 /**
- * The drawer's share of the recents: the newest few, and whether more exist.
+ * The drawer's share of the recents: as many as "Show more" has opened up,
+ * and whether more exist.
  *
  * @param {ChatState} state
  * @returns {{ shown: Recent[], more: boolean }}
  */
 export const visibleRecents = (state) => ({
-  shown: state.recents.slice(0, DRAWER_RECENTS),
-  more: state.recents.length > DRAWER_RECENTS,
+  shown: state.recents.slice(0, state.drawerRecents),
+  more: state.recents.length > state.drawerRecents,
 })
+
+/**
+ * "Show more" in the drawer: list the next page of chats.
+ *
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const showMoreRecents = (state) => ({
+  ...state,
+  drawerRecents: state.drawerRecents + DRAWER_PAGE,
+})
+
+/**
+ * How many recents to fetch: a page beyond what the drawer shows, so
+ * `visibleRecents` knows whether more exist, and never fewer than the
+ * search sheet's empty-query list wants.
+ *
+ * @param {ChatState} state
+ * @returns {number}
+ */
+export const recentsToLoad = (state) => Math.max(40, state.drawerRecents + DRAWER_PAGE)
 
 /**
  * @param {ChatState} state

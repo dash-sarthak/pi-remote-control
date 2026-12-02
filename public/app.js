@@ -68,6 +68,8 @@ import {
   setModelList,
   setPicker,
   setRecents,
+  showMoreRecents,
+  recentsToLoad,
   setSearchQuery,
   setSearchResults,
   setUsage,
@@ -122,7 +124,7 @@ const boot = async () => {
 
   const refreshRecents = async () => {
     try {
-      const recents = await fetchRecent(40)
+      const recents = await fetchRecent(recentsToLoad(state))
       apply((current) => setRecents(current, recents))
     } catch (error) {
       apply((current) => fail(current, `recents: ${String(error)}`))
@@ -314,7 +316,10 @@ const boot = async () => {
     requestAnimationFrame(() => requestAnimationFrame(() => refs.searchInput.focus()))
   }
   refs.drawerSearch.addEventListener('click', openSearchSheet)
-  refs.drawerMore.addEventListener('click', openSearchSheet)
+  refs.drawerMore.addEventListener('click', () => {
+    apply(showMoreRecents(state))
+    refreshRecents()
+  })
   refs.searchInput.addEventListener('input', async () => {
     const query = refs.searchInput.value
     searching?.abort()

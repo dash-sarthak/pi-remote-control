@@ -28,6 +28,12 @@ below is committed and `just check` is green (414 node specs, 50 JUnit).
   pixel "Pichat" wordmarks were tried and dropped the same evening: chat at
   x-height 5, then chat matching the i's x-height; the user then asked for
   the Pi logo only. Don't reintroduce a wordmark unless asked.
+- **Drawer "Show more" pages instead of opening search** (user's ask):
+  each tap lists 10 more chats (`showMoreRecents`; starts at 15); recents
+  are fetched one page beyond what is shown (`recentsToLoad`, min 40 for
+  the search sheet's list) so the button knows whether more exist. Search
+  is only the search button now. Not click-tested on device: the phone has
+  14 live chats (53 in trash), below the 15 that shows the button.
 - Fixed `just restart` dying silently when no server was running
   (`ps | grep` exit 1 under `pipefail`). All `pgrep`/`pkill` patterns are
   now anchored (`^node src/main[.]mjs`, `^bash .*tools/pi-serve-daemon`) —

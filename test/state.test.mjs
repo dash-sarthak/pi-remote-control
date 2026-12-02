@@ -58,6 +58,8 @@ import {
   toggleExpanded,
   toggleMenu,
   visibleRecents,
+  showMoreRecents,
+  recentsToLoad,
 } from '../public/state.js'
 
 const HOME = '/home/u'
@@ -736,5 +738,22 @@ describe('the drawer recents', () => {
 
   it('offers no more when everything fits', () => {
     assert.equal(visibleRecents(setRecents(booted(), recents(15))).more, false)
+  })
+
+  it('lists ten more chats after each "Show more"', () => {
+    const once = showMoreRecents(setRecents(booted(), recents(40)))
+    assert.equal(visibleRecents(once).shown.length, 25)
+    assert.equal(visibleRecents(showMoreRecents(once)).shown.length, 35)
+  })
+
+  it('stops offering more once every loaded chat is shown', () => {
+    const state = showMoreRecents(setRecents(booted(), recents(20)))
+    assert.deepEqual(visibleRecents(state), { shown: state.recents, more: false })
+  })
+
+  it('loads a page beyond what the drawer shows, so it knows whether more exist', () => {
+    assert.equal(recentsToLoad(booted()), 40)
+    const deep = showMoreRecents(showMoreRecents(showMoreRecents(booted())))
+    assert.equal(recentsToLoad(deep), 55)
   })
 })
