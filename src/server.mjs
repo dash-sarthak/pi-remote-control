@@ -497,6 +497,51 @@ export const createServer = ({
         return captures.connect(res)
       }
 
+      if (url.pathname === '/api/bench' && req.method === 'POST' && captures) {
+        const plan = /** @type {{ page?: unknown, steps?: unknown } | null} */ (await readJson(req))
+        if (
+          typeof plan?.page !== 'string' ||
+          !Array.isArray(plan?.steps) ||
+          plan.steps.length === 0
+        ) {
+          return sendJson(res, 400, { error: 'a test run needs a page and at least one step' })
+        }
+        try {
+          const { log, sheet } = await captures.bench({ page: plan.page, steps: plan.steps })
+          return sendJson(res, 200, {
+            log,
+            sheet: sheet === null ? null : sheet.toString('base64'),
+          })
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          return sendJson(res, /not open/.test(message) ? 503 : 502, { error: message })
+        }
+      }
+
+      const benchRoute = url.pathname.match(/^\/api\/bench\/([^/]+)\/(log|frames)$/)
+      if (benchRoute !== null && req.method === 'POST' && captures) {
+        const id = decodeURIComponent(benchRoute[1] ?? '')
+        const body = await readBody(req)
+        /** @returns {boolean} */
+        const answer = () => {
+          if (benchRoute[2] === 'frames')
+            return captures.benchFrames(id, body.length > 0 ? body : null)
+          const report = (() => {
+            try {
+              return JSON.parse(body.toString('utf8'))
+            } catch {
+              return null
+            }
+          })()
+          return typeof report?.error === 'string'
+            ? captures.fail(id, report.error)
+            : captures.benchLog(id, report?.log ?? null)
+        }
+        return answer()
+          ? sendJson(res, 200, { ok: true })
+          : sendJson(res, 404, { error: 'no test run is waiting for that id' })
+      }
+
       const captureRoute = url.pathname.match(/^\/api\/captures\/([^/]+)$/)
       if (captureRoute !== null && req.method === 'POST' && captures) {
         const id = decodeURIComponent(captureRoute[1] ?? '')

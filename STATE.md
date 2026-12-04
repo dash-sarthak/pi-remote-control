@@ -1022,7 +1022,23 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 7. **M4 — voice**: whisper.cpp in Termux, mic in APK, POST audio → text.
 
 8. **User's queue, decided 2026-12-04** (after the drawer drag landed):
-   - **a. In-app agent testing (no Firefox)** — a pi tool alongside
+   - **a. BUILT 2026-12-04, awaiting first device run** (needs the new APK +
+     `just restart`). `test_app` pi tool and `POST /api/bench` (loopback;
+     body `{page, steps}`, answers `{log, sheet: base64 png | null}`):
+     `curl -s 127.0.0.1:7777/api/bench -d '{"page":"app","steps":[...]}'`.
+     Steps: `{touch: [[x,y,ms]...], film?}` / `{wait}` / `{frame}` /
+     `{run: "<async fn body>"}` (public/bench.js). Flow: broker sends
+     `bench` on the app's capture stream → capture.js lays the test
+     screen (iframe: `/?bench` = real app with api.js read-only via
+     `enterBench`, or a fixture) → runBench plays it: Java
+     `PiChatShell.touch` = MotionEvent (TOOL_TYPE_FINGER, touchscreen)
+     into the WebView, `frame` = PixelCopy kept as a 270 px cell (≤48),
+     scripts via the iframe's own `Function` → page posts its log to
+     `/api/bench/<id>/log` → `benchDone` → Java draws the contact sheet
+     (Bench/BenchSheet, specced) and posts `/api/bench/<id>/frames` →
+     `piChatBenchDone` removes the screen. The bench app skips captures
+     and immersive. Decided design below.
+   - **a (design). In-app agent testing (no Firefox)** — a pi tool alongside
      `screenshot_app` that drives the REAL WebView: Java injects
      MotionEvents into its own WebView (Chrome's real touch path —
      scroll claims, touch-action, pointercancel; no adb needed), runs a

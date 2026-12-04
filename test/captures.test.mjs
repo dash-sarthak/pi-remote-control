@@ -113,3 +113,69 @@ describe('the capture broker', () => {
     assert.equal(broker.fail('nope', 'x'), false)
   })
 })
+
+describe('bench runs through the capture broker', () => {
+  /** @param {string[]} written */
+  const benchesIn = (written) =>
+    written
+      .filter((chunk) => chunk.startsWith('event: bench'))
+      .map((chunk) => JSON.parse(chunk.split('data: ')[1] ?? '{}'))
+
+  /** An app stream that keeps what was written to it readable. */
+  const recordingApp = () => {
+    const app = fakeApp()
+    /** @type {string[]} */
+    const written = []
+    const write = app.write
+    app.write = (/** @type {string} */ chunk) => {
+      written.push(chunk)
+      return write(chunk)
+    }
+    return { app, written }
+  }
+
+  const plan = { page: 'app', steps: [{ wait: 100 }] }
+
+  it('refuses at once when the app is not open', async () => {
+    await assert.rejects(createCaptureBroker().bench(plan), /not open/)
+  })
+
+  it("sends the plan to the open app and resolves with the page's log and the shell's frames", async () => {
+    const broker = createCaptureBroker()
+    const { app, written } = recordingApp()
+    broker.connect(/** @type {any} */ (app))
+    const run = broker.bench(plan)
+    const [request] = benchesIn(written)
+    assert.deepEqual({ page: request?.page, steps: request?.steps }, plan)
+    const id = request?.id ?? ''
+    assert.equal(broker.benchLog(id, [{ step: 1, did: 'wait 100ms' }]), true)
+    assert.equal(broker.benchFrames(id, PNG), true)
+    assert.deepEqual(await run, { log: [{ step: 1, did: 'wait 100ms' }], sheet: PNG })
+  })
+
+  it('resolves whichever of the log and the frames arrives last, with no sheet when nothing was filmed', async () => {
+    const broker = createCaptureBroker()
+    const { app, written } = recordingApp()
+    broker.connect(/** @type {any} */ (app))
+    const run = broker.bench(plan)
+    const id = benchesIn(written)[0]?.id ?? ''
+    broker.benchFrames(id, null)
+    broker.benchLog(id, [])
+    assert.deepEqual(await run, { log: [], sheet: null })
+  })
+
+  it('rejects with what the app reports when the run fails', async () => {
+    const broker = createCaptureBroker()
+    const { app, written } = recordingApp()
+    broker.connect(/** @type {any} */ (app))
+    const run = broker.bench(plan)
+    broker.fail(benchesIn(written)[0]?.id ?? '', 'the fixture page did not load in time')
+    await assert.rejects(run, /did not load/)
+  })
+
+  it('answers nothing for a run no one is waiting on', () => {
+    const broker = createCaptureBroker()
+    assert.equal(broker.benchLog('nope', []), false)
+    assert.equal(broker.benchFrames('nope', null), false)
+  })
+})

@@ -741,6 +741,121 @@ describe("a chat's thinking level", () => {
   })
 })
 
+describe('test bench runs over HTTP', () => {
+  const captures = createCaptureBroker({ timeoutMs: 2000, benchTimeoutMs: 2000 })
+  const benchServer = createServer({
+    sessions: fakeSessions,
+    publicDir,
+    workspacesFile,
+    defaultWorkspace,
+    captures,
+  })
+  /** @type {string} */
+  let at = ''
+  before(async () => {
+    await new Promise((resolveListen) => {
+      benchServer.listen({ host: '127.0.0.1', port: 0 }, () => resolveListen(null))
+    })
+    at = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (benchServer.address()).port}`
+  })
+  after(() => benchServer.closeAllConnections())
+  after(() => benchServer.close())
+
+  /**
+   * Open the app's stream; `nextRun` resolves with the id of the next bench run sent on it.
+   *
+   * @param {AbortController} controller closes the stream
+   */
+  const listen = async (controller) => {
+    const res = await fetch(`${at}/api/captures/stream`, { signal: controller.signal })
+    const body = /** @type {AsyncIterable<Uint8Array>} */ (/** @type {unknown} */ (res.body))
+    return {
+      nextRun: async () => {
+        for await (const frame of readSse(body)) {
+          if (frame.event === 'bench') return /** @type {{ id: string }} */ (frame.data).id
+        }
+        throw new Error('stream ended')
+      },
+    }
+  }
+
+  /** @param {unknown} plan */
+  const start = (plan) =>
+    fetch(`${at}/api/bench`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(plan),
+    })
+
+  const plan = { page: 'app', steps: [{ wait: 10 }] }
+
+  it("plays a posted plan through the app's stream and answers with the page's log and the sheet", async () => {
+    const controller = new AbortController()
+    const app = await listen(controller)
+    const asked = app.nextRun()
+    const answer = start(plan)
+    const id = await asked
+    await fetch(`${at}/api/bench/${id}/log`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ log: [{ step: 1, did: 'wait 10ms' }] }),
+    })
+    await fetch(`${at}/api/bench/${id}/frames`, {
+      method: 'POST',
+      headers: { 'content-type': 'image/png' },
+      body: Buffer.from('sheet'),
+    })
+    const res = await answer
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), {
+      log: [{ step: 1, did: 'wait 10ms' }],
+      sheet: Buffer.from('sheet').toString('base64'),
+    })
+    controller.abort()
+  })
+
+  it('answers with no sheet when the run took no frames', async () => {
+    const controller = new AbortController()
+    const app = await listen(controller)
+    const asked = app.nextRun()
+    const answer = start(plan)
+    const id = await asked
+    await fetch(`${at}/api/bench/${id}/frames`, { method: 'POST' })
+    await fetch(`${at}/api/bench/${id}/log`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ log: [] }),
+    })
+    assert.deepEqual(await (await answer).json(), { log: [], sheet: null })
+    controller.abort()
+  })
+
+  it('answers with what the app reports when the run fails', async () => {
+    const controller = new AbortController()
+    const app = await listen(controller)
+    const asked = app.nextRun()
+    const answer = start(plan)
+    const id = await asked
+    await fetch(`${at}/api/bench/${id}/log`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ error: 'the fixture page did not load in time' }),
+    })
+    const res = await answer
+    assert.equal(res.status, 502)
+    assert.match((await res.json()).error, /did not load/)
+    controller.abort()
+  })
+
+  it('refuses a plan without a page or steps, and a run when the app is not open', async () => {
+    assert.equal((await start({ page: 'app', steps: [] })).status, 400)
+    assert.equal((await start({ steps: [{ wait: 1 }] })).status, 400)
+    const closed = await start(plan)
+    assert.equal(closed.status, 503)
+    assert.match((await closed.json()).error, /not open/)
+  })
+})
+
 describe('app captures over HTTP', () => {
   const captures = createCaptureBroker({ timeoutMs: 2000 })
   const fixturesDir = new URL('../tools/visual', import.meta.url).pathname

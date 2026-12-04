@@ -4,6 +4,7 @@ import {
   createSession,
   createWorkspace,
   deleteSession,
+  enterBench,
   fetchTrash,
   restoreSession,
   fetchDefaultModel,
@@ -116,6 +117,8 @@ import {
 const boot = async () => {
   const root = /** @type {HTMLElement | null} */ (document.querySelector('#app'))
   if (root === null) return
+  const inBench = new URLSearchParams(location.search).has('bench')
+  if (inBench) enterBench()
 
   let state = initialState()
   const refs = buildSkeleton(root)
@@ -1083,9 +1086,11 @@ const boot = async () => {
    * @param {boolean} on
    */
   const immersive = (on) =>
-    /** @type {{ PiChatShell?: { immersive?: (on: boolean) => void } }} */ (
-      /** @type {unknown} */ (window)
-    ).PiChatShell?.immersive?.(on)
+    inBench
+      ? undefined
+      : /** @type {{ PiChatShell?: { immersive?: (on: boolean) => void } }} */ (
+          /** @type {unknown} */ (window)
+        ).PiChatShell?.immersive?.(on)
 
   /** @param {import('./photogesture.js').Frame} frame */
   const paintPreview = (frame) => {
@@ -1173,11 +1178,13 @@ const boot = async () => {
     },
   })
 
-  startCaptures(
-    /** @type {{ PiChatShell?: import('./capture.js').CaptureShell }} */ (
-      /** @type {unknown} */ (window)
-    ).PiChatShell,
-  )
+  if (!inBench) {
+    startCaptures(
+      /** @type {{ PiChatShell?: import('./capture.js').CaptureShell }} */ (
+        /** @type {unknown} */ (window)
+      ).PiChatShell,
+    )
+  }
 
   new ResizeObserver(() => {
     refs.transcript.scrollTop = keepPinned(refs.transcript, pinned, holding)

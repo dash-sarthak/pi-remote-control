@@ -1,4 +1,5 @@
-import { listenForCaptures, reportCaptureFailure } from './api.js'
+import { listenForCaptures, reportBench, reportCaptureFailure } from './api.js'
+import { benchRequestOf, runBench } from './bench.js'
 
 /** A capture id as pi-serve mints them (a UUID). */
 const ID = /^[0-9a-f-]{8,64}$/
@@ -15,12 +16,22 @@ const SHOWN_MS = 15000
 /** Time for a loaded fixture's photos to decode and its layout to settle. */
 const SETTLE_MS = 250
 
+/** Time for the real app on the test screen to fetch its first data and render. */
+const APP_BOOT_MS = 1500
+
 /** How long to wait before reopening a dropped request stream. */
 const RETRY_MS = 1000
 
 /**
  * @typedef {{ id: string, fixture: string | null }} CaptureRequest
- * @typedef {{ capture?: (id: string) => void }} CaptureShell
+ * @typedef {{
+ *   capture?: (id: string) => void,
+ *   touch?: (kind: string, x: number, y: number) => void,
+ *   frame?: (label: string) => void,
+ *   benchDone?: (id: string) => void,
+ * }} CaptureShell
+ *   `touch`, `frame` and `benchDone` play test runs: a real touch into the WebView,
+ *   a frame of the window kept for the run's contact sheet, and that sheet's upload
  */
 
 /**
@@ -54,10 +65,16 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 export const startCaptures = (shell) => {
   /** @type {Map<string, () => void>} */
   const shown = new Map()
+  /** @type {Map<string, () => void>} */
+  const benchShown = new Map()
   Object.assign(window, {
     piChatCaptured: (/** @type {string} */ id) => {
       shown.get(id)?.()
       shown.delete(id)
+    },
+    piChatBenchDone: (/** @type {string} */ id) => {
+      benchShown.get(id)?.()
+      benchShown.delete(id)
     },
   })
 
@@ -85,6 +102,84 @@ export const startCaptures = (shell) => {
     setTimeout(() => {
       if (shown.delete(request.id)) frame.remove()
     }, SHOWN_MS)
+  }
+
+  /**
+   * Cover the app with the test screen for a run: the real app in read-only
+   * bench mode, or a fixture, settled and ready for touches.
+   *
+   * @param {string} page `app` or a fixture name
+   * @returns {Promise<HTMLIFrameElement>}
+   */
+  const showBench = async (page) => {
+    const frame = /** @type {HTMLIFrameElement} */ (document.createElement('iframe'))
+    frame.className = 'capture-frame'
+    frame.setAttribute('aria-hidden', 'true')
+    frame.src = page === 'app' ? '/?bench' : `/tools/visual/${page}.html`
+    const loaded = new Promise((resolve, reject) => {
+      frame.addEventListener('load', resolve, { once: true })
+      setTimeout(() => reject(new Error('the test page did not load in time')), LOAD_MS)
+    })
+    document.body.append(frame)
+    await loaded
+    await frame.contentDocument?.fonts.ready
+    await sleep(page === 'app' ? APP_BOOT_MS : SETTLE_MS)
+    return frame
+  }
+
+  /**
+   * Play a test run on the test screen and report it: the page's log to
+   * pi-serve, then the shell uploads its frames and calls
+   * `window.piChatBenchDone(id)`, which takes the test screen down.
+   *
+   * @param {unknown} data
+   */
+  const serveBench = async (data) => {
+    const id = /** @type {{ id?: unknown }} */ (data ?? {}).id
+    const request = benchRequestOf(data)
+    if (request === null) {
+      if (typeof id === 'string' && ID.test(id)) {
+        await reportBench(id, {
+          error: 'the app cannot play that plan: a step is malformed or out of range',
+        })
+      }
+      return
+    }
+    const { touch, frame: keepFrame, benchDone } = shell ?? {}
+    if (
+      typeof touch !== 'function' ||
+      typeof keepFrame !== 'function' ||
+      typeof benchDone !== 'function'
+    ) {
+      await reportBench(request.id, {
+        error:
+          'This PiChat page cannot run tests: it is a browser tab, or the installed app predates them (install the new APK).',
+      })
+      return
+    }
+    /** @type {HTMLIFrameElement | null} */
+    let screen = null
+    try {
+      screen = await showBench(request.page)
+      const page = /** @type {any} */ (screen.contentWindow)
+      const log = await runBench(request.steps, {
+        touch: (kind, x, y) => touch.call(shell, kind, x, y),
+        frame: (label) => keepFrame.call(shell, label),
+        sleep,
+        evaluate: (source) => new page.Function(`return (async () => {\n${source}\n})()`)(),
+      })
+      const shown = screen
+      benchShown.set(request.id, () => shown.remove())
+      setTimeout(() => {
+        if (benchShown.delete(request.id)) shown.remove()
+      }, SHOWN_MS)
+      await reportBench(request.id, { log })
+      benchDone.call(shell, request.id)
+    } catch (error) {
+      screen?.remove()
+      await reportBench(request.id, { error: String(error) })
+      benchDone.call(shell, request.id)
+    }
   }
 
   /** @param {unknown} data */
@@ -117,7 +212,10 @@ export const startCaptures = (shell) => {
     listening = controller
     while (listening === controller && document.visibilityState === 'visible') {
       try {
-        await listenForCaptures(serve, controller.signal)
+        await listenForCaptures(
+          (kind, data) => void (kind === 'bench' ? serveBench(data) : serve(data)),
+          controller.signal,
+        )
       } catch {
         if (controller.signal.aborted) break
       }

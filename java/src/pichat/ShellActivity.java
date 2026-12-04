@@ -5,14 +5,20 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.Paint;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.PixelCopy;
 import android.view.View;
 import android.view.WindowInsets;
@@ -34,6 +40,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -47,6 +54,20 @@ public final class ShellActivity extends Activity {
   private final KeyboardHeight keyboardHeight = new KeyboardHeight();
   private String insetScript = ShellInsets.script(new int[] {0, 0});
   private final ExecutorService uploads = Executors.newSingleThreadExecutor();
+
+  /** When the test run's current finger went down; MotionEvents of one touch share it. */
+  private long benchDownTime;
+
+  /** The test run's frames so far, scaled to sheet cells, and their labels; main thread only. */
+  private final List<Bitmap> benchFrames = new ArrayList<>();
+
+  private final List<String> benchLabels = new ArrayList<>();
+
+  /** Frames asked of PixelCopy and not yet back; the run's sheet waits for them. */
+  private int benchPending;
+
+  /** The run's sheet upload, held until {@link #benchPending} drains; null when none is waiting. */
+  private Runnable benchFinish;
 
   @Override
   protected void onCreate(Bundle state) {
@@ -320,6 +341,185 @@ public final class ShellActivity extends Activity {
         web.post(() -> copyWindow(id));
       }
     }
+
+    /**
+     * Puts a finger on, moves it across, or lifts it from the WebView for a test run: a real
+     * MotionEvent through Android's input path to the page; called from the WebView's binder
+     * thread.
+     *
+     * @param kind {@code down}, {@code move} or {@code up}; anything else is ignored
+     * @param x css px from the WebView's left
+     * @param y css px from the WebView's top
+     */
+    @JavascriptInterface
+    public void touch(String kind, float x, float y) {
+      int action = Bench.actionFor(kind);
+      if (action != Bench.NO_ACTION) {
+        web.post(() -> dispatchFinger(action, x, y));
+      }
+    }
+
+    /**
+     * Keeps a frame of the window for the test run's contact sheet; called from the WebView's
+     * binder thread.
+     *
+     * @param label what the sheet prints under the frame
+     */
+    @JavascriptInterface
+    public void frame(String label) {
+      web.post(() -> keepFrame(label == null ? "" : label));
+    }
+
+    /**
+     * Posts the test run's contact sheet to pi-serve once every frame is in, then calls {@code
+     * window.piChatBenchDone(id)}; called from the WebView's binder thread.
+     *
+     * @param id the run's id; anything but a pi-serve id is ignored
+     */
+    @JavascriptInterface
+    public void benchDone(String id) {
+      if (ScreenCapture.isCaptureId(id)) {
+        web.post(
+            () -> {
+              benchFinish = () -> finishBench(id);
+              if (benchPending == 0) {
+                runBenchFinish();
+              }
+            });
+      }
+    }
+  }
+
+  /** Sends one finger event into the WebView; main thread. */
+  private void dispatchFinger(int action, float x, float y) {
+    long now = SystemClock.uptimeMillis();
+    if (action == MotionEvent.ACTION_DOWN) {
+      benchDownTime = now;
+    }
+    float density = getResources().getDisplayMetrics().density;
+    MotionEvent.PointerProperties finger = new MotionEvent.PointerProperties();
+    finger.id = 0;
+    finger.toolType = MotionEvent.TOOL_TYPE_FINGER;
+    MotionEvent.PointerCoords at = new MotionEvent.PointerCoords();
+    at.x = Bench.toPixels(x, density);
+    at.y = Bench.toPixels(y, density);
+    at.pressure = 1f;
+    at.size = 1f;
+    MotionEvent event =
+        MotionEvent.obtain(
+            benchDownTime,
+            now,
+            action,
+            1,
+            new MotionEvent.PointerProperties[] {finger},
+            new MotionEvent.PointerCoords[] {at},
+            0,
+            0,
+            1f,
+            1f,
+            0,
+            0,
+            InputDevice.SOURCE_TOUCHSCREEN,
+            0);
+    web.dispatchTouchEvent(event);
+    event.recycle();
+  }
+
+  /** Copies the window into a sheet-cell-sized frame for the running test; main thread. */
+  private void keepFrame(String label) {
+    View decor = getWindow().getDecorView();
+    int width = decor.getWidth();
+    int height = decor.getHeight();
+    if (width <= 0 || height <= 0 || !BenchSheet.keeps(benchFrames.size() + benchPending)) {
+      return;
+    }
+    Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+    benchPending++;
+    PixelCopy.request(
+        getWindow(),
+        bitmap,
+        result -> {
+          benchPending--;
+          if (result == PixelCopy.SUCCESS) {
+            benchFrames.add(
+                Bitmap.createScaledBitmap(
+                    bitmap, BenchSheet.CELL_WIDTH, BenchSheet.cellHeight(width, height), true));
+            benchLabels.add(label);
+          }
+          bitmap.recycle();
+          if (benchPending == 0) {
+            runBenchFinish();
+          }
+        },
+        new Handler(Looper.getMainLooper()));
+  }
+
+  /** Runs the waiting sheet upload, if any; main thread. */
+  private void runBenchFinish() {
+    Runnable finish = benchFinish;
+    benchFinish = null;
+    if (finish != null) {
+      finish.run();
+    }
+  }
+
+  /** Hands the run's frames to the upload thread and starts the next run empty; main thread. */
+  private void finishBench(String id) {
+    List<Bitmap> frames = new ArrayList<>(benchFrames);
+    List<String> labels = new ArrayList<>(benchLabels);
+    benchFrames.clear();
+    benchLabels.clear();
+    uploads.execute(() -> uploadSheet(id, frames, labels));
+  }
+
+  /**
+   * Draws the frames onto one contact sheet and posts it to pi-serve (an empty body when the run
+   * took none), then tells the page; runs on the upload thread.
+   */
+  private void uploadSheet(String id, List<Bitmap> frames, List<String> labels) {
+    byte[] body = new byte[0];
+    if (!frames.isEmpty()) {
+      Bitmap first = frames.get(0);
+      int[] size = BenchSheet.size(frames.size(), first.getWidth(), first.getHeight());
+      Bitmap sheet = Bitmap.createBitmap(size[0], size[1], Bitmap.Config.ARGB_8888);
+      Canvas canvas = new Canvas(sheet);
+      canvas.drawColor(Color.parseColor("#18181b"));
+      Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+      text.setColor(Color.parseColor("#a1a1aa"));
+      text.setTextSize(20f);
+      for (int i = 0; i < frames.size(); i++) {
+        Bitmap frame = frames.get(i);
+        int[] origin = BenchSheet.cellOrigin(i, first.getWidth(), first.getHeight());
+        canvas.drawBitmap(
+            frame,
+            null,
+            new Rect(
+                origin[0], origin[1], origin[0] + frame.getWidth(), origin[1] + frame.getHeight()),
+            null);
+        canvas.drawText(labels.get(i), origin[0], origin[1] + frame.getHeight() + 24f, text);
+        frame.recycle();
+      }
+      ByteArrayOutputStream png = new ByteArrayOutputStream();
+      sheet.compress(Bitmap.CompressFormat.PNG, 100, png);
+      sheet.recycle();
+      body = png.toByteArray();
+    }
+    try {
+      HttpURLConnection connection =
+          (HttpURLConnection) URI.create(Bench.framesUrl(id)).toURL().openConnection();
+      connection.setRequestMethod("POST");
+      connection.setDoOutput(true);
+      connection.setRequestProperty("Content-Type", "image/png");
+      connection.setFixedLengthStreamingMode(body.length);
+      try (OutputStream out = connection.getOutputStream()) {
+        out.write(body);
+      }
+      connection.getResponseCode();
+      connection.disconnect();
+    } catch (IOException e) {
+      // pi-serve times the run out.
+    }
+    web.post(() -> web.evaluateJavascript(Bench.doneScript(id), null));
   }
 
   /**

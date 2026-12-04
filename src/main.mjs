@@ -9,6 +9,7 @@ import { createPiSessions } from './pi-sessions.mjs'
 import { notifyReply } from './notify.mjs'
 import { latestVersionDir } from './releases.mjs'
 import { loadSearchConfig } from './search-config.mjs'
+import { createBenchTool } from './bench-tool.mjs'
 import { createScreenshotTool } from './screenshot-tool.mjs'
 import { createServer } from './server.mjs'
 import { createSessionIndex } from './session-index.mjs'
@@ -29,7 +30,7 @@ const DEFAULT_WORKSPACE = join(HOME, 'conversations')
  * Import the pi SDK entry and its TypeBox schema builder from the newest
  * installed release.
  *
- * @returns {Promise<Parameters<typeof createPiSessions>[0] & { Type: Parameters<typeof createWebSearchTool>[0]['type'], getAgentDir: () => string, SettingsManager: { create(cwd: string, agentDir: string): { getDefaultProvider(): string | undefined, getDefaultModel(): string | undefined } } }>}
+ * @returns {Promise<Parameters<typeof createPiSessions>[0] & { Type: Parameters<typeof createWebSearchTool>[0]['type'] & Parameters<typeof createBenchTool>[0]['type'], getAgentDir: () => string, SettingsManager: { create(cwd: string, agentDir: string): { getDefaultProvider(): string | undefined, getDefaultModel(): string | undefined } } }>}
  */
 const importPi = async () => {
   const release = latestVersionDir(RELEASES)
@@ -69,12 +70,13 @@ const main = async () => {
         .map((file) => file.slice(0, -'.html'.length))
         .sort(),
   })
+  const bench = createBenchTool({ type: pi.Type, captures })
   const index = createSessionIndex({ root: join(pi.getAgentDir(), 'sessions') })
   const sessions = {
     ...createPiSessions(pi, {
-      customTools: [webSearch, screenshot],
+      customTools: [webSearch, screenshot, bench],
       extensions: [chatContextExtension({ conversationsDir: DEFAULT_WORKSPACE, home: HOME })],
-      visionTools: [screenshot.name],
+      visionTools: [screenshot.name, bench.name],
       trashDir: join(PICHAT_DIR, 'trash'),
       settingsDefault: () => {
         const settings = pi.SettingsManager.create(DEFAULT_WORKSPACE, pi.getAgentDir())
