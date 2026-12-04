@@ -141,7 +141,8 @@ describe('the floating header', () => {
     const app = await css('app.css')
     assert.match(
       block(app, /\.app-header\.scrolled \{([^}]*)\}/),
-      /background: color-mix\(\s*in srgb, color-mix\(in srgb, var\(--background\) 85%, #000\) 99\.5%, transparent\s*\)/,
+      /background: rgb\(8 8 9 \/ 99\.5%\)/,
+      'the decided tint as a flat color: color-mix() silently fails on this WebView',
     )
     assert.doesNotMatch(block(app, /\.app-header \{([^}]*)\}/), /background/, 'nothing at rest')
   })

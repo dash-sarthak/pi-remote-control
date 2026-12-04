@@ -122,6 +122,15 @@ const boot = async () => {
     refs.preview.classList.remove('bare')
     immersive(false)
   }
+  let previewWasOpen = false
+  /**
+   * Freeze the head's status-bar inset at open: hiding the bar on tap must
+   * not slide the chrome while it fades. Settled once per open, never per frame.
+   */
+  const freezeHeadInset = () => {
+    const head = /** @type {HTMLElement | null} */ (refs.preview.querySelector('.preview-head'))
+    if (head !== null) head.style.paddingTop = getComputedStyle(head).paddingTop
+  }
   const syncJump = () => {
     refs.jumpButton.classList.toggle('shown', showsJumpButton(refs.transcript))
     refs.header.classList.toggle('scrolled', isScrolledUnder(refs.transcript))
@@ -138,6 +147,8 @@ const boot = async () => {
       })
       pinned = isPinnedToBottom(refs.transcript)
       if (next.preview === null) leavePhoto()
+      else if (!previewWasOpen) freezeHeadInset()
+      previewWasOpen = next.preview !== null
       syncJump()
     },
     (task) => requestAnimationFrame(task),

@@ -126,11 +126,9 @@ ol {
 }
 
 .app-header.scrolled {
-  background: color-mix(
-    in srgb,
-    color-mix(in srgb, var(--background) 85%, #000) 99.5%,
-    transparent
-  );
+  /* #09090b mixed 15% toward black at 99.5% — the decided tint, settled once at
+     design time: color-mix() is newer than this device's WebView and silently fails */
+  background: rgb(8 8 9 / 99.5%);
 }
 
 .app-header.scrolled::after {
