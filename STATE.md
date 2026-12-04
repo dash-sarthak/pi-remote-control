@@ -793,9 +793,8 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 1. **UI backlog**: scroll-to-bottom button; `just shot` health check (the
    product-home screenshot race); model sheet could show provider grouping
-   once more than one provider exists; fixture font path. Motion ideas not
-   built: edge-swipe to open / drag to close the drawer, collapse
-   animations (rows snap shut).
+   once more than one provider exists; fixture font path. Motion idea not
+   built: collapse animations (rows snap shut).
 2. **Memory — conversations only** (`~/conversations` cwd; never projects).
    Agreed design (2026-12-04), not built:
    - Core facts, Claude Code style: one file per fact + `MEMORY.md` index
@@ -840,6 +839,8 @@ specialist, 128K context) for normal use; 4.6V only as a fallback for
 dense screenshots/OCR. Flash is reported wordy/slow on hard tasks; GLM-5.3
 is the faster, terser option there.
 
+- Rejected by the user (2026-12-04): drawer swipe to open / drag to
+  close, in any form — it fights Android's own navigation gestures.
 - Skip-listed by agreement: "start the server" from the app via Termux
   `RUN_COMMAND` — the supervisor + offline page make it unnecessary unless
   the user asks again (it would need `allow-external-apps = true`, currently
