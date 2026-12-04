@@ -1114,3 +1114,52 @@ describe('messages sent while a reply runs, through the pi adapter', () => {
     })
   })
 })
+
+describe('pi extensions through the adapter', () => {
+  /** A fake pi whose resource loaders record how they were built and reloaded. */
+  const loaderPi = () => {
+    const pi = /** @type {any} */ (makeFakePi())
+    pi.loaders = []
+    pi.getAgentDir = () => '/agent'
+    pi.DefaultResourceLoader = class {
+      /** @param {any} opts */
+      constructor(opts) {
+        this.opts = opts
+        this.reloaded = false
+        pi.loaders.push(this)
+      }
+      async reload() {
+        this.reloaded = true
+      }
+    }
+    return pi
+  }
+  const extension = () => {}
+
+  it("loads them on a fresh session, through a resource loader for the chat's folder", async () => {
+    const pi = loaderPi()
+    await createPiSessions(pi, { extensions: [extension] }).create('/tmp/demo')
+    const [loader] = pi.loaders
+    assert.deepEqual(loader.opts, {
+      cwd: '/tmp/demo',
+      agentDir: '/agent',
+      extensionFactories: [extension],
+    })
+    assert.equal(loader.reloaded, true)
+    assert.equal(pi.builtOpts.resourceLoader, loader)
+  })
+
+  it('loads them on a resumed session, from the folder it ran in', async () => {
+    const pi = loaderPi()
+    await createPiSessions(pi, { extensions: [extension] }).open('a2')
+    assert.equal(pi.loaders[0].opts.cwd, '/tmp/demo')
+    assert.equal(pi.builtOpts.resourceLoader, pi.loaders[0])
+  })
+
+  it("leaves pi's own resource loader alone when none are configured", async () => {
+    const pi = loaderPi()
+    await createPiSessions(pi).create('/tmp/demo')
+    assert.equal(pi.loaders.length, 0)
+    assert.equal('resourceLoader' in pi.builtOpts, false)
+  })
+})

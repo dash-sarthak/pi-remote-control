@@ -6,13 +6,35 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-04)
 
-Resume with **Next → 2** (memory; mode awareness, Next → 4, is small and can go first). Everything below is committed and `just check` is green (526
+Resume with **Next → 2** (memory). Small UI item waiting in Next → 1: header/transcript separation. Everything below is committed and `just check` is green (538
 node specs, 55 JUnit). **Verified on device 2026-12-03**: screenshot
 bridge end to end — plain `screenshot_app` capture of the live app and
 a `models` fixture capture (iframe up + taken down, real fonts, PixelCopy
 path); user sent a real 3-photo message (delivery + transcript render
 OK). **Still waiting on the user**: photo preview gestures
 (tap/long-press, pinch, swipe) — nothing on device exercises them yet.
+
+**Done 2026-12-04 — mode awareness (Next → 4):** `src/chat-context.mjs`,
+a pi extension pi-serve loads into every session (per-session
+`DefaultResourceLoader` with `extensionFactories`, built for the chat's
+folder). On `before_agent_start` it returns a framed `systemPrompt` (pi
+applies it as `forceSystemPrompt`, verbatim):
+
+- every chat: an `<environment>` block — PiChat on the user's Android
+  phone, Termux, no root, `pkg`, never restart pi-serve, ~/shared/inbox +
+  ~/shared/renders, phone-screen formatting, today's date + time zone;
+- conversation (`~/conversations`): pi's "You are a coding assistant…"
+  opening is swapped for "You're pi, chatting with the user in PiChat…",
+  plus a `<mode>` asking for full effort — real multi-source research
+  with citations, scripts when they help, depth matched to the ask, "not
+  a codebase". The user explicitly does NOT want conversations treated as
+  low-effort, and disliked "personal assistant" wording (no role label);
+- project: pi's opening kept, `<mode>` = coding agent in ~/projects/x,
+  follow AGENTS.md, verify.
+  Blocks sit right after the opening; pi's own sections follow untouched.
+  The date makes the prompt change once a day only (caching holds).
+  Verified against the real SDK in temp folders (emitBeforeAgentStart read
+  back both modes). Not yet seen in a live reply.
 
 **Done 2026-12-04 — shots wait for the page; fonts actually served:**
 `just shot` / `just visual` now capture the live app rendered (header,
@@ -807,7 +829,12 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 ## Next (in rough order)
 
-1. **UI backlog** (rest is optional or blocked): model sheet could show
+1. **UI backlog**: slight visual separation between the header and the
+   transcript (user ask 2026-12-04, with a device screenshot: answer text
+   runs straight into the title bar once scrolled). Nothing loud, within
+   the current style — candidates: a `--border` hairline that shows only
+   while the transcript is scrolled under the header, or a short top fade;
+   show both as fixture shots before choosing. Optional / blocked: model sheet could show
    provider grouping once more than one provider exists; collapse
    animations (rows snap shut) — polish, not asked for.
 2. **Memory — conversations only** (`~/conversations` cwd; never projects).
@@ -840,13 +867,23 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
    Can't hide: the API key ties chats to the account (provider is
    `zai-coding-cn` → `open.bigmodel.cn`, mainland platform, terms unread);
    IP needs a VPN. Docker/VM rejected (no root, too heavy).
-4. **Mode awareness** (user ask 2026-12-04): the model must always know
-   whether it is in a conversation, a project, or incognito and behave
-   accordingly (conversation = general chat on the phone, scratch dir is
-   not a codebase; project = coding agent in that repo). Per-session note
-   via pi's resource loader `appendSystemPrompt`, fixed for the session so
-   caching holds. Small; can land before memory.
-5. **M4 — voice**: whisper.cpp in Termux, mic in APK, POST audio → text.
+4. **Mode awareness** — DONE 2026-12-04 (see Done).
+5. **File uploads + token-cheap file access** (user ask 2026-12-04, build
+   slowly, in steps). Upload: + menu → File (any type); everything but
+   small inline photos streams (no base64, no buffering, progress) to
+   `~/shared/inbox/`; the message carries one line (path, type, size,
+   duration/pages, ~30 tokens), never the content. Access = process
+   locally, send only what is needed, model pulls detail via tools:
+   PDF → extracted text + page count/outline, search inside, read page
+   ranges; scanned pages via local OCR or a single page image; passages
+   can join the memory index. Video → ffprobe metadata, whisper.cpp
+   timestamped transcript, scene-change frames tiled into one contact
+   sheet, single frame at a timestamp on demand. Audio → transcript.
+   Office → text. Derived artifacts cached beside the file. Have:
+   ffmpeg/ffprobe. Need later (user installs): poppler, whisper-cpp,
+   maybe tesseract, pandoc. APK picker: `onShowFileChooser` in
+   ShellActivity must accept any type.
+6. **M4 — voice**: whisper.cpp in Termux, mic in APK, POST audio → text.
 
 **Model notes (asked 2026-12-02)**: GLM-5.3-Flash (default; 1M context,
 131K output, images, low/high/max thinking) beats GLM-4.6V (Dec 2025 vision

@@ -363,9 +363,9 @@ const freePath = (dir, name) => {
  * adapter stays testable without the package.
  *
  * @param {{ SessionManager: { create(cwd: string): Promise<{sessionId: string}>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(dir?: string): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<{sessionId: string}> }, createAgentSession(opts: { sessionManager: unknown, customTools?: unknown[] }): Promise<{ session: unknown }>, ModelRegistry: new (runtime: unknown) => { find(provider: string, id: string): unknown, getAll(): unknown[] } }} pi
- * @param {{ customTools?: unknown[], visionTools?: string[], trashDir?: string, settingsDefault?: () => { provider?: string, id?: string } }} [options]
+ * @param {{ customTools?: unknown[], extensions?: unknown[], visionTools?: string[], trashDir?: string, settingsDefault?: () => { provider?: string, id?: string } }} [options]
  *   custom tool definitions registered on every session this port creates
- *   or opens; the directory `trash` moves session files into; and the
+ *   or opens; pi extensions loaded into each of them; the directory `trash` moves session files into; and the
  *   default model pi's settings name for new sessions
  * @returns {Omit<SessionsPort, 'search'>} everything but chat search,
  *   which the session index provides
@@ -395,15 +395,29 @@ export const createPiSessions = (pi, options = {}) => {
     return registry
   }
   /**
-   * Options for createAgentSession, carrying any configured custom tools.
+   * Options for createAgentSession, carrying any configured custom tools
+   * and, when extensions are configured, a resource loader for the chat's
+   * folder that loads them alongside everything pi discovers itself.
    *
    * @param {unknown} sessionManager
-   * @returns {{ sessionManager: unknown, customTools?: unknown[] }}
+   * @param {string | undefined} cwd the folder the chat runs in
+   * @returns {Promise<{ sessionManager: unknown, customTools?: unknown[], resourceLoader?: unknown }>}
    */
-  const sessionOpts = (sessionManager) =>
-    options.customTools !== undefined
-      ? { sessionManager, customTools: options.customTools }
-      : { sessionManager }
+  const sessionOpts = async (sessionManager, cwd) => {
+    /** @type {{ sessionManager: unknown, customTools?: unknown[], resourceLoader?: unknown }} */
+    const opts = { sessionManager }
+    if (options.customTools !== undefined) opts.customTools = options.customTools
+    if (options.extensions !== undefined && cwd !== undefined) {
+      const loader = new /** @type {any} */ (pi).DefaultResourceLoader({
+        cwd,
+        agentDir: /** @type {any} */ (pi).getAgentDir(),
+        extensionFactories: options.extensions,
+      })
+      await loader.reload()
+      opts.resourceLoader = loader
+    }
+    return opts
+  }
   return {
     async list(/** @type {string} */ cwd) {
       const infos = await pi.SessionManager.list(cwd)
@@ -431,7 +445,7 @@ export const createPiSessions = (pi, options = {}) => {
     },
     async create(/** @type {string} */ cwd) {
       const sessionManager = await pi.SessionManager.create(cwd)
-      const { session } = await pi.createAgentSession(sessionOpts(sessionManager))
+      const { session } = await pi.createAgentSession(await sessionOpts(sessionManager, cwd))
       registryOf(/** @type {any} */ (session))
       return wrapHandle(
         /** @type {any} */ (session),
@@ -444,7 +458,12 @@ export const createPiSessions = (pi, options = {}) => {
       const info = all.find((entry) => entry.id === id)
       if (info === undefined) throw new Error(`no session with id ${id}`)
       const sessionManager = await pi.SessionManager.open(info.path)
-      const { session } = await pi.createAgentSession(sessionOpts(sessionManager))
+      const { session } = await pi.createAgentSession(
+        await sessionOpts(
+          sessionManager,
+          info.cwd ?? /** @type {any} */ (sessionManager).getCwd?.(),
+        ),
+      )
       registryOf(/** @type {any} */ (session))
       return wrapHandle(
         /** @type {any} */ (session),

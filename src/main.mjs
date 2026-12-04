@@ -4,6 +4,7 @@ import { mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createCaptureBroker } from './captures.mjs'
+import { chatContextExtension } from './chat-context.mjs'
 import { createPiSessions } from './pi-sessions.mjs'
 import { notifyReply } from './notify.mjs'
 import { latestVersionDir } from './releases.mjs'
@@ -21,7 +22,8 @@ const FIXTURES_DIR = new URL('../tools/visual', import.meta.url).pathname
 const PICHAT_DIR = join(process.env.HOME ?? '', '.pichat')
 const WORKSPACES_FILE = join(PICHAT_DIR, 'workspaces.json')
 const PI_AUTH_FILE = join(process.env.HOME ?? '', '.pi/agent/auth.json')
-const DEFAULT_WORKSPACE = join(process.env.HOME ?? '', 'conversations')
+const HOME = process.env.HOME ?? ''
+const DEFAULT_WORKSPACE = join(HOME, 'conversations')
 
 /**
  * Import the pi SDK entry and its TypeBox schema builder from the newest
@@ -71,6 +73,7 @@ const main = async () => {
   const sessions = {
     ...createPiSessions(pi, {
       customTools: [webSearch, screenshot],
+      extensions: [chatContextExtension({ conversationsDir: DEFAULT_WORKSPACE, home: HOME })],
       visionTools: [screenshot.name],
       trashDir: join(PICHAT_DIR, 'trash'),
       settingsDefault: () => {
