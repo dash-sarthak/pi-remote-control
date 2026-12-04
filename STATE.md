@@ -641,23 +641,27 @@ status / log / stop` helpers sourced from `~/.bashrc`; `just lifecycle`
   has the grab handle. Verified in the real app with synthetic touches
   (Firefox `dom.w3c_touch_events.enabled`, load held open by a slow
   image so `--screenshot` waits).
-- **Swipe from anywhere to open the drawer** (`drawergesture.js`, pure,
-  specced): a rightward swipe — ≥56 px with horizontal travel leading,
-  within 600 ms — opens the drawer from anywhere on the screen, not
-  just the edge, so it never fights Android's navigation gestures.
-  Real flicks start with a few px of vertical drift, so a touch dies
-  only when vertical leads horizontal by >16 px (true scrolling, not
-  wobble). The first cut (350 ms, instant axis kill) never fired on
-  device: with `touch-action: auto` the WebView claims a drifting
-  flick for scrolling and `pointercancel`s the pointer stream — fixed
-  with `touch-action: pan-y` on the transcript (vertical-only scroller,
-  pinned by a shell spec) plus the drift-tolerant rules. Pointer events
-  (not touch) so the scroll's `pointercancel` is still seen. The wiring
-  gates the touch at `pointerdown`: it defers when any overlay sits
-  above the drawer (`state.overlayAboveDrawer`) and over text fields.
-  Fires mid-gesture (drawer animates in under the finger), once per
-  touch. Verified in the live app with synthetic drift-heavy pointer
-  events over WebDriver BiDi.
+- **Drag the drawer from anywhere** (`drawerdrag.js`, pure, specced):
+  the drawer follows the finger open (drag right) and shut (drag left)
+  from anywhere on the screen, never just an edge, so Android's edge
+  back gesture keeps its edge. A touch picks its axis past 8 px: travel
+  toward the other state that leads the vertical drift claims it, else
+  it belongs to scrolling. Release settles by a flick (>0.4 px/ms over
+  the last 100 ms, Android's drawer fling) or else past half the width;
+  a finger that rests before lifting flicks nothing. Touch events with
+  a non-passive document `touchmove` that `preventDefault`s only a
+  claimed drag — the WebView then never takes it for a scroll. The
+  first GLM cut used pointer events + `touch-action: pan-y` on the
+  transcript: dead on device everywhere else (`pointercancel`), and its
+  checks passed only because `dispatchEvent` skips the browser's
+  gesture handling. While held, `.held` turns off the drawer's and
+  scrim's animations; render drops it on close so the exit slides out
+  from where the finger left it. Defers to overlays above the drawer
+  (`overlayAboveDrawer`), the focused text field, and content scrolled
+  sideways. Verified in the live app with WebDriver
+  `input.performActions` touch pointers (trusted input): follow, settle,
+  close, header and chat-box starts, slow spring-back, vertical starts,
+  exit continuity. **Not yet felt on the device.**
 - **Backdrops**: one delegated rule — a click on any `.sheet` backdrop
   runs `dismissTop` (same as Back), so every popup closes on an outside
   tap.
@@ -1022,10 +1026,10 @@ specialist, 128K context) for normal use; 4.6V only as a fallback for
 dense screenshots/OCR. Flash is reported wordy/slow on hard tasks; GLM-5.3
 is the faster, terser option there.
 
-- Drawer swipe to open was rejected by the user (2026-12-04, edge-swipe
-  form: it fights Android's navigation gestures) and revived the same
-  day in the from-anywhere form — swipe right anywhere opens the
-  drawer, so no edge is claimed. Drag-to-close stays dropped.
+- Drawer swipe was rejected by the user (2026-12-04, edge-swipe form: it
+  fights Android's navigation gestures) and revived the same day in the
+  from-anywhere form — the drawer drags open and shut from anywhere, so
+  no edge is claimed.
 - Skip-listed by agreement: "start the server" from the app via Termux
   `RUN_COMMAND` — the supervisor + offline page make it unnecessary unless
   the user asks again (it would need `allow-external-apps = true`, currently

@@ -93,8 +93,15 @@ describe('the drawer swipe', () => {
   const source = (/** @type {string} */ path) =>
     readFile(new URL(`../public/${path}`, import.meta.url), 'utf8')
 
-  it('never lets the browser claim a flick on the transcript, or pointercancel would kill it', async () => {
-    assert.match(await source('styles/app.css'), /\.transcript \{[^}]*touch-action: pan-y;/)
+  it('holds the drawer and scrim still under the finger, with no slide or fade fighting it', async () => {
+    assert.match(
+      await source('styles/app.css'),
+      /\.drawer\.held,\s*\.scrim\.held \{[^}]*animation: none;/,
+    )
+  })
+
+  it('lets go of a held drawer as it closes, so its exit plays from where the finger left it', async () => {
+    assert.match(await source('render.js'), /classList\.remove\('held'\)/)
   })
 })
 

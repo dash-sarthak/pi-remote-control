@@ -1351,6 +1351,10 @@ export const renderApp = (refs, state, { pinned, holding = false, greeting, now 
   refs.sendButton.setAttribute('aria-label', stops ? 'Stop' : 'Send')
   refs.sendButton.classList.toggle('stop', stops)
 
+  if (!state.drawerOpen) {
+    refs.drawerPane.classList.remove('held')
+    refs.scrim.classList.remove('held')
+  }
   setPresence(refs.drawerPane, state.drawerOpen)
   setPresence(refs.scrim, state.drawerOpen)
   const recentKey = (/** @type {{ id: string, title: string }} */ recent) =>

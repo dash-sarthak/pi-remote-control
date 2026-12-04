@@ -19,7 +19,7 @@ import {
   setSessionThinking,
 } from './api.js'
 import { greetingHolder } from './greeting.js'
-import { createDrawerGesture } from './drawergesture.js'
+import { createDrawerDrag } from './drawerdrag.js'
 import { createFrameBatch } from './frame.js'
 import { createHaptics } from './haptics.js'
 import { keyboardDismissed } from './keyboard.js'
@@ -743,35 +743,118 @@ const boot = async () => {
     if (pressTargetOf(event.target) !== null) event.preventDefault()
   })
 
-  const drawerGesture = createDrawerGesture({
-    onOpen: () => {
+  const drawerDrag = createDrawerDrag()
+  /** @type {'closed' | 'open' | null} */
+  let drawerDragFrom = null
+  /** @type {{ width: number } | null} */
+  let drawerHeld = null
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let drawerLetGo
+
+  /**
+   * Whether a touch on `target` may drag the drawer, and from which state: not while an overlay
+   * sits above the drawer, not in the text field being typed in, and not on content scrolled
+   * sideways, which a rightward drag scrolls back first.
+   *
+   * @param {EventTarget | null} target
+   * @returns {'closed' | 'open' | null}
+   */
+  const drawerDragOn = (target) => {
+    if (overlayAboveDrawer(state)) return null
+    if (state.drawerOpen) return 'open'
+    if (!(target instanceof Element)) return 'closed'
+    if (target === document.activeElement && target.matches('textarea, input')) return null
+    for (
+      let node = /** @type {Element | null} */ (target);
+      node !== null;
+      node = node.parentElement
+    ) {
+      if (node.scrollLeft > 0) return null
+    }
+    return 'closed'
+  }
+
+  /**
+   * Takes the drawer and scrim from their animations into the finger's hands, opening a closed
+   * drawer first so it is on screen to measure and to follow the finger in.
+   *
+   * @returns {{ width: number }}
+   */
+  const holdDrawer = () => {
+    clearTimeout(drawerLetGo)
+    for (const pane of [refs.drawerPane, refs.scrim]) {
+      pane.classList.add('held')
+      pane.style.transition = 'none'
+    }
+    if (!state.drawerOpen) {
       apply(openDrawer(state))
       refreshRecents()
-    },
-  })
+      refs.drawerPane.hidden = false
+      refs.scrim.hidden = false
+    }
+    return { width: refs.drawerPane.offsetWidth }
+  }
+
+  /**
+   * @param {number} shown px of the drawer's width on screen
+   * @param {number} width the drawer's full width
+   */
+  const placeDrawer = (shown, width) => {
+    refs.drawerPane.style.transform = `translateX(${shown - width}px)`
+    refs.scrim.style.opacity = String(shown / width)
+  }
+
   document.addEventListener(
-    'pointerdown',
+    'touchstart',
     (event) => {
-      if (!event.isPrimary || event.button !== 0) return
-      const onField =
-        event.target instanceof Element &&
-        event.target.closest('textarea, input, [contenteditable]')
-      drawerGesture.down(
-        event.clientX,
-        event.clientY,
-        event.timeStamp,
-        !onField && !overlayAboveDrawer(state) && !state.drawerOpen,
-      )
+      const touch = event.touches[0]
+      if (touch === undefined || drawerHeld !== null) return
+      drawerDragFrom = event.touches.length === 1 ? drawerDragOn(event.target) : null
+      drawerDrag.begin(touch.clientX, touch.clientY, event.timeStamp, drawerDragFrom)
     },
-    { capture: true },
+    { passive: true, capture: true },
   )
   document.addEventListener(
-    'pointermove',
-    (event) => drawerGesture.move(event.clientX, event.clientY, event.timeStamp),
-    { passive: true },
+    'touchmove',
+    (event) => {
+      const touch = event.touches[0]
+      if (touch === undefined) return
+      const travel = drawerDrag.move(touch.clientX, touch.clientY, event.timeStamp)
+      if (travel === null) return
+      if (event.cancelable) event.preventDefault()
+      drawerHeld ??= holdDrawer()
+      const { width } = drawerHeld
+      const moved = Math.min(travel, width)
+      placeDrawer(drawerDragFrom === 'closed' ? moved : width - moved, width)
+    },
+    { passive: false },
   )
-  document.addEventListener('pointerup', () => drawerGesture.up())
-  document.addEventListener('pointercancel', () => drawerGesture.cancel())
+  /** @param {TouchEvent} event */
+  const releaseDrawer = (event) => {
+    if (event.touches.length > 0) return
+    const held = drawerHeld
+    drawerHeld = null
+    const outcome = drawerDrag.end(held?.width ?? 0, event.timeStamp)
+    if (held === null) return
+    if (outcome === 'open') {
+      const settle = 'var(--dur-enter) var(--ease-enter)'
+      refs.drawerPane.style.transition = `transform ${settle}`
+      refs.scrim.style.transition = `opacity ${settle}`
+      refs.drawerPane.style.transform = ''
+      refs.scrim.style.opacity = ''
+      return
+    }
+    apply(closeDrawer(state))
+    drawerLetGo = setTimeout(() => {
+      for (const pane of [refs.drawerPane, refs.scrim]) {
+        pane.style.transition = ''
+        pane.style.transform = ''
+        pane.style.opacity = ''
+      }
+    }, 400)
+  }
+  document.addEventListener('touchend', releaseDrawer)
+  document.addEventListener('touchcancel', releaseDrawer)
 
   /**
    * Delete chats one by one, forget those that went, and report any that

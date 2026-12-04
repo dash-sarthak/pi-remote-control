@@ -311,8 +311,6 @@ ol {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* vertical-only: pan-x claims would pointercancel a drawer swipe mid-flick */
-  touch-action: pan-y;
   padding: calc(var(--header-h) + var(--space-4)) var(--space-4)
     calc(var(--composer-h, 0px) + var(--space-6));
   display: flex;
@@ -1492,6 +1490,11 @@ ol {
 .scrim.closing,
 .sheet.closing {
   animation: fade-out var(--dur-exit) var(--ease-exit) both;
+}
+
+.drawer.held,
+.scrim.held {
+  animation: none;
 }
 
 .sheet > .sheet-panel {
