@@ -22,6 +22,13 @@ commit. If a gate is red, the change is not done.
   throws, invariants. Comments are allowed only for genuinely esoteric code,
   which should be avoided in the first place. Never write banner or separator
   comments (`// --- x ---`), section headers, or comments that restate code.
+- **Settle what can be settled once.** When a value can only take a small,
+  known set of states (a fixed-height header, a layout constant, a lookup
+  table), derive it once — at design time as a CSS/JS constant, or once at
+  startup and cached — instead of measuring or recomputing it at runtime.
+  Observers, polling and per-frame work are for values that genuinely vary
+  without bound; reaching for one needs that reason stated in its
+  docstring.
 - **Formatting.** Spaces only, 2-space indent, in every language. Tools own the
   format: prettier for JS/HTML/CSS/JSON/MD, google-java-format for Java. Never
   hand-align; run `just fmt` and accept the output.

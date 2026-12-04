@@ -857,8 +857,12 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
      Already committed: `isScrolledUnder` (scroll.js, spec'd) and app.js
      toggling `scrolled` on `refs.header` from the scroll/render/resize
      paths — no CSS yet, so no visual change.
-     To build: measure the header's real height (it is taller on device:
-     status-bar inset) with a ResizeObserver → `--header-h` on `#app`;
+     To build (AGENTS.md "settle what can be settled once" — no
+     ResizeObserver): the header's height is fixed by design (title and
+     subtitle are single-line `nowrap` + ellipsis), so it is
+     `calc(4.5rem + var(--inset-top))`; make that its `height` (not
+     `min-height`) and a `--header-h` token — double-check the content
+     fits 48px — then use it:
      transcript `padding-top: calc(var(--header-h) + var(--space-4))`;
      `.home` padding-top `var(--header-h)`; the error banner sits after the
      header in flow, so give it `margin-top: var(--header-h)` when visible
