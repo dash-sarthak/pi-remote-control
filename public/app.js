@@ -113,6 +113,9 @@ const boot = async () => {
   const refs = buildSkeleton(root)
   let pinned = true
   let glidingUntil = 0
+  let holding = false
+  let settleTimer = 0
+  let lastScrollAt = 0
   const syncJump = () => {
     refs.jumpButton.classList.toggle('shown', showsJumpButton(refs.transcript))
     refs.header.classList.toggle('scrolled', isScrolledUnder(refs.transcript))
@@ -123,6 +126,7 @@ const boot = async () => {
     (next) => {
       renderApp(refs, next, {
         pinned,
+        holding,
         greeting: nextGreeting(next.view === 'home', new Date()),
         now: Date.now(),
       })
@@ -590,9 +594,42 @@ const boot = async () => {
     if (toggle !== null) apply(toggleExpanded(state, toggle.getAttribute('data-toggle') ?? ''))
   })
   refs.transcript.addEventListener('scroll', () => {
+    lastScrollAt = Date.now()
     pinned = Date.now() < glidingUntil || isPinnedToBottom(refs.transcript)
     syncJump()
   })
+
+  // While the reader's finger is on the transcript — dragging, or a fling
+  // still settling — nothing may scroll it programmatically: the hand owns
+  // the scroll until it is off and the momentum has died.
+  const releaseHold = () => {
+    if (settleTimer !== 0) return
+    settleTimer = window.setInterval(() => {
+      if (Date.now() - lastScrollAt < 300) return
+      clearInterval(settleTimer)
+      settleTimer = 0
+      holding = false
+      syncJump()
+    }, 100)
+  }
+  refs.transcript.addEventListener(
+    'touchstart',
+    () => {
+      clearInterval(settleTimer)
+      settleTimer = 0
+      holding = true
+    },
+    { passive: true },
+  )
+  refs.transcript.addEventListener(
+    'touchend',
+    (event) => {
+      if (event.touches.length > 0) return
+      releaseHold()
+    },
+    { passive: true },
+  )
+  refs.transcript.addEventListener('touchcancel', releaseHold, { passive: true })
   refs.jumpButton.addEventListener('click', () => {
     haptic('press')
     pinned = true
@@ -977,7 +1014,7 @@ const boot = async () => {
   )
 
   new ResizeObserver(() => {
-    refs.transcript.scrollTop = keepPinned(refs.transcript, pinned)
+    refs.transcript.scrollTop = keepPinned(refs.transcript, pinned, holding)
     syncJump()
   }).observe(refs.transcript)
 

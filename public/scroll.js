@@ -21,11 +21,14 @@ export const isPinnedToBottom = (m) => m.scrollHeight - m.clientHeight - m.scrol
  *
  * @param {ScrollMetrics} m
  * @param {boolean} pinned whether the transcript should stay glued to the bottom
+ * @param {boolean} holding whether the reader's finger is on the transcript
+ *   (a drag or a fling still settling) — their hand owns the scroll until
+ *   it is off and the momentum has died
  * @returns {number} the bottom-most scrollTop when pinned, otherwise the
  *   reader's current scrollTop unchanged.
  */
-export const keepPinned = (m, pinned) =>
-  pinned ? Math.max(0, m.scrollHeight - m.clientHeight) : m.scrollTop
+export const keepPinned = (m, pinned, holding = false) =>
+  holding || !pinned ? m.scrollTop : Math.max(0, m.scrollHeight - m.clientHeight)
 
 /** Distance (px) above the bottom past which the scroll-to-bottom button shows. */
 const JUMP_DISTANCE = 160

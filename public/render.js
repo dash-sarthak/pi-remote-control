@@ -1310,10 +1310,10 @@ const ENTER_MS = 320
  *
  * @param {Refs} refs
  * @param {ChatState} state
- * @param {{ pinned: boolean, greeting: string, now: number }} opts
+ * @param {{ pinned: boolean, holding?: boolean, greeting: string, now: number }} opts
  * @returns {void}
  */
-export const renderApp = (refs, state, { pinned, greeting, now }) => {
+export const renderApp = (refs, state, { pinned, holding = false, greeting, now }) => {
   const inChat = state.view === 'chat'
   refs.homePane.hidden = inChat
   refs.chatPane.hidden = !inChat
@@ -1479,5 +1479,5 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
   const nodes = transcriptNodes(state, disclose)
   applyEntrances(nodes, refs.entrances, now)
   refs.transcript.replaceChildren(...nodes)
-  refs.transcript.scrollTop = keepPinned(refs.transcript, pinned)
+  refs.transcript.scrollTop = keepPinned(refs.transcript, pinned, holding)
 }

@@ -26,6 +26,20 @@ describe('transcript scroll pinning', () => {
   it('keepPinned leaves an unpinned transcript where the reader put it', () => {
     assert.equal(keepPinned({ scrollTop: 300, scrollHeight: 1500, clientHeight: 500 }, false), 300)
   })
+
+  it('keepPinned never moves the transcript while the reader holds it, even when pinned', () => {
+    assert.equal(
+      keepPinned({ scrollTop: 980, scrollHeight: 1500, clientHeight: 500 }, true, true),
+      980,
+    )
+  })
+
+  it('keepPinned picks the follow back up once the hand is off', () => {
+    assert.equal(
+      keepPinned({ scrollTop: 980, scrollHeight: 1500, clientHeight: 500 }, true, false),
+      1000,
+    )
+  })
 })
 
 describe('the scroll-to-bottom button', () => {
