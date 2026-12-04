@@ -185,6 +185,38 @@ describe('the floating header', () => {
   })
 })
 
+describe('the photo preview dismissal', () => {
+  it('eases the fading layers on release and follows the finger 1:1 while dragging', async () => {
+    const css = (
+      await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    ).replace(/\s+/g, ' ')
+    for (const layer of [
+      /\.preview::before \{([^}]*)\}/,
+      /\.preview::after \{([^}]*)\}/,
+      /\.preview-head \{ z-index: 1;([^}]*)\}/,
+    ]) {
+      const layerBlock = /** @type {RegExpMatchArray} */ (css.match(layer))
+      assert.ok(layerBlock, `no rule matches ${layer}`)
+      assert.match(
+        layerBlock[1] ?? '',
+        /transition: opacity var\(--dur-enter\) var\(--ease-enter\)/,
+        'a release must ease the layer, not snap it',
+      )
+    }
+    assert.match(
+      css,
+      /\.preview\.dragging \.preview-track, \.preview\.dragging \.preview-photo, \.preview\.dragging::before, \.preview\.dragging::after, \.preview\.dragging \.preview-head \{ transition: none; \}/,
+      'a drag must move the layers with the finger, no easing',
+    )
+  })
+  it('hides the head chrome while the reader is in the photo, tap brings it back', async () => {
+    const css = (
+      await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    ).replace(/\s+/g, ' ')
+    assert.match(css, /\.preview\.bare \.preview-head \{ opacity: 0; \}/)
+  })
+})
+
 describe('the vendored fonts', () => {
   it('load relative to the stylesheet, so fixture pages under /public get them too', async () => {
     const tokensUrl = new URL('../public/styles/tokens.css', import.meta.url)

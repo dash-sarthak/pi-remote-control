@@ -176,3 +176,21 @@ describe('zooming a photo', () => {
     assert.deepEqual(gesture.frame(), { scale: 1, x: 0, y: 0, dragX: 0, dragY: 0 })
   })
 })
+
+describe('tapping a photo', () => {
+  it('names a single tap, a double tap, and no tap for a drag', () => {
+    const gesture = viewer()
+    gesture.down([at(200, 400)], 0)
+    assert.equal(gesture.up([], 50).tap, 'single')
+    gesture.down([at(210, 410)], 200)
+    assert.equal(gesture.up([], 250).tap, 'double')
+    assert.equal(gesture.frame().scale, 2.5, 'the double tap still zooms')
+  })
+
+  it('names no tap when the touch moved', () => {
+    const gesture = viewer()
+    gesture.down([at(200, 400)], 0)
+    gesture.move([at(300, 400)], 100)
+    assert.equal(gesture.up([], 300).tap, false)
+  })
+})

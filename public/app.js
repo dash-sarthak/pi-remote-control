@@ -116,6 +116,12 @@ const boot = async () => {
   let holding = false
   let settleTimer = 0
   let lastScrollAt = 0
+  /** The viewer hides the status bar while its chrome is hidden; never leak it past close. */
+  const leavePhoto = () => {
+    if (!refs.preview.classList.contains('bare')) return
+    refs.preview.classList.remove('bare')
+    immersive(false)
+  }
   const syncJump = () => {
     refs.jumpButton.classList.toggle('shown', showsJumpButton(refs.transcript))
     refs.header.classList.toggle('scrolled', isScrolledUnder(refs.transcript))
@@ -131,6 +137,7 @@ const boot = async () => {
         now: Date.now(),
       })
       pinned = isPinnedToBottom(refs.transcript)
+      if (next.preview === null) leavePhoto()
       syncJump()
     },
     (task) => requestAnimationFrame(task),
@@ -934,6 +941,19 @@ const boot = async () => {
     )
   }
 
+  /** Pending chrome toggle: waits out the double-tap window, may never fire. */
+  let chromeTimer = 0
+
+  /**
+   * Hide or show the status bar for the photo viewer; silent in a plain browser.
+   *
+   * @param {boolean} on
+   */
+  const immersive = (on) =>
+    /** @type {{ PiChatShell?: { immersive?: (on: boolean) => void } }} */ (
+      /** @type {unknown} */ (window)
+    ).PiChatShell?.immersive?.(on)
+
   /** @param {import('./photogesture.js').Frame} frame */
   const paintPreview = (frame) => {
     refs.previewTrack.style.setProperty('--drag-x', `${frame.dragX}px`)
@@ -952,6 +972,7 @@ const boot = async () => {
   const touchPoints = (touches) => [...touches].map((t) => ({ x: t.clientX, y: t.clientY }))
 
   const closePhotoPreview = () => {
+    clearTimeout(chromeTimer)
     gestureLaidOut = null
     apply(closePreview(state))
     setTimeout(() => {
@@ -982,16 +1003,28 @@ const boot = async () => {
   /** @param {TouchEvent} event */
   const releasePreview = (event) => {
     if (!refs.preview.classList.contains('dragging')) return
-    const { frame, outcome } = photoGesture.up(touchPoints(event.touches), event.timeStamp)
+    const { frame, outcome, tap } = photoGesture.up(touchPoints(event.touches), event.timeStamp)
     if (event.touches.length > 0) return paintPreview(frame)
     refs.preview.classList.remove('dragging')
     const index = state.preview?.index ?? 0
     if (outcome === 'dismiss') {
       paintPreview({ ...frame, dragY: refs.preview.clientHeight })
-      return closePhotoPreview()
+      // the slide must land before the layer closes, or the fade cuts it short
+      return setTimeout(closePhotoPreview, 320)
     }
     if (outcome === 'next') apply(showPreviewPhoto(state, index + 1))
     if (outcome === 'previous') apply(showPreviewPhoto(state, index - 1))
+    if (tap !== false) {
+      clearTimeout(chromeTimer)
+      // a tap toggles the chrome and the status bar, like any photo viewer;
+      // wait out the double-tap window so zooming does not blink the chrome
+      if (tap === 'single') {
+        chromeTimer = window.setTimeout(() => {
+          const bare = refs.preview.classList.toggle('bare')
+          immersive(bare)
+        }, 300)
+      }
+    }
     paintPreview(frame)
   }
   refs.preview.addEventListener('touchend', releasePreview)

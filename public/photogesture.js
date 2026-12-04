@@ -81,11 +81,12 @@ const spread = (points) => {
  *   layout(viewport: Size, natural: Size, index: number, count: number): void,
  *   down(points: Point[], t: number): void,
  *   move(points: Point[], t: number): Frame,
- *   up(points: Point[], t: number): { frame: Frame, outcome: Outcome },
+ *   up(points: Point[], t: number): { frame: Frame, outcome: Outcome, tap: false | 'single' | 'double' },
  *   frame(): Frame,
  * }} `layout` shows a photo of the set unzoomed; `down` and `up` take every
  *   finger still touching after the change; `up` settles the drag offsets
- *   back to 0 and names what the release did
+ *   back to 0, names what the release did, and names a clean tap (a double
+ *   tap reports once, as 'double', when it zooms)
  */
 export const createPhotoGesture = () => {
   let viewport = { width: 1, height: 1 }
@@ -159,8 +160,12 @@ export const createPhotoGesture = () => {
   }
 
   /**
+   * A clean tap on the photo: single toggles the viewer's chrome, double
+   * zooms at the tap.
+   *
    * @param {Point} point
    * @param {number} t
+   * @returns {'single' | 'double'}
    */
   const tapped = (point, t) => {
     const double =
@@ -169,7 +174,7 @@ export const createPhotoGesture = () => {
       Math.hypot(point.x - lastTap.x, point.y - lastTap.y) <= DOUBLE_TAP_SLOP
     if (!double) {
       lastTap = { x: point.x, y: point.y, t }
-      return
+      return 'single'
     }
     lastTap = null
     if (scale > 1) {
@@ -178,6 +183,7 @@ export const createPhotoGesture = () => {
     } else {
       zoomAt(point, DOUBLE_TAP_SCALE)
     }
+    return 'double'
   }
 
   /** @returns {Outcome} */
@@ -253,15 +259,15 @@ export const createPhotoGesture = () => {
     up(points, t) {
       if (mode === 'pinch' && points.length === 1) {
         beginOne(/** @type {Point} */ (points[0]), t)
-        return { frame: frame(), outcome: 'none' }
+        return { frame: frame(), outcome: 'none', tap: false }
       }
-      if (points.length > 0) return { frame: frame(), outcome: 'none' }
+      if (points.length > 0) return { frame: frame(), outcome: 'none', tap: false }
       if (t - last.t > STILL_MS) velocity = { x: 0, y: 0 }
-      if (!moved && mode !== 'idle') tapped(start, t)
+      const tap = !moved && mode !== 'idle' ? tapped(start, t) : false
       const outcome = release()
       drag = { x: 0, y: 0 }
       mode = 'idle'
-      return { frame: frame(), outcome }
+      return { frame: frame(), outcome, tap }
     },
     frame,
   }

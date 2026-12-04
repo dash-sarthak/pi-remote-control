@@ -1488,6 +1488,7 @@ ol {
   inset: 0;
   background: #000;
   opacity: calc(1 - var(--dismiss, 0));
+  transition: opacity var(--dur-enter) var(--ease-enter);
 }
 
 .preview-track {
@@ -1513,7 +1514,10 @@ ol {
 }
 
 .preview.dragging .preview-track,
-.preview.dragging .preview-photo {
+.preview.dragging .preview-photo,
+.preview.dragging::before,
+.preview.dragging::after,
+.preview.dragging .preview-head {
   transition: none;
 }
 
@@ -1526,6 +1530,7 @@ ol {
     linear-gradient(to bottom, rgb(0 0 0 / 0.5), transparent 6rem),
     radial-gradient(ellipse at center, transparent 70%, rgb(0 0 0 / 0.3) 100%);
   opacity: calc(1 - var(--dismiss, 0));
+  transition: opacity var(--dur-enter) var(--ease-enter);
 }
 
 .preview-head {
@@ -1539,10 +1544,15 @@ ol {
   justify-content: space-between;
   padding: calc(var(--space-3) + var(--inset-top)) var(--space-4) var(--space-3);
   opacity: calc(1 - var(--dismiss, 0));
+  transition: opacity var(--dur-enter) var(--ease-enter);
 }
 
 .preview-head .icon-button {
   background: var(--background);
+}
+
+.preview.bare .preview-head {
+  opacity: 0;
 }
 
 .preview-head .icon-button:active {

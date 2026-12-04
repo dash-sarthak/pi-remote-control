@@ -17,6 +17,7 @@ import android.view.PixelCopy;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
+import android.view.WindowInsetsController;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -265,6 +266,33 @@ public final class ShellActivity extends Activity {
       if (feedback != Haptics.NONE) {
         web.post(() -> web.performHapticFeedback(feedback));
       }
+    }
+
+    /**
+     * Hides or shows the status bar for the full-screen photo viewer; called from the WebView's
+     * binder thread. Swiping from the top still reveals the shade transiently.
+     *
+     * @param on true to hide the status bar
+     */
+    @JavascriptInterface
+    public void immersive(boolean on) {
+      web.post(
+          () -> {
+            if (Build.VERSION.SDK_INT < 30) {
+              return;
+            }
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller == null) {
+              return;
+            }
+            if (on) {
+              controller.setSystemBarsBehavior(
+                  WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+              controller.hide(WindowInsets.Type.statusBars());
+            } else {
+              controller.show(WindowInsets.Type.statusBars());
+            }
+          });
     }
 
     /**
