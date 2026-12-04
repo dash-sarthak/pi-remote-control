@@ -114,9 +114,24 @@ ol {
   padding-top: calc(var(--space-3) + var(--inset-top));
 }
 
-/* The surface paints into its host's box: the host must be positioned. */
-.surface::after,
-.surface::before {
+/* The surface: any bounded box, any size or radius. Tint fill, the line as its
+   border, a soft shadow around it; all three follow the box as it grows. */
+.surface {
+  border: var(--surface-line-width) solid var(--surface-line);
+  background: rgb(var(--surface-tint) / var(--surface-alpha));
+  box-shadow: 0 0 var(--surface-shadow-size) rgb(0 0 0 / var(--surface-shadow));
+}
+
+/* A bar spanning the top: invisible at rest; while .raised, the line sits on
+   its bottom edge and the shadow fades out below it. Needs a positioned host. */
+.surface.bar {
+  border: none;
+  background: none;
+  box-shadow: none;
+}
+
+.surface.bar::after,
+.surface.bar::before {
   content: '';
   position: absolute;
   left: 0;
@@ -125,35 +140,24 @@ ol {
   pointer-events: none;
 }
 
-.surface::after {
+.surface.bar::after {
   bottom: 0;
   height: var(--surface-line-width);
   background: var(--surface-line);
 }
 
-.surface::before {
+.surface.bar::before {
   top: 100%;
   height: var(--surface-shadow-size);
   background: linear-gradient(rgb(0 0 0 / var(--surface-shadow)), rgb(0 0 0 / 0%));
 }
 
-.surface.edge-top::after {
-  top: 0;
-  bottom: auto;
-}
-
-.surface.edge-top::before {
-  top: auto;
-  bottom: 100%;
-  background: linear-gradient(to top, rgb(0 0 0 / var(--surface-shadow)), rgb(0 0 0 / 0%));
-}
-
-.surface.raised {
+.surface.bar.raised {
   background: rgb(var(--surface-tint) / var(--surface-alpha));
 }
 
-.surface.raised::after,
-.surface.raised::before {
+.surface.bar.raised::after,
+.surface.bar.raised::before {
   opacity: 1;
 }
 
@@ -784,13 +788,11 @@ ol {
   flex-direction: column;
   gap: var(--space-1);
   padding: var(--space-3) var(--space-2) var(--space-2);
-  border: 1px solid var(--border-strong);
   border-radius: 1.75rem;
-  background: var(--card);
 }
 
 .composer-shell:focus-within {
-  border-color: var(--ring);
+  --surface-line: var(--ring);
 }
 
 .composer textarea {

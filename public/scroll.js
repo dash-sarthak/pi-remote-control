@@ -46,11 +46,3 @@ export const showsJumpButton = (m) => m.scrollHeight - m.clientHeight - m.scroll
  *   the header, which then gets a quiet edge to separate the two.
  */
 export const isScrolledUnder = (m) => m.scrollTop > 0
-
-/**
- * @param {ScrollMetrics} m
- * @returns {boolean} true while transcript content runs on below the
- *   composer, which then raises its surface edge. 1px absorbs subpixel
- *   scroll rounding at the bottom.
- */
-export const isScrolledOver = (m) => m.scrollHeight - m.clientHeight - m.scrollTop > 1

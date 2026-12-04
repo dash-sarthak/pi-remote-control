@@ -144,15 +144,22 @@ describe('the floating header', () => {
     )
   })
 
-  it('is a surface: nothing at rest, the decided look only while raised', async () => {
+  it('is a surface bar: nothing at rest, the decided look only while raised', async () => {
     const app = await css('app.css')
     assert.doesNotMatch(block(app, /\.app-header \{([^}]*)\}/), /background/, 'nothing at rest')
+    const rest = block(app, /\.surface\.bar \{([^}]*)\}/)
+    for (const part of ['border: none', 'background: none', 'box-shadow: none']) {
+      assert.ok(rest.includes(part), `a bar at rest must declare ${part}`)
+    }
     assert.match(
-      block(app, /\.surface\.raised \{([^}]*)\}/),
+      block(app, /\.surface\.bar\.raised \{([^}]*)\}/),
       /background: rgb\(var\(--surface-tint\) \/ var\(--surface-alpha\)\)/,
       'a flat rgb from channels: color-mix() silently fails on this WebView',
     )
-    assert.match(app, /\.surface\.raised::after, \.surface\.raised::before \{ opacity: 1; \}/)
+    assert.match(
+      app,
+      /\.surface\.bar\.raised::after, \.surface\.bar\.raised::before \{ opacity: 1; \}/,
+    )
   })
 
   it('keeps the decided surface look (header-fade round8/3) in tokens', async () => {
@@ -170,9 +177,9 @@ describe('the floating header', () => {
     }
   })
 
-  it('draws the line on the edge facing the chat and the shadow past it', async () => {
+  it('a bar draws its line on the bottom edge and fades its shadow out below', async () => {
     const app = await css('app.css')
-    const line = block(app, /\.surface::after \{([^}]*)\}/)
+    const line = block(app, /\.surface\.bar::after \{([^}]*)\}/)
     for (const part of [
       'bottom: 0',
       'height: var(--surface-line-width)',
@@ -180,20 +187,41 @@ describe('the floating header', () => {
     ]) {
       assert.ok(line.includes(part), `the line must declare ${part}`)
     }
-    assert.match(block(app, /\} \.surface::before \{([^}]*)\}/), /top: 100%/)
-    assert.match(block(app, /\.surface\.edge-top::after \{([^}]*)\}/), /top: 0; bottom: auto/)
-    assert.match(block(app, /\.surface\.edge-top::before \{([^}]*)\}/), /bottom: 100%/)
-    const layers = block(app, /\.surface::after, \.surface::before \{([^}]*)\}/)
+    assert.match(block(app, /\} \.surface\.bar::before \{([^}]*)\}/), /top: 100%/)
+    const layers = block(app, /\.surface\.bar::after, \.surface\.bar::before \{([^}]*)\}/)
     for (const part of ['opacity: 0', 'pointer-events: none']) {
-      assert.ok(layers.includes(part), `the surface layers must declare ${part}`)
+      assert.ok(layers.includes(part), `the bar layers must declare ${part}`)
     }
   })
 
-  it('is worn by the header and, edge up, by the composer', async () => {
+  it('fits any bounded box: fill, border line and shadow all follow its size and radius', async () => {
+    const surface = block(await css('app.css'), /[}/] \.surface \{([^}]*)\}/)
+    for (const part of [
+      'border: var(--surface-line-width) solid var(--surface-line)',
+      'background: rgb(var(--surface-tint) / var(--surface-alpha))',
+      'box-shadow: 0 0 var(--surface-shadow-size) rgb(0 0 0 / var(--surface-shadow))',
+    ]) {
+      assert.ok(surface.includes(part), `the surface must declare ${part}`)
+    }
+    assert.doesNotMatch(
+      surface,
+      /(?:^|; )(?:width|height|position|inset|top|left):/,
+      'no size or placement of its own',
+    )
+  })
+
+  it('is worn by the header as a bar and by the chat box as itself', async () => {
     const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
-    assert.match(render, /'app-header surface'/)
-    assert.match(render, /'composer surface edge-top'/)
-    assert.match(block(await css('app.css'), /\.composer \{([^}]*)\}/), /position: relative/)
+    assert.match(render, /'app-header surface bar'/)
+    assert.match(render, /'composer-shell surface'/)
+    const app = await css('app.css')
+    const shell = block(app, /\.composer-shell \{([^}]*)\}/)
+    assert.doesNotMatch(shell, /border:|background/, 'the surface owns the box paint')
+    assert.match(
+      block(app, /\.composer-shell:focus-within \{([^}]*)\}/),
+      /--surface-line: var\(--ring\)/,
+      'focus tunes the surface line through the API',
+    )
   })
 
   it('gives the transcript room to scroll under it', async () => {

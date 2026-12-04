@@ -27,13 +27,7 @@ import { createPhotoGesture } from './photogesture.js'
 import { createSheetDrag } from './sheetdrag.js'
 import { startCaptures } from './capture.js'
 import { buildSkeleton, renderApp } from './render.js'
-import {
-  isPinnedToBottom,
-  isScrolledOver,
-  isScrolledUnder,
-  keepPinned,
-  showsJumpButton,
-} from './scroll.js'
+import { isPinnedToBottom, isScrolledUnder, keepPinned, showsJumpButton } from './scroll.js'
 import {
   addAttachment,
   applyWire,
@@ -140,7 +134,6 @@ const boot = async () => {
   const syncJump = () => {
     refs.jumpButton.classList.toggle('shown', showsJumpButton(refs.transcript))
     refs.header.classList.toggle('raised', isScrolledUnder(refs.transcript))
-    refs.composer.classList.toggle('raised', isScrolledOver(refs.transcript))
   }
   const nextGreeting = greetingHolder()
 

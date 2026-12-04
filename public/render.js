@@ -788,7 +788,7 @@ export const buildSkeleton = (root) => {
   usageButton.hidden = true
   const header = el(
     'header',
-    'app-header surface',
+    'app-header surface bar',
     menu,
     el('div', 'heading', title, subtitle),
     usageButton,
@@ -841,12 +841,12 @@ export const buildSkeleton = (root) => {
     el('div', 'sheet-panel action-sheet', menuPhoto, menuDirectory),
   )
   attachMenu.hidden = true
-  const composer = /** @type {HTMLFormElement} */ (el('form', 'composer surface edge-top'))
+  const composer = /** @type {HTMLFormElement} */ (el('form', 'composer'))
   composer.append(
     jumpButton,
     el(
       'div',
-      'composer-shell',
+      'composer-shell surface',
       photoRow,
       textarea,
       el('div', 'composer-bar', plus, modelChip, el('span', 'spacer'), sendButton),

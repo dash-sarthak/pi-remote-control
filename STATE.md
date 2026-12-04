@@ -22,22 +22,27 @@ button were seen working in the user's screenshots ("looks so good").
 Not yet confirmed on device: queued mid-reply sends + Stop handing them
 back, and whether mode awareness changes how GLM treats conversations.
 
-**Done 2026-12-04 — one surface for floating chrome (header + composer):**
+**Done 2026-12-04 — one surface for the header and the chat box:**
 The user picked `~/shared/renders/pichat-header-fade/round8/3-picked-flat-8-plus-shadow.png`
-(the earlier pick was invisible at low brightness: near-black steps get crushed when dim, so
-the line got brighter and a shadow was added). It is now a reusable `.surface`: knobs are
+(the earlier pick vanished at low brightness: near-black steps get crushed when dim, so the
+line got brighter and a shadow was added). It is a reusable surface; knobs in tokens.css:
 `--surface-tint` (rgb channels, 8 8 9), `--surface-alpha` 98%, `--surface-line` #27272a,
-`--surface-line-width` 1px, `--surface-shadow` 45% (black at the line → none),
-`--surface-shadow-size` 20px, in tokens.css. Invisible at rest; `.raised` paints the tint,
-the `::after` line on the edge facing the chat and the `::before` shadow past it;
-`.edge-top` flips both for bottom chrome. The host must be positioned. A component tunes
-the look by setting the knobs on its own selector. Header = `app-header surface`, raised
-by `isScrolledUnder` (exactly the render; verified identical bytes). Composer =
-`composer surface edge-top`, raised by `isScrolledOver` (content runs on below; 1px
-subpixel slack) — defaults, untuned; **the user will review it on device and tune**.
-The `--surface` (#131316) token is gone (its only use was the old hairline); also fixed
-earlier today: a stale duplicate `--header-h: 3.25rem` in :root that shrank the header.
-Renders of the built CSS: `round9-built/`. Pinned in shell.test.mjs + scroll.test.mjs.
+`--surface-line-width` 1px, `--surface-shadow` 45%, `--surface-shadow-size` 20px. A component
+tunes it by setting knobs on its own selector.
+
+- `.surface` = any bounded box, any size or radius: tint fill, the line as its border, a
+  `box-shadow` glow around — all follow the box as it grows (user: "whatever size the chat
+  box is, the surface should still work").
+- `.surface.bar` = a top bar: invisible at rest; while `.raised`, the line on its bottom edge
+  (`::after`) and the shadow fading out below (`::before`). Needs a positioned host.
+- Header = `app-header surface bar`, raised by `isScrolledUnder` — byte-identical to the
+  render. Chat box = `composer-shell surface` (the rounded box itself; its own border and
+  `--card` fill are gone; focus sets `--surface-line: var(--ring)`). There is no bottom bar.
+  The chat box uses the defaults, untuned — **the user reviews it on device and tunes**.
+- The `--surface` (#131316) token is gone. Also fixed today: a stale duplicate
+  `--header-h: 3.25rem` in :root that shrank the header.
+
+Renders of the built CSS: `round10-chatbox/`. Pinned in shell.test.mjs.
 
 **Done 2026-12-04 — the photo viewer closes and taps like a native one:**
 Two fixes, both touch-first:

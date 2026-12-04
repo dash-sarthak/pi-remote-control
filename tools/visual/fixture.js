@@ -1,5 +1,5 @@
 import { buildSkeleton, renderApp } from '../../public/render.js'
-import { isScrolledOver, isScrolledUnder } from '../../public/scroll.js'
+import { isScrolledUnder } from '../../public/scroll.js'
 import * as s from '../../public/state.js'
 
 const HOME = '/data/data/com.termux/files/home'
@@ -66,9 +66,8 @@ export const show = (state) => {
     greeting: 'Good afternoon',
     now: Date.now(),
   })
-  // the chat fixtures are pinned mid-transcript, so both surfaces are raised
+  // the chat fixtures are pinned mid-transcript, so the header is raised
   refs.header.classList.toggle('raised', isScrolledUnder(refs.transcript))
-  refs.composer.classList.toggle('raised', isScrolledOver(refs.transcript))
 }
 
 /** The model a fresh session runs, as the wire carries it. */
