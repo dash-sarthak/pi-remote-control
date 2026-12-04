@@ -28,7 +28,9 @@
   /* surface: the one material for chrome that floats over the chat (header,
      composer). Invisible at rest; .raised paints the tint, a line on the edge
      facing the chat and a soft shadow past it. A component tunes it by setting
-     these on its own selector. Decided look: header-fade/round8/3. */
+     these on its own selector. The line is constant for the surface's whole
+     life: no state (focus, hover, raised) ever changes it. Decided look:
+     header-fade/round8/3. */
   --surface-tint: 8 8 9; /* rgb channels: color-mix() fails on this WebView */
   --surface-alpha: 98%;
   --surface-line: #27272a;

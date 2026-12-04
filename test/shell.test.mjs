@@ -217,11 +217,6 @@ describe('the floating header', () => {
     const app = await css('app.css')
     const shell = block(app, /\.composer-shell \{([^}]*)\}/)
     assert.doesNotMatch(shell, /border:|background/, 'the surface owns the box paint')
-    assert.match(
-      block(app, /\.composer-shell:focus-within \{([^}]*)\}/),
-      /--surface-line: var\(--ring\)/,
-      'focus tunes the surface line through the API',
-    )
   })
 
   it('floats the chat box over the chat: no bottom band, the chat runs on behind it', async () => {
@@ -240,6 +235,23 @@ describe('the floating header', () => {
       block(app, /\.composer-shell \{([^}]*)\}/),
       /--surface-shadow: 0%;/,
       'no halo: the glow around the box read as a thicker outline',
+    )
+  })
+
+  it('keeps a surface outline constant: no state ever changes the line', async () => {
+    const app = (await css('app.css')).replace(/\/\*.*?\*\//g, '')
+    for (const [, selector, body] of app.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+      if (!/--surface-line(?:-width)?:/.test(body ?? '')) continue
+      assert.doesNotMatch(
+        selector ?? '',
+        /:|\.raised|\.compact|\.shown|\.dragging/,
+        `the line is set only by a component's own selector, never by a state: ${selector}`,
+      )
+    }
+    assert.doesNotMatch(
+      app,
+      /\.composer-shell:focus-within/,
+      'focus leaves the chat box outline alone',
     )
   })
 

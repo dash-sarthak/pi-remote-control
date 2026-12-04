@@ -806,10 +806,6 @@ ol {
   border-radius: 1.75rem;
 }
 
-.composer-shell:focus-within {
-  --surface-line: var(--ring);
-}
-
 .composer textarea {
   display: block;
   width: 100%;
