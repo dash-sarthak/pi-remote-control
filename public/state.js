@@ -979,6 +979,45 @@ export const overlayAboveDrawer = (state) =>
   state.menuOpen
 
 /**
+ * What the transcript's nodes are built from, to tell whether a render
+ * must rebuild them. State changes are immutable, so identity says enough.
+ *
+ * @typedef {{ turns: ChatState['turns'], status: ChatState['status'], sessionId: ChatState['sessionId'],
+ *   queued: ChatState['queued'], expanded: ChatState['expanded'], closing: string }} TranscriptInputs
+ * @param {ChatState} state
+ * @param {string} closing the blocks still animating closed, joined, since their
+ *   content stays shown until the animation ends
+ * @returns {TranscriptInputs}
+ */
+export const transcriptInputs = (state, closing) => ({
+  turns: state.turns,
+  status: state.status,
+  sessionId: state.sessionId,
+  queued: state.queued,
+  expanded: state.expanded,
+  closing,
+})
+
+/**
+ * Whether the transcript built from `previous` still shows `next`. Rebuilding
+ * an unchanged transcript re-creates its photos, which lay out at no height
+ * until they decode: the scroll clamps up, and a touch that began on a
+ * replaced node is lost to the page.
+ *
+ * @param {TranscriptInputs | null} previous null before the first build
+ * @param {TranscriptInputs} next
+ * @returns {boolean}
+ */
+export const sameTranscript = (previous, next) =>
+  previous !== null &&
+  previous.turns === next.turns &&
+  previous.status === next.status &&
+  previous.sessionId === next.sessionId &&
+  previous.queued === next.queued &&
+  previous.expanded === next.expanded &&
+  previous.closing === next.closing
+
+/**
  * Open or close one expandable row.
  *
  * @param {ChatState} state

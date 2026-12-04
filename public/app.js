@@ -156,6 +156,8 @@ const boot = async () => {
         greeting: nextGreeting(next.view === 'home', new Date()),
         now: Date.now(),
       })
+      fitComposerClearance()
+      observeRows()
       pinned = pinnedAfterRender(refs.transcript, pinned, holding)
       if (next.preview === null) leavePhoto()
       else if (!previewWasOpen) freezeHeadInset()
@@ -814,33 +816,35 @@ const boot = async () => {
     refs.scrim.style.opacity = String(shown / width)
   }
 
-  document.addEventListener(
-    'touchstart',
-    (event) => {
-      const touch = event.touches[0]
-      if (touch === undefined || drawerHeld !== null) return
-      drawerDragFrom = event.touches.length === 1 ? drawerDragOn(event.target) : null
-      drawerDrag.begin(touch.clientX, touch.clientY, event.timeStamp, drawerDragFrom)
-    },
-    { passive: true, capture: true },
-  )
-  document.addEventListener(
-    'touchmove',
-    (event) => {
-      const touch = event.touches[0]
-      if (touch === undefined) return
-      const travel = drawerDrag.move(touch.clientX, touch.clientY, event.timeStamp)
-      if (travel === null) return
-      if (event.cancelable) event.preventDefault()
-      drawerHeld ??= holdDrawer()
-      const { width } = drawerHeld
-      const moved = Math.min(travel, width)
-      placeDrawer(drawerDragFrom === 'closed' ? moved : width - moved, width)
-    },
-    { passive: false },
-  )
-  /** @param {TouchEvent} event */
-  const releaseDrawer = (event) => {
+  /** @type {Event | null} */
+  let drawerEventSeen = null
+  /**
+   * Runs a drawer handler once per event. Handlers sit on the document and on the element the
+   * touch began on: a render may take that element out of the page mid-touch, and its later
+   * events then reach only the element itself.
+   *
+   * @param {(event: TouchEvent) => void} handler
+   * @returns {(event: TouchEvent) => void}
+   */
+  const oncePerEvent = (handler) => (event) => {
+    if (event === drawerEventSeen) return
+    drawerEventSeen = event
+    handler(event)
+  }
+
+  const moveDrawer = oncePerEvent((event) => {
+    const touch = event.touches[0]
+    if (touch === undefined) return
+    const travel = drawerDrag.move(touch.clientX, touch.clientY, event.timeStamp)
+    if (travel === null) return
+    if (event.cancelable) event.preventDefault()
+    drawerHeld ??= holdDrawer()
+    const { width } = drawerHeld
+    const moved = Math.min(travel, width)
+    placeDrawer(drawerDragFrom === 'closed' ? moved : width - moved, width)
+  })
+
+  const releaseDrawer = oncePerEvent((event) => {
     if (event.touches.length > 0) return
     const held = drawerHeld
     drawerHeld = null
@@ -862,7 +866,35 @@ const boot = async () => {
         pane.style.opacity = ''
       }
     }, 400)
-  }
+  })
+
+  /** @type {EventTarget | null} */
+  let touchTarget = null
+  document.addEventListener(
+    'touchstart',
+    (event) => {
+      const touch = event.touches[0]
+      if (touch === undefined || drawerHeld !== null) return
+      if (event.target !== touchTarget && event.target !== null) {
+        touchTarget?.removeEventListener('touchmove', /** @type {EventListener} */ (moveDrawer))
+        touchTarget?.removeEventListener('touchend', /** @type {EventListener} */ (releaseDrawer))
+        touchTarget?.removeEventListener(
+          'touchcancel',
+          /** @type {EventListener} */ (releaseDrawer),
+        )
+        touchTarget = event.target
+        touchTarget.addEventListener('touchmove', /** @type {EventListener} */ (moveDrawer), {
+          passive: false,
+        })
+        touchTarget.addEventListener('touchend', /** @type {EventListener} */ (releaseDrawer))
+        touchTarget.addEventListener('touchcancel', /** @type {EventListener} */ (releaseDrawer))
+      }
+      drawerDragFrom = event.touches.length === 1 ? drawerDragOn(event.target) : null
+      drawerDrag.begin(touch.clientX, touch.clientY, event.timeStamp, drawerDragFrom)
+    },
+    { passive: true, capture: true },
+  )
+  document.addEventListener('touchmove', moveDrawer, { passive: false })
   document.addEventListener('touchend', releaseDrawer)
   document.addEventListener('touchcancel', releaseDrawer)
 
@@ -1195,15 +1227,38 @@ const boot = async () => {
    * The composer floats over the chat, so the transcript keeps its last
    * message clear of it through `--composer-h`. Observed, not settled: the
    * height varies without bound (typed lines, attached photos, layout morphs).
+   * Renders call it too: moving the composer from home into a chat may leave
+   * its size, and so the observer, unchanged.
    */
-  new ResizeObserver(() => {
+  function fitComposerClearance() {
     if (refs.composer.parentElement !== refs.chatPane) return
     const height = `${refs.composer.getBoundingClientRect().height}px`
     if (refs.chatPane.style.getPropertyValue('--composer-h') === height) return
     refs.chatPane.style.setProperty('--composer-h', height)
     refs.transcript.scrollTop = keepPinned(refs.transcript, pinned, holding)
     syncJump()
-  }).observe(refs.composer)
+  }
+  new ResizeObserver(fitComposerClearance).observe(refs.composer)
+
+  /**
+   * A transcript's rows keep growing after the render that built them:
+   * photos decode, fonts swap in, blocks animate open. Observed, not
+   * settled, since none of that has a known size; a following chat stays
+   * at the bottom through all of it.
+   */
+  const rowsObserver = new ResizeObserver(() => {
+    refs.transcript.scrollTop = keepPinned(refs.transcript, pinned, holding)
+    syncJump()
+  })
+  /** @type {import('./state.js').TranscriptInputs | null} */
+  let observedBuild = null
+  /** Watches the rows of a freshly built transcript. */
+  function observeRows() {
+    if (refs.transcriptBuilt.value === observedBuild) return
+    observedBuild = refs.transcriptBuilt.value
+    rowsObserver.disconnect()
+    for (const row of refs.transcript.children) rowsObserver.observe(row)
+  }
 
   const { home, workspaces, defaultPath } = await fetchWorkspaces()
   apply(setWorkspaces(state, workspaces, defaultPath, home))

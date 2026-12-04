@@ -87,6 +87,18 @@ describe('following the keyboard', () => {
   it('keeps a pinned transcript at the bottom whenever its box resizes', async () => {
     assert.match(await source('app.js'), /new ResizeObserver\(/)
   })
+
+  it('measures the chat box after every render, since moving it into a chat may not resize it', async () => {
+    assert.match(await source('app.js'), /renderApp\([\s\S]*?\)\s*\n\s*fitComposerClearance\(\)/)
+  })
+
+  it('keeps a pinned transcript at the bottom as its rows grow after a render (photos, fonts, openings)', async () => {
+    assert.match(await source('app.js'), /rowsObserver\.observe\(/)
+  })
+
+  it('leaves the transcript alone on renders that changed nothing in it', async () => {
+    assert.match(await source('render.js'), /sameTranscript\(/)
+  })
 })
 
 describe('the drawer swipe', () => {
@@ -98,6 +110,10 @@ describe('the drawer swipe', () => {
       await source('styles/app.css'),
       /\.drawer\.held,\s*\.scrim\.held \{[^}]*animation: none;/,
     )
+  })
+
+  it('follows its touch on the element the touch began on, which a render may have taken out of the page', async () => {
+    assert.match(await source('app.js'), /touchTarget\.addEventListener\(\s*'touchmove'/)
   })
 
   it('lets go of a held drawer as it closes, so its exit plays from where the finger left it', async () => {

@@ -34,6 +34,8 @@ import {
   joinWorkspacePath,
   newSession,
   openDrawer,
+  sameTranscript,
+  transcriptInputs,
   openTrash,
   setTrash,
   closeTrash,
@@ -1069,5 +1071,41 @@ describe('sending while a reply runs', () => {
     assert.equal(restoredDraft('', ['one', 'two']), 'one\n\ntwo')
     assert.equal(restoredDraft('mine', ['one']), 'mine\n\none')
     assert.equal(restoredDraft('mine', []), 'mine')
+  })
+})
+
+describe('rebuilding the transcript', () => {
+  const chat = () =>
+    resumeSession(booted(), 's1', '/home/u/p/x', [
+      { role: 'user', text: 'hi' },
+      { role: 'assistant', content: [{ type: 'text', text: 'hello' }] },
+    ])
+
+  it('keeps the transcript when only the rest of the app changed, like the drawer opening', () => {
+    const state = chat()
+    assert.equal(
+      sameTranscript(transcriptInputs(state, ''), transcriptInputs(openDrawer(state), '')),
+      true,
+    )
+  })
+
+  it('rebuilds it once the chat, its turns, the reply, the queue or what is expanded change', () => {
+    const state = chat()
+    const before = transcriptInputs(state, '')
+    for (const next of [
+      { ...state, sessionId: 's2' },
+      { ...state, turns: [...state.turns] },
+      { ...state, status: /** @type {const} */ ('streaming') },
+      { ...state, queued: ['and also'] },
+      toggleExpanded(state, 'a1'),
+    ]) {
+      assert.equal(sameTranscript(before, transcriptInputs(next, '')), false)
+    }
+  })
+
+  it('rebuilds it when a block starts or finishes closing, and on the first render', () => {
+    const state = chat()
+    assert.equal(sameTranscript(transcriptInputs(state, ''), transcriptInputs(state, 'a1')), false)
+    assert.equal(sameTranscript(null, transcriptInputs(state, '')), false)
   })
 })

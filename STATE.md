@@ -786,6 +786,22 @@ smoke.
 
 ## Gotchas learned (these bit us)
 
+- **Found by the test bench on device (2026-12-04)** — the first bench run
+  (`test_app` / `POST /api/bench`) caught three bugs no headless check had:
+  (1) `--composer-h` stayed unset when the composer moved from home into a
+  chat at the same size (a ResizeObserver only fires on a size change) →
+  the reply's end sat under the chat box; now `fitComposerClearance()` also
+  runs after every render. (2) Every render rebuilt the transcript, and
+  rebuilt photos lay out at 0 height until decoded → the scroll clamped up
+  ~200 px with nobody touching it; now render skips the rebuild when
+  `sameTranscript` (state.js) says nothing in it changed, and a
+  `rowsObserver` re-pins a following chat as rows grow after a build
+  (photo decode + `.wide`, fonts, openings). (3) A render that replaces the
+  element a touch began on sends the touch's later events only to that
+  detached node, never the document → the drawer drag stuck ¼ open on the
+  first swipe in chats with text; the drag's handlers now also sit on the
+  touch's own target (`oncePerEvent` dedupes).
+
 - **Up to four layout drivers fired per frame while the keyboard slid**
   (the composer/keyboard jank): Java root padding (WebView resize), a
   per-frame `evaluateJavascript` writing CSS vars (style recalc + second

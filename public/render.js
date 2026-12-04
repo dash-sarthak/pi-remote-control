@@ -21,6 +21,8 @@ import {
   sendButtonMode,
   tildePath,
   visibleRecents,
+  sameTranscript,
+  transcriptInputs,
 } from './state.js'
 
 /**
@@ -63,6 +65,7 @@ import {
  *   entrances: ReturnType<typeof createEntrances>, disclosures: ReturnType<typeof createDisclosures>,
  *   recentTitles: ReturnType<typeof createEntrances>,
  *   shownTitle: { value: import('./motion.js').ShownTitle | null },
+ *   transcriptBuilt: { value: import('./state.js').TranscriptInputs | null },
  * }} Refs
  */
 
@@ -1179,6 +1182,7 @@ export const buildSkeleton = (root) => {
     recentTitles: createEntrances({ duration: LAND_MS, burst: 1 }),
     shownTitle: { value: null },
     composerLayout: { value: null },
+    transcriptBuilt: { value: null },
     composerFocus: { value: null },
   }
 }
@@ -1544,8 +1548,16 @@ export const renderApp = (refs, state, { pinned, holding = false, greeting, now 
     const motion = moving.get(`${session}|${key}`)
     return { open, shown: open || motion?.phase === 'closing', motion }
   }
-  const nodes = transcriptNodes(state, disclose)
-  applyEntrances(nodes, refs.entrances, now)
-  refs.transcript.replaceChildren(...nodes)
+  const closing = [...moving]
+    .filter(([, motion]) => motion.phase === 'closing')
+    .map(([key]) => key)
+    .join()
+  const inputs = transcriptInputs(state, closing)
+  if (!sameTranscript(refs.transcriptBuilt.value, inputs)) {
+    const nodes = transcriptNodes(state, disclose)
+    applyEntrances(nodes, refs.entrances, now)
+    refs.transcript.replaceChildren(...nodes)
+    refs.transcriptBuilt.value = inputs
+  }
   refs.transcript.scrollTop = keepPinned(refs.transcript, pinned, holding)
 }
