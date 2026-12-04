@@ -19,6 +19,7 @@ import {
   setSessionThinking,
 } from './api.js'
 import { greetingHolder } from './greeting.js'
+import { createDrawerGesture } from './drawergesture.js'
 import { createFrameBatch } from './frame.js'
 import { createHaptics } from './haptics.js'
 import { keyboardDismissed } from './keyboard.js'
@@ -74,6 +75,7 @@ import {
   openRecentMenu,
   openSearch,
   openTrash,
+  overlayAboveDrawer,
   openTrashedMenu,
   setTrash,
   openSelection,
@@ -740,6 +742,36 @@ const boot = async () => {
   document.addEventListener('contextmenu', (event) => {
     if (pressTargetOf(event.target) !== null) event.preventDefault()
   })
+
+  const drawerGesture = createDrawerGesture({
+    onOpen: () => {
+      apply(openDrawer(state))
+      refreshRecents()
+    },
+  })
+  document.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (!event.isPrimary || event.button !== 0) return
+      const onField =
+        event.target instanceof Element &&
+        event.target.closest('textarea, input, [contenteditable]')
+      drawerGesture.down(
+        event.clientX,
+        event.clientY,
+        event.timeStamp,
+        !onField && !overlayAboveDrawer(state) && !state.drawerOpen,
+      )
+    },
+    { capture: true },
+  )
+  document.addEventListener(
+    'pointermove',
+    (event) => drawerGesture.move(event.clientX, event.clientY, event.timeStamp),
+    { passive: true },
+  )
+  document.addEventListener('pointerup', () => drawerGesture.up())
+  document.addEventListener('pointercancel', () => drawerGesture.cancel())
 
   /**
    * Delete chats one by one, forget those that went, and report any that

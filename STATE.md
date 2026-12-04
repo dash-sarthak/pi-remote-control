@@ -641,6 +641,17 @@ status / log / stop` helpers sourced from `~/.bashrc`; `just lifecycle`
   has the grab handle. Verified in the real app with synthetic touches
   (Firefox `dom.w3c_touch_events.enabled`, load held open by a slow
   image so `--screenshot` waits).
+- **Swipe from anywhere to open the drawer** (`drawergesture.js`, pure,
+  specced): a rightward flick — ≥56 px of mostly-horizontal travel
+  within 350 ms of the touch — opens the drawer from anywhere on the
+  screen, not just the edge, so it never fights Android's navigation
+  gestures. Vertical drift past the slop belongs to scrolling and kills
+  the touch; pointer events (not touch) so the native scroll's
+  `pointercancel` is seen. The wiring gates the touch at `pointerdown`:
+  it defers when any overlay sits above the drawer
+  (`state.overlayAboveDrawer`) and over text fields. Fires mid-gesture
+  (drawer animates in under the finger), once per touch. Verified in
+  the live app with synthetic pointer events over WebDriver BiDi.
 - **Backdrops**: one delegated rule — a click on any `.sheet` backdrop
   runs `dismissTop` (same as Back), so every popup closes on an outside
   tap.
@@ -1005,8 +1016,10 @@ specialist, 128K context) for normal use; 4.6V only as a fallback for
 dense screenshots/OCR. Flash is reported wordy/slow on hard tasks; GLM-5.3
 is the faster, terser option there.
 
-- Rejected by the user (2026-12-04): drawer swipe to open / drag to
-  close, in any form — it fights Android's own navigation gestures.
+- Drawer swipe to open was rejected by the user (2026-12-04, edge-swipe
+  form: it fights Android's navigation gestures) and revived the same
+  day in the from-anywhere form — swipe right anywhere opens the
+  drawer, so no edge is claimed. Drag-to-close stays dropped.
 - Skip-listed by agreement: "start the server" from the app via Termux
   `RUN_COMMAND` — the supervisor + offline page make it unnecessary unless
   the user asks again (it would need `allow-external-apps = true`, currently

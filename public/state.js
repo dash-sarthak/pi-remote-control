@@ -958,6 +958,27 @@ export const dismissTop = (state) => {
 }
 
 /**
+ * Whether any overlay sits above the drawer in the stack: the photo preview, selection sheet,
+ * context menu, picking in search, search, picking in the trash, trash, usage, model sheet,
+ * directory picker or the + menu. The drawer swipe defers to all of them.
+ *
+ * @param {ChatState} state
+ * @returns {boolean}
+ */
+export const overlayAboveDrawer = (state) =>
+  state.preview !== null ||
+  state.selection !== null ||
+  state.contextMenu !== null ||
+  state.search.picked !== null ||
+  state.search.open ||
+  state.trash.picked !== null ||
+  state.trash.open ||
+  state.usageOpen ||
+  state.modelSheet.open ||
+  state.picker.open ||
+  state.menuOpen
+
+/**
  * Open or close one expandable row.
  *
  * @param {ChatState} state

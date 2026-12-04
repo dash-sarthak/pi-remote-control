@@ -47,6 +47,7 @@ import {
   openPicker,
   openRecentMenu,
   openSearch,
+  overlayAboveDrawer,
   pickChat,
   confirmDeletePicked,
   endPicking,
@@ -564,6 +565,30 @@ describe('the back gesture', () => {
   it('leaves the state untouched when nothing is open, so the app may go to the background', () => {
     const state = booted()
     assert.equal(dismissTop(state), state)
+  })
+})
+
+describe('the drawer swipe', () => {
+  const photo = (/** @type {string} */ data) => ({ data, mimeType: 'image/png' })
+
+  it('finds plain chat free of overlays above the drawer', () => {
+    assert.equal(overlayAboveDrawer(booted()), false)
+    assert.equal(overlayAboveDrawer(openDrawer(booted())), false)
+  })
+
+  it('finds every overlay above the drawer occupied', () => {
+    assert.equal(overlayAboveDrawer(openPreview(booted(), [photo('a')], 0)), true)
+    assert.equal(overlayAboveDrawer({ ...booted(), selection: 'x' }), true)
+    assert.equal(
+      overlayAboveDrawer(openRecentMenu(booted(), { id: 's9', title: 'old', modified: 1 })),
+      true,
+    )
+    assert.equal(overlayAboveDrawer(openSearch(booted())), true)
+    assert.equal(overlayAboveDrawer(openTrash(booted())), true)
+    assert.equal(overlayAboveDrawer(openUsage(booted())), true)
+    assert.equal(overlayAboveDrawer(openModels(booted())), true)
+    assert.equal(overlayAboveDrawer(openPicker(booted())), true)
+    assert.equal(overlayAboveDrawer(toggleMenu(booted())), true)
   })
 })
 
