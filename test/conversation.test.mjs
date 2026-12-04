@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  activityChanges,
   activityLabel,
   applyEvent,
+  editDiff,
   fromWire,
   replyCopies,
   segments,
@@ -429,5 +431,95 @@ describe('images a tool hands back', () => {
       images: [shot],
     })
     assert.deepEqual(/** @type {any} */ (ended[0]).blocks[0].images, [shot])
+  })
+})
+
+describe('the diff of a file edit', () => {
+  const diff = [
+    '    ...',
+    '  9 const a = 1',
+    '-10 const b = 2',
+    '+10 const b = 3',
+    '+11 const c = 4',
+    ' 11 ',
+    '    ...',
+  ].join('\n')
+  const call = {
+    role: /** @type {const} */ ('assistant'),
+    content: [
+      { type: /** @type {const} */ ('toolCall'), id: 't1', name: 'edit', args: { path: 'a.js' } },
+    ],
+  }
+
+  it('stays on the edit when a chat is reopened', () => {
+    const turns = fromWire([
+      call,
+      { role: 'toolResult', toolCallId: 't1', text: 'Successfully replaced', isError: false, diff },
+    ])
+    assert.equal(/** @type {any} */ (turns[0]).blocks[0].diff, diff)
+  })
+
+  it('lands on the edit as it finishes', () => {
+    const started = applyEvent(applyEvent([], { type: 'message_start' }), {
+      type: 'message_end',
+      message: call,
+    })
+    const ended = applyEvent(started, {
+      type: 'tool_end',
+      id: 't1',
+      output: 'Successfully replaced',
+      isError: false,
+      diff,
+    })
+    assert.equal(/** @type {any} */ (ended[0]).blocks[0].diff, diff)
+  })
+
+  it('reads into numbered added, removed and context lines, with the skipped stretches', () => {
+    assert.deepEqual(editDiff(diff), {
+      added: 2,
+      removed: 1,
+      lines: [
+        { kind: 'skip' },
+        { kind: 'context', number: 9, text: 'const a = 1' },
+        { kind: 'remove', number: 10, text: 'const b = 2' },
+        { kind: 'add', number: 10, text: 'const b = 3' },
+        { kind: 'add', number: 11, text: 'const c = 4' },
+        { kind: 'context', number: 11, text: '' },
+        { kind: 'skip' },
+      ],
+    })
+  })
+
+  it('keeps the indentation of the changed code', () => {
+    assert.deepEqual(editDiff('+ 7     return x').lines, [
+      { kind: 'add', number: 7, text: '    return x' },
+    ])
+  })
+
+  it('totals the lines an activity row added and removed across its edits', () => {
+    /** @param {string | undefined} change */
+    const edit = (change) => ({
+      type: /** @type {const} */ ('tool'),
+      id: 'e',
+      name: 'edit',
+      args: {},
+      status: /** @type {const} */ ('done'),
+      output: '',
+      durationMs: null,
+      ...(change === undefined ? {} : { diff: change }),
+    })
+    assert.deepEqual(
+      activityChanges([
+        edit(diff),
+        edit('-3 x\n-4 y'),
+        edit(undefined),
+        { type: 'thinking', text: '' },
+      ]),
+      { added: 2, removed: 3 },
+    )
+  })
+
+  it('totals nothing for an activity row without edits', () => {
+    assert.equal(activityChanges([{ type: 'thinking', text: 'hm' }]), null)
   })
 })

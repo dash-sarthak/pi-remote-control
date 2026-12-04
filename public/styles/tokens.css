@@ -82,6 +82,10 @@
 
   --destructive: #f87171; /* red-400 readable on dark */
   --destructive-subtle: #2a1518; /* banner background */
+  --diff-added: #4ade80; /* green-400, the destructive red's counterpart */
+  --diff-added-subtle: rgb(74 222 128 / 0.1);
+  --diff-removed: var(--destructive);
+  --diff-removed-subtle: rgb(248 113 113 / 0.1);
 
   --border: rgb(255 255 255 / 0.08);
   --border-strong: rgb(255 255 255 / 0.14);

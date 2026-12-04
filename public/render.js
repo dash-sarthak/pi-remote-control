@@ -1,5 +1,13 @@
 import * as md from './markdown.js'
-import { activityLabel, replyCopies, segmentPhotos, segments, toolSummary } from './conversation.js'
+import {
+  activityChanges,
+  activityLabel,
+  editDiff,
+  replyCopies,
+  segmentPhotos,
+  segments,
+  toolSummary,
+} from './conversation.js'
 import { compactNumber, formatCost, relativeTime } from './format.js'
 import { highlightRanges } from './fuzzy.js'
 import { highlight, languageLabel } from './highlight.js'
@@ -278,6 +286,58 @@ const toolStatus = (tool) => {
 }
 
 /**
+ * Lines added and removed, as a green `+n` and a red `−n`; a zero count is left out.
+ *
+ * @param {{ added: number, removed: number }} change
+ * @returns {HTMLElement}
+ */
+const changeCounts = ({ added, removed }) =>
+  el(
+    'span',
+    'changes',
+    ...(added > 0 ? [el('span', 'added', `+${added}`)] : []),
+    ...(removed > 0 ? [el('span', 'removed', `\u2212${removed}`)] : []),
+  )
+
+/**
+ * A file edit's diff: numbered lines, added ones green, removed ones red.
+ *
+ * @param {import('./conversation.js').DiffLine[]} lines
+ * @returns {HTMLElement}
+ */
+const diffView = (lines) =>
+  el(
+    'div',
+    'diff',
+    ...lines.map((line) =>
+      line.kind === 'skip'
+        ? el('div', 'diff-line skip', '\u22ef')
+        : el(
+            'div',
+            `diff-line ${line.kind}`,
+            el('span', 'diff-number', String(line.number)),
+            el(
+              'span',
+              'diff-sign',
+              line.kind === 'add' ? '+' : line.kind === 'remove' ? '\u2212' : ' ',
+            ),
+            el('span', 'diff-text', line.text),
+          ),
+    ),
+  )
+
+/**
+ * The change counts an activity row shows beside its label, when its edits carry diffs.
+ *
+ * @param {Array<ThinkingBlock | ToolBlock>} steps
+ * @returns {HTMLElement[]}
+ */
+const changesOf = (steps) => {
+  const change = activityChanges(steps)
+  return change === null ? [] : [changeCounts(change)]
+}
+
+/**
  * One step inside an expanded activity row.
  *
  * @param {ThinkingBlock | ToolBlock} step
@@ -287,6 +347,7 @@ const toolStatus = (tool) => {
  */
 const stepView = (step, key, disclose) => {
   const isTool = step.type === 'tool'
+  const diff = isTool && step.diff !== undefined ? editDiff(step.diff) : null
   const { open, shown, motion } = disclose(key)
   const head = button(
     `step-head${isTool ? ` ${step.status}` : ''}`,
@@ -297,6 +358,7 @@ const stepView = (step, key, disclose) => {
       `step-title${isTool ? ' mono' : ''}`,
       isTool ? toolSummary(step.name, step.args) : 'Thought',
     ),
+    ...(diff === null ? [] : [changeCounts(diff)]),
   )
   head.setAttribute('data-toggle', key)
   head.setAttribute('aria-expanded', String(open))
@@ -313,7 +375,8 @@ const stepView = (step, key, disclose) => {
     return item
   }
   const body = el('div', 'step-body')
-  if (step.output !== '')
+  if (diff !== null) body.append(diffView(diff.lines))
+  else if (step.output !== '')
     body.append(el('pre', `tool-output${step.status === 'error' ? ' error' : ''}`, step.output))
   body.append(el('div', 'tool-meta', toolStatus(step)))
   item.append(disclosure(body, key, motion))
@@ -375,6 +438,7 @@ const activityView = (steps, index, live, disclose) => {
     'Show steps',
     ...(live ? [dots()] : []),
     el('span', 'activity-label', live ? liveLabel(steps) : activityLabel(steps)),
+    ...changesOf(steps),
     chevron,
   )
   row.setAttribute('data-toggle', key)

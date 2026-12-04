@@ -1061,6 +1061,61 @@ describe('images a tool hands back', () => {
   })
 })
 
+describe('the diff a file edit hands back', () => {
+  const details = { diff: '-1 old\n+1 new', patch: '@@', firstChangedLine: 1 }
+
+  it('travels with a stored tool result', () => {
+    assert.deepEqual(
+      wireMessage({
+        role: 'toolResult',
+        toolCallId: 't1',
+        content: [{ type: 'text', text: 'Successfully replaced 1 block(s) in a.js.' }],
+        details,
+        isError: false,
+      }),
+      {
+        role: 'toolResult',
+        toolCallId: 't1',
+        text: 'Successfully replaced 1 block(s) in a.js.',
+        isError: false,
+        diff: '-1 old\n+1 new',
+      },
+    )
+  })
+
+  it('travels with an edit that just finished', () => {
+    assert.deepEqual(
+      wireEvent({
+        type: 'tool_execution_end',
+        toolCallId: 't1',
+        result: {
+          content: [{ type: 'text', text: 'Successfully replaced 1 block(s) in a.js.' }],
+          details,
+        },
+        isError: false,
+      }),
+      {
+        type: 'tool_end',
+        id: 't1',
+        output: 'Successfully replaced 1 block(s) in a.js.',
+        isError: false,
+        diff: '-1 old\n+1 new',
+      },
+    )
+  })
+
+  it('stays off results whose details carry no diff', () => {
+    const message = wireMessage({
+      role: 'toolResult',
+      toolCallId: 't1',
+      content: [{ type: 'text', text: 'ok' }],
+      details: { fixture: null, width: 1, height: 1 },
+      isError: false,
+    })
+    assert.equal(message !== null && 'diff' in message, false)
+  })
+})
+
 describe('messages sent while a reply runs, through the pi adapter', () => {
   it('queues a message as steering, with its photos, for the agent to read at its next step', async () => {
     const pi = makeFakePi()

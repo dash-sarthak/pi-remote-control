@@ -73,10 +73,23 @@ const wireBlock = (block) => {
 }
 
 /**
+ * The display diff a file edit hands back in its details, if any.
+ *
+ * @param {unknown} details a tool result's details
+ * @returns {string | null}
+ */
+const diffOf = (details) =>
+  details !== null &&
+  typeof details === 'object' &&
+  typeof (/** @type {{ diff?: unknown }} */ (details).diff) === 'string'
+    ? /** @type {{ diff: string }} */ (details).diff
+    : null
+
+/**
  * Prune a pi message to what the UI renders; roles the UI does not show
  * become null.
  *
- * @param {{ role?: unknown, content?: unknown, stopReason?: unknown, errorMessage?: unknown, toolCallId?: unknown, isError?: unknown, durationMs?: unknown }} message
+ * @param {{ role?: unknown, content?: unknown, stopReason?: unknown, errorMessage?: unknown, toolCallId?: unknown, isError?: unknown, durationMs?: unknown, details?: unknown }} message
  * @returns {WireMessage | null}
  */
 export const wireMessage = (message) => {
@@ -108,6 +121,8 @@ export const wireMessage = (message) => {
     if (typeof message.durationMs === 'number') out.durationMs = message.durationMs
     const images = imagesOf(message.content)
     if (images.length > 0) out.images = images
+    const diff = diffOf(message.details)
+    if (diff !== null) out.diff = diff
     return out
   }
   return null
@@ -185,6 +200,8 @@ export const wireEvent = (event) => {
     if (typeof event.durationMs === 'number') out.durationMs = event.durationMs
     const images = imagesOf(event.result?.content)
     if (images.length > 0) out.images = images
+    const diff = diffOf(event.result?.details)
+    if (diff !== null) out.diff = diff
     return out
   }
   if (event.type === 'agent_settled') return { type: 'settled' }

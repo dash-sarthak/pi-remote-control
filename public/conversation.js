@@ -8,9 +8,10 @@
  * @typedef {{
  *   type: 'tool', id: string, name: string, args: Record<string, unknown>,
  *   status: 'pending' | 'running' | 'done' | 'error', output: string, durationMs: number | null,
- *   images?: WireImage[],
+ *   images?: WireImage[], diff?: string,
  * }} ToolBlock
- *   `images` are what the tool handed back to the model, such as an app screenshot
+ *   `images` are what the tool handed back to the model, such as an app screenshot;
+ *   `diff` is a file edit's display diff, as pi formats it (see `editDiff`)
  * @typedef {ThinkingBlock | TextBlock | ToolBlock} Block
  * @typedef {{ data: string, mimeType: string }} WireImage
  * @typedef {{ role: 'user', text: string, images?: WireImage[] }} UserTurn
@@ -22,7 +23,7 @@
  *   | { type: 'toolCall', id: string, name: string, args: Record<string, unknown> }} WireBlock
  * @typedef {{ role: 'user', text: string, images?: WireImage[] }
  *   | { role: 'assistant', content: WireBlock[], stopReason?: string, errorMessage?: string }
- *   | { role: 'toolResult', toolCallId: string, text: string, isError: boolean, durationMs?: number, images?: WireImage[] }} WireMessage
+ *   | { role: 'toolResult', toolCallId: string, text: string, isError: boolean, durationMs?: number, images?: WireImage[], diff?: string }} WireMessage
  * @typedef {{ type: string } & Record<string, unknown>} WireEvent
  */
 
@@ -116,6 +117,7 @@ export const fromWire = (messages) =>
       output: message.text,
       durationMs: message.durationMs ?? tool.durationMs,
       ...(Array.isArray(message.images) ? { images: message.images } : {}),
+      ...(typeof message.diff === 'string' ? { diff: message.diff } : {}),
     }))
   }, [])
 
@@ -214,9 +216,61 @@ export const applyEvent = (turns, event) => {
         ...(Array.isArray(event.images)
           ? { images: /** @type {WireImage[]} */ (event.images) }
           : {}),
+        ...(typeof event.diff === 'string' ? { diff: event.diff } : {}),
       }))
     default:
       return turns
+  }
+}
+
+/**
+ * @typedef {{ kind: 'add' | 'remove' | 'context', number: number, text: string }
+ *   | { kind: 'skip' }} DiffLine
+ *   `number` is the line's number in the new file, or in the old one for a removed line
+ */
+
+/** One numbered line of pi's display diff: sign, padded line number, a space, the text. */
+const DIFF_LINE = /^([+\- ]) *(\d+)(?: (.*))?$/
+
+/**
+ * Read pi's display diff of a file edit into lines and how many it added
+ * and removed. A line of only `...` marks unchanged lines left out.
+ *
+ * @param {string} diff
+ * @returns {{ added: number, removed: number, lines: DiffLine[] }}
+ */
+export const editDiff = (diff) => {
+  /** @type {DiffLine[]} */
+  const lines = []
+  for (const line of diff.split('\n')) {
+    const numbered = DIFF_LINE.exec(line)
+    if (numbered === null) {
+      if (line.trim() === '...') lines.push({ kind: 'skip' })
+      continue
+    }
+    const [, sign, number, text = ''] = numbered
+    const kind = sign === '+' ? 'add' : sign === '-' ? 'remove' : 'context'
+    lines.push({ kind, number: Number(number), text })
+  }
+  const count = (/** @type {DiffLine['kind']} */ kind) =>
+    lines.filter((line) => line.kind === kind).length
+  return { added: count('add'), removed: count('remove'), lines }
+}
+
+/**
+ * The lines an activity row's file edits added and removed in all.
+ *
+ * @param {Array<ThinkingBlock | ToolBlock>} steps
+ * @returns {{ added: number, removed: number } | null} null when no step carries a diff
+ */
+export const activityChanges = (steps) => {
+  const diffs = steps.flatMap((step) =>
+    step.type === 'tool' && step.diff !== undefined ? [editDiff(step.diff)] : [],
+  )
+  if (diffs.length === 0) return null
+  return {
+    added: diffs.reduce((sum, diff) => sum + diff.added, 0),
+    removed: diffs.reduce((sum, diff) => sum + diff.removed, 0),
   }
 }
 
