@@ -1,20 +1,23 @@
-/** Pixels a finger may wander before a touch commits to a direction. */
-const SLOP = 10
+/** Vertical lead, in px, over horizontal travel beyond which a touch is scrolling. */
+const LEAD = 16
 
-/** Rightward travel, in px, a flick must pass to open the drawer. */
+/** Rightward travel, in px, a swipe must pass to open the drawer. */
 const DISTANCE = 56
 
 /** Longest a touch may take, in ms, from its start to cross the distance. */
-const BUDGET_MS = 350
+const BUDGET_MS = 600
 
 /**
  * The swipe-from-anywhere gesture that opens the drawer, as a small state
  * machine; the caller feeds it pointer positions and timestamps and applies
- * the open. A touch commits only to clearly rightward travel: vertical drift
- * past the slop belongs to scrolling and kills the touch. Crossing
- * `DISTANCE` within `BUDGET_MS` of the start fires `onOpen` exactly once.
- * `down` takes whether the touch may open the drawer at all — false over
- * text fields, while overlays sit above the drawer, or when it is open.
+ * the open. Real flicks start with a few px of vertical drift, so a touch
+ * dies only when vertical travel leads horizontal by more than `LEAD` —
+ * real scrolling, not wobble (the transcript's `touch-action: pan-y` keeps
+ * the browser from claiming the rest). Crossing `DISTANCE` with horizontal
+ * travel still leading, within `BUDGET_MS` of the start, fires `onOpen`
+ * exactly once. `down` takes whether the touch may open the drawer at all —
+ * false over text fields, while overlays sit above the drawer, or when it
+ * is open.
  *
  * @param {{ onOpen: () => void }} options
  * @returns {{
@@ -39,11 +42,11 @@ export const createDrawerGesture = ({ onOpen }) => {
       if (start === null) return
       const dx = x - start.x
       const dy = y - start.y
-      if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > SLOP) {
+      if (Math.abs(dy) > dx + LEAD) {
         reset()
         return
       }
-      if (dx > SLOP && dx >= DISTANCE && t - start.t <= BUDGET_MS) {
+      if (dx >= DISTANCE && dx > Math.abs(dy) && t - start.t <= BUDGET_MS) {
         reset()
         onOpen()
       }

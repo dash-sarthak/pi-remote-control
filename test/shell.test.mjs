@@ -89,6 +89,15 @@ describe('following the keyboard', () => {
   })
 })
 
+describe('the drawer swipe', () => {
+  const source = (/** @type {string} */ path) =>
+    readFile(new URL(`../public/${path}`, import.meta.url), 'utf8')
+
+  it('never lets the browser claim a flick on the transcript, or pointercancel would kill it', async () => {
+    assert.match(await source('styles/app.css'), /\.transcript \{[^}]*touch-action: pan-y;/)
+  })
+})
+
 describe('the plain chat layout', () => {
   it('morphs the composer without animating its height while the keyboard comes or goes', async () => {
     const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')

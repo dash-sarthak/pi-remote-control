@@ -642,16 +642,22 @@ status / log / stop` helpers sourced from `~/.bashrc`; `just lifecycle`
   (Firefox `dom.w3c_touch_events.enabled`, load held open by a slow
   image so `--screenshot` waits).
 - **Swipe from anywhere to open the drawer** (`drawergesture.js`, pure,
-  specced): a rightward flick — ≥56 px of mostly-horizontal travel
-  within 350 ms of the touch — opens the drawer from anywhere on the
-  screen, not just the edge, so it never fights Android's navigation
-  gestures. Vertical drift past the slop belongs to scrolling and kills
-  the touch; pointer events (not touch) so the native scroll's
-  `pointercancel` is seen. The wiring gates the touch at `pointerdown`:
-  it defers when any overlay sits above the drawer
-  (`state.overlayAboveDrawer`) and over text fields. Fires mid-gesture
-  (drawer animates in under the finger), once per touch. Verified in
-  the live app with synthetic pointer events over WebDriver BiDi.
+  specced): a rightward swipe — ≥56 px with horizontal travel leading,
+  within 600 ms — opens the drawer from anywhere on the screen, not
+  just the edge, so it never fights Android's navigation gestures.
+  Real flicks start with a few px of vertical drift, so a touch dies
+  only when vertical leads horizontal by >16 px (true scrolling, not
+  wobble). The first cut (350 ms, instant axis kill) never fired on
+  device: with `touch-action: auto` the WebView claims a drifting
+  flick for scrolling and `pointercancel`s the pointer stream — fixed
+  with `touch-action: pan-y` on the transcript (vertical-only scroller,
+  pinned by a shell spec) plus the drift-tolerant rules. Pointer events
+  (not touch) so the scroll's `pointercancel` is still seen. The wiring
+  gates the touch at `pointerdown`: it defers when any overlay sits
+  above the drawer (`state.overlayAboveDrawer`) and over text fields.
+  Fires mid-gesture (drawer animates in under the finger), once per
+  touch. Verified in the live app with synthetic drift-heavy pointer
+  events over WebDriver BiDi.
 - **Backdrops**: one delegated rule — a click on any `.sheet` backdrop
   runs `dismissTop` (same as Back), so every popup closes on an outside
   tap.

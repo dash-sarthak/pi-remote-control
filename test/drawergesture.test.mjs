@@ -48,14 +48,37 @@ describe('the drawer swipe gesture', () => {
     assert.deepEqual(fired, [1])
   })
 
-  it('does not open a slow rightward drag that crosses the distance too late', () => {
+  it('does not open a slow rightward drag that crosses past the time budget', () => {
     const { gesture, fired } = gestureWith()
     flick(gesture, [
       [200, 600, 0],
-      [220, 600, 200],
-      [260, 600, 420],
+      [220, 600, 300],
+      [260, 600, 700],
     ])
     assert.deepEqual(fired, [])
+  })
+
+  it('opens a leisurely swipe that crosses inside the budget', () => {
+    const { gesture, fired } = gestureWith()
+    flick(gesture, [
+      [200, 600, 0],
+      [220, 604, 150],
+      [240, 606, 300],
+      [262, 608, 450],
+    ])
+    assert.deepEqual(fired, [1])
+  })
+
+  it('survives the small vertical drift a real flick starts with', () => {
+    const { gesture, fired } = gestureWith()
+    flick(gesture, [
+      [200, 600, 0],
+      [202, 612, 60],
+      [210, 616, 120],
+      [240, 612, 180],
+      [268, 610, 240],
+    ])
+    assert.deepEqual(fired, [1])
   })
 
   it('belongs to vertical scrolling when the start drifts downward', () => {
