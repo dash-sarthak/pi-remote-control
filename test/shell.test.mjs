@@ -238,6 +238,14 @@ describe('the floating header', () => {
     )
   })
 
+  it('dims the chat running on under the chat box toward the bottom edge', async () => {
+    assert.match(await css('tokens.css'), /--composer-dim: 35%;/)
+    assert.match(
+      block(await css('app.css'), /\.chat > \.composer \{([^}]*)\}/),
+      /background: linear-gradient\(rgb\(0 0 0 \/ 0%\), rgb\(0 0 0 \/ var\(--composer-dim\)\)\)/,
+    )
+  })
+
   it('keeps a surface outline constant: no state ever changes the line', async () => {
     const app = (await css('app.css')).replace(/\/\*.*?\*\//g, '')
     for (const [, selector, body] of app.matchAll(/([^{}]+)\{([^}]*)\}/g)) {

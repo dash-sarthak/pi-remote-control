@@ -51,7 +51,9 @@ tunes it by setting knobs on its own selector.
   `--card`) on `.composer-shell`, with `--surface-shadow: 0%` (its glow read as a thicker
   outline). **A surface's outline is constant for its whole life** (user rule): no state —
   focus, hover, raised — sets `--surface-line`; the old focus ring on the chat box is gone.
-  Pinned by a spec that scans app.css. Pending on device: scroll + keyboard feel with the floating
+  Pinned by a spec that scans app.css. The chat under the floating composer dims toward the bottom
+  edge: `.chat > .composer` gradient 0 → `--composer-dim` (35% black, tokens.css); the box
+  sits `--space-2` above the inset. Pending on device: scroll + keyboard feel with the floating
   composer.
 
 Renders of the built CSS: `round10-chatbox/`, `round11-floating-chatbox/`. Pinned in

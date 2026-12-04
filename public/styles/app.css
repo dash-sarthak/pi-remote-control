@@ -248,6 +248,7 @@ ol {
   right: 0;
   bottom: 0;
   z-index: 4;
+  background: linear-gradient(rgb(0 0 0 / 0%), rgb(0 0 0 / var(--composer-dim)));
 }
 
 .round.jump {
