@@ -42,7 +42,17 @@ tunes it by setting knobs on its own selector.
 - The `--surface` (#131316) token is gone. Also fixed today: a stale duplicate
   `--header-h: 3.25rem` in :root that shrank the header.
 
-Renders of the built CSS: `round10-chatbox/`. Pinned in shell.test.mjs.
+- **No bottom band** (user, with a device screenshot): in the chat the composer floats
+  (`.chat > .composer` absolute, z-index 4) and the transcript runs on behind it to the
+  screen edge; transcript padding-bottom is `calc(var(--composer-h, 0px) + var(--space-6))`,
+  `--composer-h` set on `.chat` by a ResizeObserver on the composer (height varies without
+  bound: typed lines, photos, morphs), which re-pins a pinned reader. Home keeps the composer
+  in flow. The chat box is lighter than the page: `--surface-tint: 15 15 18` (the old
+  `--card`) on `.composer-shell`. Pending on device: scroll + keyboard feel with the floating
+  composer.
+
+Renders of the built CSS: `round10-chatbox/`, `round11-floating-chatbox/`. Pinned in
+shell.test.mjs.
 
 **Done 2026-12-04 — the photo viewer closes and taps like a native one:**
 Two fixes, both touch-first:

@@ -1,5 +1,5 @@
 import { buildSkeleton, renderApp } from '../../public/render.js'
-import { isScrolledUnder } from '../../public/scroll.js'
+import { isPinnedToBottom, isScrolledUnder } from '../../public/scroll.js'
 import * as s from '../../public/state.js'
 
 const HOME = '/data/data/com.termux/files/home'
@@ -66,6 +66,12 @@ export const show = (state) => {
     greeting: 'Good afternoon',
     now: Date.now(),
   })
+  const atBottom = isPinnedToBottom(refs.transcript)
+  refs.chatPane.style.setProperty(
+    '--composer-h',
+    `${refs.composer.getBoundingClientRect().height}px`,
+  )
+  if (atBottom) refs.transcript.scrollTop = refs.transcript.scrollHeight
   // the chat fixtures are pinned mid-transcript, so the header is raised
   refs.header.classList.toggle('raised', isScrolledUnder(refs.transcript))
 }

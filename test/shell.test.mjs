@@ -224,6 +224,20 @@ describe('the floating header', () => {
     )
   })
 
+  it('floats the chat box over the chat: no bottom band, the chat runs on behind it', async () => {
+    const app = await css('app.css')
+    assert.match(block(app, /\} \.chat \{([^}]*)\}/), /position: relative/)
+    const composer = block(app, /\.chat > \.composer \{([^}]*)\}/)
+    for (const part of ['position: absolute', 'left: 0', 'right: 0', 'bottom: 0', 'z-index: 4']) {
+      assert.ok(composer.includes(part), `the floating composer must declare ${part}`)
+    }
+    assert.match(
+      block(app, /\.composer-shell \{([^}]*)\}/),
+      /--surface-tint: 15 15 18;/,
+      'lighter than the page',
+    )
+  })
+
   it('gives the transcript room to scroll under it', async () => {
     const transcript = block(
       await css('app.css'),
@@ -231,7 +245,7 @@ describe('the floating header', () => {
     )
     assert.match(
       transcript,
-      /padding: calc\(var\(--header-h\) \+ var\(--space-4\)\) var\(--space-4\) var\(--space-6\)/,
+      /padding: calc\(var\(--header-h\) \+ var\(--space-4\)\) var\(--space-4\) calc\(var\(--composer-h, 0px\) \+ var\(--space-6\)\)/,
     )
   })
 

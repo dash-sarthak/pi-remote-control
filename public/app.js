@@ -1062,6 +1062,20 @@ const boot = async () => {
     syncJump()
   }).observe(refs.transcript)
 
+  /**
+   * The composer floats over the chat, so the transcript keeps its last
+   * message clear of it through `--composer-h`. Observed, not settled: the
+   * height varies without bound (typed lines, attached photos, layout morphs).
+   */
+  new ResizeObserver(() => {
+    if (refs.composer.parentElement !== refs.chatPane) return
+    const height = `${refs.composer.getBoundingClientRect().height}px`
+    if (refs.chatPane.style.getPropertyValue('--composer-h') === height) return
+    refs.chatPane.style.setProperty('--composer-h', height)
+    refs.transcript.scrollTop = keepPinned(refs.transcript, pinned, holding)
+    syncJump()
+  }).observe(refs.composer)
+
   const { home, workspaces, defaultPath } = await fetchWorkspaces()
   apply(setWorkspaces(state, workspaces, defaultPath, home))
   refreshRecents()
