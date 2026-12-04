@@ -6,8 +6,10 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-04)
 
-Resume with **Next → 1** (build the decided header look), then **Next → 5** (file uploads), then **Next → 2** (memory) — the user's order. Everything below is committed and `just check` is green (540
-node specs, 55 JUnit). **Verified on device 2026-12-03**: screenshot
+Resume with **Next → 1** (photo-preview swipe jank, then 1b prompt pieces), then **Next → 5** (file uploads), then **Next → 2** (memory). Everything below is committed and `just check` is green (549
+node specs, 55 JUnit). **Production, single user (2026-12-04)**: the user lives in the app —
+gesture/scroll feel regressions are outages; leave the server running (restart from a Termux
+shell only). **Verified on device 2026-12-03**: screenshot
 bridge end to end — plain `screenshot_app` capture of the live app and
 a `models` fixture capture (iframe up + taken down, real fonts, PixelCopy
 path); user sent a real 3-photo message (delivery + transcript render
@@ -18,6 +20,32 @@ OK). **Still waiting on the user**: photo preview gestures
 button were seen working in the user's screenshots ("looks so good").
 Not yet confirmed on device: queued mid-reply sends + Stop handing them
 back, and whether mode awareness changes how GLM treats conversations.
+
+**Done 2026-12-04 — the finger wins over the stream (the scroll fight):**
+While a reply streamed, every frame-batched render snapped the transcript to the bottom
+whenever the reader sat within the 48px "near bottom" slack — scrolling up mid-stream yanked
+the page back under the finger. Now `touchstart` on the transcript sets `holding`;
+`touchend`/`touchcancel` release it only once scrolling has been quiet for 300 ms (a fling's
+momentum must die first, or setting scrollTop kills it mid-flick); `keepPinned(m, pinned,
+holding)` (pure, specced) leaves scrollTop alone while held, and both scroll sites (frame
+render + ResizeObserver) pass it. Send and the jump-button glide still scroll —
+user-initiated. Native touch scrolling untouched. Feel check pending on device.
+
+**Done 2026-12-04 — the floating header (Next → 1, decided look built):**
+CSS per round5/darker-85: `.app-header` is absolute over `#app` (z-index 5, below the sheets
+at 10+), `height: var(--header-h)` with `--header-h: calc(4.5rem + var(--inset-top))` settled
+once in tokens.css (inner box 48px; title 24px + subtitle 2px + 18.2px fits). While
+`.scrolled` (scrollTop > 0 — the app.js toggle was already wired): the near-opaque darker
+tint `color-mix(in srgb, color-mix(in srgb, var(--background) 85%, #000) 99.5%, transparent)`
+plus the 1px `--surface` `::after` hairline; nothing at rest. Offset consumers: transcript
+`padding-top: calc(var(--header-h) + var(--space-4))`; `.home` padding-top
+`var(--header-h)`; a visible error banner gets `margin-top: var(--header-h)` and the panes
+drop their header offset (`.banner:not(.hidden) ~ …`, pure CSS — errors surface on home too:
+recents/delete/directory failures). Fixture `show()` now mirrors the scrolled toggle, so
+chat fixtures prove the look: tint + hairline read in build/shots/chat-fixture.png; home
+unchanged at rest. Pinned in test/shell.test.mjs (7 specs, whitespace-normalized so prettier
+cannot break them). Pending on device: keyboard open/close over the absolute header, scroll
+feel, banner placement.
 
 **Done 2026-12-04 — mode awareness (Next → 4):** `src/chat-context.mjs`,
 a pi extension pi-serve loads into every session (per-session
@@ -834,59 +862,27 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 ## Next (in rough order)
 
-1. **Header over the transcript — DESIGN DECIDED 2026-12-04, build next.**
-   User ask: slight separation between the header and the answer area
-   (device screenshot: prose ran straight into the title bar). After ~6
-   render rounds (`~/shared/renders/pichat-header-fade/round1..5`), the
-   user picked **round5/darker-85.png** ("a masterpiece"). Exact look:
-   - the header floats over the chat (position absolute over `#app`), so
-     transcript text scrolls _under_ it; no blur (the user's reference was
-     Claude's composer: near-opaque flat tint, crisp text, no blur —
-     measured, not guessed);
-   - while scrolled (`.app-header.scrolled`): background
-     `color-mix(in srgb, color-mix(in srgb, var(--background) 85%, #000) 99.5%, transparent)`
-     — i.e. the page background a touch darker (≈ rgb 8 8 9), 99.5%
-     opaque; nothing at rest;
-   - a separate 1px line at the header's bottom, `var(--surface)`
-     (#131316), shown only while scrolled (`::after`, opacity 0 → 1).
-     The user wants the line's visibility fixed exactly at this level,
-     independent of the bar;
-   - rejected along the way: plain fades (12–28px), hairline in
-     --border/--border-strong or the bg-ladder tokens, glass/blur, 80–94%
-     tints (too see-through).
-     Already committed: `isScrolledUnder` (scroll.js, spec'd) and app.js
-     toggling `scrolled` on `refs.header` from the scroll/render/resize
-     paths — no CSS yet, so no visual change.
-     To build (AGENTS.md "settle what can be settled once" — no
-     ResizeObserver): the header's height is fixed by design (title and
-     subtitle are single-line `nowrap` + ellipsis), so it is
-     `calc(4.5rem + var(--inset-top))`; make that its `height` (not
-     `min-height`) and a `--header-h` token — double-check the content
-     fits 48px — then use it:
-     transcript `padding-top: calc(var(--header-h) + var(--space-4))`;
-     `.home` padding-top `var(--header-h)`; the error banner sits after the
-     header in flow, so give it `margin-top: var(--header-h)` when visible
-     and drop the transcript's extra offset then. Pin the CSS in
-     test/shell.test.mjs; fixture-shoot it; the user must check keyboard
-     open/close and scrolling on device (this app had keyboard jank before).
-     Prototype fixtures lived in `build/` (gitignored): `build/darker-85.html`
-     holds the exact override CSS used for the render.
-     Optional / blocked: model sheet could show
-     provider grouping once more than one provider exists; collapse
-     animations (rows snap shut) — polish, not asked for.
-     1b. **Prompt pieces: a mechanism, not new wording** (user, 2026-12-04).
-     The user does not want a big gap between conversation and project
-     behaviour, but explicitly wants NO prompt-text changes for now — only
-     the mechanism. Split the framing in `src/chat-context.mjs` into named
-     pieces: shared ones (e.g. identity/personality, environment) and
-     per-mode ones (conversation, project). Each mode declares which
-     shared pieces it includes, so both can draw on the same description
-     of pi without being forced to. Start with today's text, unchanged,
-     just relocated (output must stay byte-identical — pin that in specs).
-     Prefer plain text files the user can edit, read once at server start
-     (AGENTS.md "settle once"). What goes in the pieces, and whether a
-     shared personality piece is used at all, is the user's later call —
-     do not draft one.
+1. **Header over the transcript — BUILT 2026-12-04** (see Done). Still open here:
+   **photo preview swipe-down-to-close feels janky** (user, 2026-12-04) — "a well-made app
+   never does this"; smooth the gesture hand-off in `public/photogesture.js` and the
+   preview dismissal. Device checks for the header: keyboard open/close, scroll feel,
+   error banner placement.
+   Optional / blocked: model sheet could show
+   provider grouping once more than one provider exists; collapse
+   animations (rows snap shut) — polish, not asked for.
+   1b. **Prompt pieces: a mechanism, not new wording** (user, 2026-12-04).
+   The user does not want a big gap between conversation and project
+   behaviour, but explicitly wants NO prompt-text changes for now — only
+   the mechanism. Split the framing in `src/chat-context.mjs` into named
+   pieces: shared ones (e.g. identity/personality, environment) and
+   per-mode ones (conversation, project). Each mode declares which
+   shared pieces it includes, so both can draw on the same description
+   of pi without being forced to. Start with today's text, unchanged,
+   just relocated (output must stay byte-identical — pin that in specs).
+   Prefer plain text files the user can edit, read once at server start
+   (AGENTS.md "settle once"). What goes in the pieces, and whether a
+   shared personality piece is used at all, is the user's later call —
+   do not draft one.
 2. **Memory — conversations only** (`~/conversations` cwd; never projects).
    Agreed design (2026-12-04), not built:
    - Core facts, Claude Code style: one file per fact + `MEMORY.md` index
@@ -933,7 +929,10 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
    ffmpeg/ffprobe. Need later (user installs): poppler, whisper-cpp,
    maybe tesseract, pandoc. APK picker: `onShowFileChooser` in
    ShellActivity must accept any type.
-6. **M4 — voice**: whisper.cpp in Termux, mic in APK, POST audio → text.
+6. **Code-quality pass** (user, 2026-12-04, later): the app is in
+   production and the user feels the code has grown bloated — review
+   `public/` for size and clarity without new features.
+7. **M4 — voice**: whisper.cpp in Termux, mic in APK, POST audio → text.
 
 **Model notes (asked 2026-12-02)**: GLM-5.3-Flash (default; 1M context,
 131K output, images, low/high/max thinking) beats GLM-4.6V (Dec 2025 vision
