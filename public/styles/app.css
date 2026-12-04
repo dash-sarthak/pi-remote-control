@@ -169,6 +169,27 @@ ol {
   min-height: 0;
 }
 
+.round.jump {
+  position: absolute;
+  bottom: calc(100% + var(--space-1));
+  left: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--background);
+  color: var(--foreground);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, var(--space-2));
+  transition:
+    opacity 160ms var(--ease-standard),
+    transform 160ms var(--ease-standard);
+}
+
+.round.jump.shown {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+
 .home-center {
   flex: 1;
   display: flex;

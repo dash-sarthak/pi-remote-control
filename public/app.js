@@ -27,7 +27,7 @@ import { createPhotoGesture } from './photogesture.js'
 import { createSheetDrag } from './sheetdrag.js'
 import { startCaptures } from './capture.js'
 import { buildSkeleton, renderApp } from './render.js'
-import { isPinnedToBottom, keepPinned } from './scroll.js'
+import { isPinnedToBottom, keepPinned, showsJumpButton } from './scroll.js'
 import {
   addAttachment,
   applyWire,
@@ -112,6 +112,8 @@ const boot = async () => {
   let state = initialState()
   const refs = buildSkeleton(root)
   let pinned = true
+  let glidingUntil = 0
+  const syncJump = () => refs.jumpButton.classList.toggle('shown', showsJumpButton(refs.transcript))
   const nextGreeting = greetingHolder()
 
   const batch = createFrameBatch(
@@ -122,6 +124,7 @@ const boot = async () => {
         now: Date.now(),
       })
       pinned = isPinnedToBottom(refs.transcript)
+      syncJump()
     },
     (task) => requestAnimationFrame(task),
   )
@@ -584,7 +587,14 @@ const boot = async () => {
     if (toggle !== null) apply(toggleExpanded(state, toggle.getAttribute('data-toggle') ?? ''))
   })
   refs.transcript.addEventListener('scroll', () => {
-    pinned = isPinnedToBottom(refs.transcript)
+    pinned = Date.now() < glidingUntil || isPinnedToBottom(refs.transcript)
+    syncJump()
+  })
+  refs.jumpButton.addEventListener('click', () => {
+    haptic('press')
+    pinned = true
+    glidingUntil = Date.now() + 600
+    refs.transcript.scrollTo({ top: refs.transcript.scrollHeight, behavior: 'smooth' })
   })
   /**
    * The sent photo under a touch, with its message row.
@@ -965,6 +975,7 @@ const boot = async () => {
 
   new ResizeObserver(() => {
     refs.transcript.scrollTop = keepPinned(refs.transcript, pinned)
+    syncJump()
   }).observe(refs.transcript)
 
   const { home, workspaces, defaultPath } = await fetchWorkspaces()

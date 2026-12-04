@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { isPinnedToBottom, keepPinned } from '../public/scroll.js'
+import { isPinnedToBottom, keepPinned, showsJumpButton } from '../public/scroll.js'
 
 describe('transcript scroll pinning', () => {
   it('counts as pinned when at the bottom', () => {
@@ -25,5 +25,20 @@ describe('transcript scroll pinning', () => {
 
   it('keepPinned leaves an unpinned transcript where the reader put it', () => {
     assert.equal(keepPinned({ scrollTop: 300, scrollHeight: 1500, clientHeight: 500 }, false), 300)
+  })
+})
+
+describe('the scroll-to-bottom button', () => {
+  it('stays hidden at the bottom and within a short scroll of it', () => {
+    assert.equal(showsJumpButton({ scrollTop: 1000, scrollHeight: 1500, clientHeight: 500 }), false)
+    assert.equal(showsJumpButton({ scrollTop: 860, scrollHeight: 1500, clientHeight: 500 }), false)
+  })
+
+  it('shows once the reader is well above the newest message', () => {
+    assert.equal(showsJumpButton({ scrollTop: 700, scrollHeight: 1500, clientHeight: 500 }), true)
+  })
+
+  it('stays hidden when the chat is too short to scroll', () => {
+    assert.equal(showsJumpButton({ scrollTop: 0, scrollHeight: 300, clientHeight: 500 }), false)
   })
 })

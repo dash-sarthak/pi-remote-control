@@ -26,3 +26,13 @@ export const isPinnedToBottom = (m) => m.scrollHeight - m.clientHeight - m.scrol
  */
 export const keepPinned = (m, pinned) =>
   pinned ? Math.max(0, m.scrollHeight - m.clientHeight) : m.scrollTop
+
+/** Distance (px) above the bottom past which the scroll-to-bottom button shows. */
+const JUMP_DISTANCE = 160
+
+/**
+ * @param {ScrollMetrics} m
+ * @returns {boolean} true when the reader is far enough above the newest
+ *   message that a scroll-to-bottom button helps.
+ */
+export const showsJumpButton = (m) => m.scrollHeight - m.clientHeight - m.scrollTop > JUMP_DISTANCE

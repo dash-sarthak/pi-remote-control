@@ -6,6 +6,7 @@ const paths = {
   menu: '<path d="M4 6h16M4 12h16M4 18h10"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   arrowUp: '<path d="m5 12 7-7 7 7M12 19V5"/>',
+  arrowDown: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
   stop: '<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>',
   chevronRight: '<path d="m9 18 6-6-6-6"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',

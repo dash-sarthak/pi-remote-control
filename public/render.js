@@ -29,6 +29,7 @@ import {
  *   drawerMore: HTMLButtonElement, composerLayout: { value: 'compact' | 'expanded' | null },
  *   composerFocus: { value: boolean | null },
  *   homePane: HTMLElement, greetingEl: HTMLElement, chatPane: HTMLElement, transcript: HTMLElement,
+ *   jumpButton: HTMLButtonElement,
  *   composer: HTMLFormElement, textarea: HTMLTextAreaElement, plus: HTMLButtonElement,
  *   photoRow: HTMLElement, photoInput: HTMLInputElement, menuPhoto: HTMLButtonElement,
  *   modelChip: HTMLButtonElement, modelLabel: HTMLElement,
@@ -802,6 +803,7 @@ export const buildSkeleton = (root) => {
   const homePane = el('main', 'home', el('div', 'home-center', logo(), greetingEl))
 
   const transcript = el('div', 'transcript')
+  const jumpButton = button('round jump', 'Scroll to bottom', icon('arrowDown'))
   const chatPane = el('main', 'chat', transcript)
   chatPane.hidden = true
 
@@ -840,6 +842,7 @@ export const buildSkeleton = (root) => {
   attachMenu.hidden = true
   const composer = /** @type {HTMLFormElement} */ (el('form', 'composer'))
   composer.append(
+    jumpButton,
     el(
       'div',
       'composer-shell',
@@ -1049,6 +1052,7 @@ export const buildSkeleton = (root) => {
     greetingEl,
     chatPane,
     transcript,
+    jumpButton,
     composer,
     textarea,
     plus,

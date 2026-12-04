@@ -6,13 +6,22 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-04)
 
-Resume with **Next → 1** (UI backlog: scroll-to-bottom next). Everything below is committed and `just check` is green (517
+Resume with **Next → 1** (UI backlog: `just shot` race next). Everything below is committed and `just check` is green (520
 node specs, 55 JUnit). **Verified on device 2026-12-03**: screenshot
 bridge end to end — plain `screenshot_app` capture of the live app and
 a `models` fixture capture (iframe up + taken down, real fonts, PixelCopy
 path); user sent a real 3-photo message (delivery + transcript render
 OK). **Still waiting on the user**: photo preview gestures
 (tap/long-press, pinch, swipe) — nothing on device exercises them yet.
+
+**Done 2026-12-04 — scroll-to-bottom button:** a round outlined ↓ above
+the composer, shown once the reader is more than 160 px above the newest
+message (`showsJumpButton` in scroll.js). Tap glides to the bottom and
+re-pins (scroll events during the 600 ms glide do not unpin). It lives in
+the composer form, not the chat pane: the composer is appended into the
+pane at render, so a pane-anchored button sat under it. Fixture: `jump`
+(fade disabled — Firefox shoots before transitions run). Not yet verified
+on device.
 
 **Done 2026-12-04 — send while a reply runs (Next → 1):**
 
@@ -791,7 +800,7 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 ## Next (in rough order)
 
-1. **UI backlog**: scroll-to-bottom button; `just shot` health check (the
+1. **UI backlog**: `just shot` health check (the
    product-home screenshot race); model sheet could show provider grouping
    once more than one provider exists; fixture font path. Motion idea not
    built: collapse animations (rows snap shut).
