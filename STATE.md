@@ -6,8 +6,9 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-04)
 
-Resume with **Next → 1b** (prompt pieces), then **Next → 5** (file uploads), then **Next → 2**
-(memory). Everything below is committed and `just check` is green (559
+Resume with **Next → 0** (user's queue of 2026-12-04, in order), then **Next → 1b**
+(prompt pieces), **Next → 5** (file uploads), **Next → 2** (memory). **Verified on device
+2026-12-04:** the drawer drag ("works perfectly"). Everything below is committed and `just check` is green (559
 node specs, 55 JUnit). **Production, single user (2026-12-04)**: the user lives in the app —
 gesture/scroll feel regressions are outages; leave the server running (restart from a Termux
 shell only). **Verified on device 2026-12-03**: screenshot
@@ -1019,6 +1020,27 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
    production and the user feels the code has grown bloated — review
    `public/` for size and clarity without new features.
 7. **M4 — voice**: whisper.cpp in Termux, mic in APK, POST audio → text.
+
+8. **User's queue, decided 2026-12-04** (after the drawer drag landed):
+   - **a. In-app agent testing (no Firefox)** — a pi tool alongside
+     `screenshot_app` that drives the REAL WebView: Java injects
+     MotionEvents into its own WebView (Chrome's real touch path —
+     scroll claims, touch-action, pointercancel; no adb needed), runs a
+     script in the page and returns JSON, and records (PixelCopy frames
+     at ~10–20 fps + a JS timeline of events/scroll/state). Runs on a
+     separate **test screen** that pops over the app with a fixture or a
+     copy of a chat, then closes — never the user's live screen (user's
+     pick). Cannot reach Android system gestures (edge back).
+   - **b. Text selection = thumb trackpad** (user's pick over tap-tap and
+     native+magnifier): long-press picks the word under the finger; a
+     bottom strip slides the active end word by word with a haptic tick
+     per word; start/end swap; chips word/sentence/paragraph/all; tap a
+     word to jump the active end; Copy. Text never under the thumb.
+   - **c. Java extras**: share into PiChat (text/links/screenshots → new
+     chat), share out (reply, code block, photo via the share sheet), and
+     "handling updates" (user's words — read as in-app APK self-update
+     instead of installing from `~/shared/outbox` by hand; confirm
+     before building).
 
 **Model notes (asked 2026-12-02)**: GLM-5.3-Flash (default; 1M context,
 131K output, images, low/high/max thinking) beats GLM-4.6V (Dec 2025 vision
