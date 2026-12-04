@@ -39,7 +39,7 @@
   --surface-shadow-size: 20px;
 
   /* the chat running on under the chat box dims toward the bottom edge */
-  --composer-dim: 35%;
+  --composer-dim: 50%;
 
   color-scheme: dark;
 

@@ -52,7 +52,7 @@ tunes it by setting knobs on its own selector.
   outline). **A surface's outline is constant for its whole life** (user rule): no state —
   focus, hover, raised — sets `--surface-line`; the old focus ring on the chat box is gone.
   Pinned by a spec that scans app.css. The chat under the floating composer dims toward the bottom
-  edge: `.chat > .composer` gradient 0 → `--composer-dim` (35% black, tokens.css); the box
+  edge: `.chat > .composer` gradient 0 → `--composer-dim` (50% black, tokens.css); the box
   sits `--space-2` above the inset. Pending on device: scroll + keyboard feel with the floating
   composer.
 
