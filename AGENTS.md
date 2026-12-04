@@ -33,17 +33,43 @@ commit. If a gate is red, the change is not done.
   format: prettier for JS/HTML/CSS/JSON/MD, google-java-format for Java. Never
   hand-align; run `just fmt` and accept the output.
 
+## File edits
+
+- **One standard edit tool.** Every agent edits files only through the
+  standard `edit` tool (pi extension in `src/edit-tool.mjs`, loaded by
+  pi-serve into every session — chats, project chats, and later
+  sub-agents). It does targeted replacements, inserts, whole-file
+  rewrite and create; ops apply in order.
+- **Nothing edits around it.** Bash must not change file contents: the
+  edit guard (`src/edit-bash-guard.mjs`) refuses `sed -i`, redirects and
+  `tee` into existing files, `cp`/`mv`/`dd` onto files, in-place
+  interpreters and interactive editors — bash edits are invisible in the
+  app, which counts and diffs only edit-tool calls. Known, accepted gaps:
+  `just` recipes, `curl -o`, `rm` and git state changes stay possible.
+- **Rules are hooks, added as modules.** A rule vetoes (`beforeEdit`) or
+  transforms (`transform`) an edit; built-ins live in
+  `src/edit-rules.mjs` (anchored edits = read-before-edit and
+  re-read-after-external-change, enforced machine-side; protected
+  credential files). User rules are `.mjs` modules dropped into
+  `~/.pichat/edit-rules/`, loaded once at server start.
+- **Edits are anchored by machine.** The tool records each file's
+  signature on read and on its own successful edit; an edit to a file
+  not read this session, or changed since, is refused until re-read.
+  The same discipline this section states in prose is what the tool
+  enforces.
+
 ## Layout
 
-| Path         | Contents                                                 |
-| ------------ | -------------------------------------------------------- |
-| `src/`       | pi-serve server (M1) — `.mjs`, zero runtime dependencies |
-| `public/`    | web UI — vanilla ES modules, no bundler                  |
-| `test/`      | node:test specs, named `*.test.mjs`                      |
-| `java/src/`  | APK shell glue (M2) — no product logic                   |
-| `java/test/` | JUnit 5 specs                                            |
-| `tools/`     | pinned tool fetchers; downloaded jars are gitignored     |
-| `build/`     | all build output, gitignored                             |
+| Path         | Contents                                                        |
+| ------------ | --------------------------------------------------------------- |
+| `src/`       | pi-serve server (M1) — `.mjs`, zero runtime dependencies        |
+| `public/`    | web UI — vanilla ES modules, no bundler                         |
+| `test/`      | node:test specs, named `*.test.mjs`                             |
+| `fixtures/`  | spec fixture files (outside `test/` so the runner ignores them) |
+| `java/src/`  | APK shell glue (M2) — no product logic                          |
+| `java/test/` | JUnit 5 specs                                                   |
+| `tools/`     | pinned tool fetchers; downloaded jars are gitignored            |
+| `build/`     | all build output, gitignored                                    |
 
 ## Language rules
 

@@ -5,6 +5,9 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createCaptureBroker } from './captures.mjs'
 import { chatContextExtension } from './chat-context.mjs'
+import { createBashEditGuard } from './edit-bash-guard.mjs'
+import { defaultRules, loadRuleFiles, userRulesDir } from './edit-rules.mjs'
+import { createEditExtension } from './edit-tool.mjs'
 import { createPiSessions } from './pi-sessions.mjs'
 import { notifyReply } from './notify.mjs'
 import { latestVersionDir } from './releases.mjs'
@@ -72,10 +75,15 @@ const main = async () => {
   })
   const bench = createBenchTool({ type: pi.Type, captures })
   const index = createSessionIndex({ root: join(pi.getAgentDir(), 'sessions') })
+  const rules = [...defaultRules(), ...(await loadRuleFiles([userRulesDir(HOME)]))]
   const sessions = {
     ...createPiSessions(pi, {
       customTools: [webSearch, screenshot, bench],
-      extensions: [chatContextExtension({ conversationsDir: DEFAULT_WORKSPACE, home: HOME })],
+      extensions: [
+        chatContextExtension({ conversationsDir: DEFAULT_WORKSPACE, home: HOME }),
+        createEditExtension({ type: pi.Type, rules }),
+        createBashEditGuard(),
+      ],
       visionTools: [screenshot.name, bench.name],
       trashDir: join(PICHAT_DIR, 'trash'),
       settingsDefault: () => {
