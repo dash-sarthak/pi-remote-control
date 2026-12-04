@@ -236,6 +236,11 @@ describe('the floating header', () => {
       /--surface-tint: 15 15 18;/,
       'lighter than the page',
     )
+    assert.match(
+      block(app, /\.composer-shell \{([^}]*)\}/),
+      /--surface-shadow: 0%;/,
+      'no halo: the glow around the box read as a thicker outline',
+    )
   })
 
   it('gives the transcript room to scroll under it', async () => {
