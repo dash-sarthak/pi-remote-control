@@ -28,7 +28,13 @@ import { createPhotoGesture } from './photogesture.js'
 import { createSheetDrag } from './sheetdrag.js'
 import { startCaptures } from './capture.js'
 import { buildSkeleton, renderApp } from './render.js'
-import { isPinnedToBottom, isScrolledUnder, keepPinned, showsJumpButton } from './scroll.js'
+import {
+  isPinnedToBottom,
+  isScrolledUnder,
+  keepPinned,
+  pinnedAfterRender,
+  showsJumpButton,
+} from './scroll.js'
 import {
   addAttachment,
   applyWire,
@@ -147,7 +153,7 @@ const boot = async () => {
         greeting: nextGreeting(next.view === 'home', new Date()),
         now: Date.now(),
       })
-      pinned = isPinnedToBottom(refs.transcript)
+      pinned = pinnedAfterRender(refs.transcript, pinned, holding)
       if (next.preview === null) leavePhoto()
       else if (!previewWasOpen) freezeHeadInset()
       previewWasOpen = next.preview !== null
@@ -629,6 +635,7 @@ const boot = async () => {
       clearInterval(settleTimer)
       settleTimer = 0
       holding = false
+      refs.transcript.scrollTop = keepPinned(refs.transcript, pinned, holding)
       syncJump()
     }, 100)
   }

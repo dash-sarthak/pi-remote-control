@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { isPinnedToBottom, isScrolledUnder, keepPinned, showsJumpButton } from '../public/scroll.js'
+import {
+  isPinnedToBottom,
+  isScrolledUnder,
+  keepPinned,
+  pinnedAfterRender,
+  showsJumpButton,
+} from '../public/scroll.js'
 
 describe('transcript scroll pinning', () => {
   it('counts as pinned when at the bottom', () => {
@@ -38,6 +44,31 @@ describe('transcript scroll pinning', () => {
     assert.equal(
       keepPinned({ scrollTop: 980, scrollHeight: 1500, clientHeight: 500 }, true, false),
       1000,
+    )
+  })
+
+  it('stays pinned through renders while the reader holds it, though new text grew past the bottom', () => {
+    assert.equal(
+      pinnedAfterRender({ scrollTop: 980, scrollHeight: 1800, clientHeight: 500 }, true, true),
+      true,
+    )
+  })
+
+  it('stays unpinned through renders while the reader holds it, once they scrolled away', () => {
+    assert.equal(
+      pinnedAfterRender({ scrollTop: 1300, scrollHeight: 1800, clientHeight: 500 }, false, true),
+      false,
+    )
+  })
+
+  it('measures pinning from where the transcript sits after a render with the hand off', () => {
+    assert.equal(
+      pinnedAfterRender({ scrollTop: 980, scrollHeight: 1800, clientHeight: 500 }, true, false),
+      false,
+    )
+    assert.equal(
+      pinnedAfterRender({ scrollTop: 1300, scrollHeight: 1800, clientHeight: 500 }, false, false),
+      true,
     )
   })
 })

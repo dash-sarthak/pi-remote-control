@@ -30,6 +30,19 @@ export const isPinnedToBottom = (m) => m.scrollHeight - m.clientHeight - m.scrol
 export const keepPinned = (m, pinned, holding = false) =>
   holding || !pinned ? m.scrollTop : Math.max(0, m.scrollHeight - m.clientHeight)
 
+/**
+ * Whether the transcript follows the newest message after a re-render.
+ * While the reader holds it, renders do not scroll it, so new text growing
+ * past the bottom says nothing about where they want to be: only their own
+ * scrolling unpins it then, and the follow resumes once the hand is off.
+ *
+ * @param {ScrollMetrics} m
+ * @param {boolean} pinned whether the transcript followed before the render
+ * @param {boolean} holding whether the reader's finger is on the transcript
+ * @returns {boolean}
+ */
+export const pinnedAfterRender = (m, pinned, holding) => (holding ? pinned : isPinnedToBottom(m))
+
 /** Distance (px) above the bottom past which the scroll-to-bottom button shows. */
 const JUMP_DISTANCE = 160
 
