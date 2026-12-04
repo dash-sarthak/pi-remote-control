@@ -25,7 +25,6 @@
       const refs = buildSkeleton(document.querySelector('#app'))
       renderApp(refs, state, { pinned: true, greeting: '', now: Date.now() })
       refs.transcript.scrollTop = 0
-      refs.jumpButton.style.transition = 'none'
       refs.jumpButton.classList.toggle('shown', showsJumpButton(refs.transcript))
     </script>
   </head>

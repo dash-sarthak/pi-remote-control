@@ -6,7 +6,7 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-04)
 
-Resume with **Next → 1** (UI backlog: `just shot` race next). Everything below is committed and `just check` is green (520
+Resume with **Next → 2** (memory; mode awareness, Next → 4, is small and can go first). Everything below is committed and `just check` is green (526
 node specs, 55 JUnit). **Verified on device 2026-12-03**: screenshot
 bridge end to end — plain `screenshot_app` capture of the live app and
 a `models` fixture capture (iframe up + taken down, real fonts, PixelCopy
@@ -14,14 +14,19 @@ path); user sent a real 3-photo message (delivery + transcript render
 OK). **Still waiting on the user**: photo preview gestures
 (tap/long-press, pinch, swipe) — nothing on device exercises them yet.
 
+**Done 2026-12-04 — shots wait for the page; fonts actually served:**
+`just shot` / `just visual` now capture the live app rendered (header,
+greeting) instead of its bare skeleton, and fixtures render in Inter /
+JetBrains Mono. The device gets the vendored fonts only after the next
+`just restart` (needs the `.woff2` content type) — check on device.
+
 **Done 2026-12-04 — scroll-to-bottom button:** a round outlined ↓ above
 the composer, shown once the reader is more than 160 px above the newest
 message (`showsJumpButton` in scroll.js). Tap glides to the bottom and
 re-pins (scroll events during the 600 ms glide do not unpin). It lives in
 the composer form, not the chat pane: the composer is appended into the
-pane at render, so a pane-anchored button sat under it. Fixture: `jump`
-(fade disabled — Firefox shoots before transitions run). Not yet verified
-on device.
+pane at render, so a pane-anchored button sat under it. Fixture: `jump`.
+Not yet verified on device.
 
 **Done 2026-12-04 — send while a reply runs (Next → 1):**
 
@@ -757,17 +762,19 @@ smoke.
 - node:test runs `describe` bodies after module top-level code.
 - `direction: rtl` for left-ellipsis mangles paths (`projects/x/~`).
 - Firefox ignores `::-webkit-scrollbar`; scrollbar styling can't be
-  verified in `just visual` shots. Fixture pages miss the vendored fonts
-  (absolute `/vendor` path), so shots use system fonts.
-- Firefox `--screenshot` can beat a page that renders only after a
-  fetch: `build/shots/product-home.png` captures the raw skeleton
-  (empty header and chips; the + menu no longer leaks since it became a
-  sheet that starts `hidden`) because boot's first `apply`
-  awaits `/api/workspaces`, which the load event does not track.
-  Verified pre-existing (stash + reshoot shows the same). Fixture pages
-  are immune — they render synchronously at module eval. Real browsers
-  are fine; the fix belongs to the `just shot` health check backlog
-  item, not to product code.
+  verified in `just visual` shots.
+- pi-serve never served `.woff2` until 2026-12-04 (missing from the
+  static content-type table), so the device ran on system fonts while
+  notes claimed the vendored ones. Font URLs in tokens.css are relative
+  to the stylesheet so fixture pages under `/public/` get them too
+  (pinned by test/shell.test.mjs).
+- `ff-shot` drives headless Firefox over WebDriver BiDi (Node's built-in
+  WebSocket, `--remote-debugging-port 0`) and shoots once the page
+  settles (`settled`: network quiet 400 ms, fonts loaded, no finite
+  animation; 10 s cap). The old `--screenshot` flag fired at load and
+  caught the live app before its first fetch rendered. Use a tab from
+  `browsingContext.create`: the startup tab is privileged and refuses
+  `setViewport`; `--window-size` is ignored in this mode.
 - Never hand-copy base64 into fixtures — generate it; the photos fixture
   uses solid 256×512 / 512×256 PNGs built with node zlib + a hand-rolled
   CRC32 (one-off `node -e`, no committed tool). Small images render at
@@ -800,10 +807,9 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 ## Next (in rough order)
 
-1. **UI backlog**: `just shot` health check (the
-   product-home screenshot race); model sheet could show provider grouping
-   once more than one provider exists; fixture font path. Motion idea not
-   built: collapse animations (rows snap shut).
+1. **UI backlog** (rest is optional or blocked): model sheet could show
+   provider grouping once more than one provider exists; collapse
+   animations (rows snap shut) — polish, not asked for.
 2. **Memory — conversations only** (`~/conversations` cwd; never projects).
    Agreed design (2026-12-04), not built:
    - Core facts, Claude Code style: one file per fact + `MEMORY.md` index

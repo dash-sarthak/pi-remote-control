@@ -104,3 +104,16 @@ describe('the plain chat layout', () => {
     assert.doesNotMatch(panes[1] ?? '', /border-radius/)
   })
 })
+
+describe('the vendored fonts', () => {
+  it('load relative to the stylesheet, so fixture pages under /public get them too', async () => {
+    const tokensUrl = new URL('../public/styles/tokens.css', import.meta.url)
+    const css = await readFile(tokensUrl, 'utf8')
+    const urls = [...css.matchAll(/url\('([^']+)'\)/g)].map((match) => match[1] ?? '')
+    assert.ok(urls.length > 0, 'tokens.css declares its fonts')
+    for (const url of urls) {
+      assert.ok(!url.startsWith('/'), `${url} must not be root-absolute`)
+      await readFile(new URL(url, tokensUrl))
+    }
+  })
+})

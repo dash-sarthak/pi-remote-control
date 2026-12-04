@@ -11,6 +11,8 @@ mkdirSync(join(root, 'styles'), { recursive: true })
 writeFileSync(join(root, 'index.html'), '<!doctype html>')
 writeFileSync(join(root, 'app.js'), 'export {}')
 writeFileSync(join(root, 'styles', 'app.css'), 'body {}')
+mkdirSync(join(root, 'vendor', 'fonts'), { recursive: true })
+writeFileSync(join(root, 'vendor', 'fonts', 'inter.woff2'), 'wOF2')
 
 describe('static file resolution', () => {
   it('maps the root URL to the HTML shell', async () => {
@@ -24,6 +26,11 @@ describe('static file resolution', () => {
     const js = await resolveStatic(root, '/app.js')
     assert.equal(css?.contentType, 'text/css; charset=utf-8')
     assert.equal(js?.contentType, 'text/javascript; charset=utf-8')
+  })
+
+  it('serves the vendored fonts the stylesheet declares', async () => {
+    const font = await resolveStatic(root, '/vendor/fonts/inter.woff2')
+    assert.equal(font?.contentType, 'font/woff2')
   })
 
   it('refuses URLs that escape the public root', async () => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { describe, it } from 'node:test'
 
-import { seedProfile } from '../tools/visual/ff-shot.mjs'
+import { seedProfile, settled } from '../tools/visual/ff-shot.mjs'
 
 const justfile = await readFile(new URL('../Justfile', import.meta.url), 'utf8')
 
@@ -151,5 +151,36 @@ describe('the restart recipe', () => {
     const body = recipe('restart')
     assert.match(body, /exit 1/)
     assert.match(body, /tail[\s\S]*serve\.log/)
+  })
+})
+
+describe('when a screenshot is taken', () => {
+  const page = {
+    start: 0,
+    quietSince: 0,
+    fontsLoaded: true,
+    animating: false,
+    quiet: 400,
+    limit: 10_000,
+  }
+
+  it('waits while the network is still busy, so a page that renders after a fetch is caught rendered', () => {
+    assert.equal(settled({ ...page, now: 1000, quietSince: 900 }), false)
+    assert.equal(settled({ ...page, now: 1000, quietSince: 500 }), true)
+  })
+
+  it('waits for the fonts and for running animations', () => {
+    assert.equal(settled({ ...page, now: 1000, fontsLoaded: false }), false)
+    assert.equal(settled({ ...page, now: 1000, animating: true }), false)
+  })
+
+  it('gives up waiting at the limit and shoots anyway', () => {
+    assert.equal(settled({ ...page, now: 10_000, quietSince: 9_900, animating: true }), true)
+  })
+
+  it('drives firefox over webdriver bidi, not the one-shot --screenshot flag', async () => {
+    const source = await readFile(new URL('../tools/visual/ff-shot.mjs', import.meta.url), 'utf8')
+    assert.match(source, /'--remote-debugging-port'/)
+    assert.doesNotMatch(source, /'--screenshot'/)
   })
 })
