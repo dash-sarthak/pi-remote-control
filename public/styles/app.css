@@ -793,7 +793,7 @@ ol {
 .composer {
   position: relative;
   padding: var(--space-2) var(--space-3);
-  padding-bottom: calc(var(--space-3) + var(--inset-bottom));
+  padding-bottom: calc(var(--space-2) + var(--inset-bottom));
 }
 
 .composer-shell {
