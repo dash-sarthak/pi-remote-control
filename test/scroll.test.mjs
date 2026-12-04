@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { isPinnedToBottom, isScrolledUnder, keepPinned, showsJumpButton } from '../public/scroll.js'
+import {
+  isPinnedToBottom,
+  isScrolledOver,
+  isScrolledUnder,
+  keepPinned,
+  showsJumpButton,
+} from '../public/scroll.js'
 
 describe('transcript scroll pinning', () => {
   it('counts as pinned when at the bottom', () => {
@@ -64,5 +70,23 @@ describe('the header edge', () => {
 
   it('separates the header once content has scrolled under it', () => {
     assert.equal(isScrolledUnder({ scrollTop: 40, scrollHeight: 1500, clientHeight: 500 }), true)
+  })
+})
+
+describe('the composer edge', () => {
+  it('stays plain while the transcript sits at its bottom', () => {
+    assert.equal(isScrolledOver({ scrollTop: 1000, scrollHeight: 1500, clientHeight: 500 }), false)
+  })
+
+  it('ignores subpixel rounding at the bottom', () => {
+    assert.equal(isScrolledOver({ scrollTop: 999.5, scrollHeight: 1500, clientHeight: 500 }), false)
+  })
+
+  it('raises once content runs on below the composer', () => {
+    assert.equal(isScrolledOver({ scrollTop: 900, scrollHeight: 1500, clientHeight: 500 }), true)
+  })
+
+  it('stays plain when the chat is too short to scroll', () => {
+    assert.equal(isScrolledOver({ scrollTop: 0, scrollHeight: 300, clientHeight: 500 }), false)
   })
 })

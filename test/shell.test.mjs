@@ -144,23 +144,56 @@ describe('the floating header', () => {
     )
   })
 
-  it('dims over the chat only while it has scrolled under', async () => {
+  it('is a surface: nothing at rest, the decided look only while raised', async () => {
     const app = await css('app.css')
-    assert.match(
-      block(app, /\.app-header\.scrolled \{([^}]*)\}/),
-      /background: rgb\(8 8 9 \/ 99\.5%\)/,
-      'the decided tint as a flat color: color-mix() silently fails on this WebView',
-    )
     assert.doesNotMatch(block(app, /\.app-header \{([^}]*)\}/), /background/, 'nothing at rest')
+    assert.match(
+      block(app, /\.surface\.raised \{([^}]*)\}/),
+      /background: rgb\(var\(--surface-tint\) \/ var\(--surface-alpha\)\)/,
+      'a flat rgb from channels: color-mix() silently fails on this WebView',
+    )
+    assert.match(app, /\.surface\.raised::after, \.surface\.raised::before \{ opacity: 1; \}/)
   })
 
-  it('keeps the hairline a separate line that only shows while scrolled', async () => {
-    const app = await css('app.css')
-    const line = block(app, /\.app-header::after \{([^}]*)\}/)
-    for (const part of ["content: ''", 'height: 1px', 'background: var(--surface)', 'opacity: 0']) {
-      assert.ok(line.includes(part), `the hairline must declare ${part}`)
+  it('keeps the decided surface look (header-fade round8/3) in tokens', async () => {
+    const tokens = await css('tokens.css')
+    for (const token of [
+      '--surface-tint: 8 8 9;',
+      '--surface-alpha: 98%;',
+      '--surface-line: #27272a;',
+      '--surface-line-width: 1px;',
+      '--surface-shadow: 45%;',
+      '--surface-shadow-size: 20px;',
+    ]) {
+      assert.ok(tokens.includes(token), `the surface must keep ${token}`)
+      assert.equal(tokens.split(token.split(':')[0] + ':').length, 2, `${token} declared once`)
     }
-    assert.match(block(app, /\.app-header\.scrolled::after \{([^}]*)\}/), /opacity: 1/)
+  })
+
+  it('draws the line on the edge facing the chat and the shadow past it', async () => {
+    const app = await css('app.css')
+    const line = block(app, /\.surface::after \{([^}]*)\}/)
+    for (const part of [
+      'bottom: 0',
+      'height: var(--surface-line-width)',
+      'background: var(--surface-line)',
+    ]) {
+      assert.ok(line.includes(part), `the line must declare ${part}`)
+    }
+    assert.match(block(app, /\} \.surface::before \{([^}]*)\}/), /top: 100%/)
+    assert.match(block(app, /\.surface\.edge-top::after \{([^}]*)\}/), /top: 0; bottom: auto/)
+    assert.match(block(app, /\.surface\.edge-top::before \{([^}]*)\}/), /bottom: 100%/)
+    const layers = block(app, /\.surface::after, \.surface::before \{([^}]*)\}/)
+    for (const part of ['opacity: 0', 'pointer-events: none']) {
+      assert.ok(layers.includes(part), `the surface layers must declare ${part}`)
+    }
+  })
+
+  it('is worn by the header and, edge up, by the composer', async () => {
+    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
+    assert.match(render, /'app-header surface'/)
+    assert.match(render, /'composer surface edge-top'/)
+    assert.match(block(await css('app.css'), /\.composer \{([^}]*)\}/), /position: relative/)
   })
 
   it('gives the transcript room to scroll under it', async () => {

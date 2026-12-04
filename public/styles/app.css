@@ -114,24 +114,46 @@ ol {
   padding-top: calc(var(--space-3) + var(--inset-top));
 }
 
-.app-header::after {
+/* The surface paints into its host's box: the host must be positioned. */
+.surface::after,
+.surface::before {
   content: '';
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0;
-  height: 1px;
-  background: var(--surface);
   opacity: 0;
+  pointer-events: none;
 }
 
-.app-header.scrolled {
-  /* #09090b mixed 15% toward black at 99.5% — the decided tint, settled once at
-     design time: color-mix() is newer than this device's WebView and silently fails */
-  background: rgb(8 8 9 / 99.5%);
+.surface::after {
+  bottom: 0;
+  height: var(--surface-line-width);
+  background: var(--surface-line);
 }
 
-.app-header.scrolled::after {
+.surface::before {
+  top: 100%;
+  height: var(--surface-shadow-size);
+  background: linear-gradient(rgb(0 0 0 / var(--surface-shadow)), rgb(0 0 0 / 0%));
+}
+
+.surface.edge-top::after {
+  top: 0;
+  bottom: auto;
+}
+
+.surface.edge-top::before {
+  top: auto;
+  bottom: 100%;
+  background: linear-gradient(to top, rgb(0 0 0 / var(--surface-shadow)), rgb(0 0 0 / 0%));
+}
+
+.surface.raised {
+  background: rgb(var(--surface-tint) / var(--surface-alpha));
+}
+
+.surface.raised::after,
+.surface.raised::before {
   opacity: 1;
 }
 

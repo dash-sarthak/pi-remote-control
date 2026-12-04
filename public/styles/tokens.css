@@ -25,6 +25,17 @@
   --inset-bottom: max(env(safe-area-inset-bottom, 0px), var(--shell-inset-bottom, 0px));
   --header-h: calc(4.5rem + var(--inset-top));
 
+  /* surface: the one material for chrome that floats over the chat (header,
+     composer). Invisible at rest; .raised paints the tint, a line on the edge
+     facing the chat and a soft shadow past it. A component tunes it by setting
+     these on its own selector. Decided look: header-fade/round8/3. */
+  --surface-tint: 8 8 9; /* rgb channels: color-mix() fails on this WebView */
+  --surface-alpha: 98%;
+  --surface-line: #27272a;
+  --surface-line-width: 1px;
+  --surface-shadow: 45%; /* black at the line, fading to none */
+  --surface-shadow-size: 20px;
+
   color-scheme: dark;
 
   /* type */
@@ -50,7 +61,6 @@
   --foreground: #fafafa; /* zinc-50 */
 
   --card: #0f0f12; /* between zinc-950 and zinc-900 */
-  --surface: #131316; /* the chat card under the header */
   --card-foreground: #fafafa;
 
   --primary: #e4e4e7; /* zinc-200 */

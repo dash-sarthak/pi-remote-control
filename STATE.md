@@ -7,7 +7,7 @@ _decisions_, _gotchas_, and _next_.
 ## Status snapshot (2026-12-04)
 
 Resume with **Next → 1b** (prompt pieces), then **Next → 5** (file uploads), then **Next → 2**
-(memory). Everything below is committed and `just check` is green (551
+(memory). Everything below is committed and `just check` is green (559
 node specs, 55 JUnit). **Production, single user (2026-12-04)**: the user lives in the app —
 gesture/scroll feel regressions are outages; leave the server running (restart from a Termux
 shell only). **Verified on device 2026-12-03**: screenshot
@@ -21,6 +21,23 @@ OK). **Still waiting on the user**: photo preview gestures
 button were seen working in the user's screenshots ("looks so good").
 Not yet confirmed on device: queued mid-reply sends + Stop handing them
 back, and whether mode awareness changes how GLM treats conversations.
+
+**Done 2026-12-04 — one surface for floating chrome (header + composer):**
+The user picked `~/shared/renders/pichat-header-fade/round8/3-picked-flat-8-plus-shadow.png`
+(the earlier pick was invisible at low brightness: near-black steps get crushed when dim, so
+the line got brighter and a shadow was added). It is now a reusable `.surface`: knobs are
+`--surface-tint` (rgb channels, 8 8 9), `--surface-alpha` 98%, `--surface-line` #27272a,
+`--surface-line-width` 1px, `--surface-shadow` 45% (black at the line → none),
+`--surface-shadow-size` 20px, in tokens.css. Invisible at rest; `.raised` paints the tint,
+the `::after` line on the edge facing the chat and the `::before` shadow past it;
+`.edge-top` flips both for bottom chrome. The host must be positioned. A component tunes
+the look by setting the knobs on its own selector. Header = `app-header surface`, raised
+by `isScrolledUnder` (exactly the render; verified identical bytes). Composer =
+`composer surface edge-top`, raised by `isScrolledOver` (content runs on below; 1px
+subpixel slack) — defaults, untuned; **the user will review it on device and tune**.
+The `--surface` (#131316) token is gone (its only use was the old hairline); also fixed
+earlier today: a stale duplicate `--header-h: 3.25rem` in :root that shrank the header.
+Renders of the built CSS: `round9-built/`. Pinned in shell.test.mjs + scroll.test.mjs.
 
 **Done 2026-12-04 — the photo viewer closes and taps like a native one:**
 Two fixes, both touch-first:
