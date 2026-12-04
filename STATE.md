@@ -23,6 +23,47 @@ button were seen working in the user's screenshots ("looks so good").
 Not yet confirmed on device: queued mid-reply sends + Stop handing them
 back, and whether mode awareness changes how GLM treats conversations.
 
+**Done 2026-12-04 — one standard edit tool, enforced (needs `just restart`):**
+User ask: agents must edit through one standard edit tool, never through sed —
+bash edits don't show as edits in the app. Built, all in pi-serve so every
+session gets them (chats, project chats, later sub-agents):
+
+- `src/edit-tool.mjs` — extension overriding pi's `edit` with the standard
+  surface (one file per call, exactly one of `edits` / `create` / `rewrite`;
+  ops in order: `{oldText, newText?, all?}` replace/delete, `{text, line?}`
+  insert-before-line/past-end-appends; whole-file `create`/`rewrite`), plus
+  `write` re-registered `hidden` so edit is the only file tool a session sees.
+  Old call shapes still parse (`prepareArguments` folds flat
+  `oldText`/`newText`, stringified and single-object `edits`). Returns
+  `details.diff` in pi's display format so the app renders diffs; per-path
+  mutation queue serializes parallel edits (sub-agent safe).
+- `src/edit-rules.mjs` — rule hooks: `beforeEdit` vetoes, `transform`
+  rewrites final content. Built-ins: **anchored edits** (read-guard semantics
+  machine-enforced in every session — signature = mtimeNs:size, tracked on
+  reads and own edits, updated after `tool_execution_end`) and **protected
+  files** (.env*, *.keystore, ~/.pi/agent/auth.json, .ssh/, *.pem). User
+  rules: `.mjs` modules in `~/.pichat/edit-rules/`, loaded once at server
+  start (main.mjs); a broken rule file is skipped with a log, not fatal.
+- `src/edit-bash-guard.mjs` — refuses bash that would change file contents:
+  `sed`/`perl`/`ruby -i`, `ed`/`ex`/interactive editors, `patch`, `git
+apply`, `apply_patch` always; `>`/`>>`, `tee`, `dd of=`, `cp`/`mv` onto an
+  existing file (stat against ctx.cwd), `truncate` — with a reason that
+  teaches `edit`. Accepted gaps: `just` recipes, `curl -o`, `rm`, git state
+  changes (the anchored-edits rule still forces a re-read afterwards).
+  Quoted strings are stripped before classification; file-descriptor
+  redirects (`2>`, `&>`, `>&`) are not content writes.
+- Engine (`src/edit-ops.mjs`) is pure: op application + the app's display
+  diff format (sign + padded number + text, ` ...` skip markers, context 4).
+- AGENTS.md gained a "File edits" section stating the standard; specs:
+  `test/edit-{ops,rules,bash-guard,tool}.test.mjs` (41, red → green). Rule
+  fixtures moved to `fixtures/` (node --test runs every .mjs under `test/`,
+  so a deliberately-broken fixture there fails the suite).
+- **Verified**: `just check` end-to-end green (667 node specs, 63 JUnit,
+  APK builds). **Not yet verified live**: needs `just restart` from a Termux
+  shell, then a real session — confirm the edit override + hidden `write`
+  take effect, a sed -i attempt is refused with the edit pointer, and the
+  app shows "edited 1 file" with a diff for an edit-tool change.
+
 **Done 2026-12-04 — a tap on a photo never moves it (needs the new APK):**
 User report: a tap made the photo jerk and crop. Cause: the edge-to-edge window used the default
 cutout mode, which allows the cutout only while the status bar covers it — hiding the bar pushed
