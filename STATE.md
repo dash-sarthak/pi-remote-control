@@ -6,7 +6,8 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-04)
 
-Resume with **Next → 1** (photo-preview swipe jank, then 1b prompt pieces), then **Next → 5** (file uploads), then **Next → 2** (memory). Everything below is committed and `just check` is green (549
+Resume with **Next → 1b** (prompt pieces), then **Next → 5** (file uploads), then **Next → 2**
+(memory). Everything below is committed and `just check` is green (551
 node specs, 55 JUnit). **Production, single user (2026-12-04)**: the user lives in the app —
 gesture/scroll feel regressions are outages; leave the server running (restart from a Termux
 shell only). **Verified on device 2026-12-03**: screenshot
@@ -20,6 +21,26 @@ OK). **Still waiting on the user**: photo preview gestures
 button were seen working in the user's screenshots ("looks so good").
 Not yet confirmed on device: queued mid-reply sends + Stop handing them
 back, and whether mode awareness changes how GLM treats conversations.
+
+**Done 2026-12-04 — the photo viewer closes and taps like a native one:**
+Two fixes, both touch-first:
+
+- **Dismiss jank**: a release closed the layer immediately, so the 200 ms fade cut the
+  320 ms slide short, and the fading layers (`::before` backdrop, `::after` vignette,
+  `.preview-head` chrome) had no transition — the backdrop snapped on every release. Now the
+  fade layers ease (`transition: opacity var(--dur-enter)`), stay 1:1 with the finger while
+  `.dragging` (transition: none), and the dismiss outcome paints the slide to the viewport
+  bottom and only calls `closePhotoPreview` after 320 ms — the photo lands, then the layer
+  fades. Pinned in test/shell.test.mjs (layers ease on release, none while dragging).
+- **Tap hides the shade (user ask, Claude-style)**: a clean single tap toggles the viewer
+  chrome + the Android status bar; a double tap still zooms (the toggle waits out the 300 ms
+  double-tap window and a double cancels a pending toggle). `photogesture.up` now returns
+  `tap: false | 'single' | 'double'` (specced); app.js flips `.preview.bare` (head fades to
+  0, pinned by spec) and calls the new `window.PiChatShell.immersive(on)` —
+  `ShellActivity` hides the status bar with `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE` (swipe
+  from the top still reveals the shade; SDK < 30 no-ops). Every close path restores the
+  bars (`leavePhoto` in the frame-batch callback). Pending on device: tap feel, bar
+  hide/show, dismissal slide.
 
 **Done 2026-12-04 — the finger wins over the stream (the scroll fight):**
 While a reply streamed, every frame-batched render snapped the transcript to the bottom
@@ -862,11 +883,8 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 ## Next (in rough order)
 
-1. **Header over the transcript — BUILT 2026-12-04** (see Done). Still open here:
-   **photo preview swipe-down-to-close feels janky** (user, 2026-12-04) — "a well-made app
-   never does this"; smooth the gesture hand-off in `public/photogesture.js` and the
-   preview dismissal. Device checks for the header: keyboard open/close, scroll feel,
-   error banner placement.
+1. **Header + photo viewer — BUILT 2026-12-04** (see Done). Device checks: header keyboard
+   open/close, scroll feel, error banner placement; photo dismiss slide + tap-chrome feel.
    Optional / blocked: model sheet could show
    provider grouping once more than one provider exists; collapse
    animations (rows snap shut) — polish, not asked for.
