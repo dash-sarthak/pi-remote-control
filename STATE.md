@@ -30,7 +30,7 @@ page insets from `getInsetsIgnoringVisibility` (hiding the bar re-lays out nothi
 cutout pads the root in landscape. Target (user's Claude-app screenshots, measured): between
 chrome on/off only the buttons change, not one photo pixel. So `.bare` fades the head **and** the
 `::after` top gradient/vignette; a spec forbids `.bare` touching photo/track/slide/backdrop.
-Pending on device: the tap feel with the new APK.
+**Verified on device 2026-12-04** ("fantastic").
 
 **Done 2026-12-04 — one surface for the header and the chat box:**
 The user picked `~/shared/renders/pichat-header-fade/round8/3-picked-flat-8-plus-shadow.png`
