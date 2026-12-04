@@ -28,6 +28,7 @@ import { applyEvent, fromWire, segmentPhotos, segments } from './conversation.js
  *   sessionCwd: string | null,
  *   sessionTitle: string | null,
  *   status: 'idle' | 'streaming',
+ *   queued: string[],
  *   error: string | null,
  *   turns: import('./conversation.js').Turn[],
  *   expanded: string[],
@@ -82,6 +83,7 @@ export const initialState = () => ({
   sessionCwd: null,
   sessionTitle: null,
   status: 'idle',
+  queued: [],
   error: null,
   turns: [],
   expanded: [],
@@ -330,6 +332,7 @@ export const newSession = (state, sessionId, cwd, model) => ({
   sessionId,
   sessionCwd: cwd,
   sessionTitle: null,
+  queued: [],
   usage: sessionId === state.sessionId ? state.usage : null,
   usageOpen: false,
   preview: null,
@@ -372,6 +375,40 @@ export const beginTurn = (state, text) => ({
 })
 
 /**
+ * Hand the composer's message to the running reply: the draft's photos go
+ * with it and the reply keeps streaming; the message shows in the
+ * transcript once the agent picks it up.
+ *
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const queueTurn = (state) => ({ ...state, menuOpen: false, error: null, attachments: [] })
+
+/**
+ * What the send button does: Stop only while a reply streams and the
+ * composer is empty; otherwise it sends, which mid-reply queues the
+ * message for the agent's next step.
+ *
+ * @param {ChatState} state
+ * @returns {'send' | 'stop'}
+ */
+export const sendButtonMode = (state) =>
+  state.status === 'streaming' && state.composer.empty && state.attachments.length === 0
+    ? 'stop'
+    : 'send'
+
+/**
+ * The composer text after a stop hands back the messages still queued:
+ * the draft, then each message, blank-line separated.
+ *
+ * @param {string} draft
+ * @param {string[]} restored
+ * @returns {string}
+ */
+export const restoredDraft = (draft, restored) =>
+  [draft, ...restored].filter((part) => part.trim() !== '').join('\n\n')
+
+/**
  * A user turn for text, carrying photos only when there are any.
  *
  * @param {string} text
@@ -396,7 +433,10 @@ const turnWithPhotos = (text, photos) => {
  * @returns {ChatState}
  */
 export const applyWire = (state, event) => {
-  if (event.type === 'settled') return { ...state, status: 'idle' }
+  if (event.type === 'settled') return { ...state, status: 'idle', queued: [] }
+  if (event.type === 'queue' && Array.isArray(event.messages)) {
+    return { ...state, queued: event.messages.map(String) }
+  }
   if (event.type === 'title' && typeof event.title === 'string') {
     return named(state, event.title)
   }
@@ -408,6 +448,7 @@ export const applyWire = (state, event) => {
     return {
       ...state,
       status: event.running === true ? 'streaming' : 'idle',
+      queued: [],
       turns: fromWire(Array.isArray(messages) ? messages : []),
       model: modelFrom(event.model) ?? state.model,
       sessionTitle: typeof event.title === 'string' ? event.title : state.sessionTitle,
@@ -967,6 +1008,7 @@ export const backToHome = (state) => ({
   turns: [],
   expanded: [],
   status: 'idle',
+  queued: [],
   error: null,
   model: state.defaultModel,
 })

@@ -73,6 +73,9 @@ import {
   visibleRecents,
   showMoreRecents,
   recentsToLoad,
+  queueTurn,
+  restoredDraft,
+  sendButtonMode,
 } from '../public/state.js'
 
 const HOME = '/home/u'
@@ -983,5 +986,63 @@ describe('the trash', () => {
     const drawer = dismissTop(sheet)
     assert.equal(drawer.trash.open, false)
     assert.equal(drawer.drawerOpen, true)
+  })
+})
+
+describe('sending while a reply runs', () => {
+  /** @returns {import('../public/state.js').ChatState} */
+  const streaming = () => beginTurn(newSession(booted(), 's1', SCRATCH), 'first')
+
+  it('shows the messages waiting for the agent, and drops them once it settles', () => {
+    const waiting = applyWire(streaming(), { type: 'queue', messages: ['also this'] })
+    assert.deepEqual(waiting.queued, ['also this'])
+    assert.deepEqual(applyWire(waiting, { type: 'settled' }).queued, [])
+  })
+
+  it('rebuilds the queue from the replayed stream after a snapshot', () => {
+    const waiting = applyWire(streaming(), { type: 'queue', messages: ['also this'] })
+    assert.deepEqual(
+      applyWire(waiting, { type: 'snapshot', running: true, messages: [] }).queued,
+      [],
+    )
+  })
+
+  it('starts every chat with nothing queued', () => {
+    const waiting = applyWire(streaming(), { type: 'queue', messages: ['x'] })
+    assert.deepEqual(newSession(waiting, 's2', SCRATCH).queued, [])
+    assert.deepEqual(backToHome(waiting).queued, [])
+  })
+
+  it('moves a picked-up message into the transcript as the user turn', () => {
+    const picked = applyWire(streaming(), { type: 'user_message', text: 'also this' })
+    assert.deepEqual(picked.turns.at(-1), { role: 'user', text: 'also this' })
+  })
+
+  it('offers Send while the composer holds a draft or photos, Stop when it is empty', () => {
+    assert.equal(sendButtonMode(booted()), 'send')
+    assert.equal(sendButtonMode(streaming()), 'stop')
+    assert.equal(sendButtonMode(setDraft(streaming(), 'wait, also')), 'send')
+    assert.equal(sendButtonMode(setDraft(streaming(), '  ')), 'stop')
+    assert.equal(
+      sendButtonMode(addAttachment(streaming(), { data: 'a', mimeType: 'image/png' })),
+      'send',
+    )
+  })
+
+  it('queues a message by clearing the composer, leaving the reply streaming', () => {
+    const before = addAttachment(setDraft(streaming(), 'more'), {
+      data: 'a',
+      mimeType: 'image/png',
+    })
+    const after = queueTurn(before)
+    assert.equal(after.status, 'streaming')
+    assert.deepEqual(after.attachments, [])
+    assert.deepEqual(after.turns, before.turns)
+  })
+
+  it('puts the messages a stop handed back into the composer, after any draft', () => {
+    assert.equal(restoredDraft('', ['one', 'two']), 'one\n\ntwo')
+    assert.equal(restoredDraft('mine', ['one']), 'mine\n\none')
+    assert.equal(restoredDraft('mine', []), 'mine')
   })
 })

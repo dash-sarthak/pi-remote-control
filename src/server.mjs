@@ -27,6 +27,8 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   id: string,
  *   prompt(text: string, images?: WireImage[]): Promise<void>,
  *   abort(): Promise<void>,
+ *   steer(text: string, images?: WireImage[]): Promise<void>,
+ *   clearQueue(): Promise<string[]>,
  *   subscribe(listener: SessionListener): () => void,
  *   transcript(): Promise<import('../public/conversation.js').WireMessage[]>,
  *   model(): Promise<ModelInfo | null>,
@@ -433,9 +435,9 @@ export const createServer = ({
             model,
           })
         }
-        if (!(await run.start(text, images)))
-          return sendJson(res, 409, { error: 'a run is in flight' })
-        return sendJson(res, 202, { ok: true })
+        if (await run.start(text, images)) return sendJson(res, 202, { ok: true })
+        await run.queue(text, images)
+        return sendJson(res, 202, { ok: true, queued: true })
       }
 
       const modelRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)\/model$/)
@@ -486,8 +488,9 @@ export const createServer = ({
       if (abort !== null && req.method === 'POST') {
         const run = await liveRun(abort[1] ?? '')
         if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
+        const restored = await run.handle.clearQueue()
         await run.handle.abort()
-        return sendJson(res, 200, { ok: true })
+        return sendJson(res, 200, restored.length > 0 ? { ok: true, restored } : { ok: true })
       }
 
       if (url.pathname === '/api/captures/stream' && req.method === 'GET' && captures) {

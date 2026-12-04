@@ -6,7 +6,14 @@ import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
 import { composerMorphsHeight, createDisclosures, createEntrances, titleLands } from './motion.js'
 import { keepPinned } from './scroll.js'
-import { composerMode, headerText, heldChat, tildePath, visibleRecents } from './state.js'
+import {
+  composerMode,
+  headerText,
+  heldChat,
+  sendButtonMode,
+  tildePath,
+  visibleRecents,
+} from './state.js'
 
 /**
  * @typedef {import('./state.js').ChatState} ChatState
@@ -449,8 +456,30 @@ const transcriptNodes = (state, disclose) => {
     )
     nodes.push(entering(live, `seg:${session}:live`))
   }
-  return nodes
+  return [...nodes, ...queuedNodes(state.queued, session)]
 }
+
+/**
+ * Messages sent mid-reply that the agent has not read yet: muted outlined
+ * bubbles under the live row, each replaced by a real user turn once the
+ * agent picks it up.
+ *
+ * @param {string[]} queued
+ * @param {string} session
+ * @returns {HTMLElement[]}
+ */
+const queuedNodes = (queued, session) =>
+  queued.map((text, i) =>
+    entering(
+      el(
+        'div',
+        'message user queued',
+        el('span', 'queued-label', 'Queued · read at the next step'),
+        el('div', 'bubble', el('span', 'msg-text', text)),
+      ),
+      `seg:${session}:queued:${i}:${text}`,
+    ),
+  )
 
 /**
  * One transcript row. Messages carry `data-segment` (their index in
@@ -1311,10 +1340,10 @@ export const renderApp = (refs, state, { pinned, greeting, now }) => {
   setPresence(refs.attachMenu, state.menuOpen)
   renderPreview(refs, state.preview)
   refs.menuDirectory.hidden = inChat
-  const streaming = state.status === 'streaming'
-  refs.sendButton.replaceChildren(icon(streaming ? 'stop' : 'arrowUp'))
-  refs.sendButton.setAttribute('aria-label', streaming ? 'Stop' : 'Send')
-  refs.sendButton.classList.toggle('stop', streaming)
+  const stops = sendButtonMode(state) === 'stop'
+  refs.sendButton.replaceChildren(icon(stops ? 'stop' : 'arrowUp'))
+  refs.sendButton.setAttribute('aria-label', stops ? 'Stop' : 'Send')
+  refs.sendButton.classList.toggle('stop', stops)
 
   setPresence(refs.drawerPane, state.drawerOpen)
   setPresence(refs.scrim, state.drawerOpen)

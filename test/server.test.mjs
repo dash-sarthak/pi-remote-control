@@ -181,6 +181,8 @@ const fakeHandle = (id, { settles = true } = {}) => {
     async abort() {
       aborted = true
     },
+    steer: async () => {},
+    clearQueue: async () => [],
     usage: async () => ({
       context: { tokens: 34000, window: 200000, percent: 17 },
       tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, total: 10 },

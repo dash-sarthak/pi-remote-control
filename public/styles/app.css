@@ -1928,3 +1928,14 @@ ol {
   border: 0;
   background: var(--background);
 }
+
+.message.user.queued .bubble {
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  color: var(--muted-foreground);
+}
+
+.queued-label {
+  font-size: var(--text-2xs);
+  color: var(--muted-foreground);
+}

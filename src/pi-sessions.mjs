@@ -113,6 +113,14 @@ export const wireMessage = (message) => {
   return null
 }
 
+/**
+ * A wire user message's fields without its role, for a `user_message` event.
+ *
+ * @param {{ role: 'user', text: string, images?: WireImage[] }} message
+ * @returns {{ text: string, images?: WireImage[] }}
+ */
+const withoutRole = ({ role: _role, ...rest }) => rest
+
 /** @type {Record<string, 'text' | 'thinking' | 'toolCall'>} */
 const blockStarts = { text_start: 'text', thinking_start: 'thinking', toolcall_start: 'toolCall' }
 
@@ -137,9 +145,19 @@ export const wireEvent = (event) => {
     return null
   }
   if (event.type === 'message_end') {
+    if (role === 'user') {
+      const message = wireMessage(event.message)
+      return message?.role === 'user' ? { type: 'user_message', ...withoutRole(message) } : null
+    }
     return role === 'assistant'
       ? { type: 'message_end', message: wireMessage(event.message) }
       : null
+  }
+  if (event.type === 'queue_update') {
+    return {
+      type: 'queue',
+      messages: [...(event.steering ?? []), ...(event.followUp ?? [])].map(String),
+    }
   }
   if (event.type === 'tool_execution_start') {
     return {
@@ -242,7 +260,7 @@ const syncVisionTools = (session, visionTools) => {
 /**
  * Wrap a pi AgentSession in the pichat session-handle contract.
  *
- * @param {{ sessionId: string, subscribe(fn: (e: unknown) => void): () => void, prompt(text: string, options?: { images?: WireImage[] }): Promise<void>, abort(): Promise<void>, messages: Array<{ role: string, content: unknown }>, model?: unknown, setModel(model: unknown): Promise<void>, thinkingLevel?: string, setThinkingLevel?(level: string): void, modelRuntime?: unknown, sessionName?: string, setSessionName?(name: string): void, getSessionStats(): Parameters<typeof usageOf>[0], getContextUsage(): Parameters<typeof usageOf>[1] }} session
+ * @param {{ sessionId: string, subscribe(fn: (e: unknown) => void): () => void, prompt(text: string, options?: { images?: WireImage[] }): Promise<void>, abort(): Promise<void>, steer?(text: string, images?: WireImage[]): Promise<unknown>, clearQueue?(): { steering: string[], followUp: string[] }, messages: Array<{ role: string, content: unknown }>, model?: unknown, setModel(model: unknown): Promise<void>, thinkingLevel?: string, setThinkingLevel?(level: string): void, modelRuntime?: unknown, sessionName?: string, setSessionName?(name: string): void, getSessionStats(): Parameters<typeof usageOf>[0], getContextUsage(): Parameters<typeof usageOf>[1] }} session
  * @param {() => { find(provider: string, id: string): unknown }} registryOf the shared model registry
  * @param {string[]} visionTools tools to declare only while the model sees images
  * @returns {SessionHandle}
@@ -277,6 +295,13 @@ const wrapSession = (session, registryOf, visionTools) => ({
     syncVisionTools(session, visionTools)
   },
   abort: () => session.abort(),
+  async steer(/** @type {string} */ text, /** @type {WireImage[] | undefined} */ images) {
+    await session.steer?.(text, images !== undefined && images.length > 0 ? images : undefined)
+  },
+  async clearQueue() {
+    const cleared = session.clearQueue?.()
+    return cleared === undefined ? [] : [...cleared.steering, ...cleared.followUp]
+  },
   thinkingLevel: async () =>
     typeof session.thinkingLevel === 'string' ? session.thinkingLevel : 'off',
   async setThinkingLevel(/** @type {string} */ level) {

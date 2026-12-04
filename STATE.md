@@ -4,16 +4,33 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
-## Status snapshot (2026-12-03)
+## Status snapshot (2026-12-04)
 
-Resume with **Next → 1** (UI backlog: steer/follow-up while a run is in
-flight). Everything below is committed and `just check` is green (503
+Resume with **Next → 1** (UI backlog: scroll-to-bottom next). Everything below is committed and `just check` is green (517
 node specs, 55 JUnit). **Verified on device 2026-12-03**: screenshot
 bridge end to end — plain `screenshot_app` capture of the live app and
 a `models` fixture capture (iframe up + taken down, real fonts, PixelCopy
 path); user sent a real 3-photo message (delivery + transcript render
 OK). **Still waiting on the user**: photo preview gestures
 (tap/long-press, pinch, swipe) — nothing on device exercises them yet.
+
+**Done 2026-12-04 — send while a reply runs (Next → 1):**
+
+- A message sent mid-reply is queued with pi's `steer`: the agent reads
+  it after the current step's tools finish, or right after its reply when
+  no step is left. POST `/messages` answers 202 `{queued: true}` instead
+  of 409.
+- Wire: pi `queue_update` → `queue {messages}` (shown as dashed "Queued"
+  bubbles under the live row); a picked-up message streams as
+  `user_message` (pi's echo of the run's own prompt is swallowed — runs
+  already synthesize it).
+- Race: a run that settles while a message is being queued would never
+  read it; `run.queue` then clears pi's queue and starts a fresh run with
+  what was still waiting.
+- Send button: Stop only while streaming with an empty composer; a draft
+  turns it back into Send. Stop clears pi's queue first and hands the
+  waiting texts back (`restored`), which return to the composer.
+- Not yet verified on device.
 
 **Done 2026-12-03 — tool images show in the chat (user ask):**
 
@@ -774,13 +791,48 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 ## Next (in rough order)
 
-1. **UI backlog**: steer/follow-up while a run is in flight (server returns
-   409 today); scroll-to-bottom button; `just shot` health check (the
+1. **UI backlog**: scroll-to-bottom button; `just shot` health check (the
    product-home screenshot race); model sheet could show provider grouping
    once more than one provider exists; fixture font path. Motion ideas not
    built: edge-swipe to open / drag to close the drawer, collapse
    animations (rows snap shut).
-2. **M4 — voice**: whisper.cpp in Termux, mic in APK, POST audio → text.
+2. **Memory — conversations only** (`~/conversations` cwd; never projects).
+   Agreed design (2026-12-04), not built:
+   - Core facts, Claude Code style: one file per fact + `MEMORY.md` index
+     in `~/.pichat/memory/`, small (~1–2K tokens), kept stable in the
+     system prompt so provider caching holds; a `memory` tool writes;
+     Memory sheet to view/delete. Stale facts demote to recall.
+     DECIDED: the model saves on its own; each save shows an undoable
+     "Saved to memory" row in the transcript.
+   - Recall, Claude app style: hybrid search over every conversation-chat
+     message — SQLite FTS5 via built-in `node:sqlite` (BM25; verified
+     working on Node 24) + meaning search with **EmbeddingGemma-300M** run
+     by Termux `llama-cpp` (user installed it 2026-12-04; load on demand,
+     unload when idle). 1-bit vectors (48 B, Hamming scan) → rescore top
+     ~100 at int8; merge with RRF. Time-tiered segments (recent, then one
+     per year), searched newest first with early stop. No HNSW at this
+     scale.
+   - Token plan: retrieve **before** the turn, locally, and attach only
+     above a confidence threshold (no extra model round trip; 0 tokens on
+     most turns); attach best sentences only (~100–250 tokens), in the
+     user turn, never the system prompt. Terse `recall` tool for explicit
+     asks. Rejected: MiniCPM / Gemma 4 / hosted "System 1" models.
+3. **Incognito — conversations only** (DECIDED 2026-12-04: build it,
+   limitations accepted). Pseudonymous,
+   not anonymous: in-memory pi session (`SessionManager.inMemory`), temp
+   jail cwd + extension blocking file/bash access outside it, no context
+   files/memory/title call, local identifier→placeholder redaction on
+   outgoing text and tool args, EXIF strip. Web search + tools stay on.
+   Can't hide: the API key ties chats to the account (provider is
+   `zai-coding-cn` → `open.bigmodel.cn`, mainland platform, terms unread);
+   IP needs a VPN. Docker/VM rejected (no root, too heavy).
+4. **Mode awareness** (user ask 2026-12-04): the model must always know
+   whether it is in a conversation, a project, or incognito and behave
+   accordingly (conversation = general chat on the phone, scratch dir is
+   not a codebase; project = coding agent in that repo). Per-session note
+   via pi's resource loader `appendSystemPrompt`, fixed for the session so
+   caching holds. Small; can land before memory.
+5. **M4 — voice**: whisper.cpp in Termux, mic in APK, POST audio → text.
 
 **Model notes (asked 2026-12-02)**: GLM-5.3-Flash (default; 1M context,
 131K output, images, low/high/max thinking) beats GLM-4.6V (Dec 2025 vision

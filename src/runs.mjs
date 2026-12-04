@@ -44,6 +44,7 @@ const notifyAbsentClient = (handle, notify) => {
 export const createRun = (handle, { suggestTitle = async () => null, notify = () => {} } = {}) => {
   let running = false
   let naming = false
+  let echoPending = false
   /** @type {WireMessage[]} */
   let base = []
   /** @type {WireEvent[]} */
@@ -54,6 +55,10 @@ export const createRun = (handle, { suggestTitle = async () => null, notify = ()
   /** @param {WireEvent} event */
   const record = (event) => {
     if (!running) return
+    if (event.type === 'user_message' && echoPending) {
+      echoPending = false
+      return
+    }
     events.push(event)
     const { type, ...data } = event
     for (const client of clients) client.write(sseFrame(type, data))
@@ -104,6 +109,7 @@ export const createRun = (handle, { suggestTitle = async () => null, notify = ()
       const snapshot = await handle.transcript()
       if (running) return false
       running = true
+      echoPending = true
       base = snapshot
       /** @type {import('../public/conversation.js').WireEvent} */
       const userMessage =
@@ -117,6 +123,28 @@ export const createRun = (handle, { suggestTitle = async () => null, notify = ()
       })
       nameIfUntitled(snapshot, text).catch(() => {})
       return true
+    },
+
+    /**
+     * Hand a prompt sent mid-run to the agent, which reads it at its next
+     * step, or after its reply when no step is left. A run that settles
+     * while the message is being queued would never read it, so a message
+     * still waiting then starts a fresh run instead. An idle session just
+     * starts the prompt.
+     *
+     * @param {string} text
+     * @param {Array<{ data: string, mimeType: string }>} [images]
+     * @returns {Promise<void>}
+     */
+    async queue(text, images) {
+      if (!running) {
+        await this.start(text, images)
+        return
+      }
+      await handle.steer(text, images)
+      if (running) return
+      const waiting = await handle.clearQueue()
+      if (waiting.length > 0) await this.start(waiting.join('\n\n'), images)
     },
 
     /**

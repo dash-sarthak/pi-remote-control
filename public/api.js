@@ -138,14 +138,14 @@ const chunksOf = (stream) => ({
 
 /**
  * Start a prompt; the run continues server-side whether or not a client
- * is attached.
+ * is attached. Sent while a run is in flight, the prompt is queued for the
+ * agent's next step instead.
  *
  * @param {string} sessionId
  * @param {string} text
  * @param {import('./conversation.js').WireImage[]} [images] base64 photo attachments
- * @returns {Promise<void>}
- * @throws {Error} when the session is unknown, a run is already in flight,
- *   or the session's model cannot see photos
+ * @returns {Promise<{ queued: boolean }>} whether it joined a running reply
+ * @throws {Error} when the session is unknown or its model cannot see photos
  */
 export const sendPrompt = async (sessionId, text, images = []) => {
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/messages`, {
@@ -157,6 +157,8 @@ export const sendPrompt = async (sessionId, text, images = []) => {
     const body = /** @type {{ error?: string }} */ (await res.json().catch(() => ({})))
     throw new Error(body.error ?? `prompt failed: ${res.status}`)
   }
+  const body = /** @type {{ queued?: boolean }} */ (await res.json().catch(() => ({})))
+  return { queued: body.queued === true }
 }
 
 /**
@@ -269,11 +271,18 @@ export const reportCaptureFailure = async (id, message) => {
 }
 
 /**
+ * Stop a run. Messages still queued for it are dropped from the run and
+ * handed back.
+ *
  * @param {string} sessionId
- * @returns {Promise<void>}
+ * @returns {Promise<string[]>} the queued messages the stop handed back
  */
 export const abortSession = async (sessionId) => {
-  await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/abort`, { method: 'POST' })
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/abort`, {
+    method: 'POST',
+  })
+  const body = /** @type {{ restored?: unknown }} */ (await res.json().catch(() => ({})))
+  return Array.isArray(body.restored) ? body.restored.map(String) : []
 }
 
 /**

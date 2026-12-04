@@ -78,6 +78,30 @@ const controllableHandle = (id) => {
       reject(error)
     },
     abort: async () => {},
+    steers: /** @type {unknown[]} */ ([]),
+    /** @type {Promise<void> | null} */
+    steerGate: null,
+    /** @type {() => void} */
+    releaseSteers: () => {},
+    /** Make steer calls wait until the spec releases them. */
+    holdSteers() {
+      handle.steerGate = new Promise((resolve) => {
+        handle.releaseSteers = () => resolve()
+      })
+    },
+    async steer(/** @type {string} */ text, /** @type {unknown} */ images) {
+      if (handle.steerGate !== null) await handle.steerGate
+      handle.steers.push([text, images])
+      handle.queued.push(text)
+    },
+    queued: /** @type {string[]} */ ([]),
+    cleared: 0,
+    async clearQueue() {
+      handle.cleared += 1
+      const waiting = handle.queued
+      handle.queued = []
+      return waiting
+    },
     transcript: async () => messages.slice(),
     usage: async () => ({
       context: null,
@@ -273,11 +297,58 @@ describe('a session run', () => {
     assert.equal(snapshot?.data.thinking, 'off')
   })
 
-  it('refuses a second prompt while a run is in flight', async () => {
+  it('queues a prompt sent while a run is in flight for the agent to read at its next step', async () => {
+    const handle = await newSession()
+    handle.modelInfo = { ...GLM, input: ['text', 'image'] }
+    await prompt(handle.id, 'one')
+    const res = await prompt(handle.id, 'two', [{ data: 'aGk', mimeType: 'image/png' }])
+    assert.equal(res.status, 202)
+    assert.deepEqual(await res.json(), { ok: true, queued: true })
+    assert.deepEqual(handle.prompts, ['one'])
+    assert.deepEqual(handle.steers, [['two', [{ data: 'aGk', mimeType: 'image/png' }]]])
+    handle.settle()
+  })
+
+  it('streams the queue and each message the agent picks up, echoing the prompt only once', async () => {
+    const handle = await newSession()
+    await prompt(handle.id, 'go')
+    const res = await attach(handle.id)
+    handle.emit({ type: 'user_message', text: 'go' })
+    handle.emit({ type: 'queue', messages: ['two'] })
+    handle.emit({ type: 'queue', messages: [] })
+    handle.emit({ type: 'user_message', text: 'two' })
+    handle.settle()
+    assert.deepEqual((await framesOf(res)).slice(1), [
+      { event: 'user_message', data: { text: 'go' } },
+      { event: 'queue', data: { messages: ['two'] } },
+      { event: 'queue', data: { messages: [] } },
+      { event: 'user_message', data: { text: 'two' } },
+      { event: 'settled', data: {} },
+    ])
+  })
+
+  it('starts a fresh run when the run settles while a message is being queued', async () => {
     const handle = await newSession()
     await prompt(handle.id, 'one')
-    const res = await prompt(handle.id, 'two')
-    assert.equal(res.status, 409)
+    handle.holdSteers()
+    const sending = prompt(handle.id, 'two')
+    await tick()
+    handle.settle()
+    handle.releaseSteers()
+    assert.equal((await sending).status, 202)
+    await tick()
+    assert.deepEqual(handle.prompts, ['one', 'two'])
+    assert.equal(handle.cleared, 1)
+    handle.settle()
+  })
+
+  it('stops a run by emptying its queue and handing the waiting messages back', async () => {
+    const handle = await newSession()
+    await prompt(handle.id, 'one')
+    handle.queued = ['two', 'three']
+    const res = await fetch(`${base}/api/sessions/${handle.id}/abort`, { method: 'POST' })
+    assert.deepEqual(await res.json(), { ok: true, restored: ['two', 'three'] })
+    assert.equal(handle.cleared, 1)
     handle.settle()
   })
 

@@ -33,6 +33,9 @@ import {
   applyWire,
   backToHome,
   beginTurn,
+  queueTurn,
+  restoredDraft,
+  sendButtonMode,
   chooseModel,
   chooseThinking,
   clearError,
@@ -218,13 +221,27 @@ const boot = async () => {
 
   /** @param {string} text */
   const send = async (text) => {
-    if (state.status === 'streaming' || text.trim() === '') return
+    if (text.trim() === '') return
     const photos = state.attachments
     if (photosBlocked(state)) {
       apply(fail(state, `${state.model?.name} cannot see photos; switch models first`))
       return
     }
     haptic('confirm')
+    if (state.status === 'streaming' && state.sessionId !== null) {
+      const id = state.sessionId
+      apply(queueTurn(state))
+      try {
+        const { queued } = await sendPrompt(id, text, photos)
+        if (!queued && state.sessionId === id) {
+          apply(beginTurn(state, text))
+          attach(id)
+        }
+      } catch (error) {
+        apply((current) => fail(current, String(error)))
+      }
+      return
+    }
     try {
       if (state.sessionId === null) {
         const cwd = state.cwd ?? state.defaultWorkspace
@@ -400,7 +417,7 @@ const boot = async () => {
   refs.composer.addEventListener('submit', (event) => {
     event.preventDefault()
     const text = refs.textarea.value
-    if (text.trim() === '' || state.status === 'streaming') return
+    if (text.trim() === '') return
     refs.textarea.value = ''
     fitTextarea()
     apply(setDraft(state, ''))
@@ -424,9 +441,14 @@ const boot = async () => {
     if (document.activeElement === refs.textarea) event.preventDefault()
   })
   refs.sendButton.addEventListener('click', (event) => {
-    if (state.status !== 'streaming' || state.sessionId === null) return
+    if (sendButtonMode(state) !== 'stop' || state.sessionId === null) return
     event.preventDefault()
-    abortSession(state.sessionId)
+    abortSession(state.sessionId).then((restored) => {
+      if (restored.length === 0) return
+      refs.textarea.value = restoredDraft(refs.textarea.value, restored)
+      fitTextarea()
+      apply(setDraft(state, refs.textarea.value))
+    })
   })
 
   refs.plus.addEventListener('click', () => apply(toggleMenu(state)))

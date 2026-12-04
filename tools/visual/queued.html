@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>queued fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, transcript, HOME } from './fixture.js'
+      let state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, transcript)
+      state = s.toggleExpanded(state, 'a1')
+      state = s.toggleExpanded(state, 'a1:1')
+      state = s.toggleExpanded(state, 'a1:2')
+      state = s.toggleExpanded(state, 'a1:3')
+      state = s.beginTurn(state, 'fix it please')
+      state = s.applyWire(state, { type: 'message_start' })
+      state = s.applyWire(state, { type: 'block_start', index: 0, kind: 'thinking' })
+      state = s.applyWire(state, { type: 'block_delta', index: 0, delta: 'Restoring the annotation is safe.' })
+      state = s.applyWire(state, { type: 'block_start', index: 1, kind: 'toolCall' })
+      state = s.applyWire(state, { type: 'message_end', message: { role: 'assistant', content: [{ type: 'thinking', text: 'x' }, { type: 'toolCall', id: 't9', name: 'edit', args: { path: 'src/server.mjs' } }] } })
+      state = s.applyWire(state, { type: 'tool_start', id: 't9' })
+      state = s.applyWire(state, { type: 'queue', messages: ['also run the java tests when that is done'] })
+      show(state)
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

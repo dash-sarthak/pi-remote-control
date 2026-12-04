@@ -1060,3 +1060,57 @@ describe('images a tool hands back', () => {
     )
   })
 })
+
+describe('messages sent while a reply runs, through the pi adapter', () => {
+  it('queues a message as steering, with its photos, for the agent to read at its next step', async () => {
+    const pi = makeFakePi()
+    const handle = await createPiSessions(pi).create('/tmp/demo')
+    /** @type {unknown[]} */
+    const calls = []
+    const session = /** @type {any} */ (pi.lastSession)
+    session.steer = async (/** @type {string} */ text, /** @type {unknown} */ images) => {
+      calls.push([text, images])
+    }
+    await handle.steer('also check the logs', [{ data: 'aGk', mimeType: 'image/png' }])
+    await handle.steer('and be brief')
+    assert.deepEqual(calls, [
+      ['also check the logs', [{ data: 'aGk', mimeType: 'image/png' }]],
+      ['and be brief', undefined],
+    ])
+  })
+
+  it('empties the queue and hands back what was waiting', async () => {
+    const pi = makeFakePi()
+    const handle = await createPiSessions(pi).create('/tmp/demo')
+    const session = /** @type {any} */ (pi.lastSession)
+    session.clearQueue = () => ({ steering: ['one'], followUp: ['two'] })
+    assert.deepEqual(await handle.clearQueue(), ['one', 'two'])
+  })
+
+  it('tells clients what is waiting in the queue', () => {
+    assert.deepEqual(wireEvent({ type: 'queue_update', steering: ['a'], followUp: ['b'] }), {
+      type: 'queue',
+      messages: ['a', 'b'],
+    })
+  })
+
+  it('streams a user message the agent picked up, with its photos', () => {
+    assert.deepEqual(
+      wireEvent({
+        type: 'message_end',
+        message: {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'also this' },
+            { type: 'image', data: 'aGk', mimeType: 'image/png' },
+          ],
+        },
+      }),
+      { type: 'user_message', text: 'also this', images: [{ data: 'aGk', mimeType: 'image/png' }] },
+    )
+    assert.deepEqual(wireEvent({ type: 'message_end', message: { role: 'user', content: 'hi' } }), {
+      type: 'user_message',
+      text: 'hi',
+    })
+  })
+})
