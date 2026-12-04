@@ -1,4 +1,5 @@
 import { buildSkeleton, renderApp } from '../../public/render.js'
+import { isScrolledUnder } from '../../public/scroll.js'
 import * as s from '../../public/state.js'
 
 const HOME = '/data/data/com.termux/files/home'
@@ -58,12 +59,16 @@ export const transcript = [
 /**
  * @param {ReturnType<typeof s.initialState>} state
  */
-export const show = (state) =>
-  renderApp(buildSkeleton(document.querySelector('#app')), state, {
+export const show = (state) => {
+  const refs = buildSkeleton(document.querySelector('#app'))
+  renderApp(refs, state, {
     pinned: true,
     greeting: 'Good afternoon',
     now: Date.now(),
   })
+  // the chat fixtures are pinned mid-transcript, so the header is scrolled
+  refs.header.classList.toggle('scrolled', isScrolledUnder(refs.transcript))
+}
 
 /** The model a fresh session runs, as the wire carries it. */
 export const MODEL = {

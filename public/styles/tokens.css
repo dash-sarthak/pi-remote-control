@@ -23,6 +23,7 @@
   /* system bars: the app shell reports them (Android WebView leaves env() at 0) */
   --inset-top: max(env(safe-area-inset-top, 0px), var(--shell-inset-top, 0px));
   --inset-bottom: max(env(safe-area-inset-bottom, 0px), var(--shell-inset-bottom, 0px));
+  --header-h: calc(4.5rem + var(--inset-top));
 
   color-scheme: dark;
 

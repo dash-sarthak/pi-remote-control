@@ -105,6 +105,86 @@ describe('the plain chat layout', () => {
   })
 })
 
+describe('the floating header', () => {
+  const css = async (/** @type {string} */ name) =>
+    (await readFile(new URL(`../public/styles/${name}`, import.meta.url), 'utf8')).replace(
+      /\s+/g,
+      ' ',
+    )
+  const block = (/** @type {string} */ text, /** @type {RegExp} */ selector) => {
+    const match = /** @type {RegExpMatchArray} */ (text.match(selector))
+    assert.ok(match, `no rule matches ${selector}`)
+    return match[1] ?? ''
+  }
+
+  it('floats over the transcript instead of stacking above it', async () => {
+    const app = await css('app.css')
+    assert.match(block(app, /#app \{([^}]*)\}/), /position: relative/)
+    const header = block(app, /\.app-header \{([^}]*)\}/)
+    for (const part of ['position: absolute', 'top: 0', 'left: 0', 'right: 0', 'z-index: 5']) {
+      assert.ok(header.includes(part), `the header must declare ${part}`)
+    }
+  })
+
+  it('settles its height once from the status-bar inset, like any design constant', async () => {
+    assert.match(await css('tokens.css'), /--header-h: calc\(4\.5rem \+ var\(--inset-top\)\)/)
+    const header = block(await css('app.css'), /\.app-header \{([^}]*)\}/)
+    assert.match(header, /height: var\(--header-h\)/)
+    assert.doesNotMatch(
+      header,
+      /min-height/,
+      'a min-height would let the header grow under content',
+    )
+  })
+
+  it('dims over the chat only while it has scrolled under', async () => {
+    const app = await css('app.css')
+    assert.match(
+      block(app, /\.app-header\.scrolled \{([^}]*)\}/),
+      /background: color-mix\(\s*in srgb, color-mix\(in srgb, var\(--background\) 85%, #000\) 99\.5%, transparent\s*\)/,
+    )
+    assert.doesNotMatch(block(app, /\.app-header \{([^}]*)\}/), /background/, 'nothing at rest')
+  })
+
+  it('keeps the hairline a separate line that only shows while scrolled', async () => {
+    const app = await css('app.css')
+    const line = block(app, /\.app-header::after \{([^}]*)\}/)
+    for (const part of ["content: ''", 'height: 1px', 'background: var(--surface)', 'opacity: 0']) {
+      assert.ok(line.includes(part), `the hairline must declare ${part}`)
+    }
+    assert.match(block(app, /\.app-header\.scrolled::after \{([^}]*)\}/), /opacity: 1/)
+  })
+
+  it('gives the transcript room to scroll under it', async () => {
+    const transcript = block(
+      await css('app.css'),
+      /\.transcript \{ flex: 1; min-height: 0; overflow-y: auto;([^}]*)\}/,
+    )
+    assert.match(
+      transcript,
+      /padding: calc\(var\(--header-h\) \+ var\(--space-4\)\) var\(--space-4\) var\(--space-6\)/,
+    )
+  })
+
+  it('centres home below itself', async () => {
+    assert.match(await css('app.css'), /\.home \{ padding-top: var\(--header-h\); \}/)
+  })
+
+  it('stands in for the header while the error banner shows', async () => {
+    const app = await css('app.css')
+    assert.match(
+      block(app, /\.banner:not\(\.hidden\) \{([^}]*)\}/),
+      /margin-top: var\(--header-h\)/,
+    )
+    assert.match(block(app, /\.banner:not\(\.hidden\) ~ \.home \{([^}]*)\}/), /padding-top: 0/)
+    assert.match(
+      block(app, /\.banner:not\(\.hidden\) ~ \.chat \.transcript \{([^}]*)\}/),
+      /padding-top: var\(--space-4\)/,
+      'the banner already occupies the space under the header',
+    )
+  })
+})
+
 describe('the vendored fonts', () => {
   it('load relative to the stylesheet, so fixture pages under /public get them too', async () => {
     const tokensUrl = new URL('../public/styles/tokens.css', import.meta.url)

@@ -66,6 +66,7 @@ ol {
 }
 
 #app {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100dvh;
@@ -100,12 +101,40 @@ ol {
 }
 
 .app-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  min-height: 4.5rem;
+  height: var(--header-h);
   padding: var(--space-3) var(--space-4);
   padding-top: calc(var(--space-3) + var(--inset-top));
+}
+
+.app-header::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--surface);
+  opacity: 0;
+}
+
+.app-header.scrolled {
+  background: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--background) 85%, #000) 99.5%,
+    transparent
+  );
+}
+
+.app-header.scrolled::after {
+  opacity: 1;
 }
 
 .heading {
@@ -161,12 +190,28 @@ ol {
   word-break: break-word;
 }
 
+.banner:not(.hidden) {
+  margin-top: var(--header-h);
+}
+
+.banner:not(.hidden) ~ .home {
+  padding-top: 0;
+}
+
+.banner:not(.hidden) ~ .chat .transcript {
+  padding-top: var(--space-4);
+}
+
 .home,
 .chat {
   flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+
+.home {
+  padding-top: var(--header-h);
 }
 
 .round.jump {
@@ -229,7 +274,7 @@ ol {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-4) var(--space-4) var(--space-6);
+  padding: calc(var(--header-h) + var(--space-4)) var(--space-4) var(--space-6);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
