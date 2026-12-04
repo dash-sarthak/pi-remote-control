@@ -6,13 +6,18 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-04)
 
-Resume with **Next → 2** (memory). Small UI item waiting in Next → 1: header/transcript separation. Everything below is committed and `just check` is green (538
+Resume with **Next → 1** (build the decided header look), then **Next → 5** (file uploads), then **Next → 2** (memory) — the user's order. Everything below is committed and `just check` is green (540
 node specs, 55 JUnit). **Verified on device 2026-12-03**: screenshot
 bridge end to end — plain `screenshot_app` capture of the live app and
 a `models` fixture capture (iframe up + taken down, real fonts, PixelCopy
 path); user sent a real 3-photo message (delivery + transcript render
 OK). **Still waiting on the user**: photo preview gestures
 (tap/long-press, pinch, swipe) — nothing on device exercises them yet.
+
+**On device 2026-12-04:** the vendored fonts and the scroll-to-bottom
+button were seen working in the user's screenshots ("looks so good").
+Not yet confirmed on device: queued mid-reply sends + Stop handing them
+back, and whether mode awareness changes how GLM treats conversations.
 
 **Done 2026-12-04 — mode awareness (Next → 4):** `src/chat-context.mjs`,
 a pi extension pi-serve loads into every session (per-session
@@ -829,14 +834,42 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 ## Next (in rough order)
 
-1. **UI backlog**: slight visual separation between the header and the
-   transcript (user ask 2026-12-04, with a device screenshot: answer text
-   runs straight into the title bar once scrolled). Nothing loud, within
-   the current style — candidates: a `--border` hairline that shows only
-   while the transcript is scrolled under the header, or a short top fade;
-   show both as fixture shots before choosing. Optional / blocked: model sheet could show
-   provider grouping once more than one provider exists; collapse
-   animations (rows snap shut) — polish, not asked for.
+1. **Header over the transcript — DESIGN DECIDED 2026-12-04, build next.**
+   User ask: slight separation between the header and the answer area
+   (device screenshot: prose ran straight into the title bar). After ~6
+   render rounds (`~/shared/renders/pichat-header-fade/round1..5`), the
+   user picked **round5/darker-85.png** ("a masterpiece"). Exact look:
+   - the header floats over the chat (position absolute over `#app`), so
+     transcript text scrolls _under_ it; no blur (the user's reference was
+     Claude's composer: near-opaque flat tint, crisp text, no blur —
+     measured, not guessed);
+   - while scrolled (`.app-header.scrolled`): background
+     `color-mix(in srgb, color-mix(in srgb, var(--background) 85%, #000) 99.5%, transparent)`
+     — i.e. the page background a touch darker (≈ rgb 8 8 9), 99.5%
+     opaque; nothing at rest;
+   - a separate 1px line at the header's bottom, `var(--surface)`
+     (#131316), shown only while scrolled (`::after`, opacity 0 → 1).
+     The user wants the line's visibility fixed exactly at this level,
+     independent of the bar;
+   - rejected along the way: plain fades (12–28px), hairline in
+     --border/--border-strong or the bg-ladder tokens, glass/blur, 80–94%
+     tints (too see-through).
+     Already committed: `isScrolledUnder` (scroll.js, spec'd) and app.js
+     toggling `scrolled` on `refs.header` from the scroll/render/resize
+     paths — no CSS yet, so no visual change.
+     To build: measure the header's real height (it is taller on device:
+     status-bar inset) with a ResizeObserver → `--header-h` on `#app`;
+     transcript `padding-top: calc(var(--header-h) + var(--space-4))`;
+     `.home` padding-top `var(--header-h)`; the error banner sits after the
+     header in flow, so give it `margin-top: var(--header-h)` when visible
+     and drop the transcript's extra offset then. Pin the CSS in
+     test/shell.test.mjs; fixture-shoot it; the user must check keyboard
+     open/close and scrolling on device (this app had keyboard jank before).
+     Prototype fixtures lived in `build/` (gitignored): `build/darker-85.html`
+     holds the exact override CSS used for the render.
+     Optional / blocked: model sheet could show
+     provider grouping once more than one provider exists; collapse
+     animations (rows snap shut) — polish, not asked for.
 2. **Memory — conversations only** (`~/conversations` cwd; never projects).
    Agreed design (2026-12-04), not built:
    - Core facts, Claude Code style: one file per fact + `MEMORY.md` index

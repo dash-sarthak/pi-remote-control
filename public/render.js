@@ -24,7 +24,8 @@ import {
  *   an expandable key's state: open in the app state, shown while open or
  *   animating closed, and its animation if one is running
  * @typedef {{
- *   menu: HTMLButtonElement, title: HTMLElement, subtitle: HTMLElement, banner: HTMLElement,
+ *   header: HTMLElement, menu: HTMLButtonElement, title: HTMLElement, subtitle: HTMLElement,
+ *   banner: HTMLElement,
  *   usageButton: HTMLButtonElement, usageSheet: HTMLElement, usagePanel: HTMLElement,
  *   drawerMore: HTMLButtonElement, composerLayout: { value: 'compact' | 'expanded' | null },
  *   composerFocus: { value: boolean | null },
@@ -1044,6 +1045,7 @@ export const buildSkeleton = (root) => {
     previewCount,
     previewClose,
     shownPreview: { value: null },
+    header,
     menu,
     title,
     subtitle,

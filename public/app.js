@@ -27,7 +27,7 @@ import { createPhotoGesture } from './photogesture.js'
 import { createSheetDrag } from './sheetdrag.js'
 import { startCaptures } from './capture.js'
 import { buildSkeleton, renderApp } from './render.js'
-import { isPinnedToBottom, keepPinned, showsJumpButton } from './scroll.js'
+import { isPinnedToBottom, isScrolledUnder, keepPinned, showsJumpButton } from './scroll.js'
 import {
   addAttachment,
   applyWire,
@@ -113,7 +113,10 @@ const boot = async () => {
   const refs = buildSkeleton(root)
   let pinned = true
   let glidingUntil = 0
-  const syncJump = () => refs.jumpButton.classList.toggle('shown', showsJumpButton(refs.transcript))
+  const syncJump = () => {
+    refs.jumpButton.classList.toggle('shown', showsJumpButton(refs.transcript))
+    refs.header.classList.toggle('scrolled', isScrolledUnder(refs.transcript))
+  }
   const nextGreeting = greetingHolder()
 
   const batch = createFrameBatch(
