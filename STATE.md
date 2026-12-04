@@ -874,6 +874,18 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
      Optional / blocked: model sheet could show
      provider grouping once more than one provider exists; collapse
      animations (rows snap shut) — polish, not asked for.
+     1b. **One voice across modes** (user ask 2026-12-04, after noticing that
+     Claude Code itself felt like a different character in casual chat
+     than in work): the user does NOT want a big personality gap between
+     conversations and projects. Rework `src/chat-context.mjs` so both
+     modes share one personality block (how pi talks: warm, honest,
+     matches the user's register — casual when they are casual, precise
+     when working; prose over headings/bullets in casual talk), and the
+     `<mode>` block only changes what the work is (research/errands vs. a
+     repo with AGENTS.md). Projects drop pi's "You are a coding assistant"
+     opening too, so the same pi shows up everywhere. Draft the shared
+     block with the user before building; keep the full-effort research
+     rules for conversations.
 2. **Memory — conversations only** (`~/conversations` cwd; never projects).
    Agreed design (2026-12-04), not built:
    - Core facts, Claude Code style: one file per fact + `MEMORY.md` index
