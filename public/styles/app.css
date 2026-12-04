@@ -1585,7 +1585,8 @@ ol {
   background: var(--background);
 }
 
-.preview.bare .preview-head {
+.preview.bare .preview-head,
+.preview.bare::after {
   opacity: 0;
 }
 

@@ -321,7 +321,33 @@ describe('the photo preview dismissal', () => {
     const css = (
       await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
     ).replace(/\s+/g, ' ')
-    assert.match(css, /\.preview\.bare \.preview-head \{ opacity: 0; \}/)
+    assert.match(css, /\.preview\.bare \.preview-head, \.preview\.bare::after \{ opacity: 0; \}/)
+  })
+  it('a tap never moves or resizes the photo: only what lies over it fades', async () => {
+    const css = (
+      await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    ).replace(/\s+/g, ' ')
+    for (const [, selector] of css.matchAll(/([^{}]*\.bare[^{}]*)\{/g)) {
+      assert.doesNotMatch(
+        selector ?? '',
+        /photo|track|slide|::before/,
+        `bare must leave ${selector} alone`,
+      )
+    }
+    const shell = await readFile(
+      new URL('../java/src/pichat/ShellActivity.java', import.meta.url),
+      'utf8',
+    )
+    assert.match(
+      shell,
+      /LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS/,
+      'hiding the status bar must not push the window out of the cutout',
+    )
+    assert.match(
+      shell,
+      /getInsetsIgnoringVisibility\(\s*WindowInsets\.Type\.systemBars\(\)/,
+      'hiding the status bar must not change the page insets',
+    )
   })
 })
 

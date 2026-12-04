@@ -18,6 +18,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -78,9 +79,17 @@ public final class ShellActivity extends Activity {
    * <p>The keyboard inset is removed before the insets reach the WebView. Left in, the WebView
    * shrinks its own visual viewport for the keyboard and pans the page to keep the focused composer
    * in view, on top of the root padding shrinking the WebView.
+   *
+   * <p>The window always covers the display cutout. By default Android lets it there only while the
+   * status bar covers the cutout, so hiding the bar for the photo viewer pushed the whole window
+   * down out of it, and the photo jerked and re-fit to the shorter window.
    */
   private void drawEdgeToEdge(FrameLayout root) {
     getWindow().setDecorFitsSystemWindows(false);
+    WindowManager.LayoutParams params = getWindow().getAttributes();
+    params.layoutInDisplayCutoutMode =
+        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+    getWindow().setAttributes(params);
     root.setOnApplyWindowInsetsListener(
         (view, insets) -> {
           applyInsets(view, insets);
@@ -134,19 +143,23 @@ public final class ShellActivity extends Activity {
   /**
    * Pads the root by the keyboard above the navigation bar and tells the page the bar heights, only
    * when they changed. The page clears the navigation bar itself, keyboard or not, so the keyboard
-   * never re-styles the page.
+   * never re-styles the page. The bar heights ignore visibility: hiding the status bar for the
+   * photo viewer must not re-lay out the page. A side cutout (landscape) pads the root.
    *
    * @param view the shell's root view
    * @param insets the window insets to apply
    */
   private void applyInsets(View view, WindowInsets insets) {
     Insets bars =
-        insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        insets.getInsetsIgnoringVisibility(
+            WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+    Insets cutout = insets.getInsets(WindowInsets.Type.displayCutout());
     int keyboard =
         keyboardHeight.height(
             insets.getInsets(WindowInsets.Type.ime()).bottom,
             insets.isVisible(WindowInsets.Type.ime()));
-    view.setPadding(0, 0, 0, ShellInsets.keyboardPadding(keyboard, bars.bottom));
+    view.setPadding(
+        cutout.left, 0, cutout.right, ShellInsets.keyboardPadding(keyboard, bars.bottom));
     float density = getResources().getDisplayMetrics().density;
     String script = ShellInsets.script(ShellInsets.cssInsets(bars.top, bars.bottom, density));
     if (!script.equals(insetScript)) {

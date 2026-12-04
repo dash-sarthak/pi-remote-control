@@ -22,6 +22,16 @@ button were seen working in the user's screenshots ("looks so good").
 Not yet confirmed on device: queued mid-reply sends + Stop handing them
 back, and whether mode awareness changes how GLM treats conversations.
 
+**Done 2026-12-04 — a tap on a photo never moves it (needs the new APK):**
+User report: a tap made the photo jerk and crop. Cause: the edge-to-edge window used the default
+cutout mode, which allows the cutout only while the status bar covers it — hiding the bar pushed
+the window down out of the cutout and the photo re-fit. Fix: `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`,
+page insets from `getInsetsIgnoringVisibility` (hiding the bar re-lays out nothing), a side
+cutout pads the root in landscape. Target (user's Claude-app screenshots, measured): between
+chrome on/off only the buttons change, not one photo pixel. So `.bare` fades the head **and** the
+`::after` top gradient/vignette; a spec forbids `.bare` touching photo/track/slide/backdrop.
+Pending on device: the tap feel with the new APK.
+
 **Done 2026-12-04 — one surface for the header and the chat box:**
 The user picked `~/shared/renders/pichat-header-fade/round8/3-picked-flat-8-plus-shadow.png`
 (the earlier pick vanished at low brightness: near-black steps get crushed when dim, so the
