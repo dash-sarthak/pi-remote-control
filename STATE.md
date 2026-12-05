@@ -6,8 +6,8 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-04)
 
-Resume with **Next → 0** (user's queue of 2026-12-04, in order), then **Next → 1b**
-(prompt pieces), **Next → 5** (file uploads), **Next → 2** (memory). **Verified on device
+**Working on Next → 5** (photos + documents, user's pick 2026-12-05, step 1 first),
+then **Next → 1b** (prompt pieces), **Next → 2** (memory). **Verified on device
 2026-12-04:** the drawer drag ("works perfectly"). Everything below is committed and `just check` is green (559
 node specs, 55 JUnit). **Production, single user (2026-12-04)**: the user lives in the app —
 gesture/scroll feel regressions are outages; leave the server running (restart from a Termux
@@ -1155,21 +1155,71 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
    `zai-coding-cn` → `open.bigmodel.cn`, mainland platform, terms unread);
    IP needs a VPN. Docker/VM rejected (no root, too heavy).
 4. **Mode awareness** — DONE 2026-12-04 (see Done).
-5. **File uploads + token-cheap file access** (user ask 2026-12-04, build
-   slowly, in steps). Upload: + menu → File (any type); everything but
-   small inline photos streams (no base64, no buffering, progress) to
-   `~/shared/inbox/`; the message carries one line (path, type, size,
-   duration/pages, ~30 tokens), never the content. Access = process
-   locally, send only what is needed, model pulls detail via tools:
-   PDF → extracted text + page count/outline, search inside, read page
-   ranges; scanned pages via local OCR or a single page image; passages
-   can join the memory index. Video → ffprobe metadata, whisper.cpp
-   timestamped transcript, scene-change frames tiled into one contact
-   sheet, single frame at a timestamp on demand. Audio → transcript.
-   Office → text. Derived artifacts cached beside the file. Have:
-   ffmpeg/ffprobe. Need later (user installs): poppler, whisper-cpp,
-   maybe tesseract, pandoc. APK picker: `onShowFileChooser` in
-   ShellActivity must accept any type.
+5. **Photos + documents** (DECIDED 2026-12-05, replaces the 2026-12-04
+   "any file" sketch; goals: private, extremely fast, token-cheap).
+   Scope is photos and documents only — no video/audio/other files.
+   - **Why not "model pulls detail via tools"**: every tool call is a
+     whole turn that re-sends the context (~109k tokens measured), so a
+     PDF question cost ~3 turns. Instead pick what to send **locally,
+     before the turn**: small file (under ~4k tokens of text) → sent
+     whole; large → the best passages for the question (SQLite FTS5 via
+     `node:sqlite`, the engine memory recall will reuse) with page
+     numbers; weak match → outline + summary line and the `file` tool
+     (search, page/sheet range, page image) as the fallback only.
+   - **+ menu = Photo + Document.** Document opens the picker with all
+     files shown (Android tags .md/.py/.json as octet-stream, so a MIME
+     filter hides wanted files); the client sniffs the first bytes and
+     refuses unsupported kinds on the chip before uploading. Kinds:
+     **text** (valid UTF-8, no NUL — txt, md, json, code…), **table**
+     (xlsx via a small zip reader on `node:zlib`; csv/tsv — header
+     repeated in every row chunk), **PDF** (poppler). Not now: .xls,
+     .docx (cheap later — same zip reader), anything else.
+   - **Documents ≤ 20 MB, ≤ 4 per message.** Bigger → refused with "put
+     it in shared/inbox and tell me its name"; adapters work on any path,
+     so inbox files get the same handling. Uploads stream (no base64, no
+     buffering, progress) into `~/.pichat/files/<sha256>/`, private,
+     deduped, derived artifacts beside the file; processing starts the
+     moment the upload ends (while the user types). The message carries
+     one summary line (`[Document: x.pdf · PDF · 14 pages · 2.3 MB]`);
+     the transcript renders it as a file card.
+   - **Photos — step 1 BUILT 2026-12-05** (`public/photo-size.js`,
+     `shrinkPhoto` in app.js): longest edge **1568 px**, JPEG 0.9 on
+     white, high-quality smoothing, one photo decoded at a time,
+     metadata dropped by the re-encode; ≤ 10 per message (state + server,
+     shared `MAX_PHOTOS`; the old four had no recorded reason). pi's own
+     resize (max 2000, q80) leaves these untouched. Measured with
+     synthetic images (scripts in `~/tmp/photo-size/`): a 1081×2401
+     screenshot (14 refs + amounts + 9px footer) and a 3000×4000
+     simulated document photo (26 SKUs + amounts + 7.5px fine print):
+     | longest edge                                                         | screenshot tokens / read | doc photo tokens / read |
+     | -------------------------------------------------------------------- | ------------------------ | ----------------------- |
+     | original                                                             | 3356 / all               | 7933 / all (41 s)       |
+     | 2048                                                                 | 2444 / all               | 4072 / all              |
+     | **1568**                                                             | **1458 / all**           | **2354 / all**          |
+     | 1280                                                                 | 968 / 13–14 of 14        | 1612 / 24–26, no fine   |
+     | 1024                                                                 | 631 / 11 of 14           | 1038 / 14 of 26         |
+     | 1568 was perfect on 3 runs over GLM-5.3-Flash and GLM-5.4; tokens ≈  |
+     | pixels / 784 (28 px patches). Quality 0.8 + bilinear at 1568         |
+     | misread a 7 as Z, hence 0.9 + smoothing. The shrink code run in      |
+     | headless Firefox took 179 ms and scored 26/26 + fine print.          |
+     | **Device check pending**: send a photo from the app; ten photos wrap |
+     | as two rows of chips (kept: a sideways row would fight the drawer    |
+     | drag).                                                               |
+   - **Installs** (step 3, with poppler): the app installs only
+     packages scripted into it, after the user taps Install; anything
+     else only when the user asked for it in that chat (per-chat yes,
+     still the tap). Dry run first; refuse if it would upgrade installed
+     packages ("run `pkg upgrade` in Termux first"). Gap found: the
+     system prompt says "Install packages with `pkg`" and bash is
+     unrestricted, so GLM can install anything today — the bash guard
+     will catch install commands (pkg/apt/apt-get/pip/npm -g) and route
+     them to the Install card or refuse. Prompt wording left alone.
+   - **Order**: 1 photo standard size → 2 document upload + text
+     adapter → 3 PDF adapter + passage picker + `file` tool + installs →
+     4 table adapter. Later: "save big file to shared" from the app.
+     5b. **Photo analyzer** (user, 2026-12-05, later, separate project):
+     extremely fast, token-cheap photo analysis that copes with
+     low-quality photos; builds on the step-1 standard size.
 6. **Code-quality pass** (user, 2026-12-04, later): the app is in
    production and the user feels the code has grown bloated — review
    `public/` for size and clarity without new features.

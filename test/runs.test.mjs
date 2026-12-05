@@ -414,6 +414,23 @@ describe('a session run', () => {
     handle.settle()
   })
 
+  it('takes up to ten photos with a prompt and refuses eleven', async () => {
+    const handle = await newSession()
+    await fetch(`${base}/api/sessions/${handle.id}/model`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'glm-5.4' }),
+    })
+    const photos = (/** @type {number} */ n) =>
+      Array.from({ length: n }, () => ({ data: 'aGk', mimeType: 'image/jpeg' }))
+    const eleven = await prompt(handle.id, 'see', photos(11))
+    assert.equal(eleven.status, 400)
+    assert.deepEqual(await eleven.json(), { error: 'at most ten photos are allowed' })
+    const ten = await prompt(handle.id, 'see', photos(10))
+    assert.equal(ten.status, 202)
+    handle.settle()
+  })
+
   it('rejects prompts whose image attachments are malformed', async () => {
     const handle = await newSession()
     const bad = [

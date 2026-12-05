@@ -107,6 +107,7 @@ import {
   toggleExpanded,
   toggleMenu,
 } from './state.js'
+import { MAX_PHOTOS, PHOTO_JPEG_QUALITY, fitPhoto } from './photo-size.js'
 
 /**
  * @typedef {import('./state.js').ChatState} ChatState
@@ -302,31 +303,56 @@ const boot = async () => {
   }
 
   /**
-   * Read picked files as wire images; other types are ignored.
+   * Re-draw a picked photo at the standard size (photo-size.js) as JPEG on
+   * white, which also drops its location and camera metadata.
+   *
+   * @param {Blob} file
+   * @returns {Promise<import('./conversation.js').WireImage | null>} null when the file does not decode
+   */
+  const shrinkPhoto = async (file) => {
+    const bitmap = await createImageBitmap(file).catch(() => null)
+    if (bitmap === null) return null
+    const { width, height } = fitPhoto(bitmap.width, bitmap.height)
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'))
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, width, height)
+    context.imageSmoothingEnabled = true
+    context.imageSmoothingQuality = 'high'
+    context.drawImage(bitmap, 0, 0, width, height)
+    bitmap.close()
+    const jpeg = await new Promise((resolve) =>
+      canvas.toBlob(resolve, 'image/jpeg', PHOTO_JPEG_QUALITY),
+    )
+    if (jpeg === null) return null
+    const url = await new Promise((resolve) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.onerror = () => resolve('')
+      reader.readAsDataURL(jpeg)
+    })
+    const comma = url.indexOf(',')
+    return comma === -1 ? null : { data: url.slice(comma + 1), mimeType: 'image/jpeg' }
+  }
+
+  /**
+   * Shrink picked photos one at a time, so only one full-size decode is
+   * held in memory; files that do not decode are skipped.
    *
    * @param {File[]} files
    * @returns {Promise<import('./conversation.js').WireImage[]>}
    */
-  const readPhotos = (files) =>
-    Promise.all(
-      files.map(
-        (file) =>
-          new Promise((resolve) => {
-            const reader = new FileReader()
-            reader.onload = () => {
-              const url = String(reader.result)
-              const comma = url.indexOf(',')
-              const mimeType = /^data:([^;]+);/.exec(url)?.[1]
-              resolve({
-                data: comma === -1 ? '' : url.slice(comma + 1),
-                mimeType: mimeType ?? 'application/octet-stream',
-              })
-            }
-            reader.onerror = () => resolve({ data: '', mimeType: 'application/octet-stream' })
-            reader.readAsDataURL(file)
-          }),
-      ),
-    )
+  const readPhotos = async (files) => {
+    /** @type {import('./conversation.js').WireImage[]} */
+    const photos = []
+    for (const file of files.slice(0, MAX_PHOTOS)) {
+      const photo = await shrinkPhoto(file)
+      if (photo !== null) photos.push(photo)
+    }
+    return photos
+  }
 
   /** @param {string} path */
   const browse = async (path) => {

@@ -1,4 +1,5 @@
 import { applyEvent, fromWire, segmentPhotos, segments } from './conversation.js'
+import { MAX_PHOTOS } from './photo-size.js'
 
 /**
  * The app state machine: conversation, streaming status, drawer, composer
@@ -282,14 +283,16 @@ export const composerMode = (state) =>
     : 'expanded'
 
 /**
- * Attach a photo to the composer draft; at most four.
+ * Attach a photo to the composer draft; at most MAX_PHOTOS.
  *
  * @param {ChatState} state
  * @param {import('./conversation.js').WireImage} image
  * @returns {ChatState}
  */
 export const addAttachment = (state, image) =>
-  state.attachments.length >= 4 ? state : { ...state, attachments: [...state.attachments, image] }
+  state.attachments.length >= MAX_PHOTOS
+    ? state
+    : { ...state, attachments: [...state.attachments, image] }
 
 /**
  * Drop one photo from the composer draft.

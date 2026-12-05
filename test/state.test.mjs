@@ -265,12 +265,13 @@ describe('photo attachments in the composer', () => {
    */
   const photo = (data) => ({ data, mimeType: 'image/png' })
 
-  it('adds photos up to four, then ignores more', () => {
+  it('adds photos up to ten, then ignores more', () => {
     let state = booted()
-    for (const data of ['a', 'b', 'c', 'd', 'e']) state = addAttachment(state, photo(data))
+    const eleven = 'abcdefghijk'.split('')
+    for (const data of eleven) state = addAttachment(state, photo(data))
     assert.deepEqual(
       state.attachments.map((each) => each.data),
-      ['a', 'b', 'c', 'd'],
+      eleven.slice(0, 10),
     )
   })
 

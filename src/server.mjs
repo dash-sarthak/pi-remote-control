@@ -3,6 +3,7 @@ import { mkdir, readdir, stat } from 'node:fs/promises'
 import { createServer as createHttpServer } from 'node:http'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
+import { MAX_PHOTOS } from '../public/photo-size.js'
 import { resolveStatic } from './static-files.mjs'
 import { createRun } from './runs.mjs'
 import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspaces.mjs'
@@ -73,8 +74,8 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
 const IMAGE_MIME = /^image\/(png|jpe?g|gif|webp|bmp)$/
 
 /**
- * Read the image attachments of a prompt body: at most four, each base64
- * data with an image mime type.
+ * Read the image attachments of a prompt body: at most MAX_PHOTOS, each
+ * base64 data with an image mime type.
  *
  * @param {unknown} body the parsed request body
  * @returns {{ images: WireImage[], error: string | null }}
@@ -82,9 +83,10 @@ const IMAGE_MIME = /^image\/(png|jpe?g|gif|webp|bmp)$/
 const imagesOf = (body) => {
   const value = body !== null && typeof body === 'object' && 'images' in body ? body.images : null
   if (value === null || value === undefined) return { images: [], error: null }
-  if (!Array.isArray(value) || value.length > 4) {
-    return { images: [], error: 'at most four images are allowed' }
+  if (!Array.isArray(value)) {
+    return { images: [], error: 'images must be { data: base64, mimeType: image/* }' }
   }
+  if (value.length > MAX_PHOTOS) return { images: [], error: 'at most ten photos are allowed' }
   /** @type {WireImage[]} */
   const images = []
   for (const each of value) {
