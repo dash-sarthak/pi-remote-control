@@ -1,5 +1,6 @@
 import {
   abortSession,
+  answerInstall,
   attachStream,
   createSession,
   createWorkspace,
@@ -736,6 +737,20 @@ const boot = async () => {
     const photo = photoTargetOf(event.target)
     if (photo !== null) {
       apply(openMessagePhoto(state, photo.index, photo.photo))
+      return
+    }
+    const tapped = /** @type {HTMLElement} */ (event.target).closest('[data-install]')
+    if (tapped !== null) {
+      tapped.closest('.install-card')?.classList.add('answered')
+      answerInstall(
+        tapped.getAttribute('data-install') ?? '',
+        tapped.getAttribute('data-answer') === 'yes',
+      ).then(
+        (waiting) => {
+          if (!waiting) apply(fail(state, 'that install is no longer waiting for an answer'))
+        },
+        () => apply(fail(state, 'install: the server did not answer')),
+      )
       return
     }
     const copy = /** @type {HTMLElement} */ (event.target).closest('[data-copy]')

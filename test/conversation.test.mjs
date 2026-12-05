@@ -214,6 +214,13 @@ describe('tool call summaries', () => {
     )
   })
 
+  it('shows installs with the packages asked for', () => {
+    assert.equal(
+      toolSummary('install', { packages: 'poppler', reason: 'to read your PDF' }),
+      'install poppler',
+    )
+  })
+
   it('shows file tools with their path', () => {
     assert.equal(toolSummary('read', { path: '~/a.txt' }), 'read ~/a.txt')
     assert.equal(toolSummary('edit', { path: 'src/x.mjs', edits: [] }), 'edit src/x.mjs')

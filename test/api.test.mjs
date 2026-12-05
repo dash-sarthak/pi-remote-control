@@ -29,6 +29,7 @@ describe('the read-only test screen', () => {
       () => api.abortSession('s1'),
       () => api.deleteSession('s1'),
       () => api.restoreSession('s1'),
+      () => api.answerInstall('call-1', true),
     ]
     for (const change of changes) await assert.rejects(change(), /read-only/)
     assert.deepEqual(reached, [])

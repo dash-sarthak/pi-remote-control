@@ -9,6 +9,12 @@ import { chatContextExtension } from './chat-context.mjs'
 import { createBashEditGuard } from './edit-bash-guard.mjs'
 import { defaultRules, loadRuleFiles, userRulesDir } from './edit-rules.mjs'
 import { createEditExtension } from './edit-tool.mjs'
+import {
+  createInstallDecisions,
+  createInstallGuard,
+  createInstallTool,
+  runApt,
+} from './installs.mjs'
 import { createPiSessions } from './pi-sessions.mjs'
 import { notifyReply } from './notify.mjs'
 import { latestVersionDir } from './releases.mjs'
@@ -75,15 +81,18 @@ const main = async () => {
         .sort(),
   })
   const bench = createBenchTool({ type: pi.Type, captures })
+  const installs = createInstallDecisions()
+  const install = createInstallTool({ type: pi.Type, apt: runApt, decisions: installs })
   const index = createSessionIndex({ root: join(pi.getAgentDir(), 'sessions') })
   const rules = [...defaultRules(), ...(await loadRuleFiles([userRulesDir(HOME)]))]
   const sessions = {
     ...createPiSessions(pi, {
-      customTools: [webSearch, screenshot, bench],
+      customTools: [webSearch, screenshot, bench, install],
       extensions: [
         chatContextExtension({ conversationsDir: DEFAULT_WORKSPACE, home: HOME }),
         createEditExtension({ type: pi.Type, rules }),
         createBashEditGuard(),
+        createInstallGuard(),
       ],
       visionTools: [screenshot.name, bench.name],
       trashDir: join(PICHAT_DIR, 'trash'),
@@ -105,6 +114,7 @@ const main = async () => {
     captures,
     fixturesDir: FIXTURES_DIR,
     files: createFileStore(join(PICHAT_DIR, 'files')),
+    installs,
   })
   server.listen(PORT, HOST, () => {
     console.log(`pi-serve listening on http://${HOST}:${PORT}`)

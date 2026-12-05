@@ -311,6 +311,7 @@ export const segmentPhotos = (segment) => {
 export const toolSummary = (name, args) => {
   if (name === 'bash' && typeof args.command === 'string') return `$ ${args.command}`
   if (name === 'web_search' && typeof args.query === 'string') return `web_search "${args.query}"`
+  if (name === 'install' && typeof args.packages === 'string') return `install ${args.packages}`
   if (typeof args.path === 'string') return `${name} ${args.path}`
   const json = JSON.stringify(args)
   return json === '{}' ? name : `${name} ${json}`

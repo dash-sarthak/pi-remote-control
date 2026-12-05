@@ -12,6 +12,7 @@ import { compactNumber, formatCost, relativeTime } from './format.js'
 import { highlightRanges } from './fuzzy.js'
 import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
+import { installCard } from './installs.js'
 import { composerMorphsHeight, createDisclosures, createEntrances, titleLands } from './motion.js'
 import { keepPinned } from './scroll.js'
 import {
@@ -459,7 +460,87 @@ const activityView = (steps, index, live, disclose) => {
   const photos = galleryOf(segmentPhotos({ kind: 'activity', steps }))
   for (const gallery of photos) gallery.setAttribute('data-segment', String(index))
   wrap.append(...photos)
+  wrap.append(
+    ...steps.flatMap((step) =>
+      step.type === 'tool' && step.name === 'install' ? [installView(step)] : [],
+    ),
+  )
   return wrap
+}
+
+/**
+ * What an Install card's title says in each phase.
+ *
+ * @type {Record<import('./installs.js').InstallPhase, (names: string) => string>}
+ */
+const INSTALL_TITLES = {
+  checking: (names) => `Install ${names}?`,
+  asking: (names) => `Install ${names}?`,
+  installing: (names) => `Installing ${names}…`,
+  installed: (names) => `Installed ${names}`,
+  present: (names) => `${names} is already installed`,
+  declined: (names) => `${names} not installed`,
+  unanswered: (names) => `${names} not installed`,
+  failed: (names) => `Could not install ${names}`,
+}
+
+/**
+ * The Install card an `install` tool call shows under its activity row,
+ * open or shut: what would be installed and why, Not now / Install while
+ * the tool waits for the tap (`data-install` carries the call id), and how
+ * it ended.
+ *
+ * @param {ToolBlock} tool
+ * @returns {HTMLElement}
+ */
+const installView = (tool) => {
+  const card = installCard(tool)
+  const busy = card.phase === 'checking' || card.phase === 'installing'
+  const asking = card.phase === 'asking' && tool.status === 'running'
+  const extra =
+    card.extra.length === 0
+      ? []
+      : [`+ ${card.extra.length} ${card.extra.length === 1 ? 'package' : 'packages'} it needs`]
+  const notes = {
+    checking: [card.purpose],
+    asking: [card.purpose, ...extra],
+    installing: extra,
+    installed: extra,
+    present: [],
+    declined: ['You tapped Not now'],
+    unanswered: [card.detail.startsWith('The user pressed Stop') ? 'Stopped' : 'No answer'],
+    failed: [card.detail],
+  }[card.phase].filter(Boolean)
+  const tile = el(
+    'span',
+    'document-tile',
+    icon('package'),
+    ...(busy ? [el('span', 'chip-spinner')] : []),
+  )
+  const text = el(
+    'div',
+    'document-text',
+    el('span', 'install-title', INSTALL_TITLES[card.phase](card.packages.join(', '))),
+    ...notes.map((note) => el('span', 'install-note', note)),
+    ...(card.scripted || !(asking || card.phase === 'checking')
+      ? []
+      : [el('span', 'install-note', "Not on PiChat's list — install only if you asked for it")]),
+  )
+  const view = el(
+    'div',
+    `install-card ${card.phase}${busy ? ' busy' : ''}`,
+    el('div', 'install-head', tile, text),
+  )
+  if (asking) {
+    const later = button('secondary', 'Not now', 'Not now')
+    later.setAttribute('data-install', tool.id)
+    later.setAttribute('data-answer', 'no')
+    const install = button('primary', 'Install', 'Install')
+    install.setAttribute('data-install', tool.id)
+    install.setAttribute('data-answer', 'yes')
+    view.append(el('div', 'install-actions', later, install))
+  }
+  return view
 }
 
 /**

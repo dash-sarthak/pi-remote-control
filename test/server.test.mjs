@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { readSse } from '../public/sse-reader.js'
 import { createCaptureBroker } from '../src/captures.mjs'
+import { createInstallDecisions } from '../src/installs.mjs'
 import { createServer } from '../src/server.mjs'
 
 const publicDir = new URL('../public', import.meta.url).pathname
@@ -952,5 +953,54 @@ describe('app captures over HTTP', () => {
   it('serves no fixtures when the server has none configured', async () => {
     const res = await fetch(`${base}/tools/visual/models.html`)
     assert.equal(res.status, 404)
+  })
+})
+
+describe('install cards over HTTP', () => {
+  const decisions = createInstallDecisions({ timeoutMs: 2000 })
+  const installServer = createServer({
+    sessions: fakeSessions,
+    publicDir,
+    workspacesFile,
+    defaultWorkspace,
+    installs: decisions,
+  })
+  /** @type {string} */
+  let at = ''
+  before(async () => {
+    await new Promise((resolveListen) => {
+      installServer.listen({ host: '127.0.0.1', port: 0 }, () => resolveListen(null))
+    })
+    at = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (installServer.address()).port}`
+  })
+  after(() => installServer.close())
+
+  /**
+   * @param {string} id
+   * @param {unknown} body
+   */
+  const tap = (id, body) =>
+    fetch(`${at}/api/installs/${id}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+
+  it("hands the user's tap to the install waiting for that tool call", async () => {
+    const waiting = decisions.wait('call-7', undefined)
+    const res = await tap('call-7', { install: true })
+    assert.equal(res.status, 200)
+    assert.equal(await waiting, 'install')
+    const declined = decisions.wait('call-8', undefined)
+    await tap('call-8', { install: false })
+    assert.equal(await declined, 'decline')
+  })
+
+  it('answers 404 when no install is waiting, and 400 for a body without a yes or no', async () => {
+    assert.equal((await tap('ghost', { install: true })).status, 404)
+    const waiting = decisions.wait('call-9', undefined)
+    assert.equal((await tap('call-9', { install: 'yes' })).status, 400)
+    await tap('call-9', { install: false })
+    await waiting
   })
 })

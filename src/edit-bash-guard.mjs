@@ -63,6 +63,9 @@ const READS_FILE =
 const WRITES_FILE =
   /\bopen\([^)]*,\s*['"][wa]\+?b?['"]|\.write_text\(|\b(?:write|append)File(?:Sync)?\(|\bFile\.write\(/
 
+/** A shell run on a quoted command string; group 2 is the string. */
+const SH_C = /\b(?:ba|da|z)?sh\s+-c\s+(['"])((?:\\.|(?!\1)[^\\])*)\1/g
+
 /** xargs flags that take the next word as their value. */
 const XARGS_VALUE_FLAGS = new Set(['-a', '-d', '-E', '-I', '-L', '-n', '-P', '-s'])
 
@@ -86,7 +89,7 @@ export const commandAction = (command, lookup) => {
   if (script !== undefined && READS_FILE.test(command) && WRITES_FILE.test(command)) {
     return { block: true, why: `an inline ${script} script reads a file and writes one back` }
   }
-  for (const match of command.matchAll(/\b(?:ba|da|z)?sh\s+-c\s+(['"])((?:\\.|(?!\1)[^\\])*)\1/g)) {
+  for (const match of command.matchAll(SH_C)) {
     const inner = commandAction(/** @type {string} */ (match[2]), lookup)
     if (inner !== 'allow') return inner
   }
@@ -192,11 +195,39 @@ const takeRedirects = (segment, lookup) => {
 }
 
 /**
+ * The simple commands a bash command runs, each as its words: heredoc
+ * bodies, quoted strings and redirects taken out, wrappers (env, sudo,
+ * timeout, xargs, VAR=, shell keywords) and find -exec / fd -x unwrapped.
+ * `sh -c` strings count as commands of their own.
+ *
+ * @param {string} command
+ * @returns {string[][]} non-empty word lists, in order
+ */
+export const simpleCommands = (command) => [
+  ...segmentsOf(command)
+    .map((segment) => unwrap(takeRedirects(segment, () => undefined).words))
+    .filter((words) => words.length > 0),
+  ...[...command.matchAll(SH_C)].flatMap((match) =>
+    simpleCommands(/** @type {string} */ (match[2])),
+  ),
+]
+
+/**
  * @param {string[]} words one simple command, redirects removed
  * @param {(path: string) => 'file' | 'dir' | undefined} lookup
  * @returns {string | undefined} why it mutates contents
  */
 const wordsAction = (words, lookup) => {
+  const rest = unwrap(words)
+  if (rest.length === 0) return undefined
+  return segmentAction(basename(/** @type {string} */ (rest[0])), rest, lookup)
+}
+
+/**
+ * @param {string[]} words one simple command
+ * @returns {string[]} the command the wrappers run, or [] when they run none
+ */
+const unwrap = (words) => {
   let rest = words
   while (rest.length > 0) {
     const head = basename(/** @type {string} */ (rest[0]))
@@ -216,11 +247,9 @@ const wordsAction = (words, lookup) => {
       break
     }
   }
-  if (rest.length === 0) return undefined
-  const cmd = basename(/** @type {string} */ (rest[0]))
-  const nested = nestedCommand(cmd, rest)
-  if (nested !== undefined) return wordsAction(nested, lookup)
-  return segmentAction(cmd, rest, lookup)
+  if (rest.length === 0) return rest
+  const nested = nestedCommand(basename(/** @type {string} */ (rest[0])), rest)
+  return nested === undefined ? rest : unwrap(nested)
 }
 
 /**

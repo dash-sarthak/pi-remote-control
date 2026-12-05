@@ -375,6 +375,23 @@ export const abortSession = async (sessionId) => {
 }
 
 /**
+ * The user's tap on an Install card: install, or not now.
+ *
+ * @param {string} toolCallId the install tool call the card belongs to
+ * @param {boolean} install
+ * @returns {Promise<boolean>} false when the install is no longer waiting
+ */
+export const answerInstall = async (toolCallId, install) => {
+  refuseInBench('answering an install')
+  const res = await fetch(`/api/installs/${encodeURIComponent(toolCallId)}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ install }),
+  })
+  return res.ok
+}
+
+/**
  * Delete a session: the server moves its file to the trash.
  *
  * @param {string} sessionId

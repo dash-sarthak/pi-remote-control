@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>install fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <style>
+      .install-card.compact {
+        padding-right: 0.5rem;
+      }
+      .install-card.compact .install-inline {
+        display: flex;
+        flex: none;
+        gap: 0.375rem;
+      }
+      .install-card.compact .install-inline > button {
+        height: 2.25rem;
+        padding: 0 0.75rem;
+        font-size: 0.875rem;
+      }
+    </style>
+    <script type="module">
+      import { booted, show, s, HOME } from './fixture.js'
+      import { INSTALL_HEADLINES as H } from '../../public/installs.js'
+      const q = new URLSearchParams(location.search)
+      const asked = q.has('other')
+        ? { packages: 'ffmpeg', reason: 'to cut the first 10 seconds of the clip' }
+        : { packages: 'poppler', reason: 'to read your PDF' }
+      const settled = q.has('outcomes')
+        ? [
+            { role: 'user', text: 'can you read PDFs yet?' },
+            { role: 'assistant', content: [{ type: 'toolCall', id: 'o1', name: 'install', args: { packages: 'poppler', reason: 'to read your PDF' } }] },
+            { role: 'toolResult', toolCallId: 'o1', text: `${H.installed}\nNew packages: libksba, pinentry, gnupg, gpgme, gpgmepp, poppler`, isError: false, durationMs: 21000 },
+            { role: 'assistant', content: [{ type: 'toolCall', id: 'o2', name: 'install', args: { packages: 'ffmpeg', reason: 'to cut the clip' } }] },
+            { role: 'toolResult', toolCallId: 'o2', text: `${H.declined}\nDo not ask again.`, isError: false, durationMs: 4000 },
+            { role: 'assistant', content: [{ type: 'toolCall', id: 'o3', name: 'install', args: { packages: 'poppler', reason: 'to read your PDF' } }] },
+            { role: 'toolResult', toolCallId: 'o3', text: `${H.failed}\nIt would upgrade installed packages (openssl).\nAsk the user to run \`pkg upgrade\` in Termux first, then try again.`, isError: true, durationMs: 3000 },
+            { role: 'assistant', content: [{ type: 'text', text: 'PDF support needs a newer openssl first. Run `pkg upgrade` in Termux, then ask me again.' }] },
+          ]
+        : []
+      let state = s.resumeSession(booted(), 'r9', `${HOME}/conversations`, [
+        { role: 'user', text: 'whats the weather in pune this weekend' },
+        { role: 'assistant', content: [{ type: 'text', text: 'Pune looks dry and warm this weekend: **31°C** on Saturday and **30°C** on Sunday, with clear skies and lows around 15°C.' }] },
+        ...settled,
+      ])
+      state = s.addDocument(state, { key: 'b', name: 'electricity-bill-nov.pdf', kind: 'pdf', size: '2.3 MB' })
+      state = s.documentUploaded(state, 'b', 'x')
+      state = s.beginTurn(state, 'summarise this bill — how much do I owe and by when?')
+      state = s.applyWire(state, { type: 'message_start' })
+      state = s.applyWire(state, { type: 'message_end', message: { role: 'assistant', content: [{ type: 'thinking', text: 'Reading PDFs needs poppler, which is not installed.' }, { type: 'toolCall', id: 'i1', name: 'install', args: asked }] } })
+      state = s.applyWire(state, { type: 'tool_start', id: 'i1' })
+      const phase = q.get('phase') ?? 'asking'
+      const adds = q.has('other') ? 'New packages: ffmpeg, libx264, libx265, libvpx' : 'New packages: libksba, pinentry, gnupg, gpgme, gpgmepp, poppler'
+      if (phase !== 'checking') state = s.applyWire(state, { type: 'tool_update', id: 'i1', output: `${H[phase]}\n${adds}` })
+      show(state)
+      if (q.has('compact')) {
+        for (const card of document.querySelectorAll('.install-card')) {
+          const actions = card.querySelector('.install-actions')
+          if (actions === null) continue
+          card.classList.add('compact')
+          actions.className = 'install-inline'
+          const later = actions.querySelector('.secondary')
+          if (later !== null) later.textContent = 'Not now'
+          card.querySelector('.install-head').append(actions)
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

@@ -245,9 +245,11 @@ const resolveWorkspaceDir = async (raw) => {
  *   captures?: ReturnType<typeof import('./captures.mjs').createCaptureBroker>,
  *   fixturesDir?: string,
  *   files?: ReturnType<typeof import('./files.mjs').createFileStore>,
+ *   installs?: { answer(id: string, install: boolean): boolean },
  * }} deps `captures` relays app screenshots; `fixturesDir` serves the UI
  *   fixture pages (with the app files they import) that captures can show;
- *   `files` stores the documents the app uploads
+ *   `files` stores the documents the app uploads; `installs` takes the
+ *   user's tap on an Install card
  * @returns {import('node:http').Server}
  */
 export const createServer = ({
@@ -259,6 +261,7 @@ export const createServer = ({
   captures,
   fixturesDir,
   files,
+  installs,
 }) => {
   /**
    * A run for a live session, naming the chat when it is unnamed.
@@ -591,6 +594,18 @@ export const createServer = ({
         return answer()
           ? sendJson(res, 200, { ok: true })
           : sendJson(res, 404, { error: 'no test run is waiting for that id' })
+      }
+
+      const installRoute = url.pathname.match(/^\/api\/installs\/([^/]+)$/)
+      if (installRoute !== null && req.method === 'POST' && installs !== undefined) {
+        const body = await readJson(req)
+        const install = /** @type {{ install?: unknown } | null} */ (body)?.install
+        if (typeof install !== 'boolean') {
+          return sendJson(res, 400, { error: 'body must be { install: true | false }' })
+        }
+        return installs.answer(decodeURIComponent(installRoute[1] ?? ''), install)
+          ? sendJson(res, 200, { ok: true })
+          : sendJson(res, 404, { error: 'no install is waiting for that id' })
       }
 
       const captureRoute = url.pathname.match(/^\/api\/captures\/([^/]+)$/)

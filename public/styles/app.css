@@ -379,6 +379,63 @@ ol {
   max-width: 100%;
 }
 
+.install-card {
+  box-sizing: border-box;
+  width: 85%;
+  margin-top: var(--space-2);
+  padding: 0.625rem 0.75rem 0.625rem 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--secondary);
+}
+
+.install-head {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.install-card .document-tile {
+  position: relative;
+}
+
+.install-card.busy .document-tile .icon {
+  opacity: 0.35;
+}
+
+.install-card.installed .document-tile {
+  color: var(--diff-added);
+}
+
+.install-title {
+  font-size: var(--text-sm);
+}
+
+.install-note {
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+
+.install-card.failed .install-note {
+  color: var(--destructive);
+}
+
+.install-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: 0.625rem;
+  padding-left: 0.25rem;
+}
+
+.install-actions > button {
+  flex: 1;
+}
+
+.install-card.answered .install-actions {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
 /* A landscape photo takes its own full row, the way Claude's collage does. */
 .message.user .photo-gallery .photo.wide {
   flex-basis: 100%;
