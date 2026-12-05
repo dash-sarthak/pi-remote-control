@@ -1251,10 +1251,7 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
      refused, give the user the command. Tap: `POST /api/installs/<call
 id>`. The card's state is read from the tool output's first line
      (`INSTALL_HEADLINES`, shared). Real apt run checked (declined; ~3.4 s
-     to the card). **Look pending the user's pick**:
-     `~/shared/renders/pichat-install/round1/` (A built; B = buttons
-     beside, fixture-only; the off-list card render was removed with the
-     decision). Not live until `just restart`.
+     to the card). Look **A approved 2026-12-05** ("A looks good"; renders in `~/shared/renders/pichat-install/round1/`). Not live until `just restart`.
    - **Step 3 starting points**: PDFs are already recognised
      (`%PDF-`) and refused by `READY` in `public/documents.js` —
      add 'pdf' there once the adapter exists. `src/files.mjs`
