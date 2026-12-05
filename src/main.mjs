@@ -4,6 +4,7 @@ import { mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createCaptureBroker } from './captures.mjs'
+import { createFileStore } from './files.mjs'
 import { chatContextExtension } from './chat-context.mjs'
 import { createBashEditGuard } from './edit-bash-guard.mjs'
 import { defaultRules, loadRuleFiles, userRulesDir } from './edit-rules.mjs'
@@ -103,6 +104,7 @@ const main = async () => {
     defaultWorkspace: DEFAULT_WORKSPACE,
     captures,
     fixturesDir: FIXTURES_DIR,
+    files: createFileStore(join(PICHAT_DIR, 'files')),
   })
   server.listen(PORT, HOST, () => {
     console.log(`pi-serve listening on http://${HOST}:${PORT}`)

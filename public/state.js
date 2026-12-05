@@ -1,4 +1,5 @@
 import { applyEvent, fromWire, segmentPhotos, segments } from './conversation.js'
+import { MAX_DOCUMENTS } from './documents.js'
 import { MAX_PHOTOS } from './photo-size.js'
 
 /**
@@ -35,6 +36,7 @@ import { MAX_PHOTOS } from './photo-size.js'
  *   expanded: string[],
  *   picker: { open: boolean, path: string | null, dirs: string[] },
  *   attachments: import('./conversation.js').WireImage[],
+ *   documents: ComposerDocument[],
  *   model: ModelInfo | null,
  *   defaultModel: ModelInfo | null,
  *   thinking: string | null,
@@ -55,6 +57,9 @@ import { MAX_PHOTOS } from './photo-size.js'
  *   composer: { focused: boolean, empty: boolean },
  * }} ChatState
  * @typedef {{ photos: import('./conversation.js').WireImage[], index: number }} PhotoPreview
+ * @typedef {{ key: string, name: string, kind: string, size: string }} PickedDocument
+ * @typedef {PickedDocument & { status: 'uploading' | 'ready', progress: number, id: string | null }} ComposerDocument
+ *   `key` names one pick for the length of its upload; `id` is the stored file's, once uploaded
  */
 
 const closedPicker = () => ({ open: false, path: null, dirs: [] })
@@ -90,6 +95,7 @@ export const initialState = () => ({
   expanded: [],
   picker: closedPicker(),
   attachments: [],
+  documents: [],
   model: null,
   defaultModel: null,
   thinking: null,
@@ -278,7 +284,10 @@ export const setDraft = (state, text) => ({
  * @returns {'compact' | 'expanded'}
  */
 export const composerMode = (state) =>
-  !state.composer.focused && state.composer.empty && state.attachments.length === 0
+  !state.composer.focused &&
+  state.composer.empty &&
+  state.attachments.length === 0 &&
+  state.documents.length === 0
     ? 'compact'
     : 'expanded'
 
@@ -305,6 +314,83 @@ export const removeAttachment = (state, image) => ({
   ...state,
   attachments: state.attachments.filter((each) => each !== image),
 })
+
+/**
+ * Attach a picked document to the composer while it uploads; at most
+ * MAX_DOCUMENTS.
+ *
+ * @param {ChatState} state
+ * @param {PickedDocument} picked
+ * @returns {ChatState}
+ */
+export const addDocument = (state, picked) =>
+  state.documents.length >= MAX_DOCUMENTS
+    ? state
+    : {
+        ...state,
+        documents: [...state.documents, { ...picked, status: 'uploading', progress: 0, id: null }],
+      }
+
+/**
+ * @param {ChatState} state
+ * @param {string} key
+ * @param {(document: ComposerDocument) => ComposerDocument} change
+ * @returns {ChatState}
+ */
+const changeDocument = (state, key, change) => ({
+  ...state,
+  documents: state.documents.map((each) => (each.key === key ? change(each) : each)),
+})
+
+/**
+ * How much of a document has uploaded, from 0 to 1.
+ *
+ * @param {ChatState} state
+ * @param {string} key
+ * @param {number} fraction
+ * @returns {ChatState}
+ */
+export const documentProgress = (state, key, fraction) =>
+  changeDocument(state, key, (each) => ({ ...each, progress: fraction }))
+
+/**
+ * A document finished uploading and is stored under `id`.
+ *
+ * @param {ChatState} state
+ * @param {string} key
+ * @param {string} id
+ * @returns {ChatState}
+ */
+export const documentUploaded = (state, key, id) =>
+  changeDocument(state, key, (each) => ({ ...each, status: 'ready', progress: 1, id }))
+
+/**
+ * Remove a document from the composer, whether removed by the user or
+ * failed to upload.
+ *
+ * @param {ChatState} state
+ * @param {string} key
+ * @returns {ChatState}
+ */
+export const dropDocument = (state, key) => ({
+  ...state,
+  documents: state.documents.filter((each) => each.key !== key),
+})
+
+/**
+ * @param {ChatState} state
+ * @returns {boolean} whether any attached document is still uploading
+ */
+export const uploadsPending = (state) => state.documents.some((each) => each.status === 'uploading')
+
+/**
+ * The uploaded documents as the server takes them with a prompt.
+ *
+ * @param {ChatState} state
+ * @returns {Array<{ id: string, name: string }>}
+ */
+export const sendableDocuments = (state) =>
+  state.documents.flatMap((each) => (each.id === null ? [] : [{ id: each.id, name: each.name }]))
 
 /**
  * Whether attached photos cannot be sent because the session's model has
@@ -373,8 +459,9 @@ export const beginTurn = (state, text) => ({
   status: 'streaming',
   menuOpen: false,
   error: null,
-  turns: [...state.turns, turnWithPhotos(text, state.attachments)],
+  turns: [...state.turns, turnWithPhotos(text, state.attachments, state.documents)],
   attachments: [],
+  documents: [],
 })
 
 /**
@@ -385,7 +472,13 @@ export const beginTurn = (state, text) => ({
  * @param {ChatState} state
  * @returns {ChatState}
  */
-export const queueTurn = (state) => ({ ...state, menuOpen: false, error: null, attachments: [] })
+export const queueTurn = (state) => ({
+  ...state,
+  menuOpen: false,
+  error: null,
+  attachments: [],
+  documents: [],
+})
 
 /**
  * What the send button does: Stop only while a reply streams and the
@@ -396,7 +489,10 @@ export const queueTurn = (state) => ({ ...state, menuOpen: false, error: null, a
  * @returns {'send' | 'stop'}
  */
 export const sendButtonMode = (state) =>
-  state.status === 'streaming' && state.composer.empty && state.attachments.length === 0
+  state.status === 'streaming' &&
+  state.composer.empty &&
+  state.attachments.length === 0 &&
+  state.documents.length === 0
     ? 'stop'
     : 'send'
 
@@ -412,16 +508,21 @@ export const restoredDraft = (draft, restored) =>
   [draft, ...restored].filter((part) => part.trim() !== '').join('\n\n')
 
 /**
- * A user turn for text, carrying photos only when there are any.
+ * A user turn for text, carrying photos and document cards only when
+ * there are any.
  *
  * @param {string} text
  * @param {import('./conversation.js').WireImage[]} photos
+ * @param {ComposerDocument[]} documents
  * @returns {import('./conversation.js').UserTurn}
  */
-const turnWithPhotos = (text, photos) => {
+const turnWithPhotos = (text, photos, documents) => {
   /** @type {import('./conversation.js').UserTurn} */
   const turn = { role: 'user', text }
   if (photos.length > 0) turn.images = photos
+  if (documents.length > 0) {
+    turn.documents = documents.map(({ name, kind, size }) => ({ name, kind, size }))
+  }
   return turn
 }
 

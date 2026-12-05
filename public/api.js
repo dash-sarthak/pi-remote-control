@@ -166,22 +166,69 @@ const chunksOf = (stream) => ({
  * @param {string} sessionId
  * @param {string} text
  * @param {import('./conversation.js').WireImage[]} [images] base64 photo attachments
+ * @param {Array<{ id: string, name: string }>} [documents] uploaded documents, as `uploadDocument` answered
  * @returns {Promise<{ queued: boolean }>} whether it joined a running reply
- * @throws {Error} when the session is unknown or its model cannot see photos
+ * @throws {Error} when the session is unknown, its model cannot see photos, or a document is gone
  */
-export const sendPrompt = async (sessionId, text, images = []) => {
+export const sendPrompt = async (sessionId, text, images = [], documents = []) => {
   refuseInBench('sending')
+  /** @type {Record<string, unknown>} */
+  const body = { text }
+  if (images.length > 0) body.images = images
+  if (documents.length > 0) body.documents = documents
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/messages`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(images.length === 0 ? { text } : { text, images }),
+    body: JSON.stringify(body),
   })
   if (!res.ok) {
     const body = /** @type {{ error?: string }} */ (await res.json().catch(() => ({})))
     throw new Error(body.error ?? `prompt failed: ${res.status}`)
   }
-  const body = /** @type {{ queued?: boolean }} */ (await res.json().catch(() => ({})))
-  return { queued: body.queued === true }
+  const answer = /** @type {{ queued?: boolean }} */ (await res.json().catch(() => ({})))
+  return { queued: answer.queued === true }
+}
+
+/**
+ * Stream a document to pi-serve's store. XHR rather than fetch, because
+ * only XHR reports upload progress.
+ *
+ * @param {Blob} file
+ * @param {string} name the name it was picked under
+ * @param {(fraction: number) => void} onProgress called with 0..1 as bytes go out
+ * @param {AbortSignal} signal cancels the upload
+ * @returns {Promise<{ id: string, name: string, kind: string, size: string }>}
+ * @throws {Error} with the server's reason when the document is refused, or when cancelled
+ */
+export const uploadDocument = async (file, name, onProgress, signal) => {
+  refuseInBench('uploading')
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('PUT', `/api/files?name=${encodeURIComponent(name)}`)
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(event.loaded / event.total)
+    }
+    xhr.onload = () => {
+      const answer = /** @type {Record<string, unknown>} */ (
+        (() => {
+          try {
+            return JSON.parse(xhr.responseText)
+          } catch {
+            return {}
+          }
+        })()
+      )
+      if (xhr.status === 201) {
+        resolve(/** @type {{ id: string, name: string, kind: string, size: string }} */ (answer))
+      } else {
+        reject(new Error(String(answer.error ?? `upload failed: ${xhr.status}`)))
+      }
+    }
+    xhr.onerror = () => reject(new Error(`${name} did not upload; check that pi-serve is running`))
+    xhr.onabort = () => reject(new Error('cancelled'))
+    signal.addEventListener('abort', () => xhr.abort(), { once: true })
+    xhr.send(file)
+  })
 }
 
 /**

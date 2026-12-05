@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
+import { documentBlock } from '../public/documents.js'
 import { createSessionIndex, extractSession, snippet } from '../src/session-index.mjs'
 
 /**
@@ -32,6 +33,29 @@ describe('extracting a session for search', () => {
       message('user', [{ type: 'text', text: 'second question' }]),
     ])
     assert.equal(extractSession(file).title, 'why is the build red?')
+  })
+
+  it('reads a document by its name, not its whole text', () => {
+    const block = documentBlock(
+      { name: 'plan.md', kind: 'text', size: '1 KB', lines: 2, path: '/f/plan.md' },
+      'confidential body',
+    )
+    const file = sessionFile('s1', [
+      message('user', [{ type: 'text', text: `${block}\n\ntidy this` }]),
+    ])
+    const session = extractSession(file)
+    assert.equal(session.title, 'tidy this')
+    assert.match(session.text, /plan\.md/)
+    assert.doesNotMatch(session.text, /confidential/)
+  })
+
+  it('titles a chat that began with only a document by the document', () => {
+    const block = documentBlock(
+      { name: 'plan.md', kind: 'text', size: '1 KB', lines: 2, path: '/f/plan.md' },
+      'body',
+    )
+    const file = sessionFile('s1', [message('user', [{ type: 'text', text: `${block}\n\n` }])])
+    assert.equal(extractSession(file).title, 'plan.md')
   })
 
   it('prefers the latest name pi gave the session', () => {

@@ -3,6 +3,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
+import { createFileStore } from '../src/files.mjs'
 import { createServer } from '../src/server.mjs'
 
 /**
@@ -103,6 +104,10 @@ const controllableHandle = (id) => {
       return waiting
     },
     transcript: async () => messages.slice(),
+    /** Begin with an empty transcript, as a brand-new chat does. */
+    forgetHistory() {
+      messages.length = 0
+    },
     usage: async () => ({
       context: null,
       tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
@@ -172,6 +177,7 @@ const server = createServer({
   publicDir: new URL('../public', import.meta.url).pathname,
   workspacesFile: join(stateDir, 'workspaces.json'),
   defaultWorkspace: join(stateDir, 'conversations'),
+  files: createFileStore(join(stateDir, 'files')),
 })
 await new Promise((ready) => server.listen({ host: '127.0.0.1', port: 0 }, () => ready(null)))
 const base = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`
@@ -449,6 +455,105 @@ describe('a session run', () => {
   it('rejects attaching to an unknown session with a JSON 404', async () => {
     const res = await attach('ghost')
     assert.equal(res.status, 404)
+  })
+})
+
+/**
+ * Upload a document the way the app does.
+ * @param {string} name
+ * @param {string | Uint8Array} body
+ */
+const upload = (name, body) =>
+  fetch(`${base}/api/files?name=${encodeURIComponent(name)}`, {
+    method: 'PUT',
+    body: typeof body === 'string' ? body : new Blob([new Uint8Array(body)]),
+  })
+
+/**
+ * @param {string} id
+ * @param {string} text
+ * @param {unknown} documents
+ */
+const promptWithDocuments = (id, text, documents) =>
+  fetch(`${base}/api/sessions/${id}/messages`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text, documents }),
+  })
+
+describe('documents with a prompt', () => {
+  it('stores an uploaded text file and answers with how to send it', async () => {
+    const res = await upload('notes.md', '# Notes\nbuy milk\n')
+    assert.equal(res.status, 201)
+    const body = await res.json()
+    assert.deepEqual(Object.keys(body).sort(), ['bytes', 'id', 'kind', 'name', 'size'])
+    assert.deepEqual(
+      [body.name, body.kind, body.size, body.bytes],
+      ['notes.md', 'text', '17 B', 17],
+    )
+  })
+
+  it('keeps serving after an upload is cancelled partway', async () => {
+    const { request } = await import('node:http')
+    await new Promise((done) => {
+      const req = request(`${base}/api/files?name=cut.txt`, {
+        method: 'PUT',
+        headers: { 'content-length': '100000' },
+      })
+      req.on('error', () => done(null))
+      req.write('partial text', () => setTimeout(() => req.destroy(), 50))
+    })
+    await tick()
+    const res = await upload('after.txt', 'still here')
+    assert.equal(res.status, 201)
+  })
+
+  it('refuses an upload that is not a document, with the reason', async () => {
+    const res = await upload('x.zip', new Uint8Array([0x50, 0x4b, 3, 4, 0, 0]))
+    assert.equal(res.status, 415)
+    assert.match((await res.json()).error, /can't read x.zip/)
+  })
+
+  it('puts the document ahead of what the user typed, as the model reads it', async () => {
+    const { id, name } = await (await upload('notes.md', 'buy milk\n')).json()
+    const handle = await newSession()
+    const res = await promptWithDocuments(handle.id, 'what do I need?', [{ id, name }])
+    assert.equal(res.status, 202)
+    const sent = handle.prompts[0] ?? ''
+    assert.match(
+      sent,
+      /^<document name="notes.md" kind="text" size="9 B" lines="1" path="[^"]+" chars="9">\nbuy milk\n\n<\/document>\n\nwhat do I need\?$/,
+    )
+    handle.settle()
+  })
+
+  it('refuses a document that was never uploaded, and more than four', async () => {
+    const handle = await newSession()
+    const ghost = await promptWithDocuments(handle.id, 'hi', [
+      { id: 'f'.repeat(64), name: 'a.txt' },
+    ])
+    assert.equal(ghost.status, 400)
+    assert.deepEqual(await ghost.json(), { error: 'a document was not found; upload it again' })
+    const { id, name } = await (await upload('n.txt', 'n')).json()
+    const five = await promptWithDocuments(handle.id, 'hi', Array(5).fill({ id, name }))
+    assert.equal(five.status, 400)
+    assert.deepEqual(await five.json(), { error: 'at most four documents are allowed' })
+    assert.deepEqual(handle.prompts, [])
+  })
+
+  it("names a chat from the document's details, not its whole text", async () => {
+    const { id, name } = await (await upload('plan.md', 'secret body\n')).json()
+    const handle = await newSession()
+    handle.forgetHistory()
+    naming.asked = []
+    await promptWithDocuments(handle.id, 'tidy this', [{ id, name }])
+    await tick()
+    assert.deepEqual(naming.asked, [
+      '<document name="plan.md" kind="text" size="12 B" lines="1">\n\ntidy this',
+    ])
+    naming.answer(null)
+    await tick()
+    handle.settle()
   })
 })
 

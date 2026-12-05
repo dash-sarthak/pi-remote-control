@@ -23,6 +23,7 @@ describe('the read-only test screen', () => {
       () => api.createSession('/w', null),
       () => api.createWorkspace('/w'),
       () => api.sendPrompt('s1', 'hi'),
+      () => api.uploadDocument(new Blob(['x']), 'x.txt', () => {}, new AbortController().signal),
       () => api.setSessionModel('s1', 'glm'),
       () => api.setSessionThinking('s1', 'high'),
       () => api.abortSession('s1'),

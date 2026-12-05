@@ -1,3 +1,5 @@
+import { splitDocuments } from './documents.js'
+
 /**
  * The conversation model: pi's messages folded into turns of ordered
  * blocks. One model serves both a reopened transcript (`fromWire`) and a
@@ -14,7 +16,7 @@
  *   `diff` is a file edit's display diff, as pi formats it (see `editDiff`)
  * @typedef {ThinkingBlock | TextBlock | ToolBlock} Block
  * @typedef {{ data: string, mimeType: string }} WireImage
- * @typedef {{ role: 'user', text: string, images?: WireImage[] }} UserTurn
+ * @typedef {{ role: 'user', text: string, images?: WireImage[], documents?: import('./documents.js').DocumentCard[] }} UserTurn
  * @typedef {{ role: 'assistant', blocks: Block[], error: string | null }} AssistantTurn
  * @typedef {UserTurn | AssistantTurn} Turn
  *
@@ -92,6 +94,24 @@ const dropImageNote = (text) =>
     .trim()
 
 /**
+ * A user turn from a message as the model received it: leading document
+ * blocks become cards, pi's image size note is dropped, and photos and
+ * documents are keyed only when there are any.
+ *
+ * @param {string} text
+ * @param {unknown} images
+ * @returns {UserTurn}
+ */
+const userTurn = (text, images) => {
+  const split = splitDocuments(text)
+  /** @type {UserTurn} */
+  const turn = { role: 'user', text: dropImageNote(split.text) }
+  if (Array.isArray(images)) turn.images = /** @type {WireImage[]} */ (images)
+  if (split.documents.length > 0) turn.documents = split.documents
+  return turn
+}
+
+/**
  * Build turns from a session's stored messages.
  *
  * @param {WireMessage[]} messages
@@ -100,10 +120,7 @@ const dropImageNote = (text) =>
 export const fromWire = (messages) =>
   messages.reduce((/** @type {Turn[]} */ turns, message) => {
     if (message.role === 'user') {
-      /** @type {UserTurn} */
-      const turn = { role: 'user', text: dropImageNote(message.text) }
-      if (Array.isArray(message.images)) turn.images = message.images
-      return [...turns, turn]
+      return [...turns, userTurn(message.text, message.images)]
     }
     if (message.role === 'assistant') {
       return [
@@ -177,10 +194,7 @@ export const applyEvent = (turns, event) => {
   const index = typeof event.index === 'number' ? event.index : -1
   switch (event.type) {
     case 'user_message': {
-      /** @type {UserTurn} */
-      const turn = { role: 'user', text: dropImageNote(str(event.text)) }
-      if (Array.isArray(event.images)) turn.images = /** @type {WireImage[]} */ (event.images)
-      return [...turns, turn]
+      return [...turns, userTurn(str(event.text), event.images)]
     }
     case 'message_start':
       return [...turns, { role: 'assistant', blocks: [], error: null }]
@@ -303,7 +317,7 @@ export const toolSummary = (name, args) => {
 }
 
 /**
- * @typedef {{ kind: 'user', text: string, images?: WireImage[] }
+ * @typedef {{ kind: 'user', text: string, images?: WireImage[], documents?: import('./documents.js').DocumentCard[] }
  *   | { kind: 'text', text: string }
  *   | { kind: 'error', text: string }
  *   | { kind: 'activity', steps: Array<ThinkingBlock | ToolBlock> }} Segment
@@ -331,6 +345,7 @@ export const segments = (turns) => {
       /** @type {Segment} */
       const row = { kind: 'user', text: turn.text }
       if (turn.images !== undefined) row.images = turn.images
+      if (turn.documents !== undefined) row.documents = turn.documents
       out.push(row)
       continue
     }

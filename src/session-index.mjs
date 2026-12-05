@@ -1,5 +1,6 @@
 import { readFile as readFileFromDisk, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { messageTitle, withoutDocumentContent } from '../public/documents.js'
 import { normalize, termScore, terms, words } from '../public/fuzzy.js'
 
 /**
@@ -75,9 +76,10 @@ export const extractSession = (jsonl) => {
     } else if (entry?.type === 'message') {
       const role = entry.message?.role
       if (role !== 'user' && role !== 'assistant') continue
-      const text = textOf(entry.message.content)
-      if (text === '') continue
-      if (role === 'user' && firstMessage === '') firstMessage = text
+      const raw = textOf(entry.message.content)
+      if (raw === '') continue
+      const text = role === 'user' ? withoutDocumentContent(raw) : raw
+      if (role === 'user' && firstMessage === '') firstMessage = messageTitle(raw)
       said.push(text)
     }
   }

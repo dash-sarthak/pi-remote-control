@@ -3,6 +3,7 @@ import { mkdir, rename, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { TITLE_PROMPT, cleanTitle, pickTitleModel, titleRequest } from './titles.mjs'
+import { messageTitle, withoutDocumentContent } from '../public/documents.js'
 
 /**
  * @typedef {import('./server.mjs').SessionHandle} SessionHandle
@@ -440,7 +441,7 @@ export const createPiSessions = (pi, options = {}) => {
       const infos = await pi.SessionManager.list(cwd)
       return infos.map((info) => ({
         id: info.id,
-        title: info.name ?? info.firstMessage,
+        title: info.name ?? messageTitle(info.firstMessage),
         modified: info.modified.getTime(),
       }))
     },
@@ -539,7 +540,7 @@ export const createPiSessions = (pi, options = {}) => {
       const all = await pi.SessionManager.listAll()
       return all
         .filter((info) => includeNamed || info.name === undefined || info.name.trim() === '')
-        .map((info) => ({ id: info.id, firstMessage: info.firstMessage }))
+        .map((info) => ({ id: info.id, firstMessage: withoutDocumentContent(info.firstMessage) }))
     },
     async renameStored(/** @type {string} */ id, /** @type {string} */ name) {
       const info = (await pi.SessionManager.listAll()).find((entry) => entry.id === id)
@@ -562,7 +563,7 @@ export const createPiSessions = (pi, options = {}) => {
       const chats = await Promise.all(
         infos.map(async (info) => ({
           id: info.id,
-          title: info.name ?? info.firstMessage,
+          title: info.name ?? messageTitle(info.firstMessage),
           modified: info.modified.getTime(),
           cwd: info.cwd ?? '',
           trashedAt: (await stat(info.path)).ctimeMs,
@@ -590,7 +591,7 @@ export const createPiSessions = (pi, options = {}) => {
         .slice(0, limit)
         .map((info) => ({
           id: info.id,
-          title: info.name ?? info.firstMessage,
+          title: info.name ?? messageTitle(info.firstMessage),
           modified: info.modified.getTime(),
           cwd: info.cwd ?? '',
         }))

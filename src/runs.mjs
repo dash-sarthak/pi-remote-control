@@ -1,3 +1,4 @@
+import { withoutDocumentContent } from '../public/documents.js'
 import { sseFrame } from './sse.mjs'
 
 /**
@@ -83,7 +84,9 @@ export const createRun = (handle, { suggestTitle = async () => null, notify = ()
       const first = snapshot.find(
         (message) => message.role === 'user' && message.text.trim() !== '',
       )
-      const title = await suggestTitle(first?.role === 'user' ? first.text : text)
+      const title = await suggestTitle(
+        withoutDocumentContent(first?.role === 'user' ? first.text : text),
+      )
       if (title === null || (await handle.name()) !== null) return
       await handle.rename(title)
       record({ type: 'title', title })

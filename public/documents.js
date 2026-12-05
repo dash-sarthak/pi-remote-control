@@ -1,0 +1,218 @@
+/**
+ * Documents a message can carry, shared by the app (checks before
+ * uploading, cards in the transcript) and pi-serve (checks on upload, the
+ * block the model reads). A document reaches the model as one
+ * `<document …>` block ahead of what the user typed: its details, plus its
+ * text when that is short enough to send whole.
+ */
+
+export const MAX_DOCUMENTS = 4
+export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
+/** About four thousand tokens: cheaper to send whole than one tool round trip. */
+export const INLINE_TEXT_CHARS = 16000
+
+/** @typedef {'text' | 'pdf' | 'xlsx'} DocumentKind */
+/** @typedef {{ name: string, kind: DocumentKind, size: string, lines: number, path: string }} DocumentDetails */
+/** @typedef {{ name: string, kind: string, size: string }} DocumentCard */
+
+/** Kinds that can be sent today; the rest are recognised but refused. */
+const READY = new Set(['text'])
+const PLURAL = { text: 'text files', pdf: 'PDFs', xlsx: 'Excel sheets' }
+
+/**
+ * A size the way people read it: bytes, then KB and MB with one decimal
+ * below ten.
+ *
+ * @param {number} bytes
+ * @returns {string}
+ */
+export const formatSize = (bytes) => {
+  if (bytes < 1024) return `${bytes} B`
+  const [value, unit] = bytes < 1024 * 1024 ? [bytes / 1024, 'KB'] : [bytes / 1024 / 1024, 'MB']
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${unit}`
+}
+
+/**
+ * @param {string} text
+ * @returns {number} lines, counting a last line without a newline
+ */
+export const countLines = (text) => {
+  if (text === '') return 0
+  let lines = 0
+  for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) lines++
+  return text.endsWith('\n') ? lines : lines + 1
+}
+
+/**
+ * Whether bytes are UTF-8 text: no null bytes and valid encoding, allowing
+ * the slice to end partway through a character.
+ *
+ * @param {Uint8Array} head
+ */
+const isText = (head) => {
+  if (head.includes(0)) return false
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: true })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * @param {Uint8Array} head
+ * @param {string} name
+ * @returns {DocumentKind | null}
+ */
+const kindOf = (head, name) => {
+  const starts = (/** @type {number[]} */ signature) =>
+    signature.every((byte, i) => head[i] === byte)
+  if (starts([0x25, 0x50, 0x44, 0x46, 0x2d])) return 'pdf'
+  if (starts([0x50, 0x4b, 0x03, 0x04])) return /\.xlsx$/i.test(name) ? 'xlsx' : null
+  return isText(head) ? 'text' : null
+}
+
+/**
+ * Whether a picked file can be sent, judged from its name, size and first
+ * bytes (a few KB), before anything is uploaded.
+ *
+ * @param {{ name: string, size: number, head: Uint8Array }} file
+ * @returns {{ kind: DocumentKind } | { error: string }}
+ */
+export const checkDocument = ({ name, size, head }) => {
+  if (size > MAX_DOCUMENT_BYTES) {
+    return {
+      error: `${name} is ${formatSize(size)} — too big for the app (limit 20 MB). Put it in shared/inbox and tell me its name.`,
+    }
+  }
+  if (size === 0) return { error: `${name} is empty.` }
+  const kind = kindOf(head, name)
+  if (kind === null) {
+    return { error: `PiChat can't read ${name} — it takes text files, PDFs and Excel sheets.` }
+  }
+  if (!READY.has(kind)) {
+    return { error: `Reading ${PLURAL[kind]} isn't built yet — ${name} can't be sent.` }
+  }
+  return { kind }
+}
+
+/** @param {string} value */
+const escape = (value) =>
+  value
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+
+/** @param {string} value */
+const unescape = (value) =>
+  value
+    .replaceAll('&quot;', '"')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&')
+
+const NOT_INCLUDED =
+  'Too long to include. Read the parts you need with the read tool (offset, limit).'
+
+/**
+ * The block the model reads for one document: its details and, when given,
+ * its whole text. `chars` records the text's length so the block can be
+ * found again even when the text contains `</document>`.
+ *
+ * @param {DocumentDetails} details
+ * @param {string | null} content the whole text, or null when it is too long to include
+ * @returns {string}
+ */
+export const documentBlock = ({ name, kind, size, lines, path }, content) => {
+  const head = `<document name="${escape(name)}" kind="${kind}" size="${size}" lines="${lines}" path="${escape(path)}"`
+  return content === null
+    ? `${head} chars="0" note="${NOT_INCLUDED}"></document>`
+    : `${head} chars="${content.length}">\n${content}\n</document>`
+}
+
+const OPENING = /^<document ((?:[a-z]+="[^"]*" ?)+)>/
+
+/**
+ * @param {string} attributes
+ * @returns {Record<string, string>}
+ */
+const attributesOf = (attributes) =>
+  Object.fromEntries(
+    [...attributes.matchAll(/([a-z]+)="([^"]*)"/g)].map(([, key, value]) => [
+      key ?? '',
+      unescape(value ?? ''),
+    ]),
+  )
+
+/**
+ * Walk the document blocks at the start of a message.
+ *
+ * @param {string} text
+ * @param {(details: Record<string, string>, opening: string, end: number) => void} visit called per block with its attributes, opening tag and end offset
+ * @returns {number} where the blocks end
+ */
+const walkBlocks = (text, visit) => {
+  let at = 0
+  for (;;) {
+    const opening = OPENING.exec(text.slice(at))
+    if (opening === null) return at
+    const details = attributesOf(opening[1] ?? '')
+    const chars = Number(details.chars)
+    const body =
+      chars > 0
+        ? `\n${text.slice(at + opening[0].length + 1, at + opening[0].length + 1 + chars)}\n`
+        : ''
+    const close = at + opening[0].length + body.length
+    if (!Number.isInteger(chars) || !text.startsWith('</document>', close)) return at
+    const end = close + '</document>'.length
+    visit(details, opening[0], end)
+    at = text.startsWith('\n\n', end) ? end + 2 : end
+  }
+}
+
+/**
+ * Separate the document blocks a message starts with from what the user
+ * typed, for showing documents as cards.
+ *
+ * @param {string} text a user message as the model received it
+ * @returns {{ documents: DocumentCard[], text: string }}
+ */
+export const splitDocuments = (text) => {
+  /** @type {DocumentCard[]} */
+  const documents = []
+  const end = walkBlocks(text, (details) => {
+    documents.push({ name: details.name ?? '', kind: details.kind ?? '', size: details.size ?? '' })
+  })
+  return { documents, text: text.slice(end) }
+}
+
+/**
+ * A message with each document reduced to its name, kind, size and lines,
+ * for naming a chat and the search index, which should not read whole files.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+export const withoutDocumentContent = (text) => {
+  /** @type {string[]} */
+  const shown = []
+  const end = walkBlocks(text, (details) =>
+    shown.push(
+      `<document name="${escape(details.name ?? '')}" kind="${details.kind}" size="${details.size}" lines="${details.lines}">`,
+    ),
+  )
+  return end === 0 ? text : `${shown.join('\n')}\n\n${text.slice(end)}`
+}
+
+/**
+ * A short title for a user message: what was typed, or the first
+ * document's name when only documents were sent.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+export const messageTitle = (text) => {
+  const { documents, text: typed } = splitDocuments(text)
+  return typed.trim() !== '' ? typed : (documents[0]?.name ?? text)
+}

@@ -3,6 +3,7 @@ import { mkdir, readdir, stat } from 'node:fs/promises'
 import { createServer as createHttpServer } from 'node:http'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
+import { MAX_DOCUMENTS, formatSize } from '../public/documents.js'
 import { MAX_PHOTOS } from '../public/photo-size.js'
 import { resolveStatic } from './static-files.mjs'
 import { createRun } from './runs.mjs'
@@ -101,6 +102,36 @@ const imagesOf = (body) => {
     images.push({ data: each.data, mimeType: each.mimeType })
   }
   return { images, error: null }
+}
+
+/**
+ * The model-facing blocks for the documents a prompt body names, each
+ * `{ id, name }` as its upload answered: at most MAX_DOCUMENTS, every one
+ * stored.
+ *
+ * @param {unknown} body the parsed request body
+ * @param {ReturnType<typeof import('./files.mjs').createFileStore> | undefined} files
+ * @returns {Promise<{ blocks: string[], error: string | null }>}
+ */
+const documentsOf = async (body, files) => {
+  const value =
+    body !== null && typeof body === 'object' && 'documents' in body ? body.documents : null
+  if (value === null || value === undefined) return { blocks: [], error: null }
+  if (!Array.isArray(value)) return { blocks: [], error: 'documents must be a list' }
+  if (value.length > MAX_DOCUMENTS) {
+    return { blocks: [], error: 'at most four documents are allowed' }
+  }
+  const blocks = []
+  for (const each of value) {
+    const id = typeof each?.id === 'string' ? each.id : ''
+    const name = typeof each?.name === 'string' ? each.name : ''
+    const file = files === undefined ? null : await files.open(id, name)
+    if (file === null || files === undefined) {
+      return { blocks: [], error: 'a document was not found; upload it again' }
+    }
+    blocks.push(await files.blockFor(file))
+  }
+  return { blocks, error: null }
 }
 
 /**
@@ -213,8 +244,10 @@ const resolveWorkspaceDir = async (raw) => {
  *   notify?: (name: string | null) => void,
  *   captures?: ReturnType<typeof import('./captures.mjs').createCaptureBroker>,
  *   fixturesDir?: string,
+ *   files?: ReturnType<typeof import('./files.mjs').createFileStore>,
  * }} deps `captures` relays app screenshots; `fixturesDir` serves the UI
- *   fixture pages (with the app files they import) that captures can show
+ *   fixture pages (with the app files they import) that captures can show;
+ *   `files` stores the documents the app uploads
  * @returns {import('node:http').Server}
  */
 export const createServer = ({
@@ -225,6 +258,7 @@ export const createServer = ({
   notify,
   captures,
   fixturesDir,
+  files,
 }) => {
   /**
    * A run for a live session, naming the chat when it is unnamed.
@@ -271,6 +305,18 @@ export const createServer = ({
       /** @type {import('node:http').ServerResponse} */ res,
     ) => {
       const url = new URL(req.url ?? '/', 'http://localhost')
+
+      if (url.pathname === '/api/files' && req.method === 'PUT' && files !== undefined) {
+        const saved = await files
+          .save(req, url.searchParams.get('name') ?? '')
+          .catch(() => ({ status: 400, error: 'the upload broke off' }))
+        if ('error' in saved) {
+          res.setHeader('connection', 'close')
+          return sendJson(res, saved.status, { error: saved.error })
+        }
+        const { id, name, kind, bytes } = saved.file
+        return sendJson(res, 201, { id, name, kind, bytes, size: formatSize(bytes) })
+      }
 
       if (url.pathname === '/api/workspaces' && req.method === 'GET') {
         return sendJson(res, 200, {
@@ -430,6 +476,9 @@ export const createServer = ({
         const result = imagesOf(body)
         if (result.error !== null) return sendJson(res, 400, { error: result.error })
         const images = result.images
+        const documents = await documentsOf(body, files)
+        if (documents.error !== null) return sendJson(res, 400, { error: documents.error })
+        const prompt = [...documents.blocks, text].join('\n\n')
         const model = images.length > 0 ? await run.handle.model() : null
         if (model !== null && !model.input.includes('image')) {
           return sendJson(res, 422, {
@@ -437,8 +486,8 @@ export const createServer = ({
             model,
           })
         }
-        if (await run.start(text, images)) return sendJson(res, 202, { ok: true })
-        await run.queue(text, images)
+        if (await run.start(prompt, images)) return sendJson(res, 202, { ok: true })
+        await run.queue(prompt, images)
         return sendJson(res, 202, { ok: true, queued: true })
       }
 
