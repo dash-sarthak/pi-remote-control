@@ -478,9 +478,9 @@ const INSTALL_TITLES = {
   asking: (names) => `Install ${names}?`,
   installing: (names) => `Installing ${names}…`,
   installed: (names) => `Installed ${names}`,
-  present: (names) => `${names} is already installed`,
-  declined: (names) => `${names} not installed`,
-  unanswered: (names) => `${names} not installed`,
+  present: (names) => `Already installed: ${names}`,
+  declined: (names) => `Didn't install ${names}`,
+  unanswered: (names) => `Didn't install ${names}`,
   failed: (names) => `Could not install ${names}`,
 }
 
@@ -522,9 +522,6 @@ const installView = (tool) => {
     'document-text',
     el('span', 'install-title', INSTALL_TITLES[card.phase](card.packages.join(', '))),
     ...notes.map((note) => el('span', 'install-note', note)),
-    ...(card.scripted || !(asking || card.phase === 'checking')
-      ? []
-      : [el('span', 'install-note', "Not on PiChat's list — install only if you asked for it")]),
   )
   const view = el(
     'div',

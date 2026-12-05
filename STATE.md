@@ -1229,21 +1229,21 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
      ring). **Device check pending** (needs `just restart`): pick
      photos (instant chips), send while processing, attach + send a
      text file, cancel an upload, a refused PDF.
-   - **Installs** (step 3, with poppler): the app installs only
-     packages scripted into it, after the user taps Install; anything
-     else only when the user asked for it in that chat (per-chat yes,
-     still the tap). Dry run first; refuse if it would upgrade installed
-     packages ("run `pkg upgrade` in Termux first"). Gap found: the
-     system prompt says "Install packages with `pkg`" and bash is
-     unrestricted, so GLM can install anything today — the bash guard
-     will catch install commands (pkg/apt/apt-get/pip/npm -g) and route
-     them to the Install card or refuse. Prompt wording left alone.
+   - **Installs: app features only** (DECIDED by the user 2026-12-05,
+     replaces "anything else when the user asked in that chat"): PiChat
+     installs ONLY the packages its own features use
+     (`SCRIPTED_PACKAGES` in `public/installs.js`; today just poppler),
+     after the user taps Install. Nothing else, ever — every other
+     install, upgrade or removal the user runs in Termux themselves; GLM
+     only gives them the command. A new feature that needs a package
+     adds it to `SCRIPTED_PACKAGES`. System prompt wording ("Install
+     packages with `pkg`") left alone; the guard covers it.
    - **Order**: 1 photo standard size (DONE) → 2 document upload + text
      adapter (DONE, device-checked by the user 2026-12-05) → **3 in
      progress**: installs (BUILT, 8427b60) → PDF adapter + passage
      picker + `file` tool → 4 table adapter.
    - **Installs — BUILT 2026-12-05** (`src/installs.mjs`,
-     `public/installs.js`): `install` tool (flat `packages` + `reason`):
+     `public/installs.js`): `install` tool (flat `packages`; anything off the list refused before apt runs):
      `apt-get update` → `apt-get -s install` → card waits for the tap
      (10 min, Stop = no) → `apt-get install -y`. Refused before asking
      when the dry run upgrades/removes anything. Install guard: pkg/apt/
@@ -1253,7 +1253,8 @@ id>`. The card's state is read from the tool output's first line
      (`INSTALL_HEADLINES`, shared). Real apt run checked (declined; ~3.4 s
      to the card). **Look pending the user's pick**:
      `~/shared/renders/pichat-install/round1/` (A built; B = buttons
-     beside, fixture-only). Not live until `just restart`.
+     beside, fixture-only; the off-list card render was removed with the
+     decision). Not live until `just restart`.
    - **Step 3 starting points**: PDFs are already recognised
      (`%PDF-`) and refused by `READY` in `public/documents.js` —
      add 'pdf' there once the adapter exists. `src/files.mjs`

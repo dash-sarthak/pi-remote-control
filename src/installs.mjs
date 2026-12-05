@@ -1,13 +1,14 @@
 /**
- * Package installs on the phone go through one door: the `install` tool,
- * which dry-runs apt, shows the user an Install card and installs only
- * after their tap. The install guard turns bash installs toward it and
- * refuses what the app never does on its own (upgrades, removals, pip and
- * global npm installs).
+ * PiChat installs only the Termux packages its own features use
+ * (`SCRIPTED_PACKAGES`), through one door: the `install` tool, which
+ * dry-runs apt, shows the user an Install card and installs only after
+ * their tap. Every other install, upgrade or removal is the user's to run
+ * in Termux: the install guard refuses them in bash, and the tool refuses
+ * packages that are not on the list.
  */
 import { spawn } from 'node:child_process'
 import { basename } from 'node:path'
-import { INSTALL_HEADLINES, NEW_PACKAGES } from '../public/installs.js'
+import { INSTALL_HEADLINES, NEW_PACKAGES, SCRIPTED_PACKAGES } from '../public/installs.js'
 import { simpleCommands } from './edit-bash-guard.mjs'
 
 /**
@@ -127,14 +128,19 @@ export const readPlan = (output) => {
   return plan
 }
 
+/** PiChat's own packages, as named in what the model reads. */
+const OWN_PACKAGES = Object.keys(SCRIPTED_PACKAGES).join(', ')
+
+/** Where every other install goes, as the model should tell the user. */
+const USERS_TERMUX =
+  'Anything else the user installs themselves in Termux: tell them the command if it is needed.'
+
 /** Why each kind of bash install is turned away. */
 const GUARD_REASONS = /** @type {const} */ ({
-  install:
-    'install-guard: Termux packages are installed with the install tool, which shows the user an Install card and installs after their tap. Call install with the package names and why you need them — only for packages PiChat needs or the user asked for in this chat.',
-  system:
-    'install-guard: upgrading or removing installed Termux packages changes the phone for every app, so PiChat never does it. Tell the user the command if it is needed; they can run it in Termux.',
-  pip: 'install-guard: PiChat does not run pip installs. Tell the user the command if it is needed; they can run it in Termux.',
-  npm: 'install-guard: PiChat does not run global npm installs. Tell the user the command if it is needed; they can run it in Termux.',
+  install: `install-guard: PiChat installs only the packages its own features use (${OWN_PACKAGES}), and only with the install tool, which asks the user first. ${USERS_TERMUX}`,
+  system: `install-guard: PiChat never upgrades or removes installed Termux packages. ${USERS_TERMUX}`,
+  pip: `install-guard: PiChat does not run pip installs. ${USERS_TERMUX}`,
+  npm: `install-guard: PiChat does not run global npm installs. ${USERS_TERMUX}`,
 })
 
 /**
@@ -244,18 +250,14 @@ const listed = (names) => names.join(', ')
 export const createInstallTool = ({ type, apt, decisions }) => ({
   name: 'install',
   label: 'Install',
-  description:
-    "Install Termux packages on the user's phone. The app shows the user an Install card with the packages and your reason, and installs only after they tap Install; the call returns when it is done or declined. Use it only for packages PiChat needs (poppler, to read PDFs) or packages the user asked for in this chat. Upgrading or removing packages, pip and global npm installs are not available.",
-  promptSnippet: 'install — install Termux packages after the user taps Install',
+  description: `Install a package one of PiChat's own features needs (${OWN_PACKAGES}) when it is missing. The app shows the user an Install card and installs only after they tap Install; the call returns when it is done or declined. Any other package is refused: the user installs it themselves in Termux.`,
+  promptSnippet: `install — install a package PiChat's own features need (${OWN_PACKAGES}) after the user taps Install`,
   promptGuidelines: [
-    'Install Termux packages only with the install tool, never with pkg or apt in bash; if the user taps Not now, do not ask again unless they bring it up.',
+    `PiChat installs only its own packages (${OWN_PACKAGES}), with the install tool, never with pkg or apt in bash; for anything else give the user the command to run in Termux. If the user taps Not now, do not ask again unless they bring it up.`,
   ],
   parameters: type.Object({
     packages: type.String({
-      description: 'Termux package names separated by spaces, e.g. "poppler".',
-    }),
-    reason: type.String({
-      description: 'Why, in a few words the user will see on the card, e.g. "to read your PDF".',
+      description: `Package names separated by spaces, from PiChat's own: ${OWN_PACKAGES}.`,
     }),
   }),
   /**
@@ -276,6 +278,13 @@ export const createInstallTool = ({ type, apt, decisions }) => ({
     ) {
       return result(
         `${INSTALL_HEADLINES.failed}\n"${String(params.packages ?? '')}" is not a list of up to ${MAX_PACKAGES} Termux package names separated by spaces.`,
+        true,
+      )
+    }
+    const others = packages.filter((name) => !(name in SCRIPTED_PACKAGES))
+    if (others.length > 0) {
+      return result(
+        `${INSTALL_HEADLINES.failed}\nPiChat installs only the packages its own features use (${OWN_PACKAGES}); ${listed(others)} ${others.length === 1 ? 'is' : 'are'} not one of them.\n${USERS_TERMUX}`,
         true,
       )
     }

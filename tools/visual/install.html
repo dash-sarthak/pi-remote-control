@@ -25,17 +25,15 @@
       import { booted, show, s, HOME } from './fixture.js'
       import { INSTALL_HEADLINES as H } from '../../public/installs.js'
       const q = new URLSearchParams(location.search)
-      const asked = q.has('other')
-        ? { packages: 'ffmpeg', reason: 'to cut the first 10 seconds of the clip' }
-        : { packages: 'poppler', reason: 'to read your PDF' }
+      const asked = { packages: 'poppler' }
       const settled = q.has('outcomes')
         ? [
             { role: 'user', text: 'can you read PDFs yet?' },
-            { role: 'assistant', content: [{ type: 'toolCall', id: 'o1', name: 'install', args: { packages: 'poppler', reason: 'to read your PDF' } }] },
+            { role: 'assistant', content: [{ type: 'toolCall', id: 'o1', name: 'install', args: { packages: 'poppler' } }] },
             { role: 'toolResult', toolCallId: 'o1', text: `${H.installed}\nNew packages: libksba, pinentry, gnupg, gpgme, gpgmepp, poppler`, isError: false, durationMs: 21000 },
-            { role: 'assistant', content: [{ type: 'toolCall', id: 'o2', name: 'install', args: { packages: 'ffmpeg', reason: 'to cut the clip' } }] },
+            { role: 'assistant', content: [{ type: 'toolCall', id: 'o2', name: 'install', args: { packages: 'poppler' } }] },
             { role: 'toolResult', toolCallId: 'o2', text: `${H.declined}\nDo not ask again.`, isError: false, durationMs: 4000 },
-            { role: 'assistant', content: [{ type: 'toolCall', id: 'o3', name: 'install', args: { packages: 'poppler', reason: 'to read your PDF' } }] },
+            { role: 'assistant', content: [{ type: 'toolCall', id: 'o3', name: 'install', args: { packages: 'poppler' } }] },
             { role: 'toolResult', toolCallId: 'o3', text: `${H.failed}\nIt would upgrade installed packages (openssl).\nAsk the user to run \`pkg upgrade\` in Termux first, then try again.`, isError: true, durationMs: 3000 },
             { role: 'assistant', content: [{ type: 'text', text: 'PDF support needs a newer openssl first. Run `pkg upgrade` in Termux, then ask me again.' }] },
           ]
@@ -52,7 +50,7 @@
       state = s.applyWire(state, { type: 'message_end', message: { role: 'assistant', content: [{ type: 'thinking', text: 'Reading PDFs needs poppler, which is not installed.' }, { type: 'toolCall', id: 'i1', name: 'install', args: asked }] } })
       state = s.applyWire(state, { type: 'tool_start', id: 'i1' })
       const phase = q.get('phase') ?? 'asking'
-      const adds = q.has('other') ? 'New packages: ffmpeg, libx264, libx265, libvpx' : 'New packages: libksba, pinentry, gnupg, gpgme, gpgmepp, poppler'
+      const adds = 'New packages: libksba, pinentry, gnupg, gpgme, gpgmepp, poppler'
       if (phase !== 'checking') state = s.applyWire(state, { type: 'tool_update', id: 'i1', output: `${H[phase]}\n${adds}` })
       show(state)
       if (q.has('compact')) {

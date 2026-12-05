@@ -140,10 +140,14 @@ describe('the install guard', () => {
     assert.equal(await guarded('pkg list-installed'), undefined)
   })
 
-  it('sends Termux installs to the install tool, which asks the user first', async () => {
-    const verdict = await guarded('pkg install -y poppler')
-    assert.equal(verdict?.block, true)
-    assert.match(verdict?.reason ?? '', /install tool/)
+  it("sends PiChat's own packages to the install tool and everything else to the user's Termux", async () => {
+    for (const command of ['pkg install -y poppler', 'pkg install ffmpeg']) {
+      const verdict = await guarded(command)
+      assert.equal(verdict?.block, true, command)
+      assert.match(verdict?.reason ?? '', /install tool/, command)
+      assert.match(verdict?.reason ?? '', /poppler/, command)
+      assert.match(verdict?.reason ?? '', /Termux/, command)
+    }
   })
 
   it('refuses upgrades, removals, pip and global npm installs with the command for the user', async () => {
@@ -184,7 +188,7 @@ describe('the install tool', () => {
     const calls = []
     /** @type {string[]} */
     const updates = []
-    const decisions = createInstallDecisions(timeoutMs === undefined ? {} : { timeoutMs })
+    const decisions = createInstallDecisions({ timeoutMs: timeoutMs ?? 2000 })
     const tool = createInstallTool({
       type,
       decisions,
@@ -213,21 +217,33 @@ describe('the install tool', () => {
     const { tool } = setup()
     assert.equal(tool.name, 'install')
     const schema = /** @type {{ properties: Record<string, unknown> }} */ (tool.parameters)
-    assert.deepEqual(Object.keys(schema.properties), ['packages', 'reason'])
+    assert.deepEqual(Object.keys(schema.properties), ['packages'])
   })
 
   it('refuses package names apt would read as options or paths, without running apt', async () => {
     const { calls, run } = setup()
     for (const packages of ['-o Dpkg::x', '../evil.deb', 'poppler;rm', '']) {
-      const result = await run({ packages, reason: 'read PDFs' })
+      const result = await run({ packages })
       assert.equal(result.isError, true, packages)
     }
     assert.deepEqual(calls, [])
   })
 
+  it("refuses packages that are not on PiChat's own list, without running apt or asking", async () => {
+    const { calls, updates, run } = setup()
+    for (const packages of ['ffmpeg', 'poppler ffmpeg']) {
+      const done = await run({ packages })
+      assert.equal(done.isError, true, packages)
+      assert.match(textOf(done), /ffmpeg/)
+      assert.match(textOf(done), /Termux/)
+    }
+    assert.deepEqual(calls, [])
+    assert.deepEqual(updates, [])
+  })
+
   it('refreshes the package lists, dry-runs, waits for Install, then installs the same packages', async () => {
     const { calls, updates, decisions, run } = setup()
-    const result = run({ packages: 'poppler', reason: 'read PDFs' })
+    const result = run({ packages: 'poppler' })
     await waitFor(() => updates.some((text) => text.startsWith(INSTALL_HEADLINES.asking)))
     assert.match(
       updates.at(-1) ?? '',
@@ -246,7 +262,7 @@ describe('the install tool', () => {
 
   it('installs nothing when the user taps Not now, and says not to ask again', async () => {
     const { calls, updates, decisions, run } = setup()
-    const result = run({ packages: 'poppler', reason: 'read PDFs' })
+    const result = run({ packages: 'poppler' })
     await waitFor(() => updates.some((text) => text.startsWith(INSTALL_HEADLINES.asking)))
     decisions.answer('call-1', false)
     const done = await result
@@ -257,14 +273,14 @@ describe('the install tool', () => {
 
   it('does not ask when everything is already installed', async () => {
     const { updates, run } = setup({ plan: '0 upgraded, 0 newly installed, 0 to remove' })
-    const done = await run({ packages: 'coreutils', reason: 'ls' })
+    const done = await run({ packages: 'poppler' })
     assert.ok(textOf(done).startsWith(INSTALL_HEADLINES.present))
     assert.ok(!updates.some((text) => text.startsWith(INSTALL_HEADLINES.asking)))
   })
 
   it('refuses without asking when the dry run would upgrade or remove installed packages', async () => {
     const { updates, run } = setup({ plan: UPGRADING_PLAN })
-    const done = await run({ packages: 'poppler', reason: 'read PDFs' })
+    const done = await run({ packages: 'poppler' })
     assert.equal(done.isError, true)
     assert.match(textOf(done), /openssl/)
     assert.match(textOf(done), /libold/)
@@ -273,15 +289,15 @@ describe('the install tool', () => {
   })
 
   it('reports what apt said when the dry run fails', async () => {
-    const { run } = setup({ plan: 'E: Unable to locate package nosuch', planCode: 100 })
-    const done = await run({ packages: 'nosuch', reason: 'x' })
+    const { run } = setup({ plan: 'E: Unable to locate package poppler', planCode: 100 })
+    const done = await run({ packages: 'poppler' })
     assert.equal(done.isError, true)
-    assert.match(textOf(done), /Unable to locate package nosuch/)
+    assert.match(textOf(done), /Unable to locate package poppler/)
   })
 
   it('reports a failed install with what apt said', async () => {
     const { decisions, updates, run } = setup({ installCode: 100 })
-    const result = run({ packages: 'poppler', reason: 'read PDFs' })
+    const result = run({ packages: 'poppler' })
     await waitFor(() => updates.some((text) => text.startsWith(INSTALL_HEADLINES.asking)))
     decisions.answer('call-1', true)
     const done = await result
@@ -292,12 +308,12 @@ describe('the install tool', () => {
   it('gives up without installing when Stop is pressed or nobody answers', async () => {
     const stopped = setup()
     const controller = new AbortController()
-    const result = stopped.run({ packages: 'poppler', reason: 'read PDFs' }, controller.signal)
+    const result = stopped.run({ packages: 'poppler' }, controller.signal)
     await waitFor(() => stopped.updates.some((text) => text.startsWith(INSTALL_HEADLINES.asking)))
     controller.abort()
     assert.ok(textOf(await result).startsWith(INSTALL_HEADLINES.unanswered))
     const ignored = setup({ timeoutMs: 5 })
-    const late = await ignored.run({ packages: 'poppler', reason: 'read PDFs' })
+    const late = await ignored.run({ packages: 'poppler' })
     assert.ok(textOf(late).startsWith(INSTALL_HEADLINES.unanswered))
     assert.equal(ignored.decisions.answer('call-1', true), false)
     assert.equal(ignored.calls.filter((args) => args.includes('-y')).length, 0)
@@ -319,26 +335,18 @@ describe('the install card', () => {
     type: 'tool',
     id: 'call-1',
     name: 'install',
-    args: { packages: 'poppler', reason: 'read your PDF' },
+    args: { packages: 'poppler' },
     status: 'running',
     output: '',
     durationMs: null,
     ...tool,
   })
 
-  it("says what a package on PiChat's own list is for", () => {
+  it("says what the package is for, from PiChat's own list", () => {
     const card = installCard(block({}))
     assert.deepEqual(card.packages, ['poppler'])
-    assert.equal(card.scripted, true)
     assert.match(card.purpose, /PDF/)
     assert.equal(card.phase, 'checking')
-  })
-
-  it("marks packages that are not on PiChat's list and shows the model's reason", () => {
-    const card = installCard(block({ args: { packages: 'ffmpeg sox', reason: 'cut the audio' } }))
-    assert.deepEqual(card.packages, ['ffmpeg', 'sox'])
-    assert.equal(card.scripted, false)
-    assert.equal(card.purpose, 'cut the audio')
   })
 
   it('offers the buttons while the tool waits, with the extra packages it would bring', () => {

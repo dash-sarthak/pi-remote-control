@@ -7,14 +7,13 @@
  * @typedef {'checking' | 'asking' | 'installing' | 'installed' | 'present' | 'declined' | 'unanswered' | 'failed'} InstallPhase
  * @typedef {{
  *   packages: string[],
- *   scripted: boolean,
  *   purpose: string,
  *   phase: InstallPhase,
  *   extra: string[],
  *   detail: string,
  * }} InstallCard
- *   `scripted`: every package is on PiChat's own list; `purpose`: what the
- *   list says it is for, else the model's reason; `extra`: packages the
+ *   `purpose`: what PiChat's list says the first package is for;
+ *   `extra`: packages the
  *   install brings beyond those asked for; `detail`: the line under the
  *   headline (why it failed or stopped)
  */
@@ -58,7 +57,6 @@ export const installCard = (tool) => {
   const packages = String(tool.args.packages ?? '')
     .split(/[\s,]+/)
     .filter(Boolean)
-  const scripted = packages.length > 0 && packages.every((name) => name in SCRIPTED_PACKAGES)
   const [headline = '', ...rest] = tool.output.split('\n')
   const added = rest.find((line) => line.startsWith(NEW_PACKAGES))
   const extra =
@@ -70,10 +68,7 @@ export const installCard = (tool) => {
           .filter((name) => name !== '' && !packages.includes(name))
   return {
     packages,
-    scripted,
-    purpose: scripted
-      ? /** @type {string} */ (SCRIPTED_PACKAGES[/** @type {string} */ (packages[0])])
-      : String(tool.args.reason ?? ''),
+    purpose: SCRIPTED_PACKAGES[packages[0] ?? ''] ?? '',
     phase: tool.status === 'error' ? 'failed' : (phaseOf(headline) ?? 'checking'),
     extra,
     detail: rest.find((line) => !line.startsWith(NEW_PACKAGES)) ?? '',
