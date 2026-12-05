@@ -112,6 +112,11 @@ lifecycle:
         printf '\n# pichat server helpers (see projects/pichat/tools/pi-serve-helpers.sh)\n[ -f "$HOME/projects/pichat/tools/pi-serve-helpers.sh" ] && . "$HOME/projects/pichat/tools/pi-serve-helpers.sh"\n' >> ~/.bashrc
     echo "boot: ~/.termux/boot/start-pichat; helpers: ~/.bashrc sources tools/pi-serve-helpers.sh"
 
+# Edit-tool success rate and token usage per tool version, from every pi
+# session log (trashed chats included). Read-only.
+edit-stats:
+    node src/edit-stats-cli.mjs
+
 # Serve the repo tree for visual fixtures on 127.0.0.1:8899 (foreground).
 visual-serve:
     node tools/visual/serve.mjs

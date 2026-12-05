@@ -23,7 +23,18 @@ button were seen working in the user's screenshots ("looks so good").
 Not yet confirmed on device: queued mid-reply sends + Stop handing them
 back, and whether mode awareness changes how GLM treats conversations.
 
-**Done 2026-12-05 — edits grouped per response to save turns (needs `just restart`):**
+**Measuring 2026-12-05 → 2026-12-19 — edit tool success rate and tokens:**
+User restarted 06:49 IST with the grouped-calls version; measure two
+weeks. `just edit-stats` (src/edit-stats.mjs + -cli.mjs, read-only)
+reports per phase — pi's edit baseline, flat one-call-per-turn (06:17–
+06:49), flat grouped (from 06:49) — edit success, failure kinds, loose
+matches, bash edits refused, changes per edit turn, tokens and pi's cost
+estimate. Add a phase in the CLI whenever the edit tool changes. Baseline:
+468 edit calls, 85.0% success (not found 33, refused 29), 2.18 changes per
+edit turn, ~50k context per change, edit turns 24% of context. Check-ins
+scheduled for 2026-12-12 and 2026-12-19.
+
+**Done 2026-12-05 — edits grouped per response to save turns (live since 06:49):**
 Token check (logs): edit turns are ~20% of turns and ~24% of input
 tokens; a turn re-sends ~109k context tokens (mostly cached). Old batches
 carried ~2.2 changes per turn, so one change per call and per turn would
