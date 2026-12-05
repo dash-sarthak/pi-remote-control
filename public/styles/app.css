@@ -1052,6 +1052,160 @@ ol {
   height: 0.75rem;
 }
 
+.photo-chip.processing .photo {
+  opacity: 0.55;
+}
+
+.chip-spinner,
+.round.send.waiting::after {
+  position: absolute;
+  border: 2px solid rgb(255 255 255 / 0.2);
+  border-top-color: var(--primary);
+  border-radius: var(--radius-full);
+  animation: spin 0.8s linear infinite;
+  pointer-events: none;
+}
+
+.chip-spinner {
+  top: calc(50% - 0.75rem);
+  left: calc(50% - 0.75rem);
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.round.send.waiting {
+  position: relative;
+  opacity: 0.6;
+}
+
+.round.send.waiting::after {
+  content: '';
+  inset: -4px;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.document-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  box-sizing: border-box;
+  height: 3.5rem;
+  padding: 0 0.75rem 0 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--secondary);
+}
+
+.photo-row .document-card {
+  width: 13.5rem;
+  padding-right: 0;
+}
+
+.message.user .document-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  max-width: 85%;
+}
+
+.message.user .document-card {
+  max-width: 100%;
+  min-width: 10rem;
+}
+
+.document-tile {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 2.25rem;
+  height: 2.5rem;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: var(--muted-foreground);
+}
+
+.document-tile .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.document-ext {
+  font-size: 0.625rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.04em;
+}
+
+.document-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.document-name {
+  overflow: hidden;
+  font-size: 0.875rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.document-detail {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.document-bar {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 5px;
+  left: 0.75rem;
+  display: none;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.document-card.uploading .document-bar {
+  display: block;
+}
+
+.document-bar i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--primary);
+  transition: width 150ms linear;
+}
+
+.document-remove {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  width: 2.5rem;
+  color: var(--muted-foreground);
+}
+
+.document-remove .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
 .scrim {
   position: fixed;
   inset: 0;

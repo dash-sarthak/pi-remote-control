@@ -1183,28 +1183,48 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
      one summary line (`[Document: x.pdf · PDF · 14 pages · 2.3 MB]`);
      the transcript renders it as a file card.
    - **Photos — step 1 BUILT 2026-12-05** (`public/photo-size.js`,
-     `shrinkPhoto` in app.js): longest edge **1568 px**, JPEG 0.9 on
-     white, high-quality smoothing, one photo decoded at a time,
-     metadata dropped by the re-encode; ≤ 10 per message (state + server,
-     shared `MAX_PHOTOS`; the old four had no recorded reason). pi's own
-     resize (max 2000, q80) leaves these untouched. Measured with
-     synthetic images (scripts in `~/tmp/photo-size/`): a 1081×2401
-     screenshot (14 refs + amounts + 9px footer) and a 3000×4000
-     simulated document photo (26 SKUs + amounts + 7.5px fine print):
-     | longest edge                                                         | screenshot tokens / read | doc photo tokens / read |
-     | -------------------------------------------------------------------- | ------------------------ | ----------------------- |
-     | original                                                             | 3356 / all               | 7933 / all (41 s)       |
-     | 2048                                                                 | 2444 / all               | 4072 / all              |
-     | **1568**                                                             | **1458 / all**           | **2354 / all**          |
-     | 1280                                                                 | 968 / 13–14 of 14        | 1612 / 24–26, no fine   |
-     | 1024                                                                 | 631 / 11 of 14           | 1038 / 14 of 26         |
-     | 1568 was perfect on 3 runs over GLM-5.3-Flash and GLM-5.4; tokens ≈  |
-     | pixels / 784 (28 px patches). Quality 0.8 + bilinear at 1568         |
-     | misread a 7 as Z, hence 0.9 + smoothing. The shrink code run in      |
-     | headless Firefox took 179 ms and scored 26/26 + fine print.          |
-     | **Device check pending**: send a photo from the app; ten photos wrap |
-     | as two rows of chips (kept: a sideways row would fight the drawer    |
-     | drag).                                                               |
+     `public/photo-shrink.js`): longest edge **1568 px**, JPEG 0.9 on
+     white, high-quality smoothing, metadata dropped by the re-encode;
+     ≤ 10 per message (state + server share `MAX_PHOTOS`; the old four had
+     no recorded reason). pi's own resize (max 2000, q80) leaves these
+     untouched. Measured with synthetic images (scripts in
+     `~/tmp/photo-size/`): a 1081×2401 screenshot (14 refs + amounts +
+     9px footer) and a 3000×4000 simulated document photo (26 SKUs +
+     amounts + 7.5px fine print). Image tokens / what was read:
+
+     | longest edge | screenshot        | document photo        |
+     | ------------ | ----------------- | --------------------- |
+     | original     | 3356 / all        | 7933 / all (41 s)     |
+     | 2048         | 2444 / all        | 4072 / all            |
+     | **1568**     | **1458 / all**    | **2354 / all**        |
+     | 1280         | 968 / 13–14 of 14 | 1612 / 24–26, no fine |
+     | 1024         | 631 / 11 of 14    | 1038 / 14 of 26       |
+
+     1568 was perfect on 3 runs over GLM-5.3-Flash and GLM-5.4; tokens ≈
+     pixels / 784 (28 px patches). Quality 0.8 + bilinear at 1568 misread
+     a 7 as Z, hence 0.9 + smoothing.
+
+   - **Photos feel instant (user, 2026-12-05)**: a picked photo shows at
+     once from its object URL as a processing chip (dimmed + spinning
+     ring, `state.photoJobs`), and one module worker
+     (`public/photo-worker.js`, OffscreenCanvas) shrinks photos one at a
+     time in pick order (~170 ms per 12 MP photo in headless Firefox);
+     the page shrinks them itself if the worker cannot start. Sending
+     while photos process or documents upload shows a ring on the send
+     button and sends the moment the work ends (`waitForWork`). Ten
+     chips wrap to two rows (a sideways row would fight the drawer drag).
+   - **Documents — step 2 BUILT 2026-12-05**: + → Document (any file
+     shown; checked on the phone from its first 8 KB, refusals in the
+     banner), XHR upload with progress to `PUT /api/files`
+     (`src/files.mjs`), up to 4 per message as `{id, name}`. Cards:
+     built as look **A** (tile with extension, name, size; the user only flagged the ×, no explicit pick); in
+     the composer the × sits inside the card (the corner badge collided
+     with wide cards) and a 2px bar shows progress. The composer row is
+     rebuilt only when its items change; progress updates in place.
+     Fixture: `tools/visual/documents.html` (`?waiting` for the send
+     ring). **Device check pending** (needs `just restart`): pick
+     photos (instant chips), send while processing, attach + send a
+     text file, cancel an upload, a refused PDF.
    - **Installs** (step 3, with poppler): the app installs only
      packages scripted into it, after the user taps Install; anything
      else only when the user asked for it in that chat (per-chat yes,

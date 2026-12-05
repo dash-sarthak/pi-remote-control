@@ -18,6 +18,7 @@ import {
   sendPrompt,
   setSessionModel,
   setSessionThinking,
+  uploadDocument,
 } from './api.js'
 import { greetingHolder } from './greeting.js'
 import { createDrawerDrag } from './drawerdrag.js'
@@ -37,7 +38,6 @@ import {
   showsJumpButton,
 } from './scroll.js'
 import {
-  addAttachment,
   applyWire,
   backToHome,
   beginTurn,
@@ -106,8 +106,20 @@ import {
   setWorkspaces,
   toggleExpanded,
   toggleMenu,
+  addDocument,
+  cancelPhoto,
+  documentProgress,
+  documentUploaded,
+  dropDocument,
+  finishPhoto,
+  photosPending,
+  sendableDocuments,
+  startPhoto,
+  uploadsPending,
+  waitForWork,
 } from './state.js'
-import { MAX_PHOTOS, PHOTO_JPEG_QUALITY, fitPhoto } from './photo-size.js'
+import { checkDocument, formatSize } from './documents.js'
+import { shrinkPhoto } from './photo-shrink.js'
 
 /**
  * @typedef {import('./state.js').ChatState} ChatState
@@ -263,8 +275,14 @@ const boot = async () => {
 
   /** @param {string} text */
   const send = async (text) => {
-    if (text.trim() === '') return
+    if (text.trim() === '' || state.sendWaiting) return
+    if (photosPending(state) || uploadsPending(state)) {
+      apply(waitForWork(state, true))
+      while (pendingWork.size > 0) await Promise.allSettled([...pendingWork])
+      apply((current) => waitForWork(current, false))
+    }
     const photos = state.attachments
+    const documents = sendableDocuments(state)
     if (photosBlocked(state)) {
       apply(fail(state, `${state.model?.name} cannot see photos; switch models first`))
       return
@@ -274,7 +292,7 @@ const boot = async () => {
       const id = state.sessionId
       apply(queueTurn(state))
       try {
-        const { queued } = await sendPrompt(id, text, photos)
+        const { queued } = await sendPrompt(id, text, photos, documents)
         if (!queued && state.sessionId === id) {
           apply(beginTurn(state, text))
           attach(id)
@@ -295,63 +313,115 @@ const boot = async () => {
       apply(beginTurn(state, text))
       pinned = true
       refs.transcript.scrollTop = refs.transcript.scrollHeight
-      await sendPrompt(id, text, photos)
+      await sendPrompt(id, text, photos, documents)
       attach(id)
     } catch (error) {
       apply((current) => fail(current, String(error)))
     }
   }
 
+  /** Work a send must wait for: photos being shrunk and documents uploading. */
+  const pendingWork = new Set()
   /**
-   * Re-draw a picked photo at the standard size (photo-size.js) as JPEG on
-   * white, which also drops its location and camera metadata.
-   *
-   * @param {Blob} file
-   * @returns {Promise<import('./conversation.js').WireImage | null>} null when the file does not decode
+   * @template T
+   * @param {Promise<T>} job
+   * @returns {Promise<T>}
    */
-  const shrinkPhoto = async (file) => {
-    const bitmap = await createImageBitmap(file).catch(() => null)
-    if (bitmap === null) return null
-    const { width, height } = fitPhoto(bitmap.width, bitmap.height)
-    const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
-    const context = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'))
-    context.fillStyle = '#fff'
-    context.fillRect(0, 0, width, height)
-    context.imageSmoothingEnabled = true
-    context.imageSmoothingQuality = 'high'
-    context.drawImage(bitmap, 0, 0, width, height)
-    bitmap.close()
-    const jpeg = await new Promise((resolve) =>
-      canvas.toBlob(resolve, 'image/jpeg', PHOTO_JPEG_QUALITY),
-    )
-    if (jpeg === null) return null
-    const url = await new Promise((resolve) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(String(reader.result))
-      reader.onerror = () => resolve('')
-      reader.readAsDataURL(jpeg)
-    })
-    const comma = url.indexOf(',')
-    return comma === -1 ? null : { data: url.slice(comma + 1), mimeType: 'image/jpeg' }
+  const track = (job) => {
+    pendingWork.add(job)
+    job.finally(() => pendingWork.delete(job)).catch(() => {})
+    return job
   }
 
   /**
-   * Shrink picked photos one at a time, so only one full-size decode is
-   * held in memory; files that do not decode are skipped.
-   *
-   * @param {File[]} files
-   * @returns {Promise<import('./conversation.js').WireImage[]>}
+   * One background worker shrinks photos in pick order, off the main thread;
+   * if it cannot start, photos are shrunk on the page instead.
    */
-  const readPhotos = async (files) => {
-    /** @type {import('./conversation.js').WireImage[]} */
-    const photos = []
-    for (const file of files.slice(0, MAX_PHOTOS)) {
-      const photo = await shrinkPhoto(file)
-      if (photo !== null) photos.push(photo)
+  /** @type {Worker | null} */
+  let photoWorker = null
+  /** @type {Map<string, { file: Blob, done: (image: import('./conversation.js').WireImage | null) => void }>} */
+  const photoWaiting = new Map()
+  try {
+    photoWorker = new Worker(new URL('./photo-worker.js', import.meta.url), { type: 'module' })
+    photoWorker.addEventListener('message', (event) => {
+      const { key, image } = event.data
+      photoWaiting.get(key)?.done(image)
+      photoWaiting.delete(key)
+    })
+    photoWorker.addEventListener('error', () => {
+      photoWorker = null
+      for (const [key, { file, done }] of photoWaiting) {
+        photoWaiting.delete(key)
+        shrinkPhoto(file).then(done, () => done(null))
+      }
+    })
+  } catch {
+    photoWorker = null
+  }
+
+  /**
+   * @param {string} key
+   * @param {Blob} file
+   * @returns {Promise<import('./conversation.js').WireImage | null>}
+   */
+  const processPhoto = (key, file) =>
+    new Promise((done) => {
+      if (photoWorker === null) {
+        shrinkPhoto(file).then(done, () => done(null))
+        return
+      }
+      photoWaiting.set(key, { file, done })
+      photoWorker.postMessage({ key, file })
+    })
+
+  let picks = 0
+  /** @type {Map<string, AbortController>} */
+  const uploads = new Map()
+
+  /**
+   * Check a picked document on the phone, then stream it to pi-serve while
+   * its card shows progress; refusals and failures go to the banner.
+   *
+   * @param {File} file
+   */
+  const attachDocument = async (file) => {
+    const head = new Uint8Array(await file.slice(0, 8192).arrayBuffer())
+    const checked = checkDocument({ name: file.name, size: file.size, head })
+    if ('error' in checked) {
+      apply((current) => fail(current, checked.error))
+      return
     }
-    return photos
+    const key = `document-${++picks}`
+    apply((current) =>
+      addDocument(current, {
+        key,
+        name: file.name,
+        kind: checked.kind,
+        size: formatSize(file.size),
+      }),
+    )
+    if (!state.documents.some((each) => each.key === key)) {
+      apply((current) => fail(current, 'At most four documents go with one message.'))
+      return
+    }
+    const controller = new AbortController()
+    uploads.set(key, controller)
+    try {
+      const stored = await track(
+        uploadDocument(
+          file,
+          file.name,
+          (fraction) => apply((current) => documentProgress(current, key, fraction)),
+          controller.signal,
+        ),
+      )
+      apply((current) => documentUploaded(current, key, stored.id))
+    } catch (error) {
+      if (controller.signal.aborted) return
+      apply((current) => fail(dropDocument(current, key), String(error).replace(/^Error: /, '')))
+    } finally {
+      uploads.delete(key)
+    }
   }
 
   /** @param {string} path */
@@ -523,16 +593,48 @@ const boot = async () => {
     apply(closeMenu(state))
     refs.photoInput.click()
   })
-  refs.photoInput.addEventListener('change', async () => {
+  refs.photoInput.addEventListener('change', () => {
     const files = [...(refs.photoInput.files ?? [])]
     refs.photoInput.value = ''
-    const images = await readPhotos(files)
-    apply((current) => images.reduce((acc, image) => addAttachment(acc, image), current))
+    for (const file of files) {
+      const key = `photo-${++picks}`
+      const url = URL.createObjectURL(file)
+      apply((current) => startPhoto(current, { key, url }))
+      if (!state.photoJobs.some((job) => job.key === key)) {
+        URL.revokeObjectURL(url)
+        continue
+      }
+      track(processPhoto(key, file)).then((image) => {
+        apply((current) => finishPhoto(current, key, image))
+        URL.revokeObjectURL(url)
+      })
+    }
+  })
+  refs.menuDocument.addEventListener('click', () => {
+    apply(closeMenu(state))
+    refs.documentInput.click()
+  })
+  refs.documentInput.addEventListener('change', () => {
+    const files = [...(refs.documentInput.files ?? [])]
+    refs.documentInput.value = ''
+    for (const file of files) attachDocument(file)
   })
   refs.photoRow.addEventListener('click', (event) => {
     const shown = /** @type {HTMLElement} */ (event.target).closest('[data-attachment]')
     if (shown !== null) {
       apply(openPreview(state, state.attachments, Number(shown.getAttribute('data-attachment'))))
+      return
+    }
+    const job = /** @type {HTMLElement} */ (event.target).closest('[data-remove-job]')
+    if (job !== null) {
+      apply(cancelPhoto(state, job.getAttribute('data-remove-job') ?? ''))
+      return
+    }
+    const picked = /** @type {HTMLElement} */ (event.target).closest('[data-remove-document]')
+    if (picked !== null) {
+      const key = picked.getAttribute('data-remove-document') ?? ''
+      uploads.get(key)?.abort()
+      apply(dropDocument(state, key))
       return
     }
     const chip = /** @type {HTMLElement} */ (event.target).closest('[data-remove]')

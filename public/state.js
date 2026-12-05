@@ -37,6 +37,8 @@ import { MAX_PHOTOS } from './photo-size.js'
  *   picker: { open: boolean, path: string | null, dirs: string[] },
  *   attachments: import('./conversation.js').WireImage[],
  *   documents: ComposerDocument[],
+ *   photoJobs: PhotoJob[],
+ *   sendWaiting: boolean,
  *   model: ModelInfo | null,
  *   defaultModel: ModelInfo | null,
  *   thinking: string | null,
@@ -57,6 +59,7 @@ import { MAX_PHOTOS } from './photo-size.js'
  *   composer: { focused: boolean, empty: boolean },
  * }} ChatState
  * @typedef {{ photos: import('./conversation.js').WireImage[], index: number }} PhotoPreview
+ * @typedef {{ key: string, url: string }} PhotoJob a picked photo still being shrunk; `url` shows the original meanwhile
  * @typedef {{ key: string, name: string, kind: string, size: string }} PickedDocument
  * @typedef {PickedDocument & { status: 'uploading' | 'ready', progress: number, id: string | null }} ComposerDocument
  *   `key` names one pick for the length of its upload; `id` is the stored file's, once uploaded
@@ -96,6 +99,8 @@ export const initialState = () => ({
   picker: closedPicker(),
   attachments: [],
   documents: [],
+  photoJobs: [],
+  sendWaiting: false,
   model: null,
   defaultModel: null,
   thinking: null,
@@ -287,6 +292,7 @@ export const composerMode = (state) =>
   !state.composer.focused &&
   state.composer.empty &&
   state.attachments.length === 0 &&
+  state.photoJobs.length === 0 &&
   state.documents.length === 0
     ? 'compact'
     : 'expanded'
@@ -299,7 +305,7 @@ export const composerMode = (state) =>
  * @returns {ChatState}
  */
 export const addAttachment = (state, image) =>
-  state.attachments.length >= MAX_PHOTOS
+  state.attachments.length + state.photoJobs.length >= MAX_PHOTOS
     ? state
     : { ...state, attachments: [...state.attachments, image] }
 
@@ -314,6 +320,62 @@ export const removeAttachment = (state, image) => ({
   ...state,
   attachments: state.attachments.filter((each) => each !== image),
 })
+
+/**
+ * Show a picked photo in the composer at once while it is shrunk in the
+ * background; processing photos count toward MAX_PHOTOS.
+ *
+ * @param {ChatState} state
+ * @param {PhotoJob} job
+ * @returns {ChatState}
+ */
+export const startPhoto = (state, job) =>
+  state.attachments.length + state.photoJobs.length >= MAX_PHOTOS
+    ? state
+    : { ...state, photoJobs: [...state.photoJobs, job] }
+
+/**
+ * A photo finished processing: it becomes an attachment, unless it was
+ * removed meanwhile or could not be read (`image` null). Photos finish in
+ * the order picked, so attachments keep that order.
+ *
+ * @param {ChatState} state
+ * @param {string} key
+ * @param {import('./conversation.js').WireImage | null} image
+ * @returns {ChatState}
+ */
+export const finishPhoto = (state, key, image) => {
+  if (!state.photoJobs.some((job) => job.key === key)) return state
+  const rest = cancelPhoto(state, key)
+  return image === null ? rest : { ...rest, attachments: [...rest.attachments, image] }
+}
+
+/**
+ * Remove a photo that is still processing.
+ *
+ * @param {ChatState} state
+ * @param {string} key
+ * @returns {ChatState}
+ */
+export const cancelPhoto = (state, key) => ({
+  ...state,
+  photoJobs: state.photoJobs.filter((job) => job.key !== key),
+})
+
+/**
+ * @param {ChatState} state
+ * @returns {boolean} whether any picked photo is still processing
+ */
+export const photosPending = (state) => state.photoJobs.length > 0
+
+/**
+ * Mark whether a tapped send is waiting for photos and uploads to finish.
+ *
+ * @param {ChatState} state
+ * @param {boolean} waiting
+ * @returns {ChatState}
+ */
+export const waitForWork = (state, waiting) => ({ ...state, sendWaiting: waiting })
 
 /**
  * Attach a picked document to the composer while it uploads; at most
@@ -492,6 +554,7 @@ export const sendButtonMode = (state) =>
   state.status === 'streaming' &&
   state.composer.empty &&
   state.attachments.length === 0 &&
+  state.photoJobs.length === 0 &&
   state.documents.length === 0
     ? 'stop'
     : 'send'

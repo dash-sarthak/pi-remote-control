@@ -41,3 +41,20 @@ describe('the standard photo size', () => {
     assert.deepEqual(fitPhoto(20000, 4), { width: 1568, height: 1 })
   })
 })
+
+describe('encoding a shrunk photo for the wire', () => {
+  it('matches standard base64 for every byte value and length', async () => {
+    const { toBase64 } = await import('../public/photo-shrink.js')
+    const all = Uint8Array.from({ length: 256 }, (_, i) => i)
+    for (const length of [0, 1, 2, 3, 255, 256]) {
+      const bytes = all.subarray(0, length)
+      assert.equal(toBase64(bytes), Buffer.from(bytes).toString('base64'))
+    }
+  })
+
+  it('handles a photo-sized buffer in chunks without overflowing the stack', async () => {
+    const { toBase64 } = await import('../public/photo-shrink.js')
+    const big = new Uint8Array(3 * 1024 * 1024).map((_, i) => (i * 31) & 255)
+    assert.equal(toBase64(big), Buffer.from(big).toString('base64'))
+  })
+})

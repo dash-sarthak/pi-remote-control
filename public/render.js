@@ -43,6 +43,7 @@ import {
  *   jumpButton: HTMLButtonElement,
  *   composer: HTMLFormElement, textarea: HTMLTextAreaElement, plus: HTMLButtonElement,
  *   photoRow: HTMLElement, photoInput: HTMLInputElement, menuPhoto: HTMLButtonElement,
+ *   documentInput: HTMLInputElement, menuDocument: HTMLButtonElement, shownRow: { value: string | null },
  *   modelChip: HTMLButtonElement, modelLabel: HTMLElement,
  *   modelSheet: HTMLElement, modelClose: HTMLButtonElement, modelList: HTMLElement,
  *   effortRow: HTMLElement, effortList: HTMLElement,
@@ -568,6 +569,7 @@ const segmentView = (segment, index, live, disclose) => {
       ? el(
           'div',
           'message user',
+          ...documentCards(segment.documents ?? []),
           ...galleryOf(segment.images ?? []),
           ...(segment.text === ''
             ? []
@@ -576,6 +578,109 @@ const segmentView = (segment, index, live, disclose) => {
       : el('div', 'message assistant md', ...markdownNodes(segment.text))
   node.setAttribute('data-segment', String(index))
   return node
+}
+
+/**
+ * Sent documents, one card each, above the message they came with.
+ *
+ * @param {import('./documents.js').DocumentCard[]} documents
+ * @returns {HTMLElement[]}
+ */
+const documentCards = (documents) =>
+  documents.length === 0
+    ? []
+    : [el('div', 'document-list', ...documents.map((each) => documentCard(each.name, each.size)))]
+
+/**
+ * A document card: a file tile with the file's extension, its name and a
+ * detail line (its size, or upload progress).
+ *
+ * @param {string} name
+ * @param {string} detail
+ * @returns {HTMLElement}
+ */
+const documentCard = (name, detail) => {
+  const extension = name.includes('.') ? (name.split('.').pop() ?? '').slice(0, 4) : ''
+  return el(
+    'span',
+    'document-card',
+    el('span', 'document-tile', icon('file'), el('span', 'document-ext', extension.toUpperCase())),
+    el(
+      'span',
+      'document-text',
+      el('span', 'document-name', name),
+      el('span', 'document-detail', detail),
+    ),
+  )
+}
+
+/**
+ * What the composer row shows, without upload progress: rebuilt only when
+ * this changes, so thumbnails are not re-created on every progress tick.
+ *
+ * @param {import('./state.js').ChatState} state
+ * @returns {string}
+ */
+const composerRowKey = (state) =>
+  [
+    ...state.attachments.map((image, i) => `p${i}:${image.data.length}:${image.data.slice(-16)}`),
+    ...state.photoJobs.map((job) => `j:${job.key}`),
+    ...state.documents.map((each) => `d:${each.key}:${each.status}`),
+  ].join('|')
+
+/**
+ * The composer's attachments: photos, photos still processing (their
+ * original shown at once, with a loading ring), then documents.
+ *
+ * @param {import('./state.js').ChatState} state
+ * @returns {HTMLElement[]}
+ */
+const composerChips = (state) => [
+  ...state.attachments.map((image, i) => {
+    const remove = button('photo-remove', 'Remove photo', icon('x'))
+    remove.setAttribute('data-remove', String(i))
+    const photo = photoView(image)
+    photo.setAttribute('data-attachment', String(i))
+    return el('span', 'photo-chip', photo, remove)
+  }),
+  ...state.photoJobs.map((job) => {
+    const remove = button('photo-remove', 'Remove photo', icon('x'))
+    remove.setAttribute('data-remove-job', job.key)
+    const img = /** @type {HTMLImageElement} */ (el('img', 'photo'))
+    img.decoding = 'async'
+    img.alt = 'photo'
+    img.src = job.url
+    return el('span', 'photo-chip processing', img, el('span', 'chip-spinner'), remove)
+  }),
+  ...state.documents.map((each) => {
+    const remove = button('document-remove', 'Remove document', icon('x'))
+    remove.setAttribute('data-remove-document', each.key)
+    const card = documentCard(each.name, each.size)
+    card.classList.toggle('uploading', each.status === 'uploading')
+    card.setAttribute('data-document', each.key)
+    card.append(el('span', 'document-bar', el('i', '')), remove)
+    return card
+  }),
+]
+
+/**
+ * Bring upload progress up to date in place: the bar and the detail line.
+ *
+ * @param {HTMLElement} row
+ * @param {import('./state.js').ChatState} state
+ */
+const showUploadProgress = (row, state) => {
+  for (const each of state.documents) {
+    const card = row.querySelector(`[data-document="${CSS.escape(each.key)}"]`)
+    if (card === null) continue
+    const bar = /** @type {HTMLElement | null} */ (card.querySelector('.document-bar i'))
+    if (bar !== null) bar.style.width = `${Math.round(each.progress * 100)}%`
+    const detail = card.querySelector('.document-detail')
+    if (detail !== null) {
+      detail.textContent =
+        each.status === 'uploading' ? `Uploading · ${Math.round(each.progress * 100)}%` : each.size
+    }
+  }
 }
 
 /**
@@ -884,6 +989,10 @@ export const buildSkeleton = (root) => {
   photoInput.accept = 'image/png,image/jpeg,image/gif,image/webp,image/bmp'
   photoInput.multiple = true
   photoInput.hidden = true
+  const documentInput = /** @type {HTMLInputElement} */ (document.createElement('input'))
+  documentInput.type = 'file'
+  documentInput.multiple = true
+  documentInput.hidden = true
   const plus = button('round ghost', 'Add', icon('plus'))
   const modelLabel = el('span', 'model-label', '')
   const modelChip = button(
@@ -896,6 +1005,12 @@ export const buildSkeleton = (root) => {
   const sendButton = button('round send', 'Send', icon('arrowUp'))
   sendButton.type = 'submit'
   const menuPhoto = button('menu-item action', 'Photo', icon('image'), el('span', '', 'Photo'))
+  const menuDocument = button(
+    'menu-item action',
+    'Document',
+    icon('file'),
+    el('span', '', 'Document'),
+  )
   const menuDirectory = button(
     'menu-item action',
     'Directory',
@@ -905,7 +1020,7 @@ export const buildSkeleton = (root) => {
   const attachMenu = el(
     'div',
     'sheet attach-menu',
-    el('div', 'sheet-panel action-sheet', menuPhoto, menuDirectory),
+    el('div', 'sheet-panel action-sheet', menuPhoto, menuDocument, menuDirectory),
   )
   attachMenu.hidden = true
   const composer = /** @type {HTMLFormElement} */ (el('form', 'composer'))
@@ -1128,6 +1243,9 @@ export const buildSkeleton = (root) => {
     photoRow,
     photoInput,
     menuPhoto,
+    documentInput,
+    menuDocument,
+    shownRow: { value: null },
     modelChip,
     modelLabel,
     modelSheet,
@@ -1418,6 +1536,8 @@ export const renderApp = (refs, state, { pinned, holding = false, greeting, now 
   refs.sendButton.replaceChildren(icon(stops ? 'stop' : 'arrowUp'))
   refs.sendButton.setAttribute('aria-label', stops ? 'Stop' : 'Send')
   refs.sendButton.classList.toggle('stop', stops)
+  refs.sendButton.classList.toggle('waiting', state.sendWaiting)
+  refs.sendButton.disabled = state.sendWaiting
 
   if (!state.drawerOpen) {
     refs.drawerPane.classList.remove('held')
@@ -1449,16 +1569,13 @@ export const renderApp = (refs, state, { pinned, holding = false, greeting, now 
   )
 
   setPresence(refs.picker, state.picker.open)
-  refs.photoRow.hidden = state.attachments.length === 0
-  refs.photoRow.replaceChildren(
-    ...state.attachments.map((image, i) => {
-      const remove = button('photo-remove', 'Remove photo', icon('x'))
-      remove.setAttribute('data-remove', String(i))
-      const photo = photoView(image)
-      photo.setAttribute('data-attachment', String(i))
-      return el('span', 'photo-chip', photo, remove)
-    }),
-  )
+  const rowKey = composerRowKey(state)
+  refs.photoRow.hidden = rowKey === ''
+  if (refs.shownRow.value !== rowKey) {
+    refs.shownRow.value = rowKey
+    refs.photoRow.replaceChildren(...composerChips(state))
+  }
+  showUploadProgress(refs.photoRow, state)
   setPresence(refs.modelSheet, state.modelSheet.open)
   refs.modelList.replaceChildren(
     ...(state.modelSheet.list.length === 0
