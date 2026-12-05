@@ -1248,11 +1248,22 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
      time) → `<sha>/.pages.txt` with `--- page N of M ---` lines. Block:
      ≤ `INLINE_TEXT_CHARS` → pages inline; longer → `pages`/`text` attrs
      - note to read/rg the text file; scanned (no page ≥ 16 visible
-       chars) → pdftoppm note; poppler missing → install-tool note. **Not
-       yet run on a real PDF** (poppler not installed): once it is, check
-       `~/tmp/ro-research/dl/manual_us.pdf` and `~/repertory.pdf` (big),
-       then build the passage picker (FTS5 over pages, best passages with
-       page numbers in the block).
+       chars) → pdftoppm note; poppler missing → install-tool note.
+     - **First real run 2026-12-05** (user installed poppler through the
+       card, then sent a 10-page dossier): install 4 turns / 12.4k input
+       (2 wasted on GLM checking before + verifying after); PDF over the
+       old 16k limit → 3 `read` calls, 4 turns, 26k input, $0.004;
+       summary accurate (spot-checked). Fixes (decided same day, aaca131):
+       PDFs inline up to `INLINE_PDF_CHARS` 45k (~10k tokens — whole is
+       never worse when a summary reads it all; only narrow questions on
+       big PDFs lose, which is the picker's job); long-PDF note says the
+       text was extracted fine; install tool says no checking before or
+       verifying after, and Installed says attached PDFs now work (GLM had
+       said "drop PDFs in shared/inbox"); tapping an Install card lists
+       every package (renders round2). Real store run: dossier inline
+       (76 ms), 101-page manual long path (225 ms), 469 MB repertory
+       refused (> 20 MB). **Next**: passage picker for PDFs over 45k
+       chars (FTS5 over pages, best passages with page numbers).
    - **Installs — BUILT 2026-12-05** (`src/installs.mjs`,
      `public/installs.js`): `install` tool (flat `packages`; anything off the list refused before apt runs):
      `apt-get update` → `apt-get -s install` → card waits for the tap
