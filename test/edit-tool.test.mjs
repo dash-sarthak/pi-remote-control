@@ -217,6 +217,13 @@ describe('the standard edit tool', () => {
     )
   })
 
+  it('asks for several changes as several edit calls in one response, saving turns', () => {
+    const { tools } = extWith()
+    const edit = /** @type {any} */ (tools.edit)
+    const told = [edit.description, ...edit.promptGuidelines].join('\n')
+    assert.match(told, /several edit calls in the same response/)
+  })
+
   it('offers the model four string parameters and nothing nested', () => {
     const { tools } = extWith()
     const properties = /** @type {any} */ (tools.edit).parameters.properties

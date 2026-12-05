@@ -324,12 +324,12 @@ export const createEditExtension = ({ type, rules = defaultRules(), home = homed
       name: 'edit',
       label: 'edit',
       description:
-        "Change a file. Replace text: path, oldText (exact text now in the file, matching one place), newText (its replacement; '' deletes). Write a whole file (new or existing): path, content. One change per call. Whitespace and line breaks in oldText may differ from the file; nothing else may. If oldText is not found, the error shows the file's current text — copy oldText from it and call again. This is the only way to change a file.",
+        "Change a file. Replace text: path, oldText (exact text now in the file, matching one place), newText (its replacement; '' deletes). Write a whole file (new or existing): path, content. One change per call; for several changes, make several edit calls in the same response. Whitespace and line breaks in oldText may differ from the file; nothing else may. If oldText is not found, the error shows the file's current text — copy oldText from it and call again. This is the only way to change a file.",
       promptSnippet: 'Change a file: replace oldText with newText, or write its whole content',
       promptGuidelines: [
         'Change files only with edit: path + oldText + newText to replace text, path + content to write a whole file.',
         'Copy oldText from the file as it is now, with enough lines to match one place. To insert, put a nearby line in oldText and that line plus the new lines in newText.',
-        'One change per edit call; make several calls for several changes.',
+        'One change per edit call. For several changes, make several edit calls in the same response — they run together, and each succeeds or fails on its own.',
         'Never change files through bash (sed -i, > or >> into a file, python/node scripts that rewrite a file): those changes are invisible in the app and refused.',
       ],
       parameters: type.Object({

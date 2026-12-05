@@ -40,7 +40,8 @@ commit. If a gate is red, the change is not done.
   into every session — chats, project chats, and later sub-agents). It
   takes four flat strings: `path` + `oldText` + `newText` replaces the
   one place oldText matches (`''` deletes); `path` + `content` writes a
-  whole file, new or existing. One change per call; to insert, put a
+  whole file, new or existing. One change per call — several changes
+  are several edit calls in the same response (one turn); to insert, put a
   nearby line in oldText and that line plus the new lines in newText.
   Keep it flat: nested arguments are where GLM's calls broke, and
   multi-change batches failed about three times as often (logs).

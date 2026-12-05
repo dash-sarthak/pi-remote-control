@@ -23,6 +23,18 @@ button were seen working in the user's screenshots ("looks so good").
 Not yet confirmed on device: queued mid-reply sends + Stop handing them
 back, and whether mode awareness changes how GLM treats conversations.
 
+**Done 2026-12-05 — edits grouped per response to save turns (needs `just restart`):**
+Token check (logs): edit turns are ~20% of turns and ~24% of input
+tokens; a turn re-sends ~109k context tokens (mostly cached). Old batches
+carried ~2.2 changes per turn, so one change per call and per turn would
+cost roughly +15–20% input overall; per change, call size is the same
+(batching saved ~25 tokens/change), and the tool definitions are ~480
+chars smaller than pi's edit + write. The edit description and
+guidelines now ask for several edit calls in the same response (spec in
+`test/edit-tool.test.mjs`). Real GLM-5.3-Flash run outside pi-serve with
+the working tree: 3 cart.js edits in one turn, 2 new files in the next,
+0 errors.
+
 **Done 2026-12-05, later — the edit tool cut to one flat shape (live since 06:17):**
 User ask: "so simple agents cannot make a mistake"; why does GLM send
 broken arguments? Logs: 2,309 tool calls, 3 with broken arguments — all
