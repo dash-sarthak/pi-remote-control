@@ -23,7 +23,7 @@ button were seen working in the user's screenshots ("looks so good").
 Not yet confirmed on device: queued mid-reply sends + Stop handing them
 back, and whether mode awareness changes how GLM treats conversations.
 
-**Done 2026-12-05, later — the edit tool cut to one flat shape (needs `just restart`):**
+**Done 2026-12-05, later — the edit tool cut to one flat shape (live since 06:17):**
 User ask: "so simple agents cannot make a mistake"; why does GLM send
 broken arguments? Logs: 2,309 tool calls, 3 with broken arguments — all
 `edit`, all inside the nested `edits` array (one shows GLM's native
@@ -31,11 +31,12 @@ broken arguments? Logs: 2,309 tool calls, 3 with broken arguments — all
 write (flat strings) never broke. Failure rate by shape: write 0% (111),
 edit with 1 change 5.3% (245), 2 changes 13.8% (94), 4+ 16.3% (49).
 
-- **Surface is four strings**: `path` + `oldText` + `newText`, or `path`
-  - `content` (creates with folders, or replaces). One change per call.
-    Gone: the `edits` array, `all`, `{ text, after | before }` inserts,
-    separate create/rewrite. Results say Created / Rewrote / Edited.
-    Missing newText is an error that names it (not a silent delete).
+- **Surface is four strings**: `path`, `oldText` and `newText` to
+  replace; `path` and `content` to write a whole file (creates with
+  folders, or replaces). One change per call. Gone: the `edits` array,
+  `all`, `{ text, after | before }` inserts, separate create/rewrite.
+  Results say Created / Rewrote / Edited. Missing newText is an error
+  that names it (not a silent delete).
 - **Habits from other tools still land**: prepareArguments folds
   `edits` arrays/objects/strings (one change → flat; several → applied
   in order, all or nothing — pi keeps the extra field, checked live),
@@ -46,7 +47,12 @@ edit with 1 change 5.3% (245), 2 changes 13.8% (94), 4+ 16.3% (49).
 - **Verified**: `just check` green, and a faux-model session through
   real pi 1.7.0: flat edit, legacy batch, Claude-style names, create
   with folders, a miss showing current lines, missing newText named,
-  sed -i refused. **Not yet verified live** (`just restart`).
+  sed -i refused. **Verified live 2026-12-05** after `just restart`: a
+  real GLM-5.3-Flash chat (scratch folder, chat trashed after) did a
+  rename + logic change, a JSDoc insert, an append and a new test file
+  in 4 edit calls — all flat (oldText/newText, content), `~/` paths, 0
+  errors, 0 bash edits; inserts via the anchor-line pattern; its test
+  passed.
 
 **Done 2026-12-05 — the edit tool made dependable (needs `just restart`):**
 User ask: editing must work every time — no "changed since you read it"
