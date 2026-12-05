@@ -50,6 +50,23 @@ export const replaceText = (content, oldText, newText) => {
     )
   }
   const range = /** @type {Range} */ (ranges[0])
+  // A re-sent edit whose oldText still matches only inside the replacement
+  // already present is the change applied again; refuse to double it.
+  if (newText !== '' && content.includes(newText)) {
+    const applied = locate(content, newText).ranges
+    if (
+      applied.length > 0 &&
+      ranges.every((at) =>
+        applied.some((inPlace) => at.start >= inPlace.start && at.end <= inPlace.end),
+      )
+    ) {
+      notes.push(
+        'already applied — oldText only matches inside the newText already in the file',
+        'no change',
+      )
+      return { content, notes }
+    }
+  }
   if (loose) {
     notes.push(
       'oldText matched ignoring whitespace/quote differences (the file was likely reformatted)',

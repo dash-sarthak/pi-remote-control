@@ -56,6 +56,16 @@ describe('replacing text', () => {
     assert.match(result.notes.join('\n'), /already/)
   })
 
+  it('treats a re-sent edit whose oldText only matches inside the applied replacement as applied too', () => {
+    const result = replaceText('one — edited by the tool\n', 'one', 'one — edited by the tool')
+    assert.equal(result.content, 'one — edited by the tool\n')
+    assert.match(result.notes.join('\n'), /already/)
+  })
+
+  it('still applies a replacement whose newText merely appears elsewhere in the file', () => {
+    assert.equal(replaceText('one two\n', 'one', 'two').content, 'two two\n')
+  })
+
   it('returns the content unchanged with a note when the change changes nothing', () => {
     const result = replaceText('a\n', 'a', 'a')
     assert.equal(result.content, 'a\n')
