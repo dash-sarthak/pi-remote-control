@@ -1217,7 +1217,7 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
      shown; checked on the phone from its first 8 KB, refusals in the
      banner), XHR upload with progress to `PUT /api/files`
      (`src/files.mjs`), up to 4 per message as `{id, name}`. Cards:
-     built as look **A** (tile with extension, name, size; the user only flagged the ×, no explicit pick); in
+     built as look **A** (tile with extension, name, size; approved from the round-2 renders 2026-12-05: "Looks great"); in
      the composer the × sits inside the card (the corner badge collided
      with wide cards) and a 2px bar shows progress. The composer row is
      rebuilt only when its items change; progress updates in place.
