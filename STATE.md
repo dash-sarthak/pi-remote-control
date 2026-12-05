@@ -4,12 +4,16 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
-## Status snapshot (2026-12-04)
+## Status snapshot (2026-12-05)
 
-**Working on Next → 5** (photos + documents, user's pick 2026-12-05, step 1 first),
-then **Next → 1b** (prompt pieces), **Next → 2** (memory). **Verified on device
-2026-12-04:** the drawer drag ("works perfectly"). Everything below is committed and `just check` is green (559
-node specs, 55 JUnit). **Production, single user (2026-12-04)**: the user lives in the app —
+**Resume with Next → 5, step 3 (PDF)** — user will start it in a new session.
+Steps 1 (photo standard size + instant photo chips via a worker) and 2
+(Document picker, upload store, text documents, cards) are built and
+committed; **not yet live on device** until the user runs `just restart`
+(device checks listed under Next → 5). Then **Next → 1b** (prompt pieces),
+**Next → 2** (memory). **Verified on device 2026-12-04:** the drawer drag
+("works perfectly"). Everything below is committed and `just check` is green
+(749 node specs, 63 JUnit). **Production, single user (2026-12-04)**: the user lives in the app —
 gesture/scroll feel regressions are outages; leave the server running (restart from a Termux
 shell only). **Verified on device 2026-12-03**: screenshot
 bridge end to end — plain `screenshot_app` capture of the live app and
@@ -1234,9 +1238,20 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
      unrestricted, so GLM can install anything today — the bash guard
      will catch install commands (pkg/apt/apt-get/pip/npm -g) and route
      them to the Install card or refuse. Prompt wording left alone.
-   - **Order**: 1 photo standard size → 2 document upload + text
-     adapter → 3 PDF adapter + passage picker + `file` tool + installs →
-     4 table adapter. Later: "save big file to shared" from the app.
+   - **Order**: 1 photo standard size (DONE) → 2 document upload + text
+     adapter (DONE) → **3 next**: PDF adapter + passage picker + `file`
+     tool + installs → 4 table adapter.
+   - **Step 3 starting points**: PDFs are already recognised
+     (`%PDF-`) and refused by `READY` in `public/documents.js` —
+     add 'pdf' there once the adapter exists. `src/files.mjs`
+     `blockFor` is where a kind's adapter decides what the model gets
+     (today: text whole up to `INLINE_TEXT_CHARS`, else details + path).
+     Derived artifacts (extracted text, FTS index) go beside the file in
+     its `<sha256>/` folder, started right after upload (see
+     instant-feel rule: work begins on pick, while the user types).
+     poppler is not installed; the Install card (scripted list, user's
+     tap, dry run refuses if it would upgrade installed packages) and the
+     bash guard for install commands are part of this step. Later: "save big file to shared" from the app.
      5b. **Photo analyzer** (user, 2026-12-05, later, separate project):
      extremely fast, token-cheap photo analysis that copes with
      low-quality photos; builds on the step-1 standard size.
