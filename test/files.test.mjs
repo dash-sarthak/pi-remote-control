@@ -162,16 +162,48 @@ describe('PDFs in the document store', () => {
     ])
   })
 
-  it("points the model at a long PDF's extracted text, kept beside the file with page markers", async () => {
-    const page = 'line of the report\n'.repeat(1000)
-    const { pdfs } = pdfStore(() => ({ status: 'ok', text: `${page}\f${page}\f${page}\f` }))
+  /** Three long pages of filler, with one paragraph about the due date on page 3. */
+  const LONG_PDF = (() => {
+    const filler = 'line of the report about nothing in particular\n'.repeat(400)
+    return `${filler}\f${filler}\f${filler}\n\nThe amount due is 4,210, payable by 20 December.\n\f`
+  })()
+
+  it('gives the model the passages of a long PDF that answer the question, and where the whole text is', async () => {
+    const { pdfs } = pdfStore(() => ({ status: 'ok', text: LONG_PDF }))
     const file = await savePdf(pdfs, 'long')
-    const block = await pdfs.blockFor(file)
+    const block = await pdfs.blockFor(file, 'by when do I have to pay the amount due?')
     const text = join(root, 'pdfs', file.id, '.pages.txt')
     assert.match(block, /pages="3"/)
     assert.ok(block.includes(`text="${text}"`))
-    assert.match(block, /chars="0" note="The text was extracted fine[^"]*3 pages[^"]*read tool/)
+    assert.ok(
+      block.includes('--- page 3 of 3 ---\nThe amount due is 4,210, payable by 20 December.'),
+    )
+    assert.ok(!block.includes('--- page 1 of 3 ---'))
+    assert.match(block, /note="Passages picked for the question from page 3 of 3[^"]*read tool/)
+    assert.ok(block.length < 2000)
     assert.ok(readFileSync(text, 'utf8').startsWith('--- page 1 of 3 ---\nline of the report'))
+  })
+
+  it('starts a long PDF at its opening pages when the question names nothing in it', async () => {
+    const { pdfs } = pdfStore(() => ({ status: 'ok', text: LONG_PDF }))
+    const file = await savePdf(pdfs, 'long')
+    const block = await pdfs.blockFor(file, 'summarise this')
+    assert.ok(block.includes('--- page 1 of 3 ---\nline of the report'))
+    assert.match(
+      block,
+      /note="No passage matched the question, so this is the start of the document \(page 1 of 3\)[^"]*read tool/,
+    )
+  })
+
+  it('indexes only PDFs too long to send whole, once, beside the file', async () => {
+    const { pdfs } = pdfStore(() => ({ status: 'ok', text: LONG_PDF }))
+    const file = await savePdf(pdfs, 'long')
+    await pdfs.prepare(file)
+    assert.ok(readdirSync(join(root, 'pdfs', file.id)).includes('.passages.sqlite'))
+    const short = pdfStore(() => ({ status: 'ok', text: 'Electricity bill, total due 4,210\f' }))
+    const small = await savePdf(short.pdfs, 'small')
+    await short.pdfs.prepare(small)
+    assert.ok(!readdirSync(join(root, 'pdfs', small.id)).includes('.passages.sqlite'))
   })
 
   it('gives the model a PDF of about ten thousand tokens whole', async () => {

@@ -134,6 +134,15 @@ describe('documents inside a message', () => {
     ])
   })
 
+  it('can carry a note beside included text, to say what part of the document it is', () => {
+    const block = documentBlock(notes, 'part', 'Passages from pages 2, 5.')
+    assert.equal(
+      block,
+      `<document name="notes.md" kind="text" size="1.2 KB" lines="3" path="${PATH}" chars="4" note="Passages from pages 2, 5.">\npart\n</document>`,
+    )
+    assert.equal(splitDocuments(`${block}\n\nhi`).text, 'hi')
+  })
+
   it('escapes quotes and angle brackets in names', () => {
     const block = documentBlock({ ...notes, name: 'a "b" <c>.txt' }, 'x')
     assert.match(block, /name="a &quot;b&quot; &lt;c&gt;.txt"/)

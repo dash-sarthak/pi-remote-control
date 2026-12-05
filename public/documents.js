@@ -132,22 +132,24 @@ const NOT_INCLUDED =
  * found again even when the text contains `</document>`.
  *
  * @param {DocumentDetails} details
- * @param {string | null} content the whole text, or null when it is not included
- * @param {string} [note] why the text is not included and how to get at it
+ * @param {string | null} content the whole text or the part that matters, or null when none is included
+ * @param {string} [note] what part is included, or why none is, and how to get at the rest;
+ *   without content it defaults to pointing at the read tool
  * @returns {string}
  */
 export const documentBlock = (
   { name, kind, size, lines, path, pages, text },
   content,
-  note = NOT_INCLUDED,
+  note = content === null ? NOT_INCLUDED : undefined,
 ) => {
   const pdf =
     (pages === undefined ? '' : ` pages="${pages}"`) +
     (text === undefined ? '' : ` text="${escape(text)}"`)
   const head = `<document name="${escape(name)}" kind="${kind}" size="${size}" lines="${lines}" path="${escape(path)}"${pdf}`
+  const noted = note === undefined ? '' : ` note="${escape(note)}"`
   return content === null
-    ? `${head} chars="0" note="${escape(note)}"></document>`
-    : `${head} chars="${content.length}">\n${content}\n</document>`
+    ? `${head} chars="0"${noted}></document>`
+    : `${head} chars="${content.length}"${noted}>\n${content}\n</document>`
 }
 
 const OPENING = /^<document ((?:[a-z]+="[^"]*" ?)+)>/

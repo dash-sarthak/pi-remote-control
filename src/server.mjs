@@ -111,9 +111,10 @@ const imagesOf = (body) => {
  *
  * @param {unknown} body the parsed request body
  * @param {ReturnType<typeof import('./files.mjs').createFileStore> | undefined} files
+ * @param {string} question what the user typed, to pick passages of long documents by
  * @returns {Promise<{ blocks: string[], error: string | null }>}
  */
-const documentsOf = async (body, files) => {
+const documentsOf = async (body, files, question) => {
   const value =
     body !== null && typeof body === 'object' && 'documents' in body ? body.documents : null
   if (value === null || value === undefined) return { blocks: [], error: null }
@@ -129,7 +130,7 @@ const documentsOf = async (body, files) => {
     if (file === null || files === undefined) {
       return { blocks: [], error: 'a document was not found; upload it again' }
     }
-    blocks.push(await files.blockFor(file))
+    blocks.push(await files.blockFor(file, question))
   }
   return { blocks, error: null }
 }
@@ -480,7 +481,7 @@ export const createServer = ({
         const result = imagesOf(body)
         if (result.error !== null) return sendJson(res, 400, { error: result.error })
         const images = result.images
-        const documents = await documentsOf(body, files)
+        const documents = await documentsOf(body, files, text)
         if (documents.error !== null) return sendJson(res, 400, { error: documents.error })
         const prompt = [...documents.blocks, text].join('\n\n')
         const model = images.length > 0 ? await run.handle.model() : null

@@ -11,18 +11,29 @@ import {
   documentBlock,
   formatSize,
 } from '../public/documents.js'
+import {
+  openingPages,
+  passagesOf,
+  pickPassages,
+  pickedText,
+  writePassageIndex,
+} from './passages.mjs'
 import { isScanned, markPages, pagesOf, runPdftotext } from './pdf.mjs'
 
 /**
  * @typedef {{ id: string, name: string, kind: import('../public/documents.js').DocumentKind, bytes: number, path: string }} StoredFile
- * @typedef {{ status: 'ok', pages: string[], text: string, marked: string }
+ * @typedef {{ status: 'ok', pages: string[], text: string, marked: string, index: string | null }
  *   | { status: 'missing' }
  *   | { status: 'error', message: string }} PdfText
- *   `text`: where the page-marked text is kept; `marked`: that text
+ *   `text`: where the page-marked text is kept; `marked`: that text;
+ *   `index`: its passage index, for text too long to send whole
  */
 
 /** The page-marked text of a PDF, kept in its folder; a dot name no upload can take. */
 const PDF_TEXT = '.pages.txt'
+
+/** The passage index of a PDF too long to send whole, beside its text. */
+const PDF_INDEX = '.passages.sqlite'
 
 /** Enough of a file's start to tell its kind. */
 const HEAD_BYTES = 8192
@@ -70,13 +81,27 @@ export const createFileStore = (root, { pdftotext = runPdftotext } = {}) => {
   const readPdf = async (file) => {
     const text = join(root, file.id, PDF_TEXT)
     const kept = await readFile(text, 'utf8').catch(() => null)
-    if (kept !== null) return { status: 'ok', pages: pagesFromMarked(kept), text, marked: kept }
-    const read = await pdftotext(file.path)
-    if (read.status !== 'ok') return read
-    const pages = pagesOf(read.text)
-    const marked = markPages(pages)
-    await writeFile(text, marked)
-    return { status: 'ok', pages, text, marked }
+    /** @type {string[]} */
+    let pages
+    let marked
+    if (kept !== null) {
+      pages = pagesFromMarked(kept)
+      marked = kept
+    } else {
+      const read = await pdftotext(file.path)
+      if (read.status !== 'ok') return read
+      pages = pagesOf(read.text)
+      marked = markPages(pages)
+      await writeFile(text, marked)
+    }
+    if (marked.length <= INLINE_PDF_CHARS) return { status: 'ok', pages, text, marked, index: null }
+    const index = join(root, file.id, PDF_INDEX)
+    if ((await stat(index).catch(() => null)) === null) {
+      const part = `${index}.${randomUUID()}.part`
+      writePassageIndex(part, passagesOf(pages))
+      await rename(part, index)
+    }
+    return { status: 'ok', pages, text, marked, index }
   }
 
   /**
@@ -200,15 +225,18 @@ export const createFileStore = (root, { pdftotext = runPdftotext } = {}) => {
     },
 
     /**
-     * The block the model reads for a stored file: short text or PDF whole,
-     * longer ones as their details and where to read them.
+     * The block the model reads for a stored file: short text or PDF whole;
+     * a longer PDF as the passages that answer the question; longer text as
+     * its details and where to read it.
      *
      * @param {StoredFile} file
+     * @param {string} [question] what the user typed with it
      * @returns {Promise<string>}
      */
-    async blockFor(file) {
-      if (file.kind === 'pdf')
-        return pdfBlock(file, /** @type {PdfText} */ (await this.prepare(file)))
+    async blockFor(file, question = '') {
+      if (file.kind === 'pdf') {
+        return pdfBlock(file, /** @type {PdfText} */ (await this.prepare(file)), question)
+      }
       const text = await readFile(file.path, 'utf8')
       const details = {
         name: file.name,
@@ -240,9 +268,10 @@ const pagesFromMarked = (marked) =>
  *
  * @param {StoredFile} file
  * @param {PdfText} read
+ * @param {string} question
  * @returns {string}
  */
-const pdfBlock = (file, read) => {
+const pdfBlock = (file, read, question) => {
   const details = {
     name: file.name,
     kind: file.kind,
@@ -269,10 +298,32 @@ const pdfBlock = (file, read) => {
       `No text layer: the ${pages === 1 ? 'page is a scanned image' : `${pages} pages are scanned images`}. To look at page N, render it with pdftoppm -png -r 110 -f N -l N '${file.path}' "$TMPDIR/page" and read the PNG it writes.`,
     )
   }
-  if (read.marked.length <= INLINE_PDF_CHARS) return documentBlock(withPages, read.marked)
+  if (read.index === null) return documentBlock(withPages, read.marked)
+  const rest = `The whole text is in the file named by text, each page under a "--- page N of ${pages} ---" line; read more there with the read tool (offset, limit) or find it with rg if this does not answer the question.`
+  const picked = pickPassages(read.index, question)
+  if (picked.length > 0) {
+    return documentBlock(
+      withPages,
+      pickedText(picked, pages),
+      `Passages picked for the question from ${pageList(picked)} of ${pages}, by searching the text locally. ${rest}`,
+    )
+  }
+  const opening = openingPages(read.pages)
   return documentBlock(
     withPages,
-    null,
-    `The text was extracted fine but is too long to include here: ${pages} pages. It is in the file named by text, each page under a "--- page N of ${pages} ---" line; read the parts you need with the read tool (offset, limit), or find them with rg.`,
+    pickedText(opening, pages),
+    `No passage matched the question, so this is the start of the document (${pageList(opening)} of ${pages}). ${rest}`,
   )
+}
+
+/**
+ * @param {import('./passages.mjs').Passage[]} passages in page order
+ * @returns {string} "page 3", "pages 1–4" or "pages 2, 7, 9"
+ */
+const pageList = (passages) => {
+  const pages = [...new Set(passages.map((passage) => passage.page))]
+  if (pages.length === 1) return `page ${pages[0]}`
+  const first = /** @type {number} */ (pages[0])
+  const last = /** @type {number} */ (pages.at(-1))
+  return last - first + 1 === pages.length ? `pages ${first}–${last}` : `pages ${pages.join(', ')}`
 }

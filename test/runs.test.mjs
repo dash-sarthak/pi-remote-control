@@ -186,7 +186,10 @@ const server = createServer({
   files: createFileStore(join(stateDir, 'files'), {
     pdftotext: async (path) => {
       pdfReads.push(path)
-      return { status: 'ok', text: 'Electricity bill, total due 4,210\f' }
+      const filler = 'a line of the annual report about nothing in particular\n'.repeat(500)
+      return path.endsWith('report.pdf')
+        ? { status: 'ok', text: `${filler}\f${filler}\n\nThe zebra lives on page two.\n\f` }
+        : { status: 'ok', text: 'Electricity bill, total due 4,210\f' }
     },
   }),
 })
@@ -563,6 +566,14 @@ describe('documents with a prompt', () => {
     await promptWithDocuments(handle.id, 'how much do I owe?', [{ id, name }])
     assert.match(handle.prompts[0] ?? '', /--- page 1 of 1 ---\nElectricity bill, total due 4,210/)
     assert.equal(pdfReads.length, 1)
+    handle.settle()
+  })
+
+  it('picks the passages of a long PDF by what the user typed', async () => {
+    const { id, name } = await (await upload('report.pdf', '%PDF-1.7\nreport\n')).json()
+    const handle = await newSession()
+    await promptWithDocuments(handle.id, 'where does the zebra live?', [{ id, name }])
+    assert.match(handle.prompts[0] ?? '', /--- page 2 of 2 ---\nThe zebra lives on page two\./)
     handle.settle()
   })
 
