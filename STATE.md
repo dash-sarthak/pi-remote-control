@@ -1212,6 +1212,24 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
      instead of installing from `~/shared/outbox` by hand; confirm
      before building).
 
+9. **Tapping a reply notification opens that chat** (user, 2026-12-05;
+   todo, not started — user said not now). Today pi-serve posts it
+   through `termux-notification` (src/notify.mjs) with no tap action, so
+   a tap opens nothing. Decided direction: the APK owns notifications.
+   pi-serve sends an explicit broadcast (`am broadcast -n
+local.pichat/<receiver>` with the chat's id, cwd and name — checked:
+   Termux's `am broadcast` works on this phone) to an exported receiver;
+   it posts a per-chat notification whose PendingIntent opens
+   ShellActivity (singleTask → onNewIntent) and the web UI opens that
+   chat (`openSession(cwd, id)` + `resumeSession`); opening the chat
+   cancels its notification. Needs POST_NOTIFICATIONS (targetSdk 34,
+   runtime ask), a channel, keep the quiet-while-watching rule. Rejected:
+   `termux-notification --action "am start …"` — Android blocks
+   background activity starts from Termux here (termux-open never raised
+   the installer) unless Termux gets "display over other apps". Caveats:
+   a force-stopped app gets no broadcasts until opened once; OnePlus may
+   need PiChat exempted from battery optimisation. Proof is on device.
+
 **Model notes (asked 2026-12-02)**: GLM-5.3-Flash (default; 1M context,
 131K output, images, low/high/max thinking) beats GLM-4.6V (Dec 2025 vision
 specialist, 128K context) for normal use; 4.6V only as a fallback for
