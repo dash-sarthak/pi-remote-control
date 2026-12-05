@@ -113,3 +113,104 @@ describe('the document store', () => {
     assert.ok(block.includes(`path="${file.path}"`))
   })
 })
+
+describe('PDFs in the document store', () => {
+  /**
+   * A store over a fake pdftotext that answers `reply` and counts its runs.
+   *
+   * @param {() => import('../src/pdf.mjs').PdftotextResult} reply
+   */
+  const pdfStore = (reply) => {
+    const runs = { count: 0 }
+    const pdfs = createFileStore(join(root, 'pdfs'), {
+      pdftotext: async () => {
+        runs.count += 1
+        return reply()
+      },
+    })
+    return { pdfs, runs }
+  }
+
+  /**
+   * Save a PDF whose bytes differ per call, so each lands in its own folder.
+   *
+   * @param {ReturnType<typeof createFileStore>} pdfs
+   * @param {string} tag
+   */
+  const savePdf = async (pdfs, tag) =>
+    /** @type {{ file: import('../src/files.mjs').StoredFile }} */ (
+      await pdfs.save(streamOf(`%PDF-1.7\n${tag}\n`), 'bill.pdf')
+    ).file
+
+  it('gives the model a short PDF whole, page by page', async () => {
+    const { pdfs } = pdfStore(() => ({
+      status: 'ok',
+      text: 'Electricity bill, total due 4,210\fPay by 20 Dec\f',
+    }))
+    const file = await savePdf(pdfs, 'short')
+    assert.equal(file.kind, 'pdf')
+    const block = await pdfs.blockFor(file)
+    assert.match(block, /kind="pdf"/)
+    assert.match(block, /pages="2"/)
+    assert.ok(
+      block.includes(
+        '--- page 1 of 2 ---\nElectricity bill, total due 4,210\n\n--- page 2 of 2 ---\nPay by 20 Dec',
+      ),
+    )
+    assert.deepEqual(splitDocuments(block).documents, [
+      { name: 'bill.pdf', kind: 'pdf', size: '15 B' },
+    ])
+  })
+
+  it("points the model at a long PDF's extracted text, kept beside the file with page markers", async () => {
+    const page = 'line of the report\n'.repeat(400)
+    const { pdfs } = pdfStore(() => ({ status: 'ok', text: `${page}\f${page}\f${page}\f` }))
+    const file = await savePdf(pdfs, 'long')
+    const block = await pdfs.blockFor(file)
+    const text = join(root, 'pdfs', file.id, '.pages.txt')
+    assert.match(block, /pages="3"/)
+    assert.ok(block.includes(`text="${text}"`))
+    assert.match(block, /chars="0" note="[^"]*3 pages[^"]*read tool/)
+    assert.ok(readFileSync(text, 'utf8').startsWith('--- page 1 of 3 ---\nline of the report'))
+  })
+
+  it('reads a PDF once, from the moment it is prepared, and reuses the text after', async () => {
+    const { pdfs, runs } = pdfStore(() => ({ status: 'ok', text: 'one\f' }))
+    const file = await savePdf(pdfs, 'once')
+    pdfs.prepare(file)
+    await pdfs.blockFor(file)
+    await pdfs.blockFor(file)
+    assert.equal(runs.count, 1)
+    const restarted = pdfStore(() => ({ status: 'ok', text: 'one\f' }))
+    await restarted.pdfs.blockFor(file)
+    assert.equal(restarted.runs.count, 0)
+  })
+
+  it('asks the model to install poppler when it is missing, and reads the PDF once it is there', async () => {
+    let installed = false
+    const { pdfs } = pdfStore(() =>
+      installed
+        ? { status: 'ok', text: 'Electricity bill, total due 4,210\f' }
+        : { status: 'missing' },
+    )
+    const file = await savePdf(pdfs, 'missing')
+    const before = await pdfs.blockFor(file)
+    assert.match(before, /note="[^"]*install tool[^"]*poppler/)
+    installed = true
+    assert.match(await pdfs.blockFor(file), /total due 4,210/)
+  })
+
+  it('says a scanned PDF has no text, and how to look at its pages', async () => {
+    const { pdfs } = pdfStore(() => ({ status: 'ok', text: '\f \f' }))
+    const file = await savePdf(pdfs, 'scanned')
+    const block = await pdfs.blockFor(file)
+    assert.match(block, /pages="2"/)
+    assert.match(block, /note="[^"]*scanned[^"]*pdftoppm/)
+  })
+
+  it('passes on why pdftotext could not read a PDF', async () => {
+    const { pdfs } = pdfStore(() => ({ status: 'error', message: 'Incorrect password' }))
+    const file = await savePdf(pdfs, 'locked')
+    assert.match(await pdfs.blockFor(file), /note="[^"]*Incorrect password/)
+  })
+})

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
-import { mkdir, open, readFile, rename, stat, unlink } from 'node:fs/promises'
+import { mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   INLINE_TEXT_CHARS,
@@ -10,10 +10,18 @@ import {
   documentBlock,
   formatSize,
 } from '../public/documents.js'
+import { isScanned, markPages, pagesOf, runPdftotext } from './pdf.mjs'
 
 /**
  * @typedef {{ id: string, name: string, kind: import('../public/documents.js').DocumentKind, bytes: number, path: string }} StoredFile
+ * @typedef {{ status: 'ok', pages: string[], text: string, marked: string }
+ *   | { status: 'missing' }
+ *   | { status: 'error', message: string }} PdfText
+ *   `text`: where the page-marked text is kept; `marked`: that text
  */
+
+/** The page-marked text of a PDF, kept in its folder; a dot name no upload can take. */
+const PDF_TEXT = '.pages.txt'
 
 /** Enough of a file's start to tell its kind. */
 const HEAD_BYTES = 8192
@@ -45,9 +53,30 @@ export const safeName = (raw) => {
  * and anything derived from a file can sit beside it.
  *
  * @param {string} root
+ * @param {{ pdftotext?: (path: string) => Promise<import('./pdf.mjs').PdftotextResult> }} [tools]
  */
-export const createFileStore = (root) => {
+export const createFileStore = (root, { pdftotext = runPdftotext } = {}) => {
   const incoming = join(root, '.incoming')
+  /** @type {Map<string, Promise<PdfText>>} */
+  const reading = new Map()
+
+  /**
+   * A PDF's text: kept from an earlier read, else read now and kept.
+   *
+   * @param {StoredFile} file
+   * @returns {Promise<PdfText>}
+   */
+  const readPdf = async (file) => {
+    const text = join(root, file.id, PDF_TEXT)
+    const kept = await readFile(text, 'utf8').catch(() => null)
+    if (kept !== null) return { status: 'ok', pages: pagesFromMarked(kept), text, marked: kept }
+    const read = await pdftotext(file.path)
+    if (read.status !== 'ok') return read
+    const pages = pagesOf(read.text)
+    const marked = markPages(pages)
+    await writeFile(text, marked)
+    return { status: 'ok', pages, text, marked }
+  }
 
   /**
    * The kind of a stored file, from its first bytes.
@@ -147,13 +176,38 @@ export const createFileStore = (root) => {
     },
 
     /**
-     * The block the model reads for a stored file: short text whole, long
-     * text as its details and path.
+     * Start the work a file needs before the model can read it (a PDF's
+     * text), once per file; the upload calls it so the work runs while the
+     * user types. A PDF read while poppler is missing is tried again next time.
+     *
+     * @param {StoredFile} file
+     * @returns {Promise<PdfText | null>} null for kinds that need no work
+     */
+    prepare(file) {
+      if (file.kind !== 'pdf') return Promise.resolve(null)
+      const known = reading.get(file.id)
+      if (known !== undefined) return known
+      const started = readPdf(file).catch((/** @type {Error} */ error) => ({
+        status: /** @type {const} */ ('error'),
+        message: error.message,
+      }))
+      reading.set(file.id, started)
+      started.then((read) => {
+        if (read.status !== 'ok') reading.delete(file.id)
+      })
+      return started
+    },
+
+    /**
+     * The block the model reads for a stored file: short text or PDF whole,
+     * longer ones as their details and where to read them.
      *
      * @param {StoredFile} file
      * @returns {Promise<string>}
      */
     async blockFor(file) {
+      if (file.kind === 'pdf')
+        return pdfBlock(file, /** @type {PdfText} */ (await this.prepare(file)))
       const text = await readFile(file.path, 'utf8')
       const details = {
         name: file.name,
@@ -165,4 +219,59 @@ export const createFileStore = (root) => {
       return documentBlock(details, text.length <= INLINE_TEXT_CHARS ? text : null)
     },
   }
+}
+
+/**
+ * Pages back from page-marked text.
+ *
+ * @param {string} marked
+ * @returns {string[]}
+ */
+const pagesFromMarked = (marked) =>
+  marked
+    .split(/^--- page \d+ of \d+ ---\n/m)
+    .slice(1)
+    .map((page) => page.replace(/\n+$/, ''))
+
+/**
+ * The block the model reads for a PDF: its pages whole when short, else
+ * where its text is kept; or why there is no text and what to do.
+ *
+ * @param {StoredFile} file
+ * @param {PdfText} read
+ * @returns {string}
+ */
+const pdfBlock = (file, read) => {
+  const details = {
+    name: file.name,
+    kind: file.kind,
+    size: formatSize(file.bytes),
+    lines: read.status === 'ok' ? countLines(read.marked) : 0,
+    path: file.path,
+  }
+  if (read.status === 'missing') {
+    return documentBlock(
+      details,
+      null,
+      `Reading PDFs needs poppler, which is not installed. Call the install tool with packages "poppler" (the user taps Install), then get the text with: pdftotext -layout '${file.path}' -`,
+    )
+  }
+  if (read.status === 'error') {
+    return documentBlock(details, null, `pdftotext could not read it: ${read.message}`)
+  }
+  const pages = read.pages.length
+  const withPages = { ...details, pages, text: read.text }
+  if (isScanned(read.pages)) {
+    return documentBlock(
+      withPages,
+      null,
+      `No text layer: the ${pages === 1 ? 'page is a scanned image' : `${pages} pages are scanned images`}. To look at page N, render it with pdftoppm -png -r 110 -f N -l N '${file.path}' "$TMPDIR/page" and read the PNG it writes.`,
+    )
+  }
+  if (read.marked.length <= INLINE_TEXT_CHARS) return documentBlock(withPages, read.marked)
+  return documentBlock(
+    withPages,
+    null,
+    `Too long to include: ${pages} pages. Its text, each page under a "--- page N of ${pages} ---" line, is in the file named by text; read the parts you need with the read tool (offset, limit), or find them with rg.`,
+  )
 }

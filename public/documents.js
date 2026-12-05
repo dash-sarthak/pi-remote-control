@@ -12,11 +12,14 @@ export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
 export const INLINE_TEXT_CHARS = 16000
 
 /** @typedef {'text' | 'pdf' | 'xlsx'} DocumentKind */
-/** @typedef {{ name: string, kind: DocumentKind, size: string, lines: number, path: string }} DocumentDetails */
+/**
+ * @typedef {{ name: string, kind: DocumentKind, size: string, lines: number, path: string, pages?: number, text?: string }} DocumentDetails
+ *   `pages` and `text` are a PDF's page count and the path of its extracted text
+ */
 /** @typedef {{ name: string, kind: string, size: string }} DocumentCard */
 
 /** Kinds that can be sent today; the rest are recognised but refused. */
-const READY = new Set(['text'])
+const READY = new Set(['text', 'pdf'])
 const PLURAL = { text: 'text files', pdf: 'PDFs', xlsx: 'Excel sheets' }
 
 /**
@@ -121,13 +124,21 @@ const NOT_INCLUDED =
  * found again even when the text contains `</document>`.
  *
  * @param {DocumentDetails} details
- * @param {string | null} content the whole text, or null when it is too long to include
+ * @param {string | null} content the whole text, or null when it is not included
+ * @param {string} [note] why the text is not included and how to get at it
  * @returns {string}
  */
-export const documentBlock = ({ name, kind, size, lines, path }, content) => {
-  const head = `<document name="${escape(name)}" kind="${kind}" size="${size}" lines="${lines}" path="${escape(path)}"`
+export const documentBlock = (
+  { name, kind, size, lines, path, pages, text },
+  content,
+  note = NOT_INCLUDED,
+) => {
+  const pdf =
+    (pages === undefined ? '' : ` pages="${pages}"`) +
+    (text === undefined ? '' : ` text="${escape(text)}"`)
+  const head = `<document name="${escape(name)}" kind="${kind}" size="${size}" lines="${lines}" path="${escape(path)}"${pdf}`
   return content === null
-    ? `${head} chars="0" note="${NOT_INCLUDED}"></document>`
+    ? `${head} chars="0" note="${escape(note)}"></document>`
     : `${head} chars="${content.length}">\n${content}\n</document>`
 }
 

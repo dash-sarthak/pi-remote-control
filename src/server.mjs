@@ -317,6 +317,7 @@ export const createServer = ({
           res.setHeader('connection', 'close')
           return sendJson(res, saved.status, { error: saved.error })
         }
+        files.prepare(saved.file)
         const { id, name, kind, bytes } = saved.file
         return sendJson(res, 201, { id, name, kind, bytes, size: formatSize(bytes) })
       }

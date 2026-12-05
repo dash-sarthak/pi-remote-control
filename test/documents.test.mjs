@@ -49,9 +49,9 @@ describe('telling what a picked document is', () => {
     assert.ok('error' in checkDocument({ name: 'odd.txt', size: 4, head: invalid }))
   })
 
-  it('knows a PDF by its signature, and says PDF reading is not built yet', () => {
+  it('knows a PDF by its signature, whatever its name', () => {
     assert.deepEqual(checkDocument({ name: 'scan', size: 100, head: bytes('%PDF-1.7\n') }), {
-      error: "Reading PDFs isn't built yet — scan can't be sent.",
+      kind: 'pdf',
     })
   })
 
@@ -112,6 +112,21 @@ describe('documents inside a message', () => {
       block,
       `<document name="notes.md" kind="text" size="1.2 KB" lines="9000" path="${PATH}" chars="0" note="Too long to include. Read the parts you need with the read tool (offset, limit)."></document>`,
     )
+  })
+
+  it('gives a PDF its page count, the path of its extracted text, and a note of its own', () => {
+    const block = documentBlock(
+      { ...notes, name: 'bill.pdf', kind: 'pdf', pages: 14, text: '/f/x/.pages.txt' },
+      null,
+      'Read the pages you need.',
+    )
+    assert.equal(
+      block,
+      `<document name="bill.pdf" kind="pdf" size="1.2 KB" lines="3" path="${PATH}" pages="14" text="/f/x/.pages.txt" chars="0" note="Read the pages you need."></document>`,
+    )
+    assert.deepEqual(splitDocuments(`${block}\n\nhi`).documents, [
+      { name: 'bill.pdf', kind: 'pdf', size: '1.2 KB' },
+    ])
   })
 
   it('escapes quotes and angle brackets in names', () => {

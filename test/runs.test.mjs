@@ -146,6 +146,12 @@ const notifications = {
 /** @type {Map<string, ReturnType<typeof controllableHandle>>} */
 const handles = new Map()
 let opens = 0
+/**
+ * Paths the fake pdftotext was run on.
+ *
+ * @type {string[]}
+ */
+const pdfReads = []
 const server = createServer({
   sessions: {
     list: async () => [],
@@ -177,7 +183,12 @@ const server = createServer({
   publicDir: new URL('../public', import.meta.url).pathname,
   workspacesFile: join(stateDir, 'workspaces.json'),
   defaultWorkspace: join(stateDir, 'conversations'),
-  files: createFileStore(join(stateDir, 'files')),
+  files: createFileStore(join(stateDir, 'files'), {
+    pdftotext: async (path) => {
+      pdfReads.push(path)
+      return { status: 'ok', text: 'Electricity bill, total due 4,210\f' }
+    },
+  }),
 })
 await new Promise((ready) => server.listen({ host: '127.0.0.1', port: 0 }, () => ready(null)))
 const base = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`
@@ -539,6 +550,20 @@ describe('documents with a prompt', () => {
     assert.equal(five.status, 400)
     assert.deepEqual(await five.json(), { error: 'at most four documents are allowed' })
     assert.deepEqual(handle.prompts, [])
+  })
+
+  it('starts reading a PDF the moment its upload ends, before it is sent', async () => {
+    const res = await upload('bill.pdf', '%PDF-1.7\nbill\n')
+    assert.equal(res.status, 201)
+    const { id, name, kind } = await res.json()
+    assert.equal(kind, 'pdf')
+    await tick()
+    assert.equal(pdfReads.length, 1)
+    const handle = await newSession()
+    await promptWithDocuments(handle.id, 'how much do I owe?', [{ id, name }])
+    assert.match(handle.prompts[0] ?? '', /--- page 1 of 1 ---\nElectricity bill, total due 4,210/)
+    assert.equal(pdfReads.length, 1)
+    handle.settle()
   })
 
   it("names a chat from the document's details, not its whole text", async () => {
