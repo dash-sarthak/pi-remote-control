@@ -1262,8 +1262,21 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
        said "drop PDFs in shared/inbox"); tapping an Install card lists
        every package (renders round2). Real store run: dossier inline
        (76 ms), 101-page manual long path (225 ms), 469 MB repertory
-       refused (> 20 MB). **Next**: passage picker for PDFs over 45k
-       chars (FTS5 over pages, best passages with page numbers).
+       refused (> 20 MB).
+     - **Passage picker — BUILT 2026-12-05** (`src/passages.mjs`,
+       bb9fc0a): PDFs over 45k chars are cut into ≤ 800-char passages and
+       indexed at upload in `<sha>/.passages.sqlite` (FTS5, porter
+       unicode61). `blockFor(file, question)` gets what the user typed;
+       passages must hold ≥ half the question's words and ≥ best − 1 (all
+       of a 1–2 word question); stop/meta words ("summarise", "manual",
+       "pdf"…) dropped; best first up to `PICKED_CHARS` 12k (~3k tokens),
+       page order. No match → opening pages (contents). Note names the
+       pages and points at `.pages.txt` for more. Manual check (101 pages):
+       index 0.25 s, picks 2–7 ms; off-topic → contents; "polar analysis" →
+       5 pages / 1.2k tokens. Known gap: only the first message's question
+       picks; follow-ups rely on GLM reading/rg-ing `.pages.txt`. Open
+       question for the user: is the `file` tool still needed (rg + read
+       cover search and page ranges; pdftoppm note covers page images)?
    - **Installs — BUILT 2026-12-05** (`src/installs.mjs`,
      `public/installs.js`): `install` tool (flat `packages`; anything off the list refused before apt runs):
      `apt-get update` → `apt-get -s install` → card waits for the tap
