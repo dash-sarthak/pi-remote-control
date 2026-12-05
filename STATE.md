@@ -1216,9 +1216,9 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
    todo, not started — user said not now). Today pi-serve posts it
    through `termux-notification` (src/notify.mjs) with no tap action, so
    a tap opens nothing. Decided direction: the APK owns notifications.
-   pi-serve sends an explicit broadcast (`am broadcast -n
-local.pichat/<receiver>` with the chat's id, cwd and name — checked:
-   Termux's `am broadcast` works on this phone) to an exported receiver;
+   pi-serve sends an explicit `am broadcast` to an exported receiver in
+   `local.pichat`, carrying the chat's id, cwd and name (checked:
+   Termux's `am broadcast` works on this phone);
    it posts a per-chat notification whose PendingIntent opens
    ShellActivity (singleTask → onNewIntent) and the web UI opens that
    chat (`openSession(cwd, id)` + `resumeSession`); opening the chat
