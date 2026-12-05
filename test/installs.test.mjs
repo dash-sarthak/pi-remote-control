@@ -216,6 +216,7 @@ describe('the install tool', () => {
   it('is called install and takes the packages as one flat string', () => {
     const { tool } = setup()
     assert.equal(tool.name, 'install')
+    assert.match(tool.description, /no need to check/i)
     const schema = /** @type {{ properties: Record<string, unknown> }} */ (tool.parameters)
     assert.deepEqual(Object.keys(schema.properties), ['packages'])
   })
@@ -253,6 +254,7 @@ describe('the install tool', () => {
     const done = await result
     assert.equal(done.isError, undefined)
     assert.ok(textOf(done).startsWith(INSTALL_HEADLINES.installed))
+    assert.match(textOf(done), /attach/)
     assert.deepEqual(calls, [
       ['update', '-q'],
       ['install', '-s', 'poppler'],
@@ -355,6 +357,7 @@ describe('the install card', () => {
     )
     assert.equal(card.phase, 'asking')
     assert.deepEqual(card.extra, ['gnupg'])
+    assert.deepEqual(card.added, ['gnupg', 'poppler'])
   })
 
   it('reads each outcome from the result', () => {

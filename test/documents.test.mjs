@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  INLINE_PDF_CHARS,
   INLINE_TEXT_CHARS,
   MAX_DOCUMENTS,
   MAX_DOCUMENT_BYTES,
@@ -23,6 +24,10 @@ describe('document limits', () => {
 
   it('sends text whole up to about four thousand tokens', () => {
     assert.equal(INLINE_TEXT_CHARS, 16000)
+  })
+
+  it('sends a PDF whole up to about ten thousand tokens, since a summary reads it all anyway', () => {
+    assert.equal(INLINE_PDF_CHARS, 45000)
   })
 })
 

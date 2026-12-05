@@ -3,6 +3,7 @@ import { createWriteStream } from 'node:fs'
 import { mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
+  INLINE_PDF_CHARS,
   INLINE_TEXT_CHARS,
   MAX_DOCUMENT_BYTES,
   checkDocument,
@@ -268,10 +269,10 @@ const pdfBlock = (file, read) => {
       `No text layer: the ${pages === 1 ? 'page is a scanned image' : `${pages} pages are scanned images`}. To look at page N, render it with pdftoppm -png -r 110 -f N -l N '${file.path}' "$TMPDIR/page" and read the PNG it writes.`,
     )
   }
-  if (read.marked.length <= INLINE_TEXT_CHARS) return documentBlock(withPages, read.marked)
+  if (read.marked.length <= INLINE_PDF_CHARS) return documentBlock(withPages, read.marked)
   return documentBlock(
     withPages,
     null,
-    `Too long to include: ${pages} pages. Its text, each page under a "--- page N of ${pages} ---" line, is in the file named by text; read the parts you need with the read tool (offset, limit), or find them with rg.`,
+    `The text was extracted fine but is too long to include here: ${pages} pages. It is in the file named by text, each page under a "--- page N of ${pages} ---" line; read the parts you need with the read tool (offset, limit), or find them with rg.`,
   )
 }

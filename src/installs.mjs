@@ -250,7 +250,7 @@ const listed = (names) => names.join(', ')
 export const createInstallTool = ({ type, apt, decisions }) => ({
   name: 'install',
   label: 'Install',
-  description: `Install a package one of PiChat's own features needs (${OWN_PACKAGES}) when it is missing. The app shows the user an Install card and installs only after they tap Install; the call returns when it is done or declined. Any other package is refused: the user installs it themselves in Termux.`,
+  description: `Install a package one of PiChat's own features needs (${OWN_PACKAGES}) when it is missing. The app shows the user an Install card and installs only after they tap Install; the call returns when it is done or declined. It checks what is already installed and confirms the install itself: no need to check before or verify after. Any other package is refused: the user installs it themselves in Termux.`,
   promptSnippet: `install — install a package PiChat's own features need (${OWN_PACKAGES}) after the user taps Install`,
   promptGuidelines: [
     `PiChat installs only its own packages (${OWN_PACKAGES}), with the install tool, never with pkg or apt in bash; for anything else give the user the command to run in Termux. If the user taps Not now, do not ask again unless they bring it up.`,
@@ -335,7 +335,13 @@ export const createInstallTool = ({ type, apt, decisions }) => ({
     if (installed.code !== 0) {
       return result(`${INSTALL_HEADLINES.failed}\n${aptComplaint(installed.output)}`, true)
     }
-    return result(`${INSTALL_HEADLINES.installed}\n${adds}`)
+    return result(
+      [
+        INSTALL_HEADLINES.installed,
+        adds,
+        ...packages.map((name) => SCRIPTED_PACKAGES[name]?.enables ?? ''),
+      ].join('\n'),
+    )
   },
 })
 

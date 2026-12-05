@@ -52,6 +52,10 @@
       const phase = q.get('phase') ?? 'asking'
       const adds = 'New packages: libksba, pinentry, gnupg, gpgme, gpgmepp, poppler'
       if (phase !== 'checking') state = s.applyWire(state, { type: 'tool_update', id: 'i1', output: `${H[phase]}\n${adds}` })
+      if (q.has('open')) {
+        state = s.toggleExpanded(state, 'install:o1')
+        state = s.toggleExpanded(state, 'install:i1')
+      }
       show(state)
       if (q.has('compact')) {
         for (const card of document.querySelectorAll('.install-card')) {

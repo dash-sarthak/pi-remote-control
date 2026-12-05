@@ -462,7 +462,7 @@ const activityView = (steps, index, live, disclose) => {
   wrap.append(...photos)
   wrap.append(
     ...steps.flatMap((step) =>
-      step.type === 'tool' && step.name === 'install' ? [installView(step)] : [],
+      step.type === 'tool' && step.name === 'install' ? [installView(step, disclose)] : [],
     ),
   )
   return wrap
@@ -488,12 +488,14 @@ const INSTALL_TITLES = {
  * The Install card an `install` tool call shows under its activity row,
  * open or shut: what would be installed and why, Not now / Install while
  * the tool waits for the tap (`data-install` carries the call id), and how
- * it ended.
+ * it ended. Once apt has named the packages, tapping the card opens the
+ * whole list.
  *
  * @param {ToolBlock} tool
+ * @param {Disclose} disclose
  * @returns {HTMLElement}
  */
-const installView = (tool) => {
+const installView = (tool, disclose) => {
   const card = installCard(tool)
   const busy = card.phase === 'checking' || card.phase === 'installing'
   const asking = card.phase === 'asking' && tool.status === 'running'
@@ -523,11 +525,32 @@ const installView = (tool) => {
     el('span', 'install-title', INSTALL_TITLES[card.phase](card.packages.join(', '))),
     ...notes.map((note) => el('span', 'install-note', note)),
   )
-  const view = el(
-    'div',
-    `install-card ${card.phase}${busy ? ' busy' : ''}`,
-    el('div', 'install-head', tile, text),
-  )
+  const view = el('div', `install-card ${card.phase}${busy ? ' busy' : ''}`)
+  if (card.added.length === 0) {
+    view.append(el('div', 'install-head', tile, text))
+  } else {
+    const key = `install:${tool.id}`
+    const { open, shown, motion } = disclose(key)
+    const chevron = icon('chevronRight')
+    if (motion !== undefined) {
+      chevron.classList.add(motion.phase)
+      chevron.style.animationDelay = `${motion.delay}ms`
+    }
+    const head = button('install-head', 'Show packages', tile, text, chevron)
+    head.setAttribute('data-toggle', key)
+    head.setAttribute('aria-expanded', String(open))
+    view.append(head)
+    if (shown) {
+      const list = el(
+        'div',
+        'install-packages',
+        ...card.added.map((name) =>
+          el('span', `install-package${card.packages.includes(name) ? ' asked' : ''}`, name),
+        ),
+      )
+      view.append(disclosure(list, key, motion))
+    }
+  }
   if (asking) {
     const later = button('secondary', 'Not now', 'Not now')
     later.setAttribute('data-install', tool.id)

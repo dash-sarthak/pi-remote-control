@@ -10,6 +10,14 @@ export const MAX_DOCUMENTS = 4
 export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
 /** About four thousand tokens: cheaper to send whole than one tool round trip. */
 export const INLINE_TEXT_CHARS = 16000
+/**
+ * About ten thousand tokens of PDF text (~20 pages). A summary or "can you
+ * read this?" reads a PDF whole anyway, and its text stays in the chat
+ * either way; sending it at once spares the round trips (measured
+ * 2026-12-05: a 10-page PDF read in 3 calls took 4 turns and 26k input
+ * tokens, against about 10k in one turn).
+ */
+export const INLINE_PDF_CHARS = 45000
 
 /** @typedef {'text' | 'pdf' | 'xlsx'} DocumentKind */
 /**

@@ -10,18 +10,28 @@
  *   purpose: string,
  *   phase: InstallPhase,
  *   extra: string[],
+ *   added: string[],
  *   detail: string,
  * }} InstallCard
  *   `purpose`: what PiChat's list says the first package is for;
- *   `extra`: packages the
- *   install brings beyond those asked for; `detail`: the line under the
+ *   `added`: every package the install brings, in apt's order; `extra`:
+ *   those beyond the ones asked for; `detail`: the line under the
  *   headline (why it failed or stopped)
  */
 
-/** Packages PiChat itself relies on, and what each is for. */
-export const SCRIPTED_PACKAGES = /** @type {Readonly<Record<string, string>>} */ ({
-  poppler: 'PiChat uses it to read PDFs: their text, page count and page pictures.',
-})
+/**
+ * Packages PiChat itself relies on: what the card says each is for, and
+ * what the model is told once it is installed.
+ *
+ * @type {Readonly<Record<string, { purpose: string, enables: string }>>}
+ */
+export const SCRIPTED_PACKAGES = {
+  poppler: {
+    purpose: 'PiChat uses it to read PDFs: their text, page count and page pictures.',
+    enables:
+      'PDFs the user attaches to a message in the app (+ → Document) now reach you as text, page by page.',
+  },
+}
 
 /** The first line of the install tool's output, per step or outcome. */
 export const INSTALL_HEADLINES = /** @type {const} */ ({
@@ -59,18 +69,19 @@ export const installCard = (tool) => {
     .filter(Boolean)
   const [headline = '', ...rest] = tool.output.split('\n')
   const added = rest.find((line) => line.startsWith(NEW_PACKAGES))
-  const extra =
+  const all =
     added === undefined
       ? []
       : added
           .slice(NEW_PACKAGES.length)
           .split(', ')
-          .filter((name) => name !== '' && !packages.includes(name))
+          .filter((name) => name !== '')
   return {
     packages,
-    purpose: SCRIPTED_PACKAGES[packages[0] ?? ''] ?? '',
+    purpose: SCRIPTED_PACKAGES[packages[0] ?? '']?.purpose ?? '',
     phase: tool.status === 'error' ? 'failed' : (phaseOf(headline) ?? 'checking'),
-    extra,
+    extra: all.filter((name) => !packages.includes(name)),
+    added: all,
     detail: rest.find((line) => !line.startsWith(NEW_PACKAGES)) ?? '',
   }
 }

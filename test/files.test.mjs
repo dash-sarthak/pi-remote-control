@@ -163,15 +163,24 @@ describe('PDFs in the document store', () => {
   })
 
   it("points the model at a long PDF's extracted text, kept beside the file with page markers", async () => {
-    const page = 'line of the report\n'.repeat(400)
+    const page = 'line of the report\n'.repeat(1000)
     const { pdfs } = pdfStore(() => ({ status: 'ok', text: `${page}\f${page}\f${page}\f` }))
     const file = await savePdf(pdfs, 'long')
     const block = await pdfs.blockFor(file)
     const text = join(root, 'pdfs', file.id, '.pages.txt')
     assert.match(block, /pages="3"/)
     assert.ok(block.includes(`text="${text}"`))
-    assert.match(block, /chars="0" note="[^"]*3 pages[^"]*read tool/)
+    assert.match(block, /chars="0" note="The text was extracted fine[^"]*3 pages[^"]*read tool/)
     assert.ok(readFileSync(text, 'utf8').startsWith('--- page 1 of 3 ---\nline of the report'))
+  })
+
+  it('gives the model a PDF of about ten thousand tokens whole', async () => {
+    const page = 'line of the report\n'.repeat(700)
+    const { pdfs } = pdfStore(() => ({ status: 'ok', text: `${page}\f${page}\f${page}\f` }))
+    const file = await savePdf(pdfs, 'medium')
+    const block = await pdfs.blockFor(file)
+    assert.match(block, /pages="3"/)
+    assert.ok(block.includes('--- page 3 of 3 ---\nline of the report'))
   })
 
   it('reads a PDF once, from the moment it is prepared, and reuses the text after', async () => {
