@@ -38,25 +38,28 @@ commit. If a gate is red, the change is not done.
 - **One standard edit tool.** Every agent edits files only through the
   standard `edit` tool (pi extension in `src/edit-tool.mjs`, loaded by
   pi-serve into every session — chats, project chats, and later
-  sub-agents). It does targeted replacements, inserts, whole-file
-  rewrite and create; ops apply in order.
+  sub-agents). It does replacements, inserts anchored on text
+  (`{ text, after | before }`), appends, whole-file rewrite and create;
+  ops apply in order and a failing batch writes nothing.
+- **Text is the anchor.** An op applies wherever its text uniquely
+  matches the file as it is now — no read-first or staleness refusals.
+  Whitespace, indentation, line breaks and trailing commas a formatter
+  changes still match, and the replacement is re-indented to the file.
+  A miss shows the file's current text nearest to what was given, to
+  copy into the retry; a change already in place answers "no change".
 - **Nothing edits around it.** Bash must not change file contents: the
-  edit guard (`src/edit-bash-guard.mjs`) refuses `sed -i`, redirects and
-  `tee` into existing files, `cp`/`mv`/`dd` onto files, in-place
-  interpreters and interactive editors — bash edits are invisible in the
-  app, which counts and diffs only edit-tool calls. Known, accepted gaps:
-  `just` recipes, `curl -o`, `rm` and git state changes stay possible.
+  edit guard (`src/edit-bash-guard.mjs`) refuses `sed`/`perl`/`awk`
+  in-place edits, redirects and `tee` into existing files, `cp`/`mv`/`dd`
+  onto files, inline scripts that read a file and write one back
+  (`python3 - <<EOF`, `node -e`), patch appliers and interactive editors
+  — bash edits are invisible in the app, which counts and diffs only
+  edit-tool calls. Scratch output (`/dev/null`, the temp directory) is
+  fine. Known, accepted gaps: script files and `just` recipes that
+  write, `curl -o`, `rm` and git state changes.
 - **Rules are hooks, added as modules.** A rule vetoes (`beforeEdit`) or
-  transforms (`transform`) an edit; built-ins live in
-  `src/edit-rules.mjs` (anchored edits = read-before-edit and
-  re-read-after-external-change, enforced machine-side; protected
-  credential files). User rules are `.mjs` modules dropped into
-  `~/.pichat/edit-rules/`, loaded once at server start.
-- **Edits are anchored by machine.** The tool records each file's
-  signature on read and on its own successful edit; an edit to a file
-  not read this session, or changed since, is refused until re-read.
-  The same discipline this section states in prose is what the tool
-  enforces.
+  transforms (`transform`) an edit; the built-in protects credential
+  files (`src/edit-rules.mjs`). User rules are `.mjs` modules dropped
+  into `~/.pichat/edit-rules/`, loaded once at server start.
 
 ## Layout
 
@@ -149,12 +152,10 @@ privileges.
   (it stops the old server, starts detached with stdin from `/dev/null`,
   and waits for the health endpoint). The server lazily re-opens known
   sessions from disk, so clients recover across restarts.
-- **Anchor edits on the file's current state, not on memory.** Read a
-  file before the first edit to it, and re-read the target region after
-  anything could have rewritten it — `just fmt` (prettier) reflows files
-  after every write, which invalidates remembered text. An anchor that
-  no longer matches fails the whole edit batch; a stale read is the
-  usual cause.
+- **Copy edit text from the file as it is now, not from memory.** `just
+fmt` (prettier) reflows files; the edit tool forgives whitespace and
+  line-break changes, not changed words. When an edit misses, copy from
+  the current text its error shows.
 
 ## Commits
 

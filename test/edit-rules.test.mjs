@@ -2,37 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { anchoredEdits, loadRuleFiles, protectedFiles } from '../src/edit-rules.mjs'
-
-describe('anchored edits rule', () => {
-  const base = /** @type {const} */ ({ action: 'edits', path: '/tmp/f.txt', displayPath: 'f.txt' })
-  /** @param {{ fresh: string | undefined, current: string | undefined }} ctx */
-  const vetoOf = (ctx) => /** @type {Function} */ (anchoredEdits().beforeEdit)({ ...base, ...ctx })
-
-  it('refuses an edit to a file the session has not read', () => {
-    assert.match(
-      /** @type {string} */ (vetoOf({ fresh: undefined, current: 'sig' })),
-      /has not been read/,
-    )
-  })
-
-  it('refuses an edit when the file changed since the last read', () => {
-    assert.match(
-      /** @type {string} */ (vetoOf({ fresh: 'sig1', current: 'sig2' })),
-      /changed since/,
-    )
-  })
-
-  it("allows an edit anchored on the file's current state", () => {
-    assert.equal(vetoOf({ fresh: 'sig', current: 'sig' }), undefined)
-  })
-
-  it('does not anchor create or rewrite, which write the whole file', () => {
-    const beforeEdit = /** @type {Function} */ (anchoredEdits().beforeEdit)
-    assert.equal(beforeEdit({ action: 'create', fresh: undefined, current: undefined }), undefined)
-    assert.equal(beforeEdit({ action: 'rewrite', fresh: undefined, current: 'sig' }), undefined)
-  })
-})
+import { loadRuleFiles, protectedFiles } from '../src/edit-rules.mjs'
 
 describe('protected files rule', () => {
   /** @param {string} path @returns {any} */

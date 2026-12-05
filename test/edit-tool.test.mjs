@@ -4,7 +4,6 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createEditExtension } from '../src/edit-tool.mjs'
-import { anchoredEdits } from '../src/edit-rules.mjs'
 
 /** A minimal stand-in for the TypeBox module. */
 const type = {
@@ -45,19 +44,32 @@ const mockPi = () => {
 }
 
 /**
- * The registered extension over a fresh temp directory.
+ * The registered extension over a fresh temp directory, with its own home.
+ *
+ * @param {import('../src/edit-rules.mjs').EditRule[]} [rules]
  */
-const extWith = (rules = [anchoredEdits()]) => {
+const extWith = (rules = []) => {
   const dir = mkdtempSync(join(tmpdir(), 'edit-tool-'))
+  const home = mkdtempSync(join(tmpdir(), 'edit-home-'))
   const { handlers, tools, pi } = mockPi()
-  createEditExtension({ type, rules })(pi)
+  createEditExtension({ type, rules, home })(pi)
   /**
    * @param {{ path: string, edits?: unknown[], create?: string, rewrite?: string }} params
    */
   const run = (params) =>
     /** @type {any} */ (tools.edit).execute('call-1', params, undefined, undefined, { cwd: dir })
   const toolPath = (/** @type {string} */ name) => join(dir, name)
-  return { dir, handlers, tools, run, toolPath }
+  /** @param {string} path as the model gives it */
+  const read = async (path) => {
+    await handlers.get('tool_call')(
+      { toolName: 'read', toolCallId: `r-${path}`, input: { path } },
+      { cwd: dir },
+    )
+    await handlers.get('tool_execution_end')({ toolCallId: `r-${path}`, isError: false })
+  }
+  /** @param {any} result */
+  const textOf = (result) => result.content[0].text
+  return { dir, home, handlers, tools, run, toolPath, read, textOf }
 }
 
 describe('the standard edit tool', () => {
@@ -76,59 +88,92 @@ describe('the standard edit tool', () => {
     await assert.rejects(() => run({ path: 'missing.txt', rewrite: 'x' }), /does not exist/)
   })
 
-  it('refuses an edit to a file the session has not read, then allows it after a read', async () => {
-    const { handlers, run, toolPath } = extWith()
+  it('edits a file the session never read — the exact text is the anchor', async () => {
+    const { run, toolPath } = extWith()
     writeFileSync(toolPath('f.txt'), 'one\n')
-    await assert.rejects(
-      () => run({ path: 'f.txt', edits: [{ oldText: 'one', newText: 'two' }] }),
-      /has not been read/,
-    )
-    handlers.get('tool_call')({
-      toolName: 'read',
-      toolCallId: 'r1',
-      input: { path: toolPath('f.txt') },
-    })
-    await handlers.get('tool_execution_end')({ toolCallId: 'r1', isError: false })
     await run({ path: 'f.txt', edits: [{ oldText: 'one', newText: 'two' }] })
     assert.equal(readFileSync(toolPath('f.txt'), 'utf8'), 'two\n')
   })
 
-  it('refuses an edit when the file changed outside its own calls since the read', async () => {
-    const { handlers, run, toolPath } = extWith()
-    writeFileSync(toolPath('f.txt'), 'one\n')
-    handlers.get('tool_call')({
-      toolName: 'read',
-      toolCallId: 'r1',
-      input: { path: toolPath('f.txt') },
-    })
-    await handlers.get('tool_execution_end')({ toolCallId: 'r1', isError: false })
-    writeFileSync(toolPath('f.txt'), 'one\nchanged\n')
-    await assert.rejects(
-      () => run({ path: 'f.txt', edits: [{ oldText: 'one', newText: 'two' }] }),
-      /changed since/,
-    )
+  it('edits a file a format pass rewrote after the read', async () => {
+    const { run, toolPath, read } = extWith()
+    writeFileSync(toolPath('f.js'), 'call(a, b)\n')
+    await read('f.js')
+    writeFileSync(toolPath('f.js'), 'call(\n  a,\n  b,\n)\n')
+    await run({ path: 'f.js', edits: [{ oldText: 'call(a, b)', newText: 'call(a)' }] })
+    assert.equal(readFileSync(toolPath('f.js'), 'utf8'), 'call(a)\n')
   })
 
-  it('re-anchors after its own successful edit, so consecutive edits work', async () => {
-    const { handlers, run, toolPath } = extWith()
+  it('makes consecutive edits to the same file', async () => {
+    const { run, toolPath } = extWith()
     writeFileSync(toolPath('f.txt'), 'one\n')
-    handlers.get('tool_call')({
-      toolName: 'read',
-      toolCallId: 'r1',
-      input: { path: toolPath('f.txt') },
-    })
-    await handlers.get('tool_execution_end')({ toolCallId: 'r1', isError: false })
     await run({ path: 'f.txt', edits: [{ oldText: 'one', newText: 'two' }] })
     await run({ path: 'f.txt', edits: [{ oldText: 'two', newText: 'three' }] })
     assert.equal(readFileSync(toolPath('f.txt'), 'utf8'), 'three\n')
   })
 
-  it('carries a rule veto out as the error the model sees', async () => {
+  it('writes nothing when one op of a batch fails, and says so', async () => {
     const { run, toolPath } = extWith()
+    writeFileSync(toolPath('f.txt'), 'one\ntwo\n')
+    await assert.rejects(
+      () =>
+        run({
+          path: 'f.txt',
+          edits: [
+            { oldText: 'one', newText: 'ONE' },
+            { oldText: 'missing', newText: 'x' },
+          ],
+        }),
+      /op 2 not found[\s\S]*Nothing was written/,
+    )
+    assert.equal(readFileSync(toolPath('f.txt'), 'utf8'), 'one\ntwo\n')
+  })
+
+  it('says in a not-found error when the file changed since the session last saw it', async () => {
+    const { run, toolPath, read } = extWith()
+    writeFileSync(toolPath('f.txt'), 'alpha beta\n')
+    await read('f.txt')
+    writeFileSync(toolPath('f.txt'), 'alpha gamma\n')
+    await assert.rejects(
+      () => run({ path: 'f.txt', edits: [{ oldText: 'alpha beta', newText: 'x' }] }),
+      /changed since this session last read or edited it[\s\S]*1\| alpha gamma/,
+    )
+  })
+
+  it('answers with success, not an error, when the change is already in place', async () => {
+    const { run, toolPath, textOf } = extWith()
+    writeFileSync(toolPath('f.txt'), 'two\n')
+    const result = await run({ path: 'f.txt', edits: [{ oldText: 'one', newText: 'two' }] })
+    assert.match(textOf(result), /already applied/)
+    assert.match(textOf(result), /no change/i)
+    assert.equal(readFileSync(toolPath('f.txt'), 'utf8'), 'two\n')
+  })
+
+  it('tells the model which ops matched loosely', async () => {
+    const { run, toolPath, textOf } = extWith()
+    writeFileSync(toolPath('f.txt'), 'a  b\n')
+    const result = await run({ path: 'f.txt', edits: [{ oldText: 'a b', newText: 'c' }] })
+    assert.match(textOf(result), /op 1 matched ignoring whitespace/)
+  })
+
+  it('expands ~ to the home directory, as read does', async () => {
+    const { run, home, read, textOf } = extWith()
+    writeFileSync(join(home, 'notes.md'), 'old\n')
+    await read('~/notes.md')
+    const result = await run({ path: '~/notes.md', edits: [{ oldText: 'old', newText: 'new' }] })
+    assert.equal(readFileSync(join(home, 'notes.md'), 'utf8'), 'new\n')
+    assert.match(textOf(result), /Edited ~\/notes\.md/)
+    await run({ path: '~/made/new.md', create: 'x\n' })
+    assert.equal(readFileSync(join(home, 'made/new.md'), 'utf8'), 'x\n')
+  })
+
+  it('carries a rule veto out as the error the model sees', async () => {
+    const never = { name: 'never', beforeEdit: () => 'not today' }
+    const { run, toolPath } = extWith([never])
     writeFileSync(toolPath('f.txt'), 'one\n')
     await assert.rejects(
-      () => run({ path: toolPath('f.txt'), edits: [{ oldText: 'one', newText: 'two' }] }),
-      /anchored edits/,
+      () => run({ path: 'f.txt', edits: [{ oldText: 'one', newText: 'two' }] }),
+      /never: not today/,
     )
   })
 
@@ -138,28 +183,16 @@ describe('the standard edit tool', () => {
       /** @param {{ content: string }} ctx */
       transform: ({ content }) => (content.endsWith('\n') ? content : `${content}\n`),
     }
-    const { handlers, run, toolPath } = extWith([newline])
+    const { run, toolPath } = extWith([newline])
     writeFileSync(toolPath('f.txt'), 'one')
-    handlers.get('tool_call')({
-      toolName: 'read',
-      toolCallId: 'r1',
-      input: { path: toolPath('f.txt') },
-    })
-    handlers.get('tool_execution_end')({ toolCallId: 'r1', isError: false })
     const result = await run({ path: 'f.txt', edits: [{ oldText: 'one', newText: 'two' }] })
     assert.equal(readFileSync(toolPath('f.txt'), 'utf8'), 'two\n')
     assert.match(/** @type {{ details: { diff: string } }} */ (result).details.diff, /\+1 two/)
   })
 
   it('answers with the display diff so the app can render the edit', async () => {
-    const { handlers, run, toolPath } = extWith()
+    const { run, toolPath } = extWith()
     writeFileSync(toolPath('f.txt'), 'keep\nold\n')
-    handlers.get('tool_call')({
-      toolName: 'read',
-      toolCallId: 'r1',
-      input: { path: toolPath('f.txt') },
-    })
-    handlers.get('tool_execution_end')({ toolCallId: 'r1', isError: false })
     const result = await run({ path: 'f.txt', edits: [{ oldText: 'old', newText: 'new' }] })
     assert.equal(
       /** @type {{ details: { diff: string } }} */ (result).details.diff,
@@ -196,32 +229,5 @@ describe('the standard edit tool', () => {
       path: 'f',
       edits: [{ oldText: 'a', newText: 'b' }],
     })
-  })
-
-  it('resolves relative paths against the chat folder', async () => {
-    const { dir, handlers, run, toolPath } = extWith()
-    writeFileSync(toolPath('f.txt'), 'one\n')
-    handlers.get('tool_call')(
-      { toolName: 'read', toolCallId: 'r1', input: { path: 'f.txt' } },
-      { cwd: dir },
-    )
-    await handlers.get('tool_execution_end')({ toolCallId: 'r1', isError: false })
-    await run({ path: 'f.txt', edits: [{ oldText: 'one', newText: 'two' }] })
-    assert.equal(readFileSync(toolPath('f.txt'), 'utf8'), 'two\n')
-  })
-
-  it('keeps tracking fresh through reads with relative paths too', async () => {
-    const { dir, handlers, run, toolPath } = extWith()
-    writeFileSync(toolPath('f.txt'), 'one\n')
-    handlers.get('tool_call')(
-      { toolName: 'read', toolCallId: 'r1', input: { path: 'f.txt' } },
-      { cwd: dir },
-    )
-    await handlers.get('tool_execution_end')({ toolCallId: 'r1', isError: false })
-    writeFileSync(toolPath('f.txt'), 'one\ntwo\n')
-    await assert.rejects(
-      () => run({ path: 'f.txt', edits: [{ oldText: 'one', newText: 'x' }] }),
-      /changed since/,
-    )
   })
 })

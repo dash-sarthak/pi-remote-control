@@ -23,33 +23,6 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 /**
- * The read-before-edit discipline as a rule: an edit must anchor on the
- * file's current state — read this session, unchanged since. `create`
- * and `rewrite` write whole files and are not anchored.
- *
- * @returns {EditRule}
- */
-export const anchoredEdits = () => ({
-  name: 'anchored edits',
-  /**
-   * @param {EditContext} ctx
-   */
-  beforeEdit: (ctx) => {
-    if (ctx.action !== 'edits') return undefined
-    if (ctx.current === undefined) {
-      return `${ctx.displayPath} does not exist. Read what is there or create the file, then edit.`
-    }
-    if (ctx.fresh === undefined) {
-      return `${ctx.displayPath} has not been read in this session. Read it first, then edit.`
-    }
-    if (ctx.fresh !== ctx.current) {
-      return `${ctx.displayPath} changed since you last read it (a tool or command rewrote it). Re-read it, then edit.`
-    }
-    return undefined
-  },
-})
-
-/**
  * Files that hold credentials are never edited by an agent. Extend via a
  * rule module in `~/.pichat/edit-rules/`, not here.
  *
@@ -114,7 +87,7 @@ export const loadRuleFiles = async (dirs) => {
 }
 
 /** The default rules every chat gets. */
-export const defaultRules = () => [anchoredEdits(), protectedFiles()]
+export const defaultRules = () => [protectedFiles()]
 
 /** Where the user drops rule modules; loaded once at server start. */
 export const userRulesDir = (home = homedir()) => join(home, '.pichat/edit-rules')

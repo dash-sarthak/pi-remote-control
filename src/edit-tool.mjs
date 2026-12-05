@@ -9,22 +9,28 @@
  * `rewrite`):
  * - `edits`: ops applied in order, each against the state the previous op
  *   left — `{ oldText, newText?, all? }` replaces (newText omitted =
- *   delete; all = every occurrence), `{ text, line? }` inserts before a
- *   1-indexed line (past the end appends; no line appends as the final
- *   line).
+ *   delete; all = every occurrence), `{ text, before? | after? }` inserts
+ *   whole lines next to the line holding an anchor text (no anchor
+ *   appends as the final line).
  * - `create`: make the file with this content; refuses if it exists.
  * - `rewrite`: replace the whole content; file must exist.
  *
- * Anchoring: reads and this tool's own edits record the file's signature
- * (mtime + size); rules see `fresh` (last seen here) and `current` (on
- * disk now) and can veto. Anything that rewrites a file outside these
- * calls therefore sends the next edit back to re-read.
+ * Text is the anchor (see edit-ops.mjs): an edit applies wherever its text
+ * uniquely matches the file as it is now, whether or not the session read
+ * it, and survives a format pass in between. Nothing is refused for being
+ * stale. Reads and this tool's own edits still record the file's signature
+ * (mtime + size) so a not-found error can say the file changed underneath
+ * the agent, and rules see `fresh` (last seen here) and `current`.
+ *
+ * Paths resolve like pi's own tools: a leading `@` is dropped, `~` is the
+ * home directory, anything else is relative to the session's cwd.
  *
  * Legacy call shapes (flat `oldText`/`newText`, stringified or
  * single-object `edits`) are folded into `edits` in prepareArguments.
  */
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { applyOps, displayDiff, toOp } from './edit-ops.mjs'
 import { defaultRules } from './edit-rules.mjs'
 
@@ -56,6 +62,26 @@ const queued = (path, job) => {
 const queues = new Map()
 
 /**
+ * Add to an op error that the file changed since the session last saw it
+ * — the usual reason remembered text stopped matching.
+ *
+ * @param {Error} error
+ * @param {string | undefined} fresh signature last seen by a read or edit
+ * @param {string | undefined} current signature on disk now
+ * @returns {Error}
+ */
+const staleAware = (error, fresh, current) => {
+  if (fresh === undefined || fresh === current) return error
+  const [head, ...rest] = error.message.split('\n')
+  return new Error(
+    [
+      `${head} The file changed since this session last read or edited it (a format pass or command rewrote it).`,
+      ...rest,
+    ].join('\n'),
+  )
+}
+
+/**
  * @param {string} path
  * @returns {Promise<string | undefined>} mtime+size signature, undefined when missing
  */
@@ -66,6 +92,19 @@ const signatureOf = async (path) => {
 
 // Some models prefix tool paths with an at-sign; built-ins strip it.
 const stripAt = (/** @type {string} */ path) => (path.startsWith('@') ? path.slice(1) : path)
+
+/**
+ * @param {string} path as the model gave it
+ * @param {string} cwd
+ * @param {string} home
+ * @returns {string} the absolute path pi's read and bash would use
+ */
+export const resolveToolPath = (path, cwd, home) => {
+  const bare = stripAt(path)
+  if (bare === '~') return home
+  if (bare.startsWith('~/')) return join(home, bare.slice(2))
+  return resolve(cwd, bare)
+}
 
 /** @param {unknown} value */
 const isReplacePair = (value) =>
@@ -134,11 +173,12 @@ const parsePlan = (params) => {
 }
 
 /**
- * @param {{ type: any, rules?: EditRule[] }} options type is the pi release's
- *   TypeBox module; rules default to the built-ins.
+ * @param {{ type: any, rules?: EditRule[], home?: string }} options type is the
+ *   pi release's TypeBox module; rules default to the built-ins; home is
+ *   what `~` means in paths.
  * @returns {(pi: { on(name: string, handler: Function): unknown, registerTool(definition: unknown): unknown }) => void}
  */
-export const createEditExtension = ({ type, rules = defaultRules() }) => {
+export const createEditExtension = ({ type, rules = defaultRules(), home = homedir() }) => {
   return (pi) => {
     /** absPath → signature last seen by a read or this tool's own edit */
     const fresh = new Map()
@@ -152,7 +192,7 @@ export const createEditExtension = ({ type, rules = defaultRules() }) => {
         if (event.toolName !== 'read' && event.toolName !== 'edit') return undefined
         const path = event.input?.path
         if (typeof path !== 'string' || path === '') return undefined
-        tracked.set(event.toolCallId, resolve(cwdOf(ctx), stripAt(path)))
+        tracked.set(event.toolCallId, resolveToolPath(path, cwdOf(ctx), home))
         return undefined
       },
     )
@@ -172,13 +212,13 @@ export const createEditExtension = ({ type, rules = defaultRules() }) => {
       name: 'edit',
       label: 'edit',
       description:
-        "Edit a single file: targeted exact-text replacements, insertions, a whole-file rewrite, or create. Give exactly one of edits, create or rewrite. edits ops apply in order, each against the state the previous op left: { oldText, newText?, all? } replaces (omit newText to delete; all: true for every occurrence), { text, line? } inserts before a 1-indexed line (past the end appends; no line appends as the final line). Edits are anchored on the file's current state: read the file first, and after anything rewrites it, re-read. This is the only tool that may change file contents.",
+        "Edit a single file: exact-text replacements, inserts, a whole-file rewrite, or create. Give exactly one of edits, create or rewrite. edits ops apply in order, each against the state the previous op left: { oldText, newText?, all? } replaces (omit newText to delete; all: true for every occurrence); { text, after: anchor } or { text, before: anchor } inserts whole lines after/before the line holding the anchor text; { text } appends at the end. Text is the anchor: copy oldText and anchors from the file as it is now. Differences in whitespace, indentation and line breaks (e.g. after a format pass) still match; anything else must be exact and unique. If a batch fails, nothing is written and the error shows the file's current text nearest to what you gave — copy from it and retry. This is the only tool that may change file contents.",
       promptSnippet:
         'Make precise file edits — batched exact replacements, inserts, whole-file rewrite or create, one file per call',
       promptGuidelines: [
         'Use edit for every file change; batch changes to one file in a single call.',
-        'Each edits[].oldText must exactly and uniquely match the file (all: true replaces every occurrence). Ops apply in order.',
-        'Read a file before editing it, and re-read after anything rewrites it — edit refuses stale anchors.',
+        'Copy each oldText and anchor from the file as it is now (read it, or from an edit error, which shows the current text); it must match uniquely (all: true replaces every occurrence). Ops apply in order.',
+        'Insert with { text, after: "<a line above>" } or { text, before: "<a line below>" } — there are no line numbers.',
         'Never change file contents through bash (sed -i, redirect or tee into an existing file): those edits are invisible to the app and refused by the edit guard. Use edit.',
       ],
       parameters: type.Object({
@@ -198,13 +238,19 @@ export const createEditExtension = ({ type, rules = defaultRules() }) => {
               text: type.Optional(
                 type.String({
                   description:
-                    'Text to insert (an op with no oldText): before line when line is given, else appended as the final line.',
+                    'Lines to insert (an op with no oldText): next to the anchor line, else appended as the final line.',
                 }),
               ),
-              line: type.Optional(
-                type.Number({
+              after: type.Optional(
+                type.String({
                   description:
-                    '1-indexed line to insert before; counts state left by earlier ops; past the end appends.',
+                    'Insert text after the line holding this exact text (unique in the file).',
+                }),
+              ),
+              before: type.Optional(
+                type.String({
+                  description:
+                    'Insert text before the line holding this exact text (unique in the file).',
                 }),
               ),
               all: type.Optional(
@@ -233,60 +279,90 @@ export const createEditExtension = ({ type, rules = defaultRules() }) => {
       async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
         const cwdActual = ctx?.cwd ?? process.cwd()
         const displayPath = stripAt(String(params.path))
-        const abs = resolve(cwdActual, displayPath)
+        const abs = resolveToolPath(displayPath, cwdActual, home)
         return /** @type {any} */ (
-          queued(abs, async () => {
-            const plan = parsePlan(params)
-            const current = await signatureOf(abs).catch(() => undefined)
-            const ruleCtx = {
-              path: abs,
-              displayPath,
-              cwd: cwdActual,
-              action: plan.action,
-              ops: plan.action === 'edits' ? plan.ops : undefined,
-              fresh: fresh.get(abs),
-              current,
-            }
-            for (const rule of rules) {
-              const veto = rule.beforeEdit?.(ruleCtx)
-              if (veto !== undefined) throw new Error(`edit refused — ${rule.name}: ${veto}`)
-            }
-            const before = await readFile(abs, 'utf8').catch(() => null)
-            let content
-            if (plan.action === 'create') {
-              if (current !== undefined) {
-                throw new Error(
-                  `edit: ${displayPath} already exists — change it with edits or rewrite.`,
-                )
-              }
-              content = plan.create
-            } else if (before === null) {
-              throw new Error(
-                `edit: ${displayPath} does not exist — use create to make it, or check the path.`,
-              )
-            } else if (plan.action === 'rewrite') {
-              content = plan.rewrite
-            } else {
-              content = applyOps(before, /** @type {any[]} */ (plan.ops))
-            }
-            for (const rule of rules) {
-              if (rule.transform !== undefined) content = rule.transform({ ...ruleCtx, content })
-            }
-            if (content === before) {
-              throw new Error(`edit: no changes to ${displayPath}.`)
-            }
-            await mkdir(dirname(abs), { recursive: true })
-            await writeFile(abs, /** @type {string} */ (content), 'utf8')
-            fresh.set(abs, await signatureOf(abs))
-            const what = plan.action === 'edits' ? `${plan.ops.length} ops` : plan.action
-            return {
-              content: [{ type: 'text', text: `Edited ${displayPath} (${what}).` }],
-              details: { diff: displayDiff(before ?? '', /** @type {string} */ (content)) },
-            }
+          queued(abs, () => editFile(abs, displayPath, cwdActual, params)).catch((error) => {
+            throw new Error(`${/** @type {Error} */ (error).message}\nNothing was written.`)
           })
         )
       },
     })
+
+    /**
+     * One call's whole job, run inside the path's queue.
+     *
+     * @param {string} abs
+     * @param {string} displayPath
+     * @param {string} cwdActual
+     * @param {Record<string, unknown>} params
+     */
+    const editFile = async (abs, displayPath, cwdActual, params) => {
+      const plan = parsePlan(params)
+      const current = await signatureOf(abs).catch(() => undefined)
+      const ruleCtx = {
+        path: abs,
+        displayPath,
+        cwd: cwdActual,
+        action: plan.action,
+        ops: plan.action === 'edits' ? plan.ops : undefined,
+        fresh: fresh.get(abs),
+        current,
+      }
+      for (const rule of rules) {
+        const veto = rule.beforeEdit?.(ruleCtx)
+        if (veto !== undefined) throw new Error(`edit refused — ${rule.name}: ${veto}`)
+      }
+      const before = await readFile(abs, 'utf8').catch(() => null)
+      /** @type {string[]} */
+      const notes = []
+      let content
+      if (plan.action === 'create') {
+        if (current !== undefined) {
+          throw new Error(`edit: ${displayPath} already exists — change it with edits or rewrite.`)
+        }
+        content = plan.create
+      } else if (before === null) {
+        throw new Error(
+          `edit: ${displayPath} does not exist — use create to make it, or check the path.`,
+        )
+      } else if (plan.action === 'rewrite') {
+        content = plan.rewrite
+      } else {
+        try {
+          const result = applyOps(before, /** @type {any[]} */ (plan.ops))
+          content = result.content
+          notes.push(...result.notes)
+        } catch (error) {
+          throw staleAware(/** @type {Error} */ (error), ruleCtx.fresh, current)
+        }
+      }
+      for (const rule of rules) {
+        if (rule.transform !== undefined) content = rule.transform({ ...ruleCtx, content })
+      }
+      const told = notes
+        .filter((note) => !note.startsWith('no change'))
+        .map((note) => `\n- ${note}`)
+        .join('')
+      if (content === before) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `No change to ${displayPath} — it already reads this way.${told}`,
+            },
+          ],
+          details: {},
+        }
+      }
+      await mkdir(dirname(abs), { recursive: true })
+      await writeFile(abs, /** @type {string} */ (content), 'utf8')
+      fresh.set(abs, await signatureOf(abs))
+      const what = plan.action === 'edits' ? `${plan.ops.length} ops` : plan.action
+      return {
+        content: [{ type: 'text', text: `Edited ${displayPath} (${what}).${told}` }],
+        details: { diff: displayDiff(before ?? '', /** @type {string} */ (content)) },
+      }
+    }
 
     // Withdraw write: registered over the built-in, hidden so no session
     // sees or calls it. edit covers create and rewrite.

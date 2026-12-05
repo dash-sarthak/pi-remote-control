@@ -23,6 +23,49 @@ button were seen working in the user's screenshots ("looks so good").
 Not yet confirmed on device: queued mid-reply sends + Stop handing them
 back, and whether mode awareness changes how GLM treats conversations.
 
+**Done 2026-12-05 — the edit tool made dependable (needs `just restart`):**
+User ask: editing must work every time — no "changed since you read it"
+refusals, no breakage after `just fmt`; edit is the one tool for editing.
+Evidence first: 579 logged edit calls, 70 failures (12%) — ~20 guard
+refusals, 21 misses where GLM had viewed the file via `sed -n`/`grep -n`/
+`cat`, ~10 misses from remembered text after `just fmt`/tests; plus 42
+bash edits (sed -i, `python3 - <<EOF` rewrites, `cat >>`).
+
+- **Text is the anchor** (`src/edit-ops.mjs`): no read-first or stale
+  refusals (anchored-edits rule and read-guard removed). Exact match
+  first, then loose — whitespace/indent/line breaks (a space kept only
+  between two words), trailing commas before a closing bracket,
+  typographic quotes/dashes — unique either way; loose replacements are
+  re-indented when only indentation differs; the result notes loose ops.
+- **Misses teach**: a not-found error shows the current lines nearest to
+  oldText (word-similarity window), numbered, plus "the file changed
+  since this session last read or edited it" when it did; ambiguity
+  lists every occurrence's line; a failing batch says nothing was
+  written. A change already in place (oldText gone, newText present
+  once) and a no-op edit answer success "No change", so retries are safe.
+- **Inserts anchor on text**: `{ text, after | before }` insert whole
+  lines next to the anchor's line; `{ text }` appends. `line` numbers
+  are gone (stale after any reflow) and refused with the replacement.
+  A trailing newline on text no longer adds a blank line.
+- **Paths**: `~` expands to home like pi's read (it used to resolve to
+  `<cwd>/~`, and `create` would have made a literal `~` folder).
+- **Bash guard** (`src/edit-bash-guard.mjs`): only regular files outside
+  /dev, /proc and the temp dir count — `>/dev/null`, `&>/dev/null` and
+  `tee /dev/stderr` were refused before. Now sees multi-line commands,
+  `&`, subshells/groups/backticks, `do`/`then` bodies, wrappers (env,
+  VAR=, sudo, timeout, xargs, find -exec, fd -x), `sh -c` strings,
+  `sed -i.bak`/`--in-place=`/`-Ei`, `perl -i.bak`, `awk -i inplace`,
+  `x>file`, `>|`, `&>`, follows `cd`, skips heredoc bodies, and refuses
+  inline interpreter scripts that both read and write a file. Over the
+  42 logged bash edits it refuses 38; the 4 allowed write temp files.
+- Windows line endings deliberately not handled (Termux only).
+- **Verified**: `just check` green (676 node specs, 63 JUnit, APK), and
+  a scripted faux-model session through real pi 1.7.0 with both
+  extensions: tools are read/bash/edit, `write` is "not found", sed -i
+  and an inline node rewrite refused, `>/dev/null` allowed, diffs
+  rendered, a miss shows the current lines. **Not yet verified live**:
+  `just restart`, then a real GLM session.
+
 **Done 2026-12-04 — one standard edit tool, enforced (needs `just restart`):**
 User ask: agents must edit through one standard edit tool, never through sed —
 bash edits don't show as edits in the app. Built, all in pi-serve so every
@@ -933,11 +976,11 @@ smoke.
   agent tool calls run as children of the server process; the run dies
   ("No result provided") and the UI gets `attach failed: 404` until the
   lazy re-open fix (2026-12-01, in). `just restart` from Termux only.
-- Agent edits are guarded by `.pi/extensions/read-guard.js`: an `edit`
-  on a file not read this session, or whose mtime+size changed since the
-  last successful read/write/edit, is blocked with a re-read instruction
-  (specs: `test/read-guard.test.mjs`; known limit: a same-length rewrite
-  inside one filesystem timestamp tick slips through).
+- Agent edits go only through the standard `edit` tool (see AGENTS.md
+  "File edits"). The old project-local `.pi/extensions/read-guard.js`
+  is gone (2026-12-05): its read-first/staleness refusals were ~20 of
+  70 logged edit failures, and it keyed reads by raw path, so a read of
+  `src/x` did not count for an edit of `/abs/.../src/x`.
 - Z.ai APIs can answer HTTP 200 with `{"success": false, "msg": …}` —
   check the envelope, not just the status.
 - Backgrounding a long-lived process without detaching stdin (`nohup … &`
