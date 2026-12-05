@@ -54,7 +54,7 @@ const extWith = (rules = []) => {
   const { handlers, tools, pi } = mockPi()
   createEditExtension({ type, rules, home })(pi)
   /**
-   * @param {{ path: string, edits?: unknown[], create?: string, rewrite?: string }} params
+   * @param {Record<string, unknown>} params
    */
   const run = (params) =>
     /** @type {any} */ (tools.edit).execute('call-1', params, undefined, undefined, { cwd: dir })
@@ -73,26 +73,40 @@ const extWith = (rules = []) => {
 }
 
 describe('the standard edit tool', () => {
-  it('creates a file, and refuses to clobber an existing one', async () => {
-    const { run, toolPath } = extWith()
-    await run({ path: 'new.txt', create: 'hello\n' })
-    assert.equal(readFileSync(toolPath('new.txt'), 'utf8'), 'hello\n')
-    await assert.rejects(() => run({ path: 'new.txt', create: 'again' }), /already exists/)
-  })
-
-  it('rewrites an existing file whole, and refuses a missing one', async () => {
-    const { run, toolPath } = extWith()
-    writeFileSync(toolPath('f.txt'), 'first\n')
-    await run({ path: 'f.txt', rewrite: 'second\n' })
-    assert.equal(readFileSync(toolPath('f.txt'), 'utf8'), 'second\n')
-    await assert.rejects(() => run({ path: 'missing.txt', rewrite: 'x' }), /does not exist/)
-  })
-
-  it('edits a file the session never read — the exact text is the anchor', async () => {
+  it('replaces text in a file: path, oldText, newText — read or not', async () => {
     const { run, toolPath } = extWith()
     writeFileSync(toolPath('f.txt'), 'one\n')
-    await run({ path: 'f.txt', edits: [{ oldText: 'one', newText: 'two' }] })
+    await run({ path: 'f.txt', oldText: 'one', newText: 'two' })
     assert.equal(readFileSync(toolPath('f.txt'), 'utf8'), 'two\n')
+  })
+
+  it('writes a whole file with content: creating it and its folders, or replacing it', async () => {
+    const { run, toolPath, textOf } = extWith()
+    const made = await run({ path: 'deep/new.txt', content: 'hello\n' })
+    assert.equal(readFileSync(toolPath('deep/new.txt'), 'utf8'), 'hello\n')
+    assert.match(textOf(made), /Created deep\/new\.txt/)
+    const replaced = await run({ path: 'deep/new.txt', content: 'bye\n' })
+    assert.equal(readFileSync(toolPath('deep/new.txt'), 'utf8'), 'bye\n')
+    assert.match(textOf(replaced), /Rewrote deep\/new\.txt/)
+  })
+
+  it('refuses a call that mixes content with oldText, gives neither, or leaves out newText', async () => {
+    const { run, toolPath } = extWith()
+    writeFileSync(toolPath('f.txt'), 'one\n')
+    await assert.rejects(
+      () => run({ path: 'f.txt', oldText: 'one', newText: 'x', content: 'y' }),
+      /either oldText \+ newText, or content/,
+    )
+    await assert.rejects(() => run({ path: 'f.txt' }), /either oldText \+ newText, or content/)
+    await assert.rejects(() => run({ path: 'f.txt', oldText: 'one' }), /newText/)
+  })
+
+  it('refuses to replace text in a file that does not exist, pointing at content', async () => {
+    const { run } = extWith()
+    await assert.rejects(
+      () => run({ path: 'missing.txt', oldText: 'a', newText: 'b' }),
+      /does not exist.*content/s,
+    )
   })
 
   it('edits a file a format pass rewrote after the read', async () => {
@@ -100,31 +114,34 @@ describe('the standard edit tool', () => {
     writeFileSync(toolPath('f.js'), 'call(a, b)\n')
     await read('f.js')
     writeFileSync(toolPath('f.js'), 'call(\n  a,\n  b,\n)\n')
-    await run({ path: 'f.js', edits: [{ oldText: 'call(a, b)', newText: 'call(a)' }] })
+    await run({ path: 'f.js', oldText: 'call(a, b)', newText: 'call(a)' })
     assert.equal(readFileSync(toolPath('f.js'), 'utf8'), 'call(a)\n')
   })
 
   it('makes consecutive edits to the same file', async () => {
     const { run, toolPath } = extWith()
     writeFileSync(toolPath('f.txt'), 'one\n')
-    await run({ path: 'f.txt', edits: [{ oldText: 'one', newText: 'two' }] })
-    await run({ path: 'f.txt', edits: [{ oldText: 'two', newText: 'three' }] })
+    await run({ path: 'f.txt', oldText: 'one', newText: 'two' })
+    await run({ path: 'f.txt', oldText: 'two', newText: 'three' })
     assert.equal(readFileSync(toolPath('f.txt'), 'utf8'), 'three\n')
   })
 
-  it('writes nothing when one op of a batch fails, and says so', async () => {
+  it('serializes parallel edits to one file so neither is lost', async () => {
+    const { run, toolPath } = extWith()
+    writeFileSync(toolPath('f.txt'), 'a\nb\n')
+    await Promise.all([
+      run({ path: 'f.txt', oldText: 'a', newText: 'A' }),
+      run({ path: 'f.txt', oldText: 'b', newText: 'B' }),
+    ])
+    assert.equal(readFileSync(toolPath('f.txt'), 'utf8'), 'A\nB\n')
+  })
+
+  it('writes nothing when the text is not found, and says so', async () => {
     const { run, toolPath } = extWith()
     writeFileSync(toolPath('f.txt'), 'one\ntwo\n')
     await assert.rejects(
-      () =>
-        run({
-          path: 'f.txt',
-          edits: [
-            { oldText: 'one', newText: 'ONE' },
-            { oldText: 'missing', newText: 'x' },
-          ],
-        }),
-      /op 2 not found[\s\S]*Nothing was written/,
+      () => run({ path: 'f.txt', oldText: 'missing', newText: 'x' }),
+      /not found[\s\S]*Nothing was written/,
     )
     assert.equal(readFileSync(toolPath('f.txt'), 'utf8'), 'one\ntwo\n')
   })
@@ -135,7 +152,7 @@ describe('the standard edit tool', () => {
     await read('f.txt')
     writeFileSync(toolPath('f.txt'), 'alpha gamma\n')
     await assert.rejects(
-      () => run({ path: 'f.txt', edits: [{ oldText: 'alpha beta', newText: 'x' }] }),
+      () => run({ path: 'f.txt', oldText: 'alpha beta', newText: 'x' }),
       /changed since this session last read or edited it[\s\S]*1\| alpha gamma/,
     )
   })
@@ -143,27 +160,27 @@ describe('the standard edit tool', () => {
   it('answers with success, not an error, when the change is already in place', async () => {
     const { run, toolPath, textOf } = extWith()
     writeFileSync(toolPath('f.txt'), 'two\n')
-    const result = await run({ path: 'f.txt', edits: [{ oldText: 'one', newText: 'two' }] })
-    assert.match(textOf(result), /already applied/)
-    assert.match(textOf(result), /no change/i)
+    const result = await run({ path: 'f.txt', oldText: 'one', newText: 'two' })
+    assert.match(textOf(result), /already/)
+    assert.match(textOf(result), /No change/)
     assert.equal(readFileSync(toolPath('f.txt'), 'utf8'), 'two\n')
   })
 
-  it('tells the model which ops matched loosely', async () => {
+  it('tells the model when the text matched loosely', async () => {
     const { run, toolPath, textOf } = extWith()
     writeFileSync(toolPath('f.txt'), 'a  b\n')
-    const result = await run({ path: 'f.txt', edits: [{ oldText: 'a b', newText: 'c' }] })
-    assert.match(textOf(result), /op 1 matched ignoring whitespace/)
+    const result = await run({ path: 'f.txt', oldText: 'a b', newText: 'c' })
+    assert.match(textOf(result), /matched ignoring whitespace/)
   })
 
   it('expands ~ to the home directory, as read does', async () => {
     const { run, home, read, textOf } = extWith()
     writeFileSync(join(home, 'notes.md'), 'old\n')
     await read('~/notes.md')
-    const result = await run({ path: '~/notes.md', edits: [{ oldText: 'old', newText: 'new' }] })
+    const result = await run({ path: '~/notes.md', oldText: 'old', newText: 'new' })
     assert.equal(readFileSync(join(home, 'notes.md'), 'utf8'), 'new\n')
     assert.match(textOf(result), /Edited ~\/notes\.md/)
-    await run({ path: '~/made/new.md', create: 'x\n' })
+    await run({ path: '~/made/new.md', content: 'x\n' })
     assert.equal(readFileSync(join(home, 'made/new.md'), 'utf8'), 'x\n')
   })
 
@@ -172,7 +189,7 @@ describe('the standard edit tool', () => {
     const { run, toolPath } = extWith([never])
     writeFileSync(toolPath('f.txt'), 'one\n')
     await assert.rejects(
-      () => run({ path: 'f.txt', edits: [{ oldText: 'one', newText: 'two' }] }),
+      () => run({ path: 'f.txt', oldText: 'one', newText: 'two' }),
       /never: not today/,
     )
   })
@@ -185,7 +202,7 @@ describe('the standard edit tool', () => {
     }
     const { run, toolPath } = extWith([newline])
     writeFileSync(toolPath('f.txt'), 'one')
-    const result = await run({ path: 'f.txt', edits: [{ oldText: 'one', newText: 'two' }] })
+    const result = await run({ path: 'f.txt', oldText: 'one', newText: 'two' })
     assert.equal(readFileSync(toolPath('f.txt'), 'utf8'), 'two\n')
     assert.match(/** @type {{ details: { diff: string } }} */ (result).details.diff, /\+1 two/)
   })
@@ -193,11 +210,18 @@ describe('the standard edit tool', () => {
   it('answers with the display diff so the app can render the edit', async () => {
     const { run, toolPath } = extWith()
     writeFileSync(toolPath('f.txt'), 'keep\nold\n')
-    const result = await run({ path: 'f.txt', edits: [{ oldText: 'old', newText: 'new' }] })
+    const result = await run({ path: 'f.txt', oldText: 'old', newText: 'new' })
     assert.equal(
       /** @type {{ details: { diff: string } }} */ (result).details.diff,
       ' 1 keep\n-2 old\n+2 new',
     )
+  })
+
+  it('offers the model four string parameters and nothing nested', () => {
+    const { tools } = extWith()
+    const properties = /** @type {any} */ (tools.edit).parameters.properties
+    assert.deepEqual(Object.keys(properties).sort(), ['content', 'newText', 'oldText', 'path'])
+    for (const schema of Object.values(properties)) assert.equal(schema.type, 'string')
   })
 
   it('withdraws write, so edit is the only file tool the model sees', () => {
@@ -206,28 +230,48 @@ describe('the standard edit tool', () => {
     assert.equal(tools.edit?.exposure, undefined)
   })
 
-  it('accepts the old call shapes: flat pair, stringified edits, single object', () => {
+  it('quietly folds the shapes models bring from other edit tools into the flat call', () => {
     const { tools } = extWith()
     const prepare = /** @type {{ prepareArguments: (args: unknown) => any }} */ (tools.edit)
       .prepareArguments
-    assert.deepEqual(prepare({ path: 'f', oldText: 'a', newText: 'b' }), {
-      path: 'f',
-      edits: [{ oldText: 'a', newText: 'b' }],
-    })
+    const flat = { path: 'f', oldText: 'a', newText: 'b' }
+    assert.deepEqual(prepare({ path: 'f', edits: [{ oldText: 'a', newText: 'b' }] }), flat)
+    assert.deepEqual(prepare({ path: 'f', edits: { oldText: 'a', newText: 'b' } }), flat)
     assert.deepEqual(
       prepare({ path: 'f', edits: JSON.stringify([{ oldText: 'a', newText: 'b' }]) }),
-      {
-        path: 'f',
-        edits: [{ oldText: 'a', newText: 'b' }],
-      },
+      flat,
     )
-    assert.deepEqual(prepare({ path: 'f', edits: { oldText: 'a', newText: 'b' } }), {
-      path: 'f',
-      edits: [{ oldText: 'a', newText: 'b' }],
-    })
-    assert.deepEqual(prepare({ path: 'f', edits: [{ oldText: 'a', newText: 'b' }] }), {
-      path: 'f',
-      edits: [{ oldText: 'a', newText: 'b' }],
-    })
+    assert.deepEqual(prepare({ file_path: 'f', old_string: 'a', new_string: 'b' }), flat)
+    assert.deepEqual(prepare({ path: 'f', create: 'x' }), { path: 'f', content: 'x' })
+    assert.deepEqual(prepare({ path: 'f', rewrite: 'x' }), { path: 'f', content: 'x' })
+  })
+
+  it('applies a batch a model sends anyway in order, all or nothing', async () => {
+    const { run, tools, toolPath } = extWith()
+    const prepare = /** @type {{ prepareArguments: (args: unknown) => any }} */ (tools.edit)
+      .prepareArguments
+    writeFileSync(toolPath('f.txt'), 'a\nb\n')
+    await run(
+      prepare({
+        path: 'f.txt',
+        edits: [
+          { oldText: 'a', newText: 'A' },
+          { oldText: 'b', newText: 'B' },
+        ],
+      }),
+    )
+    assert.equal(readFileSync(toolPath('f.txt'), 'utf8'), 'A\nB\n')
+    await assert.rejects(() =>
+      run(
+        prepare({
+          path: 'f.txt',
+          edits: [
+            { oldText: 'A', newText: 'x' },
+            { oldText: 'missing', newText: 'y' },
+          ],
+        }),
+      ),
+    )
+    assert.equal(readFileSync(toolPath('f.txt'), 'utf8'), 'A\nB\n')
   })
 })

@@ -338,7 +338,7 @@ export const createBashEditGuard = (options = {}) => {
         block: true,
         reason:
           `edit-guard: ${action.why}. Bash edits are invisible in the app — "edited N files" counts only the ` +
-          'edit tool. Change the file with edit (path + edits / create / rewrite) instead; if this command ' +
+          'edit tool. Change the file with edit (path + oldText + newText, or path + content) instead; if this command ' +
           'only resembles an edit, rephrase it so it does not write into an existing file.',
       }
     })

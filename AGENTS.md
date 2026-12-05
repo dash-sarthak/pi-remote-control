@@ -35,18 +35,21 @@ commit. If a gate is red, the change is not done.
 
 ## File edits
 
-- **One standard edit tool.** Every agent edits files only through the
-  standard `edit` tool (pi extension in `src/edit-tool.mjs`, loaded by
-  pi-serve into every session — chats, project chats, and later
-  sub-agents). It does replacements, inserts anchored on text
-  (`{ text, after | before }`), appends, whole-file rewrite and create;
-  ops apply in order and a failing batch writes nothing.
-- **Text is the anchor.** An op applies wherever its text uniquely
+- **One standard edit tool, one shape.** Every agent changes files only
+  through `edit` (pi extension in `src/edit-tool.mjs`, loaded by pi-serve
+  into every session — chats, project chats, and later sub-agents). It
+  takes four flat strings: `path` + `oldText` + `newText` replaces the
+  one place oldText matches (`''` deletes); `path` + `content` writes a
+  whole file, new or existing. One change per call; to insert, put a
+  nearby line in oldText and that line plus the new lines in newText.
+  Keep it flat: nested arguments are where GLM's calls broke, and
+  multi-change batches failed about three times as often (logs).
+- **Text is the anchor.** A change applies wherever oldText uniquely
   matches the file as it is now — no read-first or staleness refusals.
   Whitespace, indentation, line breaks and trailing commas a formatter
   changes still match, and the replacement is re-indented to the file.
-  A miss shows the file's current text nearest to what was given, to
-  copy into the retry; a change already in place answers "no change".
+  A miss shows the file's current text nearest to oldText, to copy into
+  the retry; a change already in place answers "No change".
 - **Nothing edits around it.** Bash must not change file contents: the
   edit guard (`src/edit-bash-guard.mjs`) refuses `sed`/`perl`/`awk`
   in-place edits, redirects and `tee` into existing files, `cp`/`mv`/`dd`
@@ -152,10 +155,10 @@ privileges.
   (it stops the old server, starts detached with stdin from `/dev/null`,
   and waits for the health endpoint). The server lazily re-opens known
   sessions from disk, so clients recover across restarts.
-- **Copy edit text from the file as it is now, not from memory.** `just
-fmt` (prettier) reflows files; the edit tool forgives whitespace and
-  line-break changes, not changed words. When an edit misses, copy from
-  the current text its error shows.
+- **Copy edit text from the file as it is now, not from memory.**
+  Formatting (`just fmt`) reflows files; the edit tool forgives
+  whitespace and line-break changes, not changed words. When an edit
+  misses, copy oldText from the current text its error shows.
 
 ## Commits
 

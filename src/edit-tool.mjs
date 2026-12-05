@@ -1,41 +1,43 @@
 /**
  * The one standard edit tool. Registered as `edit` it replaces pi's
  * built-in; `write` is re-registered hidden so edit is the only file
- * tool any session sees. Every op flows through the same queue, the same
- * freshness tracking and the same rules — including anything a future
- * sub-agent calls.
+ * tool any session sees. Every call flows through the same queue, the
+ * same freshness tracking and the same rules — including anything a
+ * future sub-agent calls.
  *
- * Surface (one file per call, exactly one of `edits` / `create` /
- * `rewrite`):
- * - `edits`: ops applied in order, each against the state the previous op
- *   left — `{ oldText, newText?, all? }` replaces (newText omitted =
- *   delete; all = every occurrence), `{ text, before? | after? }` inserts
- *   whole lines next to the line holding an anchor text (no anchor
- *   appends as the final line).
- * - `create`: make the file with this content; refuses if it exists.
- * - `rewrite`: replace the whole content; file must exist.
+ * Surface — four flat strings, one change per call, because that is the
+ * shape models get right: GLM writes each argument as a plain key/value
+ * pair, and nested JSON (an array of edit objects) is where its calls
+ * broke and where batches failed three times as often (logs, 2026-12):
+ * - `path` + `oldText` + `newText`: replace the one place oldText matches
+ *   ('' newText deletes).
+ * - `path` + `content`: write the whole file — create it (with its
+ *   folders) or replace it.
  *
- * Text is the anchor (see edit-ops.mjs): an edit applies wherever its text
- * uniquely matches the file as it is now, whether or not the session read
- * it, and survives a format pass in between. Nothing is refused for being
- * stale. Reads and this tool's own edits still record the file's signature
- * (mtime + size) so a not-found error can say the file changed underneath
- * the agent, and rules see `fresh` (last seen here) and `current`.
+ * Text is the anchor (see edit-ops.mjs): an edit applies wherever its
+ * text uniquely matches the file as it is now, whether or not the
+ * session read it, and survives a format pass in between. Nothing is
+ * refused for being stale. Reads and this tool's own edits record the
+ * file's signature (mtime + size) so a not-found error can say the file
+ * changed underneath the agent, and rules see `fresh` and `current`.
  *
  * Paths resolve like pi's own tools: a leading `@` is dropped, `~` is the
  * home directory, anything else is relative to the session's cwd.
  *
- * Legacy call shapes (flat `oldText`/`newText`, stringified or
- * single-object `edits`) are folded into `edits` in prepareArguments.
+ * Shapes models bring from other edit tools are folded in quietly by
+ * prepareEditArguments; a batch sent anyway applies in order, all or
+ * nothing.
  */
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { applyOps, displayDiff, toOp } from './edit-ops.mjs'
+import { displayDiff, replaceText } from './edit-ops.mjs'
 import { defaultRules } from './edit-rules.mjs'
 
 /**
  * @typedef {import('./edit-rules.mjs').EditRule} EditRule
+ * @typedef {{ oldText: string, newText: string }} Change
+ * @typedef {{ action: 'write', content: string } | { action: 'edits', changes: Change[] }} Plan
  */
 
 /**
@@ -62,7 +64,7 @@ const queued = (path, job) => {
 const queues = new Map()
 
 /**
- * Add to an op error that the file changed since the session last saw it
+ * Add to an edit error that the file changed since the session last saw it
  * — the usual reason remembered text stopped matching.
  *
  * @param {Error} error
@@ -106,70 +108,103 @@ export const resolveToolPath = (path, cwd, home) => {
   return resolve(cwd, bare)
 }
 
-/** @param {unknown} value */
-const isReplacePair = (value) =>
-  value !== null &&
-  typeof value === 'object' &&
-  !Array.isArray(value) &&
-  typeof (/** @type {{oldText?: unknown}} */ (value).oldText) === 'string' &&
-  typeof (/** @type {{newText?: unknown}} */ (value).newText) === 'string'
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 /**
- * Fold the shapes models actually send into `{ path, edits|create|rewrite }`.
- *
- * @param {unknown} args
- * @returns {any}
+ * @param {Record<string, unknown>} change
+ * @returns {Record<string, unknown>} the change with other tools' names
+ *   for oldText/newText renamed
  */
-export const prepareEditArguments = (args) => {
-  if (args === null || typeof args !== 'object') return args
-  const out = { .../** @type {Record<string, unknown>} */ (args) }
-  if (typeof out.edits === 'string') {
-    try {
-      const parsed = JSON.parse(out.edits)
-      if (Array.isArray(parsed)) out.edits = parsed
-      else if (isReplacePair(parsed)) out.edits = [parsed]
-    } catch {
-      // schema validation reports the malformed string
-    }
-  } else if (isReplacePair(out.edits)) {
-    out.edits = [out.edits]
-  }
-  if (typeof out.oldText === 'string' && typeof out.newText === 'string') {
-    out.edits = [
-      ...(Array.isArray(out.edits) ? out.edits : []),
-      { oldText: out.oldText, newText: out.newText },
-    ]
-    delete out.oldText
-    delete out.newText
+const renamed = (change) => {
+  const out = { ...change }
+  for (const [from, to] of /** @type {const} */ ([
+    ['old_string', 'oldText'],
+    ['new_string', 'newText'],
+    ['old_str', 'oldText'],
+    ['new_str', 'newText'],
+  ])) {
+    if (out[to] === undefined && out[from] !== undefined) out[to] = out[from]
+    delete out[from]
   }
   return out
 }
 
 /**
- * Validate the call shape into a plan; the engine applies the ops.
+ * Fold the shapes models bring from other edit tools into the flat call:
+ * `file_path`, `old_string`/`new_string`, `create`/`rewrite`, and an
+ * `edits` array (or one object, or either as a JSON string). One change
+ * becomes flat oldText/newText; several stay in `edits` for an
+ * all-or-nothing batch.
+ *
+ * @param {unknown} args
+ * @returns {any}
+ */
+export const prepareEditArguments = (args) => {
+  if (!isRecord(args)) return args
+  const out = renamed(args)
+  if (out.path === undefined && out.file_path !== undefined) out.path = out.file_path
+  delete out.file_path
+  for (const key of ['create', 'rewrite']) {
+    if (out.content === undefined && out[key] !== undefined) out.content = out[key]
+    delete out[key]
+  }
+  let edits = out.edits
+  if (typeof edits === 'string') {
+    try {
+      edits = JSON.parse(edits)
+    } catch {
+      return out
+    }
+  }
+  if (isRecord(edits)) edits = [edits]
+  if (Array.isArray(edits)) {
+    const changes = edits.map((change) => (isRecord(change) ? renamed(change) : change))
+    delete out.edits
+    if (changes.length === 1 && out.oldText === undefined && isRecord(changes[0])) {
+      out.oldText = changes[0].oldText
+      out.newText = changes[0].newText
+    } else {
+      out.edits = changes
+    }
+  }
+  return out
+}
+
+/**
+ * The call as a plan: a whole-file write, or replacements in order.
  *
  * @param {Record<string, unknown>} params
- * @returns {{ action: 'create', create: string } | { action: 'rewrite', rewrite: string } | { action: 'edits', ops: import('./edit-ops.mjs').EditOp[] }}
- * @throws {Error} when not exactly one of edits / create / rewrite is given
+ * @returns {Plan}
+ * @throws {Error} naming the right shape when the call has the wrong one
  */
 const parsePlan = (params) => {
-  const given = ['edits', 'create', 'rewrite'].filter((key) => params[key] !== undefined)
-  if (given.length !== 1) {
-    throw new Error('edit: give exactly one of edits, create or rewrite.')
+  const shape =
+    'edit takes either oldText + newText (replace that text) or content (write the whole file).'
+  const replacing = params.oldText !== undefined || params.newText !== undefined
+  const batched = Array.isArray(params.edits)
+  const writing = params.content !== undefined
+  if ([replacing, batched, writing].filter(Boolean).length !== 1) {
+    throw new Error(`edit: give either oldText + newText, or content — ${shape}`)
   }
-  const { edits, create, rewrite } = params
-  if (edits !== undefined) {
-    if (!Array.isArray(edits) || edits.length === 0) {
-      throw new Error('edit: edits must contain at least one op.')
+  if (writing) {
+    if (typeof params.content !== 'string') throw new Error('edit: content must be a string.')
+    return { action: 'write', content: params.content }
+  }
+  const raw = batched ? /** @type {unknown[]} */ (params.edits) : [params]
+  const changes = raw.map((change, i) => {
+    const which = raw.length > 1 ? `change ${i + 1}: ` : ''
+    const { oldText, newText } = isRecord(change) ? change : {}
+    if (typeof oldText !== 'string') throw new Error(`edit: ${which}oldText must be a string.`)
+    if (typeof newText !== 'string') {
+      throw new Error(`edit: ${which}give newText too — the replacement ('' deletes oldText).`)
     }
-    return { action: 'edits', ops: edits.map((op, i) => toOp(op, i + 1)) }
-  }
-  if (create !== undefined) {
-    if (typeof create !== 'string') throw new Error('edit: create must be a string of content.')
-    return { action: 'create', create }
-  }
-  if (typeof rewrite !== 'string') throw new Error('edit: rewrite must be a string of content.')
-  return { action: 'rewrite', rewrite }
+    return { oldText, newText }
+  })
+  return { action: 'edits', changes }
 }
 
 /**
@@ -208,103 +243,25 @@ export const createEditExtension = ({ type, rules = defaultRules(), home = homed
       }
     })
 
-    pi.registerTool({
-      name: 'edit',
-      label: 'edit',
-      description:
-        "Edit a single file: exact-text replacements, inserts, a whole-file rewrite, or create. Give exactly one of edits, create or rewrite. edits ops apply in order, each against the state the previous op left: { oldText, newText?, all? } replaces (omit newText to delete; all: true for every occurrence); { text, after: anchor } or { text, before: anchor } inserts whole lines after/before the line holding the anchor text; { text } appends at the end. Text is the anchor: copy oldText and anchors from the file as it is now. Differences in whitespace, indentation and line breaks (e.g. after a format pass) still match; anything else must be exact and unique. If a batch fails, nothing is written and the error shows the file's current text nearest to what you gave — copy from it and retry. This is the only tool that may change file contents.",
-      promptSnippet:
-        'Make precise file edits — batched exact replacements, inserts, whole-file rewrite or create, one file per call',
-      promptGuidelines: [
-        'Use edit for every file change; batch changes to one file in a single call.',
-        'Copy each oldText and anchor from the file as it is now (read it, or from an edit error, which shows the current text); it must match uniquely (all: true replaces every occurrence). Ops apply in order.',
-        'Insert with { text, after: "<a line above>" } or { text, before: "<a line below>" } — there are no line numbers.',
-        'Never change file contents through bash (sed -i, redirect or tee into an existing file): those edits are invisible to the app and refused by the edit guard. Use edit.',
-      ],
-      parameters: type.Object({
-        path: type.String({ description: 'Path to the file to edit (relative or absolute)' }),
-        edits: type.Optional(
-          type.Array(
-            type.Object({
-              oldText: type.Optional(
-                type.String({
-                  description:
-                    'Exact text this op replaces; must occur exactly once unless all is true. Omit for insert ops.',
-                }),
-              ),
-              newText: type.Optional(
-                type.String({ description: 'Replacement text; omit to delete the oldText.' }),
-              ),
-              text: type.Optional(
-                type.String({
-                  description:
-                    'Lines to insert (an op with no oldText): next to the anchor line, else appended as the final line.',
-                }),
-              ),
-              after: type.Optional(
-                type.String({
-                  description:
-                    'Insert text after the line holding this exact text (unique in the file).',
-                }),
-              ),
-              before: type.Optional(
-                type.String({
-                  description:
-                    'Insert text before the line holding this exact text (unique in the file).',
-                }),
-              ),
-              all: type.Optional(
-                type.Boolean({ description: 'Replace every occurrence instead of exactly one.' }),
-              ),
-            }),
-          ),
-          { description: 'Ops applied in order, each against the state the previous op left.' },
-        ),
-        create: type.Optional(
-          type.String({ description: 'Create this file with this content; fails if it exists.' }),
-        ),
-        rewrite: type.Optional(
-          type.String({ description: 'Replace the whole file content; the file must exist.' }),
-        ),
-      }),
-      prepareArguments: prepareEditArguments,
-
-      /**
-       * @param {string} _toolCallId
-       * @param {any} params
-       * @param {unknown} _signal
-       * @param {unknown} _onUpdate
-       * @param {{ cwd?: string }} ctx
-       */
-      async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-        const cwdActual = ctx?.cwd ?? process.cwd()
-        const displayPath = stripAt(String(params.path))
-        const abs = resolveToolPath(displayPath, cwdActual, home)
-        return /** @type {any} */ (
-          queued(abs, () => editFile(abs, displayPath, cwdActual, params)).catch((error) => {
-            throw new Error(`${/** @type {Error} */ (error).message}\nNothing was written.`)
-          })
-        )
-      },
-    })
-
     /**
      * One call's whole job, run inside the path's queue.
      *
      * @param {string} abs
      * @param {string} displayPath
-     * @param {string} cwdActual
+     * @param {string} cwd
      * @param {Record<string, unknown>} params
      */
-    const editFile = async (abs, displayPath, cwdActual, params) => {
+    const editFile = async (abs, displayPath, cwd, params) => {
       const plan = parsePlan(params)
       const current = await signatureOf(abs).catch(() => undefined)
+      const before = await readFile(abs, 'utf8').catch(() => null)
+      const action = plan.action === 'write' ? (before === null ? 'create' : 'rewrite') : 'edits'
       const ruleCtx = {
         path: abs,
         displayPath,
-        cwd: cwdActual,
-        action: plan.action,
-        ops: plan.action === 'edits' ? plan.ops : undefined,
+        cwd,
+        action: /** @type {'create' | 'rewrite' | 'edits'} */ (action),
+        ops: plan.action === 'edits' ? plan.changes : undefined,
         fresh: fresh.get(abs),
         current,
       }
@@ -312,37 +269,36 @@ export const createEditExtension = ({ type, rules = defaultRules(), home = homed
         const veto = rule.beforeEdit?.(ruleCtx)
         if (veto !== undefined) throw new Error(`edit refused — ${rule.name}: ${veto}`)
       }
-      const before = await readFile(abs, 'utf8').catch(() => null)
       /** @type {string[]} */
       const notes = []
       let content
-      if (plan.action === 'create') {
-        if (current !== undefined) {
-          throw new Error(`edit: ${displayPath} already exists — change it with edits or rewrite.`)
-        }
-        content = plan.create
+      if (plan.action === 'write') {
+        content = plan.content
       } else if (before === null) {
         throw new Error(
-          `edit: ${displayPath} does not exist — use create to make it, or check the path.`,
+          `edit: ${displayPath} does not exist — to make it, call edit with path and content.`,
         )
-      } else if (plan.action === 'rewrite') {
-        content = plan.rewrite
       } else {
-        try {
-          const result = applyOps(before, /** @type {any[]} */ (plan.ops))
-          content = result.content
-          notes.push(...result.notes)
-        } catch (error) {
-          throw staleAware(/** @type {Error} */ (error), ruleCtx.fresh, current)
+        content = before
+        for (const [i, change] of plan.changes.entries()) {
+          const which = plan.changes.length > 1 ? `change ${i + 1}: ` : ''
+          try {
+            const result = replaceText(content, change.oldText, change.newText)
+            content = result.content
+            notes.push(...result.notes.filter((n) => n !== 'no change').map((n) => which + n))
+          } catch (error) {
+            const message = /** @type {Error} */ (error).message.replace(
+              /^edit: /,
+              `edit: ${which}`,
+            )
+            throw staleAware(new Error(message), ruleCtx.fresh, current)
+          }
         }
       }
       for (const rule of rules) {
         if (rule.transform !== undefined) content = rule.transform({ ...ruleCtx, content })
       }
-      const told = notes
-        .filter((note) => !note.startsWith('no change'))
-        .map((note) => `\n- ${note}`)
-        .join('')
+      const told = notes.map((note) => `\n- ${note}`).join('')
       if (content === before) {
         return {
           content: [
@@ -355,30 +311,78 @@ export const createEditExtension = ({ type, rules = defaultRules(), home = homed
         }
       }
       await mkdir(dirname(abs), { recursive: true })
-      await writeFile(abs, /** @type {string} */ (content), 'utf8')
+      await writeFile(abs, content, 'utf8')
       fresh.set(abs, await signatureOf(abs))
-      const what = plan.action === 'edits' ? `${plan.ops.length} ops` : plan.action
+      const verb = action === 'create' ? 'Created' : action === 'rewrite' ? 'Rewrote' : 'Edited'
       return {
-        content: [{ type: 'text', text: `Edited ${displayPath} (${what}).${told}` }],
-        details: { diff: displayDiff(before ?? '', /** @type {string} */ (content)) },
+        content: [{ type: 'text', text: `${verb} ${displayPath}.${told}` }],
+        details: { diff: displayDiff(before ?? '', content) },
       }
     }
 
+    pi.registerTool({
+      name: 'edit',
+      label: 'edit',
+      description:
+        "Change a file. Replace text: path, oldText (exact text now in the file, matching one place), newText (its replacement; '' deletes). Write a whole file (new or existing): path, content. One change per call. Whitespace and line breaks in oldText may differ from the file; nothing else may. If oldText is not found, the error shows the file's current text — copy oldText from it and call again. This is the only way to change a file.",
+      promptSnippet: 'Change a file: replace oldText with newText, or write its whole content',
+      promptGuidelines: [
+        'Change files only with edit: path + oldText + newText to replace text, path + content to write a whole file.',
+        'Copy oldText from the file as it is now, with enough lines to match one place. To insert, put a nearby line in oldText and that line plus the new lines in newText.',
+        'One change per edit call; make several calls for several changes.',
+        'Never change files through bash (sed -i, > or >> into a file, python/node scripts that rewrite a file): those changes are invisible in the app and refused.',
+      ],
+      parameters: type.Object({
+        path: type.String({ description: 'File to change (relative, absolute, or ~/...)' }),
+        oldText: type.Optional(
+          type.String({
+            description: 'Exact text now in the file to replace; must match one place',
+          }),
+        ),
+        newText: type.Optional(
+          type.String({ description: "Replacement for oldText ('' deletes it)" }),
+        ),
+        content: type.Optional(
+          type.String({
+            description: 'The whole file content: creates the file, or replaces all of it',
+          }),
+        ),
+      }),
+      prepareArguments: prepareEditArguments,
+
+      /**
+       * @param {string} _toolCallId
+       * @param {any} params
+       * @param {unknown} _signal
+       * @param {unknown} _onUpdate
+       * @param {{ cwd?: string }} ctx
+       */
+      async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+        const cwd = cwdOf(ctx)
+        const displayPath = stripAt(String(params.path))
+        const abs = resolveToolPath(displayPath, cwd, home)
+        return /** @type {any} */ (
+          queued(abs, () => editFile(abs, displayPath, cwd, params)).catch((error) => {
+            throw new Error(`${/** @type {Error} */ (error).message}\nNothing was written.`)
+          })
+        )
+      },
+    })
+
     // Withdraw write: registered over the built-in, hidden so no session
-    // sees or calls it. edit covers create and rewrite.
+    // sees or calls it. edit's content covers create and rewrite.
     pi.registerTool({
       name: 'write',
       label: 'write',
       exposure: 'hidden',
-      description: 'Withdrawn — all file edits go through edit.',
+      description: 'Withdrawn — all file changes go through edit.',
       parameters: type.Object({
         path: type.String(),
         content: type.Optional(type.String()),
       }),
-      execute: async () => ({
-        content: [{ type: 'text', text: 'write is withdrawn; use edit.' }],
-        details: {},
-      }),
+      execute: async () => {
+        throw new Error('write is withdrawn; use edit with path and content.')
+      },
     })
   }
 }

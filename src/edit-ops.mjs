@@ -1,184 +1,64 @@
 /**
- * The standard edit tool's pure engine: op application and pi's display
- * diff format (sign, padded line number, text; ` ...` marks elided
- * unchanged lines — the app parses this, see public/conversation.js).
+ * The standard edit tool's pure engine: one text replacement, and pi's
+ * display diff format (sign, padded line number, text; ` ...` marks
+ * elided unchanged lines — the app parses this, see
+ * public/conversation.js).
  *
- * Text is the anchor. An op finds its place by exact text; when that
+ * Text is the anchor. oldText finds its place by exact text; when that
  * fails it retries loosely — what a formatter changes does not count:
  * spaces, indentation and line breaks (except one space between two
  * words), trailing commas before a closing bracket, and typographic
  * quotes and dashes against ASCII — so a format pass between the agent's
- * look at a file and its edit does not break the edit. Matches must be unique either
- * way. A failing op names itself and shows the current text nearest to
- * what it looked for, so the agent can retry without another read.
+ * look at a file and its edit does not break the edit. The match must be
+ * unique either way. A miss shows the current text nearest to oldText,
+ * so the agent can retry without another read.
  *
- * @typedef {(
- *   | { kind: 'replace', oldText: string, newText?: string, all?: boolean }
- *   | { kind: 'insert', text: string, before?: string, after?: string }
- * )} EditOp
  * @typedef {{ start: number, end: number }} Range
- * @typedef {{ content: string, notes: string[] }} OpsResult
+ * @typedef {{ content: string, notes: string[] }} ReplaceResult
  */
 
 /**
- * Apply ops in order, each against the state the previous op left.
+ * Replace the one place oldText matches with newText.
  *
- * @param {string} content the file content the ops apply to
- * @param {EditOp[]} ops
- * @returns {OpsResult} the new content, and notes the agent should see
- *   (loose matches, ops already applied, no change)
- * @throws {Error} naming the 1-based op when an op is malformed, its text
- *   is not found (with the nearest current text), or it is ambiguous
+ * @param {string} content the file content
+ * @param {string} oldText the text to replace; must match one place
+ * @param {string} newText its replacement ('' deletes)
+ * @returns {ReplaceResult} the new content, and notes the agent should
+ *   see (loose match, already applied, no change)
+ * @throws {Error} when oldText is empty, not found (with the nearest
+ *   current text), or matches more than one place
  */
-export const applyOps = (content, ops) => {
-  let current = content
+export const replaceText = (content, oldText, newText) => {
+  if (oldText === '') {
+    throw new Error(
+      'edit: oldText is empty — give the exact text to replace, or content to write the whole file.',
+    )
+  }
   /** @type {string[]} */
   const notes = []
-  for (const [index, op] of ops.entries()) {
-    current = applyOp(current, op, index + 1, notes)
+  const { ranges, loose } = locate(content, oldText)
+  if (ranges.length === 0) {
+    if (newText.trim() !== '' && count(content, newText) === 1) {
+      notes.push('already applied — newText is in the file and oldText is not', 'no change')
+      return { content, notes }
+    }
+    throw notFound(content, oldText, 'oldText not found')
   }
-  if (current === content) notes.push('no change — the file already reads this way')
-  return { content: current, notes }
-}
-
-/**
- * Turn a model-facing op into an engine op: `{ oldText, newText?, all? }`
- * replaces (newText omitted = delete), `{ text, before? | after? }`
- * inserts whole lines next to the line holding an anchor, or appends.
- *
- * @param {unknown} entry
- * @param {number} n the op's 1-based position, for error messages
- * @returns {EditOp}
- */
-export const toOp = (entry, n) => {
-  if (entry === null || typeof entry !== 'object') {
-    throw new Error(`edit: op ${n} is not an object.`)
-  }
-  const op =
-    /** @type {{ oldText?: unknown, newText?: unknown, all?: unknown, text?: unknown, before?: unknown, after?: unknown, line?: unknown }} */ (
-      entry
-    )
-  if (op.line !== undefined) {
+  if (ranges.length > 1) {
     throw new Error(
-      `edit: op ${n} gives a line number — inserts anchor on text instead: { text, before: "<exact text of the line below>" } or { text, after: "<exact text of the line above>" }.`,
+      `edit: oldText matches ${ranges.length} places (lines ${ranges.map((r) => lineOf(content, r.start)).join(', ')}) — add neighbouring lines to oldText so it matches one place.`,
     )
   }
-  if (op.oldText !== undefined) {
-    if (op.text !== undefined || op.before !== undefined || op.after !== undefined) {
-      throw new Error(`edit: op ${n} mixes oldText with text/before/after — one kind per op.`)
-    }
-    if (typeof op.oldText !== 'string' || op.oldText === '') {
-      throw new Error(`edit: op ${n} has an empty oldText.`)
-    }
-    if (op.newText !== undefined && typeof op.newText !== 'string') {
-      throw new Error(`edit: op ${n} has a non-string newText.`)
-    }
-    if (op.all !== undefined && typeof op.all !== 'boolean') {
-      throw new Error(`edit: op ${n} has a non-boolean all.`)
-    }
-    return {
-      kind: 'replace',
-      oldText: op.oldText,
-      ...(op.newText !== undefined ? { newText: op.newText } : {}),
-      ...(op.all !== undefined ? { all: op.all } : {}),
-    }
+  const range = /** @type {Range} */ (ranges[0])
+  if (loose) {
+    notes.push(
+      'oldText matched ignoring whitespace/quote differences (the file was likely reformatted)',
+    )
   }
-  if (op.newText !== undefined || op.all !== undefined) {
-    throw new Error(`edit: op ${n} has newText/all without oldText — give oldText to replace.`)
-  }
-  if (typeof op.text !== 'string' || op.text === '') {
-    throw new Error(`edit: op ${n} needs oldText (to replace) or text (to insert).`)
-  }
-  if (op.before !== undefined && op.after !== undefined) {
-    throw new Error(`edit: op ${n} gives both before and after — anchor on one.`)
-  }
-  for (const key of /** @type {const} */ (['before', 'after'])) {
-    const anchor = op[key]
-    if (anchor !== undefined && (typeof anchor !== 'string' || anchor.trim() === '')) {
-      throw new Error(`edit: op ${n} has an empty ${key} anchor.`)
-    }
-  }
-  return {
-    kind: 'insert',
-    text: op.text,
-    ...(typeof op.before === 'string' ? { before: op.before } : {}),
-    ...(typeof op.after === 'string' ? { after: op.after } : {}),
-  }
-}
-
-/**
- * @param {string} content
- * @param {EditOp} op
- * @param {number} n the op's 1-based position, for messages
- * @param {string[]} notes collects what the agent should know
- * @returns {string}
- */
-const applyOp = (content, op, n, notes) => {
-  if (op.kind === 'replace') {
-    const { ranges, loose } = locate(content, op.oldText)
-    if (ranges.length === 0) {
-      if (
-        op.newText !== undefined &&
-        op.newText.trim() !== '' &&
-        count(content, op.newText) === 1
-      ) {
-        notes.push(
-          `op ${n} was already applied (its newText is in the file, its oldText is not) — skipped`,
-        )
-        return content
-      }
-      throw notFound(content, op.oldText, `op ${n} not found`)
-    }
-    if (ranges.length > 1 && op.all !== true) {
-      throw new Error(
-        `edit: op ${n} has ${ranges.length} occurrences (lines ${ranges.map((r) => lineOf(content, r.start)).join(', ')}) — oldText must be unique: add neighbouring lines to it, or set all: true.`,
-      )
-    }
-    if (loose) {
-      notes.push(
-        `op ${n} matched ignoring whitespace/quote differences (the file was likely reformatted)`,
-      )
-    }
-    let out = content
-    for (const range of [...ranges].reverse()) {
-      const replacement = loose
-        ? fitLoose(out, range, op.oldText, op.newText ?? '')
-        : (op.newText ?? '')
-      out = out.slice(0, range.start) + replacement + out.slice(range.end)
-    }
-    return out
-  }
-  if (op.kind === 'insert') {
-    const text = op.text.replace(/\n$/, '')
-    const anchor = op.before ?? op.after
-    if (anchor === undefined) {
-      if (content === '') return op.text
-      return content.endsWith('\n') ? `${content}${text}\n` : `${content}\n${text}`
-    }
-    const side = op.before !== undefined ? 'before' : 'after'
-    const { ranges, loose } = locate(content, anchor)
-    if (ranges.length === 0)
-      throw notFound(content, anchor, `op ${n}: its ${side} anchor not found`)
-    if (ranges.length > 1) {
-      throw new Error(
-        `edit: op ${n}: its ${side} anchor has ${ranges.length} occurrences (lines ${ranges.map((r) => lineOf(content, r.start)).join(', ')}) — make it unique with more of the line.`,
-      )
-    }
-    if (loose) {
-      notes.push(
-        `op ${n}'s anchor matched ignoring whitespace/quote differences (the file was likely reformatted)`,
-      )
-    }
-    const range = /** @type {Range} */ (ranges[0])
-    if (side === 'before') {
-      const lineStart = content.lastIndexOf('\n', range.start - 1) + 1
-      return `${content.slice(0, lineStart)}${text}\n${content.slice(lineStart)}`
-    }
-    const lineEnd = content.indexOf('\n', range.end - 1)
-    if (lineEnd === -1) return `${content}\n${text}`
-    return `${content.slice(0, lineEnd + 1)}${text}\n${content.slice(lineEnd + 1)}`
-  }
-  throw new Error(`edit: op ${n} must be a replace or insert.`)
+  const replacement = loose ? fitLoose(content, range, oldText, newText) : newText
+  const out = content.slice(0, range.start) + replacement + content.slice(range.end)
+  if (out === content) notes.push('no change')
+  return { content: out, notes }
 }
 
 /** Typographic characters and their ASCII forms; every entry is one UTF-16 unit each side. */
