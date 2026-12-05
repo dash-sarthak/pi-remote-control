@@ -1240,8 +1240,19 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
      packages with `pkg`") left alone; the guard covers it.
    - **Order**: 1 photo standard size (DONE) → 2 document upload + text
      adapter (DONE, device-checked by the user 2026-12-05) → **3 in
-     progress**: installs (BUILT, 8427b60) → PDF adapter + passage
-     picker + `file` tool → 4 table adapter.
+     progress**: installs (BUILT, 8427b60) → PDF reading (BUILT, b236cd9)
+     → passage picker → `file` tool → 4 table adapter.
+   - **PDF reading — BUILT 2026-12-05** (`src/pdf.mjs`, `src/files.mjs`
+     `prepare`/`pdfBlock`): upload → `files.prepare` runs `pdftotext
+-layout` at once (memoised per sha; a missing poppler is retried next
+     time) → `<sha>/.pages.txt` with `--- page N of M ---` lines. Block:
+     ≤ `INLINE_TEXT_CHARS` → pages inline; longer → `pages`/`text` attrs
+     - note to read/rg the text file; scanned (no page ≥ 16 visible
+       chars) → pdftoppm note; poppler missing → install-tool note. **Not
+       yet run on a real PDF** (poppler not installed): once it is, check
+       `~/tmp/ro-research/dl/manual_us.pdf` and `~/repertory.pdf` (big),
+       then build the passage picker (FTS5 over pages, best passages with
+       page numbers in the block).
    - **Installs — BUILT 2026-12-05** (`src/installs.mjs`,
      `public/installs.js`): `install` tool (flat `packages`; anything off the list refused before apt runs):
      `apt-get update` → `apt-get -s install` → card waits for the tap
