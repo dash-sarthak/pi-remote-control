@@ -1239,8 +1239,21 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
      will catch install commands (pkg/apt/apt-get/pip/npm -g) and route
      them to the Install card or refuse. Prompt wording left alone.
    - **Order**: 1 photo standard size (DONE) → 2 document upload + text
-     adapter (DONE) → **3 next**: PDF adapter + passage picker + `file`
-     tool + installs → 4 table adapter.
+     adapter (DONE, device-checked by the user 2026-12-05) → **3 in
+     progress**: installs (BUILT, 8427b60) → PDF adapter + passage
+     picker + `file` tool → 4 table adapter.
+   - **Installs — BUILT 2026-12-05** (`src/installs.mjs`,
+     `public/installs.js`): `install` tool (flat `packages` + `reason`):
+     `apt-get update` → `apt-get -s install` → card waits for the tap
+     (10 min, Stop = no) → `apt-get install -y`. Refused before asking
+     when the dry run upgrades/removes anything. Install guard: pkg/apt/
+     dpkg installs → "use install"; upgrades, removals, pip, `npm -g` →
+     refused, give the user the command. Tap: `POST /api/installs/<call
+id>`. The card's state is read from the tool output's first line
+     (`INSTALL_HEADLINES`, shared). Real apt run checked (declined; ~3.4 s
+     to the card). **Look pending the user's pick**:
+     `~/shared/renders/pichat-install/round1/` (A built; B = buttons
+     beside, fixture-only). Not live until `just restart`.
    - **Step 3 starting points**: PDFs are already recognised
      (`%PDF-`) and refused by `READY` in `public/documents.js` —
      add 'pdf' there once the adapter exists. `src/files.mjs`
