@@ -6,10 +6,55 @@
     <title>composer placement fixture</title>
     <link rel="stylesheet" href="../../public/styles/tokens.css" />
     <link rel="stylesheet" href="../../public/styles/app.css" />
+    <style>
+      /* candidate: a reply reads as one message. Small gaps inside a reply,
+         a big gap only between speakers, one pi label per reply. */
+      html.group .transcript {
+        gap: 0.5rem;
+      }
+      html.group .message.user,
+      html.group .message.user + .message.assistant,
+      html.group .message.user + .activity {
+        margin-top: 0.875rem;
+      }
+      html.group .transcript > :first-child,
+      html.group .message.user:first-child + .message.assistant {
+        margin-top: 0;
+      }
+      html.group .message.assistant + .message.assistant::before,
+      html.group .activity + .message.assistant::before {
+        content: none;
+      }
+      /* cortana: pi speaks in the accent, with her ring */
+      html.cortana .message.assistant::before {
+        color: var(--cortana-accent);
+        padding-left: 1.1rem;
+        background: var(--cortana-ring) left center / 0.8125rem 0.8125rem no-repeat;
+      }
+      html.cortana {
+        --cortana-accent: #e3008c;
+        --cortana-ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Ccircle cx='6.5' cy='6.5' r='4.5' fill='none' stroke='%23e3008c' stroke-width='2'/%3E%3Ccircle cx='6.5' cy='6.5' r='1.8' fill='%23e3008c'/%3E%3C/svg%3E");
+      }
+      html.cortana.cyan {
+        --cortana-accent: #00b4e0;
+        --cortana-ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Ccircle cx='6.5' cy='6.5' r='4.5' fill='none' stroke='%2300b4e0' stroke-width='2'/%3E%3Ccircle cx='6.5' cy='6.5' r='1.8' fill='%2300b4e0'/%3E%3C/svg%3E");
+      }
+      /* your words on the right, cortana style */
+      html.right .message.user {
+        align-items: flex-end;
+        text-align: right;
+      }
+    </style>
     <script type="module">
       import { booted, show, s, transcript, HOME } from './fixture.js'
 
       const params = new URLSearchParams(location.search)
+      if (params.has('group')) document.documentElement.classList.add('group')
+      if (params.has('cortana')) {
+        document.documentElement.classList.add('cortana')
+        if (params.get('cortana') === 'cyan') document.documentElement.classList.add('cyan')
+      }
+      if (params.has('right')) document.documentElement.classList.add('right')
 
       show(s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, transcript))
       const transcriptEl = document.querySelector('.transcript')

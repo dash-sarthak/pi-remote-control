@@ -64,8 +64,7 @@ describe('the chat screen in the metro language', () => {
 
   it('labels each speaker in small uppercase type, in CSS so picking and copy never see it', () => {
     assert.match(appCss, /\.message\.user:not\(\.queued\)::before \{\s*content: 'you';/)
-    assert.match(appCss, /\.message\.assistant::before \{\s*content: 'pi';/)
-    assert.match(appCss, /\.message\.assistant::before \{[^}]*text-transform: uppercase/)
+    assert.match(appCss, /\.group-start\.message\.assistant::before,/)
     assert.doesNotMatch(renderJs, /speaker/)
   })
 
@@ -212,10 +211,17 @@ describe('the chat screen in the panorama look (lab board: panorama, chat)', () 
     }
   })
 
-  it('names speakers in widely spaced semibold capitals, you dimmed', () => {
+  it('reads as one message per reply: parts close together, a big gap only between speakers', () => {
+    assert.match(rule('\\.transcript'), /gap: 0\.5rem/)
+    assert.match(appCss, /\.group-start \{[^}]*margin-top: 0\.875rem/)
+    assert.match(appCss, /\.transcript > \.group-start:first-child \{\n\s*margin-top: 0/)
+    assert.match(renderJs, /group-start/)
+  })
+
+  it('names speakers in widely spaced semibold capitals, one label heading each reply, tools included', () => {
     assert.match(tokens, /--speaker-dim: #626262;/)
     const labels = rule(
-      '\\.message\\.user:not\\(\\.queued\\)::before,\\n\\.message\\.assistant::before',
+      '\\.message\\.user:not\\(\\.queued\\)::before,\\n\\.group-start\\.message\\.assistant::before,\\n\\.group-start\\.activity-wrap::before',
     )
     assert.match(labels, /letter-spacing: 0\.22em/)
     assert.match(labels, /font-weight: var\(--font-semibold\)/)
@@ -223,7 +229,18 @@ describe('the chat screen in the panorama look (lab board: panorama, chat)', () 
       rule('\\.message\\.user:not\\(\\.queued\\)::before'),
       /color: var\(--speaker-dim\)/,
     )
-    assert.match(rule('\\.transcript'), /gap: 1\.375rem/)
+    assert.doesNotMatch(appCss, /\n\.message\.assistant::before \{/)
+  })
+
+  it('marks pi in the cortana magenta with her ring; you stay dim', () => {
+    assert.match(tokens, /--pi: #e3008c;/)
+    assert.match(tokens, /--pi-ring: url\("data:image\/svg\+xml,[^"]*e3008c/)
+    const pi = rule(
+      '\\.group-start\\.activity-wrap::before,\\n\\.group-start\\.message\\.assistant::before',
+    )
+    assert.match(pi, /content: 'pi'/)
+    assert.match(pi, /color: var\(--pi\)/)
+    assert.match(pi, /background: var\(--pi-ring\)/)
   })
 
   it('sets code on a thin rule, monochrome, no box', () => {

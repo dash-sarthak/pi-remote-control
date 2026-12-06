@@ -613,6 +613,9 @@ const transcriptNodes = (state, disclose) => {
   const copies = new Map(replyCopies(laid).map((copy) => [copy.after, copy.text]))
   const nodes = laid.flatMap((segment, i) => {
     const node = segmentView(segment, i, streaming && i === laid.length - 1, disclose)
+    if (i === 0 || segment.kind === 'user' || laid[i - 1]?.kind === 'user') {
+      node.classList.add('group-start')
+    }
     const copy = copies.get(i)
     const answering = streaming && i === laid.length - 1
     if (copy === undefined || answering) return [entering(node, `seg:${session}:${i}`)]
@@ -649,7 +652,7 @@ const queuedNodes = (queued, session) =>
     entering(
       el(
         'div',
-        'message user queued',
+        'message user queued group-start',
         el('span', 'queued-label', 'Queued · read at the next step'),
         el('div', 'bubble', el('span', 'msg-text', text)),
       ),

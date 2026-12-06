@@ -69,6 +69,26 @@ cover`, square corners, wrapping with a 4px gap; a tap opens the full
   fixture; the fixture transcript is too short to scroll, so the slice is a
   translate, not scrollTop).
 
+**One message per reply + cortana magenta (2026-12-06, night; user pick 2).**
+User: a reply "doesn't seem like a message, too separated, too many visual
+breaks", and you cannot tell user and pi apart. Fixed per the lab boards
+(long-press the drawer's pi mark opens them): a reply's parts sit 0.5rem
+apart, speakers 1.375rem apart (`.group-start` margin, set in
+`transcriptNodes`: first segment, every user message, whatever follows a
+user message), and ONE label heads each reply, tools included
+(`.group-start.message.assistant::before` and `.group-start.activity-wrap::before`;
+mid-reply segments get none). Pi's label is the panorama board's cortana
+magenta `--pi: #e3008c` with her ring (`--pi-ring` SVG); `you` stays dim.
+User picked magenta over cyan and over right-aligned user text (renders:
+`~/shared/renders/messages/round1/`). Verified on device: label magenta,
+36 groups, gap 8px.
+
+**Writing rules (user, 2026-12-06; all chats, all sessions).** No
+em-dashes. Plain, boring sentences, no fancy English, no jargon. Do not
+repeat what is already said or clearly implied. Lives in
+`src/chat-context.mjs` (`styleSection`, every session's prompt) and is
+specced in `test/chat-context.test.mjs`.
+
 **Type system: Nunito + Cascadia Code (2026-12-06, night; user picks).** Inter
 was "not it" — the whole sans stack is now **Nunito Variable** (rounded,
 clean; user picked it over Rubik/DM Sans/Manrope/Quicksand from 2x renders in

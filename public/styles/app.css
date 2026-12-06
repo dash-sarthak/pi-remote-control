@@ -559,17 +559,28 @@ ol {
   padding: calc(var(--chat-top-h) + var(--space-2)) var(--chat-gutter) var(--space-6);
   display: flex;
   flex-direction: column;
-  gap: 1.375rem;
+  gap: 0.5rem;
   font-size: var(--text-reading);
   font-weight: var(--font-reading);
   line-height: var(--leading-reading);
   color: var(--reading-foreground);
 }
 
-/* each speaker named in small uppercase type; CSS-only, so visual-mode
-   picking and copy never see the label */
+/* one reply reads as one message: its parts sit close, a bigger gap sets
+   the speakers apart */
+.group-start {
+  margin-top: 0.875rem;
+}
+
+.transcript > .group-start:first-child {
+  margin-top: 0;
+}
+
+/* each reply headed by its speaker in small uppercase type; CSS-only, so
+   visual-mode picking and copy never see the label */
 .message.user:not(.queued)::before,
-.message.assistant::before {
+.group-start.message.assistant::before,
+.group-start.activity-wrap::before {
   display: block;
   font-size: var(--text-2xs);
   font-weight: var(--font-semibold);
@@ -583,10 +594,14 @@ ol {
   color: var(--speaker-dim);
 }
 
-.message.assistant::before {
+/* pi speaks in the cortana magenta, her ring beside the name */
+.group-start.activity-wrap::before,
+.group-start.message.assistant::before {
   content: 'pi';
   margin-bottom: var(--space-1);
-  color: var(--foreground);
+  padding-left: 1.1rem;
+  color: var(--pi);
+  background: var(--pi-ring) left center / 0.8125rem 0.8125rem no-repeat;
 }
 
 .message.user {

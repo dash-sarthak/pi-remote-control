@@ -50,6 +50,15 @@ describe('the environment every chat is told about', () => {
     })
   }
 
+  it('asks for plain writing in every chat: no em-dashes, no fancy words, no repeats', () => {
+    for (const cwd of [CONVERSATIONS, '/home/u0_a476/projects/pichat']) {
+      const prompt = framed(cwd)
+      for (const rule of ['No em-dashes', 'Plain, boring sentences', 'do not repeat']) {
+        assert.ok(prompt.includes(rule), `missing: ${rule}`)
+      }
+    }
+  })
+
   it('keeps every section pi rendered', () => {
     const prompt = framed(CONVERSATIONS)
     assert.ok(prompt.includes('<tools>\n- read: Read files\n</tools>'))

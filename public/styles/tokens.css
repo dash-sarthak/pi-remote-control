@@ -40,6 +40,8 @@
   --leading-reading: 1.55;
   --reading-foreground: #ececec;
   --speaker-dim: #626262;
+  --pi: #e3008c; /* pi's voice: the cortana magenta, from the panorama board */
+  --pi-ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Ccircle cx='6.5' cy='6.5' r='4.5' fill='none' stroke='%23e3008c' stroke-width='2'/%3E%3Ccircle cx='6.5' cy='6.5' r='1.8' fill='%23e3008c'/%3E%3C/svg%3E");
   --rule: #2b2b2b;
   --tool-dim: #5d5d5d;
   --hairline: #262626;

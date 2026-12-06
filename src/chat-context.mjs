@@ -66,6 +66,13 @@ The user reads your replies on a phone screen: use headings and short paragraphs
 Today is ${today(now, timeZone)}.
 </environment>`
 
+const styleSection = `<style>
+How to write, in every chat:
+- No em-dashes. Use a comma, a period, or two sentences.
+- Plain, boring sentences. No fancy English, no jargon. Say "use" not "leverage", "start" not "embark".
+- If something is already said or clearly implied, do not repeat it.
+</style>`
+
 const conversationSection = `<mode>
 This is a conversation. Bring full effort and every tool you have.
 - Research properly. For news, products, prices, or anything current or contested: run several searches, read the actual sources, cross-check them, note dates, and cite links. Say when sources disagree or something can't be verified.
@@ -100,7 +107,7 @@ export const framePrompt = (systemPrompt, { mode, cwd, home, now, timeZone }) =>
   const lead = mode === 'conversation' && opening === PI_PREAMBLE ? CONVERSATION_OPENING : opening
   const modeSection =
     mode === 'conversation' ? conversationSection : projectSection(tilde(cwd, home))
-  return `${lead}\n\n${environmentSection(now, timeZone)}\n\n${modeSection}${rest}`
+  return `${lead}\n\n${environmentSection(now, timeZone)}\n\n${styleSection}\n\n${modeSection}${rest}`
 }
 
 /**
