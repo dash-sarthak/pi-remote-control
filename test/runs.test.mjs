@@ -392,7 +392,7 @@ describe('a session run', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ cwd: '/tmp/demo', id: handle.id }),
     })
-    assert.deepEqual(await res.json(), { id: handle.id, model: GLM })
+    assert.deepEqual(await res.json(), { id: handle.id, model: GLM, thinking: 'off' })
     assert.equal(opens, before)
   })
 

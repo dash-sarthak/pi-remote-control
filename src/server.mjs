@@ -452,7 +452,11 @@ export const createServer = ({
         const id = typeof body === 'object' && body !== null && 'id' in body ? body.id : null
         if (typeof id === 'string' && active.has(id)) {
           const run = /** @type {ReturnType<typeof createRun>} */ (active.get(id))
-          return sendJson(res, 201, { id, model: await run.handle.model() })
+          return sendJson(res, 201, {
+            id,
+            model: await run.handle.model(),
+            thinking: await run.handle.thinkingLevel(),
+          })
         }
         const handle = typeof id === 'string' ? await sessions.open(id) : await sessions.create(cwd)
         const model =
@@ -466,7 +470,11 @@ export const createServer = ({
           await applyChoice(handle, choice).catch(() => {})
         }
         active.set(handle.id, runFor(handle))
-        return sendJson(res, 201, { id: handle.id, model: await handle.model() })
+        return sendJson(res, 201, {
+          id: handle.id,
+          model: await handle.model(),
+          thinking: await handle.thinkingLevel(),
+        })
       }
 
       if (url.pathname === '/api/models/default' && req.method === 'GET') {

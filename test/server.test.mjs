@@ -263,7 +263,7 @@ describe('the pi-serve HTTP API', () => {
       body: JSON.stringify({ cwd: '/tmp/demo' }),
     })
     assert.equal(res.status, 201)
-    assert.deepEqual(await res.json(), { id: 's2', model: GLM })
+    assert.deepEqual(await res.json(), { id: 's2', model: GLM, thinking: 'high' })
     assert.deepEqual(fakeSessions.created, ['/tmp/demo'])
   })
 
@@ -284,7 +284,7 @@ describe('the pi-serve HTTP API', () => {
       body: JSON.stringify({ cwd: '/tmp/demo', model: 'glm-nope' }),
     })
     assert.equal(res.status, 201)
-    assert.deepEqual(await res.json(), { id: 's2', model: GLM })
+    assert.deepEqual(await res.json(), { id: 's2', model: GLM, thinking: 'off' })
   })
 
   it("starts a new project chat on the project's best choice when none was picked", async () => {
@@ -368,7 +368,7 @@ describe('the pi-serve HTTP API', () => {
       body: JSON.stringify({ cwd: '/tmp/demo', id: 's1' }),
     })
     assert.equal(res.status, 201)
-    assert.deepEqual(await res.json(), { id: 's1', model: GLM })
+    assert.deepEqual(await res.json(), { id: 's1', model: GLM, thinking: 'off' })
     assert.deepEqual(fakeSessions.opened, ['s1'])
   })
 

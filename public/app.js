@@ -8,17 +8,15 @@ import {
   enterBench,
   fetchTrash,
   restoreSession,
-  fetchDefaultModel,
+  fetchOutOfQuota,
   fetchDirs,
   fetchUsage,
-  fetchModels,
   fetchRecent,
   fetchWorkspaces,
   openSession,
   searchSessions,
   sendPrompt,
-  setSessionModel,
-  setSessionThinking,
+  setSessionChoice,
   uploadDocument,
 } from './api.js'
 import { greetingHolder } from './greeting.js'
@@ -98,6 +96,8 @@ import {
   openMessagePhoto,
   openPreview,
   openModels,
+  pickChoice,
+  choicesFor,
   openPicker,
   openRecentMenu,
   openSearch,
@@ -111,9 +111,8 @@ import {
   removeAttachment,
   resumeSession,
   setComposerFocus,
-  setDefaultModel,
   setDraft,
-  setModelList,
+  setOut,
   setPicker,
   setRecents,
   showMoreRecents,
@@ -412,8 +411,11 @@ const boot = async () => {
       if (state.sessionId === null) {
         const cwd = state.cwd ?? state.defaultWorkspace
         if (cwd === null) return
-        const created = await createSession(cwd, state.model?.id ?? null)
-        apply((current) => newSession(current, created.id, cwd, created.model ?? undefined))
+        const created = await createSession(cwd, state.pick)
+        apply((current) => {
+          const opened = newSession(current, created.id, cwd, created.model ?? undefined)
+          return created.thinking === null ? opened : chooseThinking(opened, created.thinking)
+        })
       }
       const id = /** @type {string} */ (state.sessionId)
       apply(beginTurn(state, text))
@@ -752,40 +754,28 @@ const boot = async () => {
     if (image !== undefined) apply(removeAttachment(state, image))
   })
   refs.modelChip.addEventListener('click', async () => {
-    if (state.model === null) return
     apply(openModels(state))
-    try {
-      const models = await fetchModels(state.model.provider)
-      apply((current) => setModelList(current, models))
-    } catch (error) {
-      apply((current) => fail(closeModels(current), `models: ${String(error)}`))
-    }
+    const cwd = state.sessionCwd ?? state.cwd ?? state.defaultWorkspace
+    if (cwd === null) return
+    fetchOutOfQuota(cwd).then(
+      (out) => apply((current) => setOut(current, out)),
+      (error) => console.warn('plan quota unavailable', error),
+    )
   })
   refs.modelList.addEventListener('click', async (event) => {
-    const item = /** @type {HTMLElement} */ (event.target).closest('[data-model-id]')
+    const item = /** @type {HTMLElement} */ (event.target).closest('[data-choice]')
     if (item === null) return
-    const id = item.getAttribute('data-model-id') ?? ''
+    const choice = choicesFor(state)[Number(item.getAttribute('data-choice'))]
+    if (choice === undefined) return
     if (state.sessionId === null) {
-      const picked = state.modelSheet.list.find((model) => model.id === id)
-      if (picked !== undefined) apply(chooseModel(state, picked))
+      apply(pickChoice(state, choice))
       return
     }
     try {
-      const model = await setSessionModel(state.sessionId, id)
-      apply((current) => chooseModel(current, model))
+      const adopted = await setSessionChoice(state.sessionId, choice)
+      apply((current) => chooseThinking(chooseModel(current, adopted.model), adopted.thinking))
     } catch (error) {
       apply((current) => fail(closeModels(current), `model: ${String(error)}`))
-    }
-  })
-  refs.effortList.addEventListener('click', async (event) => {
-    const chip = /** @type {HTMLElement} */ (event.target).closest('[data-level]')
-    if (chip === null || state.sessionId === null) return
-    const level = chip.getAttribute('data-level') ?? ''
-    try {
-      const applied = await setSessionThinking(state.sessionId, level)
-      apply((current) => chooseThinking(current, applied))
-    } catch (error) {
-      apply((current) => fail(current, `effort: ${String(error)}`))
     }
   })
   refs.menuDirectory.addEventListener('click', async () => {
@@ -1811,9 +1801,9 @@ const boot = async () => {
   const { home, workspaces, defaultPath } = await fetchWorkspaces()
   apply(setWorkspaces(state, workspaces, defaultPath, home))
   refreshRecents()
-  fetchDefaultModel().then(
-    (model) => apply((current) => setDefaultModel(current, model)),
-    (error) => console.warn('default model unavailable', error),
+  fetchOutOfQuota(defaultPath).then(
+    (out) => apply((current) => setOut(current, out)),
+    (error) => console.warn('plan quota unavailable', error),
   )
 }
 

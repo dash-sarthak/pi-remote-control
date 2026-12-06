@@ -297,9 +297,19 @@ const wrapHandle = (session, registryOf, visionTools) => {
 const wrapSession = (session, registryOf, visionTools) => ({
   id: session.sessionId,
   subscribe(/** @type {import('./server.mjs').SessionListener} */ listener) {
+    /** @param {unknown} model */
+    const keyOf = (model) => {
+      const info = modelInfo(model)
+      return info === null ? '' : `${info.provider}/${info.id}`
+    }
+    let heardModel = keyOf(session.model)
     return session.subscribe((event) => {
       const wired = wireEvent(event)
       if (wired !== null) listener(wired)
+      const model = keyOf(session.model)
+      if (model === heardModel) return
+      heardModel = model
+      listener({ type: 'model', model: modelInfo(session.model) })
     })
   },
   prompt: (/** @type {string} */ text, /** @type {WireImage[] | undefined} */ images) =>

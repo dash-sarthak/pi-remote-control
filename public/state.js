@@ -1,5 +1,6 @@
 import { applyEvent, fromWire, segmentPhotos, segments } from './conversation.js'
 import { MAX_DOCUMENTS } from './documents.js'
+import { CHOICES, choiceOf, defaultChoice } from './model-plan.js'
 import { MAX_PHOTOS } from './photo-size.js'
 
 /**
@@ -39,9 +40,10 @@ import { MAX_PHOTOS } from './photo-size.js'
  *   photoJobs: PhotoJob[],
  *   sendWaiting: boolean,
  *   model: ModelInfo | null,
- *   defaultModel: ModelInfo | null,
  *   thinking: string | null,
- *   modelSheet: { open: boolean, list: ModelInfo[] },
+ *   pick: import('./model-plan.js').Choice | null,
+ *   out: import('./model-plan.js').OutOfQuota,
+ *   modelSheet: { open: boolean },
  *   contextMenu: ContextMenu | null,
  *   textPick: import('./textpick.js').Pick | null,
  *   search: {
@@ -72,7 +74,7 @@ const closedPicker = () => ({
   start: null,
   dirs: [],
 })
-const closedModelSheet = () => ({ open: false, list: [] })
+const closedModelSheet = () => ({ open: false })
 
 /** How many chats the drawer lists before the first "Show more". */
 const DRAWER_RECENTS = 15
@@ -108,8 +110,9 @@ export const initialState = () => ({
   photoJobs: [],
   sendWaiting: false,
   model: null,
-  defaultModel: null,
   thinking: null,
+  pick: null,
+  out: {},
   modelSheet: closedModelSheet(),
   contextMenu: null,
   textPick: null,
@@ -741,6 +744,9 @@ export const applyWire = (state, event) => {
   if (event.type === 'thinking' && typeof event.level === 'string') {
     return { ...state, thinking: event.level }
   }
+  if (event.type === 'model') {
+    return { ...state, model: modelFrom(event.model) ?? state.model }
+  }
   if (event.type === 'snapshot') {
     const messages = /** @type {import('./conversation.js').WireMessage[]} */ (event.messages)
     return {
@@ -805,19 +811,7 @@ const modelFrom = (value) => {
 export const openModels = (state) => ({
   ...state,
   menuOpen: false,
-  modelSheet: { open: true, list: [] },
-})
-
-/**
- * Fill the model sheet's list.
- *
- * @param {ChatState} state
- * @param {ModelInfo[]} list
- * @returns {ChatState}
- */
-export const setModelList = (state, list) => ({
-  ...state,
-  modelSheet: { ...state.modelSheet, list },
+  modelSheet: { open: true },
 })
 
 /**
@@ -843,18 +837,76 @@ export const chooseModel = (state, model) => ({
 export const chooseThinking = (state, level) => ({ ...state, thinking: level })
 
 /**
- * Adopt the model new chats start on. Home shows it unless a model was
- * already picked there; an open chat keeps its own.
+ * Pick the choice a new chat starts on, before it exists, and close the
+ * sheet.
  *
  * @param {ChatState} state
- * @param {ModelInfo | null} model
+ * @param {import('./model-plan.js').Choice} choice
  * @returns {ChatState}
  */
-export const setDefaultModel = (state, model) => ({
+export const pickChoice = (state, choice) => ({
   ...state,
-  defaultModel: model,
-  model: state.sessionId === null && state.model === null ? model : state.model,
+  pick: choice,
+  modelSheet: closedModelSheet(),
 })
+
+/**
+ * Adopt which plans the server last found out of quota, and until when.
+ *
+ * @param {ChatState} state
+ * @param {import('./model-plan.js').OutOfQuota} out
+ * @returns {ChatState}
+ */
+export const setOut = (state, out) => ({ ...state, out })
+
+/**
+ * The mode whose ranking applies: the open chat's folder, else the folder
+ * picked on home, else the default one (conversations).
+ *
+ * @param {ChatState} state
+ * @returns {import('./model-plan.js').ChatMode}
+ */
+export const choiceMode = (state) => {
+  const cwd = state.sessionCwd ?? state.cwd ?? state.defaultWorkspace
+  const bare = (/** @type {string | null} */ path) => (path ?? '').replace(/\/+$/, '')
+  return cwd === null || bare(cwd) === bare(state.defaultWorkspace) ? 'conversation' : 'project'
+}
+
+/**
+ * The ranked choice in force: in a chat, the one its model and effort
+ * match (null when they match none); on home, the one picked, else the
+ * mode's best on a plan with quota.
+ *
+ * @param {ChatState} state
+ * @param {number} now
+ * @returns {import('./model-plan.js').Choice | null}
+ */
+export const currentChoice = (state, now) => {
+  const mode = choiceMode(state)
+  if (state.sessionId !== null) return choiceOf(mode, state.model, state.thinking ?? '')
+  return state.pick ?? defaultChoice(mode, state.out, now)
+}
+
+/**
+ * The model chip's words: the choice in force, else the chat's model name
+ * and effort.
+ *
+ * @param {ChatState} state
+ * @param {number} now
+ * @returns {string}
+ */
+export const chipLabel = (state, now) => {
+  const choice = currentChoice(state, now)
+  if (choice !== null) return choice.label
+  if (state.model === null) return ''
+  const level = state.thinking ?? ''
+  return level === ''
+    ? state.model.name
+    : `${state.model.name} · ${level.charAt(0).toUpperCase()}${level.slice(1)}`
+}
+
+/** The ranked choices for the mode whose ranking applies. */
+export const choicesFor = (/** @type {ChatState} */ state) => CHOICES[choiceMode(state)]
 
 /**
  * Close the model sheet without choosing.
@@ -1373,7 +1425,8 @@ export const backToHome = (state) => ({
   status: 'idle',
   queued: [],
   error: null,
-  model: state.defaultModel,
+  model: null,
+  pick: null,
 })
 
 /**

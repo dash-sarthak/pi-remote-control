@@ -839,6 +839,24 @@ describe('model awareness through the pi adapter', () => {
     )
   })
 
+  it('tells listeners when the chat moves to another model mid-run', async () => {
+    const pi = makeModelAwarePi()
+    const handle = await createPiSessions(pi).create('/tmp/demo')
+    /** @type {any[]} */
+    const heard = []
+    handle.subscribe((event) => heard.push(event))
+    const session = /** @type {any} */ (pi.lastSession)
+    session.listener({ type: 'message_start', message: { role: 'assistant' } })
+    session.model = { ...session.model, provider: 'kimi-coding', id: 'k3', name: 'Kimi K3' }
+    session.listener({ type: 'message_start', message: { role: 'assistant' } })
+    session.listener({ type: 'message_start', message: { role: 'assistant' } })
+    const moves = heard.filter((event) => event.type === 'model')
+    assert.deepEqual(
+      moves.map((event) => [event.model.provider, event.model.id]),
+      [['kimi-coding', 'k3']],
+    )
+  })
+
   /**
    * Give the next session pi's active-tool controls over a starting loadout.
    *

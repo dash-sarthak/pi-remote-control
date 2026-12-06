@@ -73,7 +73,7 @@ export const CHOICES = {
       model: 'glm-5.3-flash',
       thinking: 'max',
       label: 'GLM-5.3 Flash · Max',
-      note: 'Longest sessions, sees photos, keeps Kimi for projects',
+      note: 'Longest sessions, sees photos',
     },
     {
       provider: 'kimi-coding',

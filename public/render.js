@@ -13,12 +13,17 @@ import { highlightRanges } from './fuzzy.js'
 import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
 import { installCard } from './installs.js'
+import { sameChoice } from './model-plan.js'
 import { buildTextMap, pickedMarkdown, rangeOf } from './textmap.js'
 import { wordAt } from './textpick.js'
 import { composerMorphsHeight, createDisclosures, createEntrances, titleLands } from './motion.js'
 import { keepPinned } from './scroll.js'
 import {
+  chipLabel,
+  choiceMode,
+  choicesFor,
   composerMode,
+  currentChoice,
   headerText,
   heldChat,
   folderLabel,
@@ -52,7 +57,6 @@ import {
  *   documentInput: HTMLInputElement, menuDocument: HTMLButtonElement, shownRow: { value: string | null },
  *   modelChip: HTMLButtonElement, modelLabel: HTMLElement,
  *   modelSheet: HTMLElement, modelList: HTMLElement,
- *   effortRow: HTMLElement, effortList: HTMLElement,
  *   sendButton: HTMLButtonElement, attachMenu: HTMLElement, menuDirectory: HTMLButtonElement,
  *   menuSheet: HTMLElement, pickerSheet: HTMLElement,
  *   drawerPane: HTMLElement, drawerNew: HTMLButtonElement, recentsList: HTMLElement, scrim: HTMLElement,
@@ -1193,8 +1197,6 @@ export const buildSkeleton = (root) => {
   pickerSheet.hidden = true
   const picker = pickerPanel
 
-  const effortList = el('div', 'effort-list')
-  const effortRow = el('div', 'effort-row', el('span', 'picker-label', 'Effort'), effortList)
   const modelList = el('ul', 'picker-list model-list')
   const modelSheet = el(
     'div',
@@ -1202,8 +1204,7 @@ export const buildSkeleton = (root) => {
     el(
       'div',
       'sheet-panel flyout',
-      el('div', 'sheet-head', el('span', 'sheet-title', 'Switch model')),
-      effortRow,
+      el('div', 'sheet-head', el('span', 'sheet-title', 'Model')),
       modelList,
     ),
   )
@@ -1343,8 +1344,6 @@ export const buildSkeleton = (root) => {
     modelLabel,
     modelSheet,
     modelList,
-    effortRow,
-    effortList,
     sendButton,
     attachMenu,
     menuSheet,
@@ -1710,6 +1709,78 @@ const paintTextPick = (refs, state) => {
   else highlights.set('text-pick-anchor', new Highlight(anchorRange))
 }
 
+/** The plan a provider bills, as the sheet names it. */
+const PLAN_NAMES = /** @type {Record<string, string>} */ ({
+  'kimi-coding': 'Kimi',
+  'zai-coding-cn': 'GLM',
+})
+
+/**
+ * A moment as the phone's clock shows it, such as 01:01.
+ *
+ * @param {number} at ms epoch
+ * @returns {string}
+ */
+const clockTime = (at) =>
+  new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+
+/**
+ * The model sheet's rows: a line saying what the ranking is for (or which
+ * plan is out of quota), then each ranked choice with why it ranks there
+ * and its plan; the choice in force is filled, a plan out of quota dims.
+ *
+ * @param {ChatState} state
+ * @param {number} now
+ * @returns {HTMLElement[]}
+ */
+const choiceRows = (state, now) => {
+  const choices = choicesFor(state)
+  const outUntil = (/** @type {string} */ provider) => {
+    const until = state.out[provider] ?? 0
+    return until > now ? until : null
+  }
+  const spent = [...new Set(choices.map((choice) => choice.provider))].flatMap((provider) => {
+    const until = outUntil(provider)
+    return until === null
+      ? []
+      : [`${PLAN_NAMES[provider] ?? provider}'s limit is used up · back at ${clockTime(until)}`]
+  })
+  const lead =
+    spent.length > 0
+      ? spent.join(' · ')
+      : choiceMode(state) === 'project'
+        ? 'Best for project work first'
+        : 'Best for conversations first'
+  const current = currentChoice(state, now)
+  return [
+    el('li', 'picker-label', lead),
+    ...choices.map((choice, index) => {
+      const until = outUntil(choice.provider)
+      const plan = `${PLAN_NAMES[choice.provider] ?? choice.provider} plan`
+      const item = el(
+        'li',
+        [
+          'picker-item choice',
+          current !== null && sameChoice(current, choice) ? ' current' : '',
+          until === null ? '' : ' out',
+        ].join(''),
+        el(
+          'span',
+          'recent-text',
+          el('span', 'recent-title', choice.label),
+          el(
+            'span',
+            'recent-meta',
+            until === null ? `${choice.note} · ${plan}` : `${plan} · back at ${clockTime(until)}`,
+          ),
+        ),
+      )
+      item.setAttribute('data-choice', String(index))
+      return item
+    }),
+  ]
+}
+
 /**
  * Render the state into the persistent skeleton.
  *
@@ -1743,8 +1814,9 @@ export const renderApp = (refs, state, { pinned, holding = false, greeting, now 
   refs.banner.classList.toggle('hidden', state.error === null)
   refs.greetingEl.textContent = greeting
 
-  refs.modelChip.hidden = state.model === null
-  refs.modelLabel.textContent = state.model?.name ?? ''
+  const chip = chipLabel(state, now)
+  refs.modelChip.hidden = chip === ''
+  refs.modelLabel.textContent = chip
   const focusChanged = state.composer.focused !== refs.composerFocus.value
   refs.composerFocus.value = state.composer.focused
   renderPreview(refs, state.preview)
@@ -1793,36 +1865,7 @@ export const renderApp = (refs, state, { pinned, holding = false, greeting, now 
   }
   showUploadProgress(refs.photoRow, state)
   setPresence(refs.modelSheet, state.modelSheet.open)
-  refs.modelList.replaceChildren(
-    ...(state.modelSheet.list.length === 0
-      ? [el('li', 'picker-label', 'Loading…')]
-      : state.modelSheet.list.map((model) => {
-          const current = model.id === state.model?.id
-          const item = el(
-            'li',
-            `picker-item model${current ? ' current' : ''}`,
-            el('span', '', model.name),
-            ...(current ? [icon('check')] : []),
-          )
-          item.setAttribute('data-model-id', model.id)
-          return item
-        })),
-  )
-  const levels = state.model?.thinkingLevels ?? []
-  refs.effortRow.hidden = state.sessionId === null || levels.length < 2
-  refs.effortList.replaceChildren(
-    ...levels.map((level) => {
-      const current = level === state.thinking
-      const chip = button(
-        `effort-chip${current ? ' current' : ''}`,
-        `Effort ${level}`,
-        el('span', '', level.charAt(0).toUpperCase() + level.slice(1)),
-        ...(current ? [icon('check')] : []),
-      )
-      chip.setAttribute('data-level', level)
-      return chip
-    }),
-  )
+  if (state.modelSheet.open) refs.modelList.replaceChildren(...choiceRows(state, now))
   setPresence(refs.menuSheet, state.menuOpen)
   // A closed picker keeps what it last showed while its sheet slides away.
   if (state.picker.open) renderPicker(refs, state)

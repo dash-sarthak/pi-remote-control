@@ -7,11 +7,21 @@
     <link rel="stylesheet" href="../../public/styles/tokens.css" />
     <link rel="stylesheet" href="../../public/styles/app.css" />
     <script type="module">
-      import { booted, show, s, MODEL, VISION, HOME } from './fixture.js'
-      let state = s.newSession(booted(), 'r1', `${HOME}/projects/pichat`, MODEL)
+      import { booted, show, s, transcript, HOME } from './fixture.js'
+      const params = new URLSearchParams(location.search)
+      const conversation = params.get('mode') === 'conversation'
+      const cwd = conversation ? `${HOME}/conversations` : `${HOME}/projects/pichat`
+      let state = s.resumeSession(booted(), 'r1', cwd, transcript)
+      state = s.chooseModel(state, {
+        provider: 'zai-coding-cn',
+        id: conversation ? 'glm-5.3-flash' : 'glm-5.4',
+        name: conversation ? 'GLM-5.3-Flash' : 'GLM-5.4',
+        input: ['text', 'image'],
+        thinkingLevels: ['low', 'high', 'max'],
+      })
+      state = s.chooseThinking(state, conversation ? 'max' : 'high')
+      if (params.has('out')) state = s.setOut(state, { 'kimi-coding': Date.now() + 2 * 3_600_000 })
       state = s.openModels(state)
-      state = s.setModelList(state, [MODEL, VISION])
-      state = s.chooseThinking(state, 'high')
       show(state)
     </script>
   </head>

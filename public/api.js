@@ -43,36 +43,39 @@ export const openSession = async (cwd, id = null) => {
 }
 
 /**
- * Create a new session, on `model` when given (an unknown model leaves the
- * session on its default).
+ * Create a new session on `choice`, or on its mode's best choice when
+ * none was picked. Answers the model and effort it starts on.
  *
  * @param {string} cwd
- * @param {string | null} model the id of the model picked before the session existed
- * @returns {Promise<{ id: string, model: import('./state.js').ModelInfo | null }>}
+ * @param {import('./model-plan.js').Choice | null} choice picked before the session existed
+ * @returns {Promise<{ id: string, model: import('./state.js').ModelInfo | null, thinking: string | null }>}
  */
-export const createSession = async (cwd, model) => {
+export const createSession = async (cwd, choice) => {
   refuseInBench('creating a chat')
   const res = await fetch('/api/sessions', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(model === null ? { cwd } : { cwd, model }),
+    body: JSON.stringify(choice === null ? { cwd } : { cwd, choice }),
   })
   if (!res.ok) throw new Error(`create session: status ${res.status}`)
-  const body = /** @type {{ id: string, model?: import('./state.js').ModelInfo | null }} */ (
-    await res.json()
-  )
-  return { id: body.id, model: body.model ?? null }
+  const body =
+    /** @type {{ id: string, model?: import('./state.js').ModelInfo | null, thinking?: string }} */ (
+      await res.json()
+    )
+  return { id: body.id, model: body.model ?? null, thinking: body.thinking ?? null }
 }
 
 /**
- * The model a new chat starts on, from pi's settings; null when unknown.
+ * Which plans are out of quota, and until when (ms), for ranking the
+ * choices of the folder `cwd`.
  *
- * @returns {Promise<import('./state.js').ModelInfo | null>}
+ * @param {string} cwd
+ * @returns {Promise<import('./model-plan.js').OutOfQuota>}
  */
-export const fetchDefaultModel = async () => {
-  const res = await fetch('/api/models/default')
-  if (!res.ok) throw new Error(`default model: status ${res.status}`)
-  return /** @type {{ model: import('./state.js').ModelInfo | null }} */ (await res.json()).model
+export const fetchOutOfQuota = async (cwd) => {
+  const res = await fetch(`/api/models/choices?cwd=${encodeURIComponent(cwd)}`)
+  if (!res.ok) throw new Error(`model choices: status ${res.status}`)
+  return /** @type {{ out: import('./model-plan.js').OutOfQuota }} */ (await res.json()).out
 }
 
 /**
@@ -232,61 +235,31 @@ export const uploadDocument = async (file, name, onProgress, signal) => {
 }
 
 /**
- * List the chat models a provider offers.
- *
- * @param {string} provider
- * @returns {Promise<import('./state.js').ModelInfo[]>}
- */
-export const fetchModels = async (provider) => {
-  const res = await fetch(`/api/models?provider=${encodeURIComponent(provider)}`)
-  if (!res.ok) throw new Error(`models: status ${res.status}`)
-  return /** @type {{ models: import('./state.js').ModelInfo[] }} */ (await res.json()).models
-}
-
-/**
- * Switch the model a session runs with.
+ * Put a session on a choice: its model and effort together.
  *
  * @param {string} sessionId
- * @param {string} modelId
- * @returns {Promise<import('./state.js').ModelInfo>} the adopted model
+ * @param {import('./model-plan.js').Choice | { provider: string, model: string, thinking: string }} choice
+ * @returns {Promise<{ model: import('./state.js').ModelInfo, thinking: string }>} what the session adopted
  * @throws {Error} when the session or model is unknown
  */
-export const setSessionModel = async (sessionId, modelId) => {
+export const setSessionChoice = async (sessionId, choice) => {
   refuseInBench('changing the model')
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/model`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ id: modelId }),
+    body: JSON.stringify({
+      provider: choice.provider,
+      id: choice.model,
+      thinking: choice.thinking,
+    }),
   })
-  const body = /** @type {{ model?: import('./state.js').ModelInfo, error?: string }} */ (
-    await res.json().catch(() => ({}))
-  )
-  if (!res.ok || body.model === undefined)
+  const body =
+    /** @type {{ model?: import('./state.js').ModelInfo, thinking?: string, error?: string }} */ (
+      await res.json().catch(() => ({}))
+    )
+  if (!res.ok || body.model === undefined || body.thinking === undefined)
     throw new Error(body.error ?? `model switch failed: ${res.status}`)
-  return body.model
-}
-
-/**
- * Change a session's thinking level; answers the level pi applied.
- *
- * @param {string} sessionId
- * @param {string} level
- * @returns {Promise<string>}
- * @throws {Error} when the session or level is unknown
- */
-export const setSessionThinking = async (sessionId, level) => {
-  refuseInBench('changing the thinking level')
-  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/thinking`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ level }),
-  })
-  const body = /** @type {{ level?: string, error?: string }} */ (
-    await res.json().catch(() => ({}))
-  )
-  if (!res.ok || body.level === undefined)
-    throw new Error(body.error ?? `effort change failed: ${res.status}`)
-  return body.level
+  return { model: body.model, thinking: body.thinking }
 }
 
 /**

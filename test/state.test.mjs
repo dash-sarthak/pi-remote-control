@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  pickChoice,
+  setOut,
+  chipLabel,
+  currentChoice,
+  choiceMode,
   addAttachment,
   closePreview,
   openMessagePhoto,
@@ -67,9 +72,7 @@ import {
   removeAttachment,
   resumeSession,
   setComposerFocus,
-  setDefaultModel,
   setDraft,
-  setModelList,
   setPicker,
   setRecents,
   setSearchQuery,
@@ -86,6 +89,7 @@ import {
   restoredDraft,
   sendButtonMode,
 } from '../public/state.js'
+import { CHOICES } from '../public/model-plan.js'
 
 const HOME = '/home/u'
 const SCRATCH = '/home/u/conversations'
@@ -468,52 +472,85 @@ describe('model switching', () => {
 
   it('choosing a model adopts it and closes the sheet', () => {
     let state = openModels(newSession(booted(), 's1', SCRATCH, glm))
-    state = setModelList(state, [glm, vision])
     state = chooseModel(state, vision)
     assert.deepEqual(state.model, vision)
     assert.equal(state.modelSheet.open, false)
   })
 
-  it('opens, fills, and closes the model sheet', () => {
+  it('opens and closes the model sheet', () => {
     let state = openModels(booted())
-    assert.deepEqual(state.modelSheet, { open: true, list: [] })
-    state = setModelList(state, [glm])
-    assert.deepEqual(state.modelSheet.list, [glm])
+    assert.equal(state.modelSheet.open, true)
     state = closeModels(state)
     assert.equal(state.modelSheet.open, false)
   })
 
-  it("returns home on the default model, not the chat's, and keeps the photo draft", () => {
-    let state = setDefaultModel(booted(), glm)
-    state = addAttachment(newSession(state, 's1', SCRATCH, vision), {
+  it('returns home with no model of its own, keeping the photo draft', () => {
+    const state = addAttachment(newSession(booted(), 's1', SCRATCH, vision), {
       data: 'a',
       mimeType: 'image/png',
     })
     const home = backToHome(state)
-    assert.deepEqual(home.model, glm)
+    assert.equal(home.model, null)
     assert.equal(home.attachments.length, 1)
   })
 
-  it('shows the default model on home, before any chat exists', () => {
-    assert.deepEqual(setDefaultModel(booted(), glm).model, glm)
-  })
-
-  it("keeps an open chat's model when the default arrives late", () => {
-    const state = setDefaultModel(newSession(booted(), 's1', SCRATCH, vision), glm)
-    assert.deepEqual(state.model, vision)
-    assert.deepEqual(state.defaultModel, glm)
-  })
-
-  it('keeps a model picked on home when the default arrives late', () => {
-    const state = setDefaultModel(chooseModel(booted(), vision), glm)
+  it('follows the stream when the chat moves to another model mid-reply', () => {
+    let state = newSession(booted(), 's1', SCRATCH, glm)
+    state = applyWire(state, { type: 'model', model: vision })
     assert.deepEqual(state.model, vision)
   })
+})
 
-  it('lets a new chat start on another model without changing the default', () => {
-    let state = chooseModel(openModels(setDefaultModel(booted(), glm)), vision)
-    assert.deepEqual(state.model, vision)
-    state = backToHome(newSession(state, 's1', SCRATCH, vision))
-    assert.deepEqual(state.model, glm)
+describe('model choices', () => {
+  const k3 = {
+    provider: 'kimi-coding',
+    id: 'k3',
+    name: 'Kimi K3',
+    input: ['text', 'image'],
+    thinkingLevels: ['low', 'high', 'max'],
+  }
+  const PROJECT = '/home/u/p/x'
+  const NOW = 1_000_000
+
+  it('ranks the choices for the mode of the folder a chat runs in', () => {
+    assert.equal(choiceMode(booted()), 'conversation')
+    assert.equal(choiceMode(pickDirectory(booted(), PROJECT)), 'project')
+    assert.equal(choiceMode(newSession(booted(), 's1', PROJECT, k3)), 'project')
+  })
+
+  it("shows the mode's best choice on home before any chat exists", () => {
+    assert.equal(currentChoice(booted(), NOW)?.label, CHOICES.conversation[0]?.label)
+    assert.equal(chipLabel(pickDirectory(booted(), PROJECT), NOW), 'Kimi K3 · High')
+  })
+
+  it('skips a plan out of quota on home', () => {
+    const state = setOut(pickDirectory(booted(), PROJECT), { 'kimi-coding': NOW + 1 })
+    assert.equal(chipLabel(state, NOW), 'GLM-5.4 · High')
+  })
+
+  it('keeps a choice picked on home, and drops it on returning home from a chat', () => {
+    const choice = /** @type {import('../public/model-plan.js').Choice} */ (CHOICES.project[2])
+    let state = pickChoice(openModels(pickDirectory(booted(), PROJECT)), choice)
+    assert.equal(state.modelSheet.open, false)
+    assert.equal(chipLabel(state, NOW), choice.label)
+    state = backToHome(newSession(state, 's1', PROJECT, k3))
+    assert.equal(state.pick, null)
+  })
+
+  it("names an open chat's choice from its model and effort", () => {
+    const state = chooseThinking(newSession(booted(), 's1', PROJECT, k3), 'high')
+    assert.equal(currentChoice(state, NOW)?.label, 'Kimi K3 · High')
+    assert.equal(chipLabel(state, NOW), 'Kimi K3 · High')
+  })
+
+  it('names a model and effort outside the ranking plainly', () => {
+    const state = chooseThinking(newSession(booted(), 's1', PROJECT, k3), 'low')
+    assert.equal(currentChoice(state, NOW), null)
+    assert.equal(chipLabel(state, NOW), 'Kimi K3 · Low')
+  })
+
+  it("keeps the plans' quota as the server last reported it", () => {
+    assert.deepEqual(setOut(booted(), { 'kimi-coding': 5 }).out, { 'kimi-coding': 5 })
   })
 })
 

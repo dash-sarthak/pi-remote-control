@@ -8,14 +8,7 @@
     <link rel="stylesheet" href="../../public/styles/app.css" />
     <script type="module">
       import { booted, show, s, transcript, HOME } from './fixture.js'
-      show(
-        s.setDefaultModel(s.pickDirectory(booted(), `${HOME}/projects/random`), {
-          provider: 'zai-coding-cn',
-          id: 'glm-5.3-flash',
-          name: 'GLM-5.3-Flash',
-          input: ['text', 'image'],
-        }),
-      )
+      show(s.pickDirectory(booted(), `${HOME}/projects/random`))
     </script>
   </head>
   <body>
