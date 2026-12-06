@@ -1714,6 +1714,14 @@ ol {
   box-shadow: 0 0 var(--surface-shadow-size) rgb(0 0 0 / var(--surface-shadow));
 }
 
+.sheet-panel.flyout {
+  background: linear-gradient(
+    to top,
+    rgb(var(--surface-tint) / var(--flyout-alpha-bottom)) 30%,
+    rgb(var(--surface-tint) / var(--flyout-alpha-top))
+  );
+}
+
 .sheet-panel > :not(.sheet-head) {
   margin-inline: var(--space-2);
 }

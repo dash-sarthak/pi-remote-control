@@ -395,3 +395,35 @@ describe('the vendored fonts', () => {
     }
   })
 })
+
+describe('the flyout surface', () => {
+  const read = async (/** @type {string} */ path) =>
+    (await readFile(new URL(path, import.meta.url), 'utf8')).replace(/\s+/g, ' ')
+
+  it('is nearly opaque at the bottom and fades toward the top', async () => {
+    const tokens = await read('../public/styles/tokens.css')
+    assert.match(tokens, /--flyout-alpha-bottom: 9\d%;/)
+    assert.match(tokens, /--flyout-alpha-top: \d+%;/)
+    const app = await read('../public/styles/app.css')
+    const rule = app.match(/\.sheet-panel\.flyout \{([^}]*)\}/)?.[1] ?? ''
+    assert.match(
+      rule,
+      /background: linear-gradient\( to top, rgb\(var\(--surface-tint\) \/ var\(--flyout-alpha-bottom\)\)[^;]*rgb\(var\(--surface-tint\) \/ var\(--flyout-alpha-top\)\) ?\);/,
+      'a gradient from rgb channels: color-mix() silently fails on this WebView',
+    )
+  })
+
+  it('is what the menus fly out on: long-press menus, the model switcher and usage', async () => {
+    const render = await read('../public/render.js')
+    for (const panel of [
+      "'sheet-panel action-sheet flyout'",
+      "'sheet-panel action-sheet usage-panel flyout'",
+    ]) {
+      assert.ok(render.includes(panel), `${panel} must be a flyout`)
+    }
+    assert.match(
+      render,
+      /const modelSheet = el\( 'div', 'sheet', el\( 'div', 'sheet-panel flyout',/,
+    )
+  })
+})

@@ -1210,7 +1210,7 @@ export const buildSkeleton = (root) => {
     'sheet',
     el(
       'div',
-      'sheet-panel',
+      'sheet-panel flyout',
       el(
         'div',
         'sheet-head',
@@ -1224,7 +1224,7 @@ export const buildSkeleton = (root) => {
   )
   modelSheet.hidden = true
 
-  const usagePanel = el('div', 'sheet-panel action-sheet usage-panel')
+  const usagePanel = el('div', 'sheet-panel action-sheet usage-panel flyout')
   const usageSheet = el('div', 'sheet', usagePanel)
   usageSheet.hidden = true
 
@@ -1279,7 +1279,7 @@ export const buildSkeleton = (root) => {
   )
   trashSheet.hidden = true
 
-  const contextPanel = el('div', 'sheet-panel action-sheet')
+  const contextPanel = el('div', 'sheet-panel action-sheet flyout')
   const contextSheet = el('div', 'sheet', contextPanel)
   contextSheet.hidden = true
 
