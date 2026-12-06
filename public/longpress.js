@@ -5,12 +5,13 @@
  * `takeClick()` before handling a click. Every touch should call `down`,
  * with a null target when it lands outside any long-press target, so a
  * swallowed click that never arrived cannot eat the next tap. Timers are
- * injected.
+ * injected; `delayOf` gives a target its own hold, else `delay`.
  *
  * @template T
  * @param {{
  *   slop: number,
  *   delay?: number,
+ *   delayOf?: (target: T) => number,
  *   schedule: (task: () => void, ms: number) => number,
  *   cancel: (id: number) => void,
  *   onPress: (target: T) => void,
@@ -22,7 +23,7 @@
  *   takeClick(): boolean,
  * }}
  */
-export const createLongPress = ({ slop, delay = 450, schedule, cancel, onPress }) => {
+export const createLongPress = ({ slop, delay = 450, delayOf, schedule, cancel, onPress }) => {
   /** @type {number | null} */
   let timer = null
   let origin = { x: 0, y: 0 }
@@ -37,11 +38,14 @@ export const createLongPress = ({ slop, delay = 450, schedule, cancel, onPress }
       swallowClick = false
       origin = { x, y }
       if (target === null) return
-      timer = schedule(() => {
-        timer = null
-        swallowClick = true
-        onPress(target)
-      }, delay)
+      timer = schedule(
+        () => {
+          timer = null
+          swallowClick = true
+          onPress(target)
+        },
+        delayOf?.(target) ?? delay,
+      )
     },
     move(x, y) {
       if (Math.hypot(x - origin.x, y - origin.y) > slop) stop()

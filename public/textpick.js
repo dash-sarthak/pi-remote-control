@@ -2,9 +2,13 @@
  * Visual mode: picking exact text in the chat, by character, word,
  * sentence or paragraph; the pure part of the thumb-trackpad selection. Text is the transcript flattened to one string,
  * with a line break between blocks (paragraphs, list items, messages); a
- * pick is a half-open range of it with one end that moves.
+ * pick is a half-open range of it with one end that moves. The first
+ * word picked is its anchor: it stays picked, and the moving end grows
+ * the pick on either side of it, passing it to grow the other way.
  *
- * @typedef {{ from: number, to: number, moving: 'start' | 'end' }} Pick
+ * @typedef {{ from: number, to: number, moving: 'start' | 'end', anchor: Span }} Pick
+ *   while the end moves, `from` is the anchor's start; while the start
+ *   moves, `to` is the anchor's end
  * @typedef {'char' | 'word' | 'sentence' | 'paragraph'} Boundary what an end
  *   passed, weakest to strongest; the haptic follows it
  * @typedef {'char' | 'word' | 'sentence' | 'paragraph'} Step how far one step
@@ -62,7 +66,9 @@ const wordNear = (words, offset) => words.find((word) => offset < word.to) ?? wo
  */
 export const wordAt = (text, offset) => {
   const word = wordNear(layout(text).words, offset)
-  return word === undefined ? null : { from: word.from, to: word.to, moving: 'end' }
+  return word === undefined
+    ? null
+    : { from: word.from, to: word.to, moving: 'end', anchor: { from: word.from, to: word.to } }
 }
 
 /**
@@ -127,8 +133,10 @@ const trimmed = (text, from, to) => {
 
 /**
  * Slide the moving end `steps` steps (negative: back) of a size: a
- * character, or to the next word, sentence or paragraph edge. Neither end
- * passes the other, so at least a character stays picked.
+ * character, or to the next word, sentence or paragraph edge. Moving back
+ * toward the anchor shrinks the pick down to it, by character into it;
+ * the next step passes it and the other end moves on, growing the pick on
+ * the anchor's other side.
  *
  * @param {string} text
  * @param {Pick} pick
@@ -139,48 +147,73 @@ const trimmed = (text, from, to) => {
  */
 export const moveBy = (text, pick, steps, size = 'word') => {
   const units = size === 'char' ? [] : unitsOf(text, size)
+  const { anchor } = pick
   /** @type {Boundary | null} */
   let crossed = null
-  let { from, to } = pick
+  let { from, to, moving } = pick
   for (let step = 0; step < Math.abs(steps); step++) {
     const forward = steps > 0
-    const was = pick.moving === 'end' ? to : from
+    const was = moving === 'end' ? to : from
     /** @type {number | undefined} */
     let next
-    if (size === 'char') {
-      next = was + (forward ? 1 : -1)
-      if (pick.moving === 'end' ? next <= from || next > text.length : next >= to || next < 0) {
-        next = undefined
+    let turns = false
+    if (moving === 'end' && forward) {
+      next = size === 'char' ? to + 1 : units.find((unit) => unit.to > to)?.to
+    } else if (moving === 'start' && !forward) {
+      next = size === 'char' ? from - 1 : units.findLast((unit) => unit.from < from)?.from
+    } else if (moving === 'end') {
+      next = size === 'char' ? to - 1 : units.findLast((unit) => unit.to < to && unit.to > from)?.to
+      if (next === undefined || next <= from) {
+        turns = true
+        next =
+          size === 'char'
+            ? anchor.from - 1
+            : units.findLast((unit) => unit.from < anchor.from)?.from
       }
-    } else if (pick.moving === 'end') {
-      next = forward
-        ? units.find((unit) => unit.to > to)?.to
-        : units.findLast((unit) => unit.to < to && unit.to > from)?.to
     } else {
-      next = forward
-        ? units.find((unit) => unit.from > from && unit.from < to)?.from
-        : units.findLast((unit) => unit.from < from)?.from
+      next =
+        size === 'char' ? from + 1 : units.find((unit) => unit.from > from && unit.from < to)?.from
+      if (next === undefined || next >= to) {
+        turns = true
+        next = size === 'char' ? anchor.to + 1 : units.find((unit) => unit.to > anchor.to)?.to
+      }
     }
-    if (next === undefined) break
-    if (pick.moving === 'end') to = next
+    if (next === undefined || next < 0 || next > text.length) break
+    if (turns) {
+      moving = moving === 'end' ? 'start' : 'end'
+      from = moving === 'start' ? next : anchor.from
+      to = moving === 'start' ? anchor.to : next
+    } else if (moving === 'end') to = next
     else from = next
     const kind = boundaryOf(text, was, next)
     if (crossed === null || STRENGTH[kind] > STRENGTH[crossed]) crossed = kind
   }
-  return { pick: { from, to, moving: pick.moving }, crossed }
+  return { pick: { from, to, moving, anchor }, crossed }
 }
 
 /**
- * The other end moves from now on.
+ * The other end moves from now on: the word at the end that was moving
+ * becomes the anchor.
  *
+ * @param {string} text
  * @param {Pick} pick
  * @returns {Pick}
  */
-export const swapEnds = (pick) => ({ ...pick, moving: pick.moving === 'end' ? 'start' : 'end' })
+export const swapEnds = (text, pick) => {
+  const { words } = layout(text)
+  if (pick.moving === 'end') {
+    const word = wordNear(words, Math.max(pick.from, pick.to - 1))
+    const anchor = { from: Math.max(pick.from, word?.from ?? pick.from), to: pick.to }
+    return { ...pick, moving: 'start', anchor }
+  }
+  const word = wordNear(words, pick.from)
+  const anchor = { from: pick.from, to: Math.min(pick.to, word?.to ?? pick.to) }
+  return { ...pick, moving: 'end', anchor }
+}
 
 /**
- * Move the moving end to a tapped word. The other end stays put; tapping
- * beyond it turns the pick around, so the tapped side keeps moving.
+ * Move the moving end to a tapped word: below the anchor the end moves,
+ * above it the start; the anchor stays picked.
  *
  * @param {string} text
  * @param {Pick} pick
@@ -188,17 +221,12 @@ export const swapEnds = (pick) => ({ ...pick, moving: pick.moving === 'end' ? 's
  * @returns {Pick}
  */
 export const jumpTo = (text, pick, offset) => {
-  const { words } = layout(text)
-  const word = wordNear(words, offset)
+  const word = wordNear(layout(text).words, offset)
   if (word === undefined) return pick
-  if (pick.moving === 'end') {
-    if (word.to > pick.from) return { from: pick.from, to: word.to, moving: 'end' }
-    const anchor = wordNear(words, pick.from)?.to ?? pick.to
-    return { from: word.from, to: anchor, moving: 'start' }
-  }
-  if (word.from < pick.to) return { from: word.from, to: pick.to, moving: 'start' }
-  const anchor = words.findLast((each) => each.to <= pick.to)?.from ?? pick.from
-  return { from: anchor, to: word.to, moving: 'end' }
+  const { anchor } = pick
+  return word.from >= anchor.from
+    ? { from: anchor.from, to: Math.max(word.to, anchor.to), moving: 'end', anchor }
+    : { from: word.from, to: anchor.to, moving: 'start', anchor }
 }
 
 /**

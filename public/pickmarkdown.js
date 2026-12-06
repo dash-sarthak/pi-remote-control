@@ -137,13 +137,46 @@ const tableOf = (table) => {
 }
 
 /**
+ * How a photo or document reads in the pick: a markdown placeholder for
+ * the clipboard, or, asking pi in the same chat, a reference to where it
+ * was sent, which pi already has in its context.
+ *
+ * @typedef {{ refer: boolean }} Placing
+ */
+
+/**
+ * A photo as the pick shows it. A sent photo's element carries its index
+ * in the message (`data-photo`), the message's photo count
+ * (`data-photos`) and, for the user's own, the message's words
+ * (`data-message`).
+ *
+ * @param {PickElement} node
+ * @param {Placing} placing
+ * @returns {string}
+ */
+const photoOf = (node, placing) => {
+  if (!placing.refer) return '![photo]()'
+  const words = node.attrs['data-message']
+  const count = Number(node.attrs['data-photos'] ?? '1')
+  const which = Number(node.attrs['data-photo'] ?? '0') + 1
+  if (words === undefined) {
+    return count > 1
+      ? `[image ${which} of the ${count} from your tool result]`
+      : '[the image from your tool result]'
+  }
+  const sent = words === '' ? 'I sent earlier' : `I sent with "${words}"`
+  return count > 1 ? `[photo ${which} of the ${count} ${sent}]` : `[the photo ${sent}]`
+}
+
+/**
  * The markdown blocks under some nodes.
  *
  * @param {PickNode[]} nodes
  * @param {boolean} inText whether the nodes sit inside message text
+ * @param {Placing} placing
  * @returns {string[]}
  */
-const blocksOf = (nodes, inText) => {
+const blocksOf = (nodes, inText, placing) => {
   /** @type {string[]} */
   const blocks = []
   /** @type {PickNode[]} */
@@ -159,7 +192,7 @@ const blocksOf = (nodes, inText) => {
       continue
     }
     flush()
-    blocks.push(...blockOf(node, inText))
+    blocks.push(...blockOf(node, inText, placing))
   }
   flush()
   return blocks
@@ -180,15 +213,18 @@ const isBlock = (node) =>
  *
  * @param {PickElement} node
  * @param {boolean} inText
+ * @param {Placing} placing
  * @returns {string[]}
  */
-const blockOf = (node, inText) => {
+const blockOf = (node, inText, placing) => {
   if (isChrome(node)) return []
-  if (node.tag === 'img') return has(node, 'photo') ? ['![photo]()'] : []
-  if (has(node, 'document-card'))
-    return [`[${textOf([findClass(node, 'document-name') ?? node])}]()`]
+  if (node.tag === 'img') return has(node, 'photo') ? [photoOf(node, placing)] : []
+  if (has(node, 'document-card')) {
+    const name = textOf([findClass(node, 'document-name') ?? node])
+    return [placing.refer ? `[my document ${name}, sent earlier]` : `[${name}]()`]
+  }
   const inside = inText || TEXT_ROOTS.some((classes) => has(node, ...classes))
-  if (!inside) return blocksOf(node.children, false)
+  if (!inside) return blocksOf(node.children, false, placing)
   if (has(node, 'msg-text')) {
     const text = textOf(node.children).trim()
     return text === '' ? [] : [text]
@@ -207,7 +243,7 @@ const blockOf = (node, inText) => {
     const items = node.tag === 'li' ? [node] : node.children
     const lines = items.flatMap((item, i) => {
       if (!('tag' in item)) return []
-      const text = blocksOf(item.children, true).join(' ')
+      const text = blocksOf(item.children, true, placing).join(' ')
       return text === '' ? [] : [`${node.tag === 'ol' ? `${i + 1}.` : '-'} ${text}`]
     })
     return lines.length === 0 ? [] : [lines.join('\n')]
@@ -217,16 +253,19 @@ const blockOf = (node, inText) => {
     return table === '' ? [] : [table]
   }
   if (node.tag === 'blockquote') {
-    const quoted = blocksOf(node.children, true).join('\n\n')
+    const quoted = blocksOf(node.children, true, placing).join('\n\n')
     return quoted === '' ? [] : [quoted.replace(/^/gm, '> ').replace(/^> $/gm, '>')]
   }
-  return blocksOf(node.children, true)
+  return blocksOf(node.children, true, placing)
 }
 
 /**
  * A pick as markdown.
  *
  * @param {PickNode[]} nodes the picked part of the chat, with the elements around it
+ * @param {Partial<Placing>} [placing] `refer`: photos and documents as
+ *   references to where they were sent, for asking pi in the same chat
  * @returns {string}
  */
-export const toMarkdown = (nodes) => blocksOf(nodes, false).join('\n\n')
+export const toMarkdown = (nodes, { refer = false } = {}) =>
+  blocksOf(nodes, false, { refer }).join('\n\n')

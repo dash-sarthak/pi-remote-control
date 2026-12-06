@@ -94,7 +94,7 @@ const SCRATCH = '/home/u/conversations'
 const booted = () => setWorkspaces(initialState(), [SCRATCH, '/home/u/p/x'], SCRATCH, HOME)
 
 /** A pick of the first word, for specs that only need one. */
-const pick = { from: 0, to: 3, moving: /** @type {const} */ ('end') }
+const pick = { from: 0, to: 3, moving: /** @type {const} */ ('end'), anchor: { from: 0, to: 3 } }
 
 describe('the chat state', () => {
   it('starts on home, idle, with nothing open', () => {

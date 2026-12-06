@@ -111,8 +111,27 @@ export const rangeOf = (map, from, to) => {
   return range
 }
 
-/** The attributes markdown needs: a link's target and a code block's language. */
-const KEPT_ATTRIBUTES = ['href', 'data-lang']
+/** The attributes markdown needs: a link's target, a code block's language, a photo's place. */
+const KEPT_ATTRIBUTES = ['href', 'data-lang', 'data-photo']
+
+/** How much of a message's words a reference to its photos quotes. */
+const QUOTED_WORDS = 40
+
+/**
+ * What a reference to a sent photo needs beyond its index: how many
+ * photos its message holds and, for the user's own, the message's words.
+ *
+ * @param {Element} photo
+ * @returns {Record<string, string>}
+ */
+const photoPlace = (photo) => {
+  const count = { 'data-photos': String(photo.parentElement?.childElementCount ?? 1) }
+  const message = photo.closest('.message.user')
+  if (message === null) return count
+  const words = (message.querySelector('.msg-text')?.textContent ?? '').replace(/\s+/g, ' ').trim()
+  const quoted = words.length > QUOTED_WORDS ? `${words.slice(0, QUOTED_WORDS).trimEnd()}…` : words
+  return { ...count, 'data-message': quoted }
+}
 
 /**
  * The part of a page node inside a range, as a plain tree for markdown.
@@ -145,12 +164,15 @@ const treeIn = (node, range) => {
 const shellOf = (element) => ({
   tag: element.tagName.toLowerCase(),
   classes: [...element.classList],
-  attrs: Object.fromEntries(
-    KEPT_ATTRIBUTES.flatMap((name) => {
-      const value = element.getAttribute(name)
-      return value === null ? [] : [[name, value]]
-    }),
-  ),
+  attrs: {
+    ...Object.fromEntries(
+      KEPT_ATTRIBUTES.flatMap((name) => {
+        const value = element.getAttribute(name)
+        return value === null ? [] : [[name, value]]
+      }),
+    ),
+    ...(element.matches('img.photo') ? photoPlace(element) : {}),
+  },
   children: [],
 })
 
@@ -163,9 +185,11 @@ const shellOf = (element) => ({
  * @param {TextMap} map
  * @param {number} from
  * @param {number} to
+ * @param {{ refer?: boolean }} [placing] `refer`: photos and documents as
+ *   references to where they were sent, for asking pi in the same chat
  * @returns {string | null}
  */
-export const pickedMarkdown = (map, from, to) => {
+export const pickedMarkdown = (map, from, to, placing = {}) => {
   const range = rangeOf(map, from, to)
   if (range === null) return null
   const common = range.commonAncestorContainer
@@ -182,7 +206,7 @@ export const pickedMarkdown = (map, from, to) => {
   ) {
     nodes = [{ ...shellOf(around), children: nodes }]
   }
-  return toMarkdown(nodes)
+  return toMarkdown(nodes, placing)
 }
 
 /**

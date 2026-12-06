@@ -43,6 +43,7 @@ import { createTrackpad } from './trackpad.js'
 import { startCaptures } from './capture.js'
 import { buildSkeleton, renderApp } from './render.js'
 import {
+  headerAfterScroll,
   isPinnedToBottom,
   isScrolledUnder,
   keepPinned,
@@ -157,6 +158,12 @@ const PICK_TIERS = [
   { size: 'paragraph', px: 30, below: Infinity },
 ]
 
+/** How long a hold takes to start Visual mode: a little longer than other long presses, so it reads as meant. */
+const PICK_PRESS_MS = 550
+
+/** How long a hold takes on photos, chats and trashed chats. */
+const PRESS_MS = 450
+
 /** The blocks a streaming reply grows by: the last one is where its text is coming in. */
 const STREAMING_BLOCK = 'p, li, pre, h1, h2, h3, h4, h5, h6, blockquote, tr, .msg-text'
 
@@ -202,6 +209,26 @@ const boot = async () => {
     refs.header.classList.toggle('raised', isScrolledUnder(refs.transcript))
   }
   const nextGreeting = greetingHolder()
+  /** @type {import('./scroll.js').HeaderSize} */
+  let headerSize = { size: 'large', run: 0 }
+  let lastScrollTop = 0
+  let wasStreaming = false
+  /** @type {string | null} */
+  let headerSession = null
+  /**
+   * The header's size for a render: large on opening a chat, compact when
+   * a reply starts streaming; the reader's scrolling turns it in between.
+   *
+   * @param {import('./state.js').ChatState} next
+   */
+  const sizeHeader = (next) => {
+    const streaming = next.status === 'streaming'
+    if (next.sessionId !== headerSession) headerSize = { size: 'large', run: 0 }
+    if (streaming && !wasStreaming) headerSize = { size: 'compact', run: 0 }
+    headerSession = next.sessionId
+    wasStreaming = streaming
+    refs.header.classList.toggle('compact', next.view === 'chat' && headerSize.size === 'compact')
+  }
 
   const batch = createFrameBatch(
     (next) => {
@@ -212,6 +239,7 @@ const boot = async () => {
         now: Date.now(),
       })
       fitComposerClearance()
+      sizeHeader(next)
       observeRows()
       pinned = pinnedAfterRender(refs.transcript, pinned, holding)
       if (next.preview === null) leavePhoto()
@@ -832,6 +860,15 @@ const boot = async () => {
     if (toggle !== null) apply(toggleExpanded(state, toggle.getAttribute('data-toggle') ?? ''))
   })
   refs.transcript.addEventListener('scroll', () => {
+    const top = refs.transcript.scrollTop
+    if (holding || top <= 0) {
+      headerSize = headerAfterScroll(headerSize, top - lastScrollTop, top)
+      refs.header.classList.toggle(
+        'compact',
+        state.view === 'chat' && headerSize.size === 'compact',
+      )
+    }
+    lastScrollTop = top
     lastScrollAt = Date.now()
     pinned = Date.now() < glidingUntil || isPinnedToBottom(refs.transcript)
     syncJump()
@@ -1120,7 +1157,7 @@ const boot = async () => {
   refs.pickSwap.addEventListener('click', () => {
     if (state.textPick === null) return
     haptic('word')
-    apply(setTextPick(state, swapEnds(state.textPick)))
+    apply(setTextPick(state, swapEnds(buildTextMap(refs.transcript).text, state.textPick)))
   })
   /**
    * Copy text and stop picking.
@@ -1141,11 +1178,13 @@ const boot = async () => {
    * code block, photo, table or document, plain text otherwise.
    *
    * @param {import('./textpick.js').Pick} pick
+   * @param {{ refer?: boolean }} [placing] `refer`, for Ask pi: photos and
+   *   documents as references to where they were sent in this chat
    * @returns {string}
    */
-  const pickedCopy = (pick) => {
+  const pickedCopy = (pick, placing) => {
     const map = buildTextMap(refs.transcript)
-    return pickedMarkdown(map, pick.from, pick.to) ?? pickedText(map.text, pick)
+    return pickedMarkdown(map, pick.from, pick.to, placing) ?? pickedText(map.text, pick)
   }
   refs.pickCopy.addEventListener('click', () => {
     if (state.textPick === null) return
@@ -1153,7 +1192,7 @@ const boot = async () => {
   })
   refs.pickAsk.addEventListener('click', () => {
     if (state.textPick === null) return
-    const quote = asQuote(pickedCopy(state.textPick))
+    const quote = asQuote(pickedCopy(state.textPick, { refer: true }))
     const draft = refs.textarea.value
     refs.textarea.value = draft.trim() === '' ? quote : `${draft.trimEnd()}\n\n${quote}`
     haptic('confirm')
@@ -1186,11 +1225,16 @@ const boot = async () => {
     true,
   )
 
+  /** Whether a long press fired during the touch in progress: its drag is never the drawer's. */
+  let pressedThisTouch = false
   const press = createLongPress({
     slop: 10,
+    delayOf: (/** @type {PressTarget} */ target) =>
+      target.kind === 'segment' ? PICK_PRESS_MS : PRESS_MS,
     schedule: (task, ms) => window.setTimeout(task, ms),
     cancel: (id) => window.clearTimeout(id),
     onPress: (/** @type {PressTarget} */ target) => {
+      pressedThisTouch = true
       if (target.kind === 'trashed') {
         const next =
           state.trash.picked !== null
@@ -1222,6 +1266,7 @@ const boot = async () => {
     'pointerdown',
     (event) => {
       if (!event.isPrimary || event.button !== 0) return
+      pressedThisTouch = false
       pressPoint = { x: event.clientX, y: event.clientY }
       press.down(pressTargetOf(event.target), event.clientX, event.clientY)
     },
@@ -1318,6 +1363,7 @@ const boot = async () => {
     if (touch === undefined) return
     const travel = drawerDrag.move(touch.clientX, touch.clientY, event.timeStamp)
     if (travel === null) return
+    if (drawerHeld === null && (pressedThisTouch || state.textPick !== null)) return
     if (event.cancelable) event.preventDefault()
     drawerHeld ??= holdDrawer()
     const { width } = drawerHeld

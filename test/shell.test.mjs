@@ -160,7 +160,7 @@ describe('the floating header', () => {
 
   it('settles its height once from the status-bar inset, like any design constant', async () => {
     const tokens = await css('tokens.css')
-    assert.match(tokens, /--header-h: calc\(3\.5rem \+ var\(--inset-top\)\)/)
+    assert.match(tokens, /--header-h: calc\(4\.5rem \+ var\(--inset-top\)\)/)
     // a later duplicate in :root silently wins (a stale 3.25rem shrank the tint off the subtitle)
     assert.equal(
       tokens.match(/--header-h:/g)?.length,
@@ -174,6 +174,20 @@ describe('the floating header', () => {
       /min-height/,
       'a min-height would let the header grow under content',
     )
+  })
+
+  it('shrinks to its compact size by transform alone, so it moves at the display rate', async () => {
+    const app = await css('app.css')
+    const rules = [...app.matchAll(/\.app-header\.compact[^{]*\{([^}]*)\}/g)]
+    assert.ok(rules.length > 0, 'a compact header')
+    for (const [, body = ''] of rules) {
+      const properties = [...body.matchAll(/([a-z-]+):/g)].map((match) => match[1])
+      assert.deepEqual(
+        properties.filter((name) => name !== 'transform' && name !== 'transform-origin'),
+        [],
+        `compact header rule changes layout: ${body.trim()}`,
+      )
+    }
   })
 
   it('is a surface bar: nothing at rest, the decided look only while raised', async () => {

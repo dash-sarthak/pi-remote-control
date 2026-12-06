@@ -1662,7 +1662,8 @@ const ENTER_MS = 320
 /**
  * Text being picked in the chat: the pick painted on the text itself (the
  * CSS Highlight API, so it follows scrolling and layout with no
- * measuring), the word at the moving end underlined, and the selection
+ * measuring), the anchor word underlined, the word at the moving end
+ * tinted deeper, and the selection
  * strip standing in for the composer.
  *
  * @param {Refs} refs
@@ -1673,10 +1674,12 @@ const paintTextPick = (refs, state) => {
   setPresence(refs.pickStrip, picking)
   refs.composer.classList.toggle('covered', picking)
   refs.transcript.classList.toggle('visual', picking)
+  refs.header.parentElement?.classList.toggle('visual-mode', picking)
   const highlights = globalThis.CSS?.highlights
   if (!picking || state.textPick === null) {
     highlights?.delete('text-pick')
     highlights?.delete('text-pick-end')
+    highlights?.delete('text-pick-anchor')
     return
   }
   const pick = state.textPick
@@ -1702,6 +1705,9 @@ const paintTextPick = (refs, state) => {
   else highlights.set('text-pick', new Highlight(range))
   if (endRange === null) highlights.delete('text-pick-end')
   else highlights.set('text-pick-end', new Highlight(endRange))
+  const anchorRange = rangeOf(map, pick.anchor.from, pick.anchor.to)
+  if (anchorRange === null) highlights.delete('text-pick-anchor')
+  else highlights.set('text-pick-anchor', new Highlight(anchorRange))
 }
 
 /**

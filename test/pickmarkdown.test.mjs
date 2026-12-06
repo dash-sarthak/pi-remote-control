@@ -131,6 +131,48 @@ describe('a pick copied as markdown', () => {
   })
 })
 
+describe('a pick asked about in the same chat', () => {
+  /**
+   * @param {Record<string, string>} attrs
+   */
+  const photo = (attrs) => h('img.photo', attrs)
+
+  it('refers to the photos by the message they came with, instead of sending them again', () => {
+    const md = toMarkdown(
+      [
+        h('div.message.user', [
+          h('div.photo-gallery', [
+            photo({ 'data-photo': '0', 'data-photos': '1', 'data-message': 'why is it red?' }),
+          ]),
+        ]),
+        h('div.message.user', [
+          h('div.photo-gallery', [
+            photo({ 'data-photo': '1', 'data-photos': '3', 'data-message': '' }),
+          ]),
+        ]),
+      ],
+      { refer: true },
+    )
+    assert.equal(
+      md,
+      '[the photo I sent with "why is it red?"]\n\n[photo 2 of the 3 I sent earlier]',
+    )
+  })
+
+  it('refers to a tool screenshot and to documents by name', () => {
+    const md = toMarkdown(
+      [
+        h('div.activity-wrap', [
+          h('div.photo-gallery', [photo({ 'data-photo': '0', 'data-photos': '1' })]),
+        ]),
+        h('span.document-card', [h('span.document-name', ['notes.pdf'])]),
+      ],
+      { refer: true },
+    )
+    assert.equal(md, '[the image from your tool result]\n\n[my document notes.pdf, sent earlier]')
+  })
+})
+
 describe('when a pick needs markdown', () => {
   it('when it reaches over a code block, a photo, a table or a document', () => {
     for (const node of [

@@ -115,4 +115,19 @@ describe('the long-press gesture', () => {
     timers.elapse()
     assert.deepEqual(fired, ['b'])
   })
+
+  it('holds each target for its own delay', () => {
+    /** @type {number[]} */
+    const delays = []
+    const press = createLongPress({
+      slop: 10,
+      delayOf: (/** @type {string} */ target) => (target === 'text' ? 550 : 450),
+      schedule: (_task, ms) => delays.push(ms),
+      cancel: () => {},
+      onPress: () => {},
+    })
+    press.down('text', 0, 0)
+    press.down('chat', 0, 0)
+    assert.deepEqual(delays, [550, 450])
+  })
 })

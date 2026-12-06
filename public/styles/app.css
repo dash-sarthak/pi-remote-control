@@ -109,13 +109,43 @@ ol {
   align-items: center;
   gap: var(--space-3);
   height: var(--header-h);
-  padding: var(--space-1) var(--space-4);
-  padding-top: calc(var(--space-1) + var(--inset-top));
+  padding: var(--space-3) var(--space-4);
+  padding-top: calc(var(--space-3) + var(--inset-top));
+  transition:
+    transform 200ms var(--ease-standard),
+    opacity 160ms var(--ease-standard);
 }
 
-.app-header .icon-button.outlined {
-  width: 2.5rem;
-  height: 2.5rem;
+.app-header > * {
+  transition: transform 200ms var(--ease-standard);
+}
+
+/* Compact while the reader heads down or a reply streams: the bar rises
+   12px (72 -> 60px tall) and its contents shrink to 93% in place. */
+.app-header.compact {
+  transform: translateY(-0.75rem);
+}
+
+.app-header.compact > * {
+  transform: translateY(0.375rem) scale(0.93);
+}
+
+.app-header.compact > .heading {
+  transform-origin: left center;
+}
+
+/* Visual mode: the screen is just the chat's text. */
+.visual-mode .app-header {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.visual-mode .transcript :is(.code-copy, .reply-actions) {
+  visibility: hidden;
+}
+
+.visual-mode .transcript :is(.activity, .step-head, .step-body:not(.thinking-text)) {
+  opacity: 0.35;
 }
 
 /* The surface: any bounded box, any size or radius. Tint fill, the line as its
@@ -173,7 +203,7 @@ ol {
 .heading .title {
   margin: 0;
   overflow: hidden;
-  font-size: 1.125rem;
+  font-size: 1.25rem;
   font-weight: var(--font-semibold);
   line-height: 1.2;
   letter-spacing: -0.015em;
@@ -2501,6 +2531,10 @@ ol {
 }
 
 ::highlight(text-pick-end) {
+  background-color: rgb(96 165 250 / 0.3);
+}
+
+::highlight(text-pick-anchor) {
   text-decoration: underline 2px rgb(147 197 253);
   text-underline-offset: 0.25em;
 }

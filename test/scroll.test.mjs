@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  headerAfterScroll,
   isPinnedToBottom,
   isScrolledUnder,
   keepPinned,
@@ -115,5 +116,36 @@ describe('following a reply after the reader stops scrolling', () => {
   it('stays put when it only shows under the header or the chat box', () => {
     assert.equal(seesStreaming({ top: 700, bottom: 800 }, view), false, 'under the chat box')
     assert.equal(seesStreaming({ top: 0, bottom: 80 }, view), false, 'under the header')
+  })
+})
+
+describe('the header size while the reader scrolls', () => {
+  /** @type {import('../public/scroll.js').HeaderSize} */
+  const large = { size: 'large', run: 0 }
+  /**
+   * @param {import('../public/scroll.js').HeaderSize} header
+   * @param {number[]} moves scroll deltas, down (toward newer) positive
+   * @param {number} [top] scrollTop after them
+   */
+  const scrolled = (header, moves, top = 500) =>
+    moves.reduce((each, by) => headerAfterScroll(each, by, top), header)
+
+  it('turns compact once the reader scrolls down a little way', () => {
+    assert.equal(scrolled(large, [3, 3, 3]).size, 'large', 'a few px is no intent')
+    assert.equal(scrolled(large, [6, 6, 6, 6, 6]).size, 'compact')
+  })
+
+  it('turns large again once the reader scrolls up a little way', () => {
+    const compact = scrolled(large, [30])
+    assert.equal(scrolled(compact, [-6, -6]).size, 'compact')
+    assert.equal(scrolled(compact, [-6, -6, -6, -6, -6]).size, 'large')
+  })
+
+  it('counts a way only in one direction: a jitter back starts the count afresh', () => {
+    assert.equal(scrolled(large, [10, -2, 10, -2, 10]).size, 'large')
+  })
+
+  it('is large at the very top of the chat', () => {
+    assert.equal(scrolled(scrolled(large, [40]), [5], 0).size, 'large')
   })
 })

@@ -6,6 +6,33 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-06)
 
+**Visual mode round 6 + two-size header (2026-12-06, later still).** User
+asks, built and specced, not yet tried on device (reload the app):
+
+- **Anchor**: `Pick.anchor` = the first word picked; it stays picked and
+  is underlined (`text-pick-anchor`); the moving end's word is tinted
+  deeper (`text-pick-end`, no longer underlined). Moving back past the
+  anchor flips the moving end, so dragging up/left grows the pick above
+  it (`moveBy`, `jumpTo`); by character the end may narrow into the
+  anchor first. `swapEnds(text, pick)` anchors the word at the far end.
+- **Ask pi refers, never re-sends**: `toMarkdown(nodes, { refer: true })`
+  writes photos as `[photo 2 of the 3 I sent with "…"]` / `[the image
+from your tool result]` and documents as `[my document x.pdf, sent
+earlier]` (same session, pi has them). Copy keeps `![photo]()`.
+- **Long press**: 550 ms to start Visual mode (`PICK_PRESS_MS`; others
+  stay 450 via `createLongPress({ delayOf })`); a drag after a long press
+  or during a pick never claims the drawer (`pressedThisTouch` guard in
+  `moveDrawer`).
+- **Clean screen in Visual mode**: `#app.visual-mode` fades the header,
+  hides code/reply copy buttons, dims tool rows (thought text stays).
+- **Header**: back to 72 px (`--header-h` 4.5rem) as the large size;
+  `.app-header.compact` is transform-only (rise 12 px → 60 px, contents
+  93%; shell spec pins transform-only). `headerAfterScroll` (scroll.js):
+  24 px one way while the finger/fling holds the chat — down → compact,
+  up → large; large at the top and on opening a chat; compact when a
+  reply starts streaming. Renders: `~/shared/renders/header-height/`,
+  `~/shared/renders/visual-mode/round5/`.
+
 **Visual mode round 5 — careless-proof trackpad, markdown picks, thought
 text; header 56 px; streaming follow (2026-12-06, later).** User asks:
 "idiot-proof" selection (a misplaced finger that moves selected a lot,
@@ -36,8 +63,7 @@ tried on device (web only, no APK needed; reload the app):
   carry `data-lang`. Checked in headless Firefox on the chat fixture.
 - `PICKABLE` (exported from textmap.js) includes `.thinking-text`; a long
   press on open thought text starts a pick.
-- Header `--header-h` 4.5rem → 3.5rem (+ inset), header buttons 40 px,
-  title 1.125rem; renders in `~/shared/renders/header-height/`.
+- Header shrunk to 56 px — superseded by round 6's two sizes.
 - Scroll settle: if the reply is streaming and its last text block (or
   open thought) shows between header and composer (`seesStreaming` in
   scroll.js), glide to the bottom and stay pinned; otherwise stay put.

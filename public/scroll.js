@@ -72,3 +72,30 @@ export const showsJumpButton = (m) => m.scrollHeight - m.clientHeight - m.scroll
  *   the header, which then gets a quiet edge to separate the two.
  */
 export const isScrolledUnder = (m) => m.scrollTop > 0
+
+/**
+ * @typedef {{ size: 'large' | 'compact', run: number }} HeaderSize the
+ *   header's size, and how far the reader has scrolled one way (down
+ *   positive) since they last turned
+ */
+
+/** How far (px) the reader scrolls one way before the header changes size. */
+const HEADER_TURN = 24
+
+/**
+ * The header's size after the reader scrolls: compact once they head down
+ * toward newer messages, large once they head up toward older ones, and
+ * large at the very top. A short way, or a jitter back, changes nothing.
+ *
+ * @param {HeaderSize} header
+ * @param {number} by how far this scroll moved, down positive
+ * @param {number} top the scrollTop after it
+ * @returns {HeaderSize}
+ */
+export const headerAfterScroll = (header, by, top) => {
+  if (top <= 0) return { size: 'large', run: 0 }
+  const run = Math.sign(by) === Math.sign(header.run) ? header.run + by : by
+  if (run <= -HEADER_TURN) return { size: 'large', run }
+  if (run >= HEADER_TURN) return { size: 'compact', run }
+  return { size: header.size, run }
+}
