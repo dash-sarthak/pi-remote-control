@@ -7,7 +7,6 @@
  * @typedef {{ from: number, to: number, moving: 'start' | 'end' }} Pick
  * @typedef {'word' | 'sentence' | 'paragraph'} Boundary what an end passed,
  *   weakest to strongest; the haptic follows it
- * @typedef {'word' | 'sentence' | 'paragraph' | 'all'} Unit
  */
 
 /** @typedef {{ from: number, to: number }} Span */
@@ -73,7 +72,7 @@ export const wordAt = (text, offset) => {
  * @param {number} b
  * @returns {Boundary}
  */
-const boundaryBetween = (text, a, b) => {
+export const boundaryOf = (text, a, b) => {
   const low = Math.min(a, b)
   const high = Math.max(a, b)
   if (text.slice(low, high).includes('\n')) return 'paragraph'
@@ -113,7 +112,7 @@ export const moveBy = (text, pick, steps) => {
     if (next === undefined) break
     if (pick.moving === 'end') to = next
     else from = next
-    const kind = boundaryBetween(text, was, next)
+    const kind = boundaryOf(text, was, next)
     if (crossed === null || STRENGTH[kind] > STRENGTH[crossed]) crossed = kind
   }
   return { pick: { from, to, moving: pick.moving }, crossed }
@@ -126,53 +125,6 @@ export const moveBy = (text, pick, steps) => {
  * @returns {Pick}
  */
 export const swapEnds = (pick) => ({ ...pick, moving: pick.moving === 'end' ? 'start' : 'end' })
-
-/**
- * Where a range of text starts and ends without its surrounding spaces.
- *
- * @param {string} text
- * @param {number} from
- * @param {number} to
- * @returns {Span}
- */
-const trimmed = (text, from, to) => {
-  let start = from
-  let end = to
-  while (start < end && /\s/.test(text.charAt(start))) start++
-  while (end > start && /\s/.test(text.charAt(end - 1))) end--
-  return { from: start, to: end }
-}
-
-/**
- * Grow a pick to whole units: the words, sentences or paragraphs it
- * touches, or all the text.
- *
- * @param {string} text
- * @param {Pick} pick
- * @param {Unit} unit
- * @returns {Pick}
- */
-export const grow = (text, pick, unit) => {
-  const { words, sentences } = layout(text)
-  /** @type {Span} */
-  let span
-  if (unit === 'all') span = trimmed(text, 0, text.length)
-  else if (unit === 'paragraph') {
-    const end = text.indexOf('\n', pick.to)
-    span = trimmed(text, text.lastIndexOf('\n', pick.from - 1) + 1, end === -1 ? text.length : end)
-  } else if (unit === 'sentence') {
-    const starts = [0, ...sentences]
-    const from = starts.findLast((start) => start <= pick.from) ?? 0
-    const to = starts.find((start) => start >= pick.to) ?? text.length
-    span = trimmed(text, from, to)
-  } else {
-    span = {
-      from: wordNear(words, pick.from)?.from ?? pick.from,
-      to: wordNear(words, Math.max(pick.from, pick.to - 1))?.to ?? pick.to,
-    }
-  }
-  return { ...span, moving: pick.moving }
-}
 
 /**
  * Move the moving end to a tapped word. The other end stays put; tapping
@@ -203,3 +155,16 @@ export const jumpTo = (text, pick, offset) => {
  * @returns {string}
  */
 export const pickedText = (text, pick) => text.slice(pick.from, pick.to)
+
+/**
+ * Picked text as a quote opening a message to pi: every line marked as
+ * quoted, then a blank line for the question.
+ *
+ * @param {string} picked
+ * @returns {string}
+ */
+export const asQuote = (picked) =>
+  `${picked
+    .split('\n')
+    .map((line) => `> ${line}`)
+    .join('\n')}\n\n`

@@ -15,9 +15,6 @@ import { MAX_PHOTOS } from './photo-size.js'
  * @typedef {{ kind: 'recent', id: string, title: string, confirming: boolean }
  *   | { kind: 'chats', ids: string[] }
  *   | { kind: 'trashed', id: string, title: string }} ContextMenu
- * @typedef {{ pick: import('./textpick.js').Pick, copied: number | null }} TextPick text being
- *   picked in the chat; `copied` counts the characters last put on the clipboard, null while
- *   the pick has moved since
  * @typedef {{
  *   view: 'home' | 'chat',
  *   drawerOpen: boolean,
@@ -46,7 +43,7 @@ import { MAX_PHOTOS } from './photo-size.js'
  *   thinking: string | null,
  *   modelSheet: { open: boolean, list: ModelInfo[] },
  *   contextMenu: ContextMenu | null,
- *   textPick: TextPick | null,
+ *   textPick: import('./textpick.js').Pick | null,
  *   search: {
  *     open: boolean,
  *     query: string,
@@ -871,21 +868,6 @@ export const closeModels = (state) => ({
 })
 
 /**
- * A whole message as the selection strip's Message button copies it: the
- * user's text, or pi's reply as markdown source.
- *
- * @param {ChatState} state
- * @param {number} index the message's place in `segments`
- * @returns {string | null} null for rows that are not messages
- */
-export const messageText = (state, index) => {
-  const segment = segments(state.turns)[index]
-  return segment !== undefined && (segment.kind === 'user' || segment.kind === 'text')
-    ? segment.text
-    : null
-}
-
-/**
  * Open the long-press menu of a recent chat in the drawer.
  *
  * @param {ChatState} state
@@ -948,7 +930,7 @@ export const startTextPick = (state, pick) => ({
   ...state,
   menuOpen: false,
   contextMenu: null,
-  textPick: { pick, copied: null },
+  textPick: pick,
 })
 
 /**
@@ -957,17 +939,7 @@ export const startTextPick = (state, pick) => ({
  * @returns {ChatState} unchanged when nothing is being picked
  */
 export const setTextPick = (state, pick) =>
-  state.textPick === null ? state : { ...state, textPick: { pick, copied: null } }
-
-/**
- * @param {ChatState} state
- * @param {number} characters how many went on the clipboard
- * @returns {ChatState} unchanged when nothing is being picked
- */
-export const markCopied = (state, characters) =>
-  state.textPick === null
-    ? state
-    : { ...state, textPick: { ...state.textPick, copied: characters } }
+  state.textPick === null ? state : { ...state, textPick: pick }
 
 /**
  * @param {ChatState} state

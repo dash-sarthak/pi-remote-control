@@ -69,8 +69,8 @@ import {
  *   trashPickClose: HTMLButtonElement, trashPickRestore: HTMLButtonElement,
  *   searchResults: HTMLElement, pickBar: HTMLElement, pickCount: HTMLElement,
  *   pickClose: HTMLButtonElement, pickDelete: HTMLButtonElement,
- *   pickStrip: HTMLElement, pickChips: HTMLElement, pickPad: HTMLElement,
- *   pickSwap: HTMLButtonElement, pickStatus: HTMLElement, pickMessage: HTMLButtonElement,
+ *   pickStrip: HTMLElement, pickPad: HTMLElement, pickSwap: HTMLButtonElement,
+ *   pickStatus: HTMLElement, pickCopy: HTMLButtonElement, pickAsk: HTMLButtonElement,
  *   preview: HTMLElement, previewTrack: HTMLElement, previewCount: HTMLElement,
  *   previewClose: HTMLButtonElement,
  *   shownPreview: { value: import('./conversation.js').WireImage[] | null },
@@ -1266,41 +1266,27 @@ export const buildSkeleton = (root) => {
   const contextSheet = el('div', 'sheet', contextPanel)
   contextSheet.hidden = true
 
-  const pickChip = (/** @type {string} */ unit, /** @type {string} */ label) => {
-    const chip = button('text-pick-chip', `Pick the ${unit === 'all' ? 'whole chat' : unit}`, label)
-    chip.setAttribute('data-unit', unit)
-    return chip
-  }
-  const pickChips = el(
-    'div',
-    'text-pick-chips',
-    pickChip('word', 'Word'),
-    pickChip('sentence', 'Sentence'),
-    pickChip('paragraph', 'Paragraph'),
-    pickChip('all', 'All'),
-  )
   const pickPad = el(
     'div',
     'text-pick-pad',
     el('span', 'text-pick-ticks'),
-    icon('chevronLeft'),
-    el('span', '', 'Slide here to move the end'),
-    icon('chevronRight'),
+    el('span', 'text-pick-hint', 'Slide to move the end — sideways by word, up or down by line'),
   )
   pickPad.setAttribute('role', 'slider')
   pickPad.setAttribute('aria-label', 'Move the end of the picked text')
   const pickSwap = button(
-    'text-pick-swap',
+    'text-pick-round',
     'Move the other end',
     icon('chevronLeft'),
     icon('chevronRight'),
   )
   const pickStatus = el('span', 'text-pick-status')
-  const pickMessage = button(
-    'text-pick-message',
-    'Copy the whole message',
-    icon('copy'),
-    el('span', '', 'Message'),
+  const pickCopy = button('text-pick-round', 'Copy', icon('copy'))
+  const pickAsk = button(
+    'text-pick-ask',
+    'Ask pi about this',
+    icon('thought'),
+    el('span', '', 'Ask pi'),
   )
   const pickStrip = el(
     'div',
@@ -1308,9 +1294,9 @@ export const buildSkeleton = (root) => {
     el(
       'div',
       'text-pick-panel surface',
-      pickChips,
       pickPad,
-      el('div', 'text-pick-bar', pickSwap, pickStatus, pickMessage),
+      el('div', 'text-pick-bar', pickSwap, pickStatus, pickCopy),
+      pickAsk,
     ),
   )
   pickStrip.hidden = true
@@ -1423,11 +1409,11 @@ export const buildSkeleton = (root) => {
     pickClose,
     pickDelete,
     pickStrip,
-    pickChips,
     pickPad,
     pickSwap,
     pickStatus,
-    pickMessage,
+    pickCopy,
+    pickAsk,
     entrances: createEntrances({ duration: ENTER_MS, burst: 2 }),
     disclosures: createDisclosures({ duration: ENTER_MS }),
     recentTitles: createEntrances({ duration: LAND_MS, burst: 1 }),
@@ -1710,13 +1696,10 @@ const paintTextPick = (refs, state) => {
     highlights?.delete('text-pick-end')
     return
   }
-  const { pick, copied } = state.textPick
+  const pick = state.textPick
   const map = buildTextMap(refs.transcript)
   const length = pick.to - pick.from
-  refs.pickStatus.replaceChildren(
-    ...(copied === null ? [] : [el('b', '', 'Copied'), ' · ']),
-    `${length} character${length === 1 ? '' : 's'}`,
-  )
+  refs.pickStatus.textContent = `${length} character${length === 1 ? '' : 's'}`
   if (highlights === undefined) return
   const range = rangeOf(map, pick.from, pick.to)
   const endWord = wordAt(

@@ -147,14 +147,97 @@ export const offsetFromPoint = (map, x, y) => {
 }
 
 /**
- * The message (its `data-segment`) holding a flat offset.
+ * The characters of the chat's text from a flat offset on, one way: their
+ * offsets with the text node and place each sits in. Joining breaks have
+ * no character on the page and are passed over.
+ *
+ * @param {TextMap} map
+ * @param {number} from
+ * @param {1 | -1} step
+ * @returns {Generator<{ offset: number, node: Text, at: number }>}
+ */
+function* charsFrom(map, from, step) {
+  let i = map.nodes.length - 1
+  while (i > 0 && (map.starts[i] ?? 0) > from) i--
+  let at = from - (map.starts[i] ?? 0)
+  for (; i >= 0 && i < map.nodes.length; i += step) {
+    const node = /** @type {Text} */ (map.nodes[i])
+    const start = map.starts[i] ?? 0
+    if (at >= node.data.length) at = step > 0 ? node.data.length : node.data.length - 1
+    for (; at >= 0 && at < node.data.length; at += step) yield { offset: start + at, node, at }
+    const next = map.nodes[i + step]
+    at = step > 0 ? 0 : (next?.data.length ?? 0) - 1
+  }
+}
+
+/** How far a line step looks before giving up, in characters. */
+const LINE_SCAN = 6000
+
+/**
+ * The flat offset of the character on the next line up or down from
+ * `from` whose middle is nearest `x`: what moving a selection end by one
+ * line lands on. Measured per character, only until that line is passed.
+ *
+ * @param {TextMap} map
+ * @param {number} from the offset whose line to leave
+ * @param {1 | -1} direction down (1) or up (-1)
+ * @param {number} x the column to keep, in client px
+ * @returns {number | null} null at the first or last line
+ */
+export const lineOffset = (map, from, direction, x) => {
+  const range = document.createRange()
+  /** @param {Text} node @param {number} at */
+  const rectOf = (node, at) => {
+    range.setStart(node, at)
+    range.setEnd(node, at + 1)
+    return range.getClientRects()[0] ?? null
+  }
+  /** @type {DOMRect | null} */
+  let base = null
+  /** @type {{ top: number, bottom: number } | null} */
+  let line = null
+  let best = null
+  let bestDistance = Infinity
+  let seen = 0
+  for (const char of charsFrom(map, from, direction)) {
+    if (++seen > LINE_SCAN) break
+    const rect = rectOf(char.node, char.at)
+    if (rect === null || rect.height === 0) continue
+    if (base === null) {
+      base = rect
+      continue
+    }
+    const beyond = direction > 0 ? rect.top >= base.bottom - 2 : rect.bottom <= base.top + 2
+    if (!beyond) continue
+    if (line === null) line = { top: rect.top, bottom: rect.bottom }
+    else if (rect.top >= line.bottom - 2 || rect.bottom <= line.top + 2) break
+    const distance = Math.abs(rect.left + rect.width / 2 - x)
+    if (distance < bestDistance) {
+      bestDistance = distance
+      best = char.offset
+    }
+  }
+  return best
+}
+
+/**
+ * Where the caret of a selection end sits on screen: right after the last
+ * picked character for the end, right before the first for the start.
  *
  * @param {TextMap} map
  * @param {number} offset
- * @returns {number | null}
+ * @param {'start' | 'end'} side
+ * @returns {DOMRect | null}
  */
-export const segmentAt = (map, offset) => {
-  const point = pointOf(map, offset)
-  const row = point?.node.parentElement?.closest('[data-segment]')
-  return row === null || row === undefined ? null : Number(row.getAttribute('data-segment'))
+export const caretRect = (map, offset, side) => {
+  const char = charsFrom(
+    map,
+    side === 'end' ? Math.max(0, offset - 1) : offset,
+    side === 'end' ? -1 : 1,
+  ).next().value
+  if (char === undefined) return null
+  const range = document.createRange()
+  range.setStart(char.node, char.at)
+  range.setEnd(char.node, char.at + 1)
+  return range.getClientRects()[0] ?? null
 }

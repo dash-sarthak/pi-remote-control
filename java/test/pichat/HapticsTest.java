@@ -1,7 +1,10 @@
 package pichat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import android.os.VibrationEffect;
 import android.view.HapticFeedbackConstants;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,15 +37,30 @@ class HapticsTest {
   }
 
   @Test
-  @DisplayName("ticks a selection end past a word like Android's own text handle")
-  void word_is_text_handle_move() {
-    assertEquals(HapticFeedbackConstants.TEXT_HANDLE_MOVE, Haptics.feedbackFor("word"));
+  @DisplayName("clicks the motor for every word a selection end passes")
+  void word_is_a_click() {
+    Haptics.Pulse word = Haptics.pulseFor("word");
+    assertEquals(VibrationEffect.Composition.PRIMITIVE_CLICK, word.primitive);
+    assertEquals(VibrationEffect.EFFECT_CLICK, word.fallback);
   }
 
   @Test
-  @DisplayName("clicks firmer past a sentence and bumps past a paragraph")
+  @DisplayName("clicks harder past a sentence and thuds past a paragraph")
   void sentence_and_paragraph_are_firmer() {
-    assertEquals(HapticFeedbackConstants.CONTEXT_CLICK, Haptics.feedbackFor("sentence"));
-    assertEquals(HapticFeedbackConstants.VIRTUAL_KEY, Haptics.feedbackFor("paragraph"));
+    Haptics.Pulse word = Haptics.pulseFor("word");
+    Haptics.Pulse sentence = Haptics.pulseFor("sentence");
+    Haptics.Pulse paragraph = Haptics.pulseFor("paragraph");
+    assertEquals(VibrationEffect.Composition.PRIMITIVE_CLICK, sentence.primitive);
+    assertTrue(sentence.scale > word.scale);
+    assertEquals(VibrationEffect.Composition.PRIMITIVE_THUD, paragraph.primitive);
+    assertEquals(VibrationEffect.EFFECT_HEAVY_CLICK, paragraph.fallback);
+  }
+
+  @Test
+  @DisplayName("leaves presses and confirmations to the system's touch feedback")
+  void press_and_confirm_have_no_pulse() {
+    assertNull(Haptics.pulseFor("press"));
+    assertNull(Haptics.pulseFor("confirm"));
+    assertNull(Haptics.pulseFor(null));
   }
 }

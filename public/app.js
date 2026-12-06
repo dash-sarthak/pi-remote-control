@@ -30,8 +30,8 @@ import { keyboardDismissed } from './keyboard.js'
 import { createLongPress } from './longpress.js'
 import { createPhotoGesture } from './photogesture.js'
 import { createSheetDrag } from './sheetdrag.js'
-import { buildTextMap, offsetFromPoint, rangeOf, segmentAt } from './textmap.js'
-import { grow, jumpTo, moveBy, pickedText, swapEnds, wordAt } from './textpick.js'
+import { buildTextMap, caretRect, lineOffset, offsetFromPoint } from './textmap.js'
+import { asQuote, boundaryOf, jumpTo, moveBy, pickedText, swapEnds, wordAt } from './textpick.js'
 import { createTrackpad } from './trackpad.js'
 import { startCaptures } from './capture.js'
 import { buildSkeleton, renderApp } from './render.js'
@@ -81,10 +81,8 @@ import {
   joinWorkspacePath,
   newSession,
   openDrawer,
-  messageText,
   startTextPick,
   setTextPick,
-  markCopied,
   endTextPick,
   openMessagePhoto,
   openPreview,
@@ -137,8 +135,11 @@ import { shrinkPhoto } from './photo-shrink.js'
  *   | { kind: 'recent', id: string } | { kind: 'trashed', id: string }} PressTarget
  */
 
-/** How far a finger slides on the selection trackpad per word. */
-const PICK_STEP_PX = 14
+/** How far a finger slides sideways on the selection trackpad per word. */
+const PICK_WORD_PX = 14
+
+/** How far a finger slides up or down on the selection trackpad per line. */
+const PICK_LINE_PX = 22
 
 const boot = async () => {
   const root = /** @type {HTMLElement | null} */ (document.querySelector('#app'))
@@ -890,23 +891,7 @@ const boot = async () => {
   let pressPoint = { x: 0, y: 0 }
 
   /**
-   * Put the picked text on the clipboard, as terminals do with a selection;
-   * the strip then says it was copied.
-   */
-  const copyPick = async () => {
-    const picking = state.textPick
-    if (picking === null) return
-    const text = pickedText(buildTextMap(refs.transcript).text, picking.pick)
-    try {
-      await copyText(text)
-      if (state.textPick?.pick === picking.pick) apply(markCopied(state, text.length))
-    } catch {
-      apply(fail(state, 'copy failed: clipboard unavailable'))
-    }
-  }
-
-  /**
-   * Start picking on the word under a point of the chat, and copy it.
+   * Start picking on the word under a point of the chat.
    *
    * @param {number} x
    * @param {number} y
@@ -918,30 +903,64 @@ const boot = async () => {
     const pick = offset === null ? null : wordAt(map.text, offset)
     if (pick === null) return false
     apply(startTextPick(state, pick))
-    copyPick()
     return true
   }
 
   /**
-   * Scroll the chat just enough to keep the moving end clear of the header
-   * and the selection strip.
+   * Scroll the chat just enough to keep the moving end a line clear of the
+   * header and the selection strip.
    *
    * @param {import('./textmap.js').TextMap} map
    * @param {import('./textpick.js').Pick} pick
    */
   const revealPickEnd = (map, pick) => {
-    const at = pick.moving === 'end' ? pick.to : pick.from
-    const rect = rangeOf(map, Math.max(0, at - 1), at)?.getBoundingClientRect()
-    if (rect === undefined) return
-    const top = refs.header.getBoundingClientRect().bottom + 8
-    const bottom = refs.pickStrip.getBoundingClientRect().top - 8
+    const rect = caretRect(map, pick.moving === 'end' ? pick.to : pick.from, pick.moving)
+    if (rect === null) return
+    const top = refs.header.getBoundingClientRect().bottom + rect.height
+    const bottom = refs.pickStrip.getBoundingClientRect().top - rect.height
     if (rect.bottom > bottom) refs.transcript.scrollTop += rect.bottom - bottom
     else if (rect.top < top) refs.transcript.scrollTop -= top - rect.top
   }
 
-  const trackpad = createTrackpad({ stepPx: PICK_STEP_PX })
-  /** The chat's text for the slide in progress, read once when it starts. */
-  /** @type {import('./textmap.js').TextMap | null} */
+  /** @type {Record<import('./textpick.js').Boundary, number>} */
+  const firmness = { word: 1, sentence: 2, paragraph: 3 }
+  /**
+   * @param {import('./textpick.js').Boundary | null} a
+   * @param {import('./textpick.js').Boundary | null} b
+   * @returns {import('./textpick.js').Boundary | null}
+   */
+  const firmer = (a, b) => (a === null ? b : b === null || firmness[a] >= firmness[b] ? a : b)
+
+  /**
+   * Move the pick's moving end by whole lines, keeping its column.
+   *
+   * @param {import('./textmap.js').TextMap} map
+   * @param {import('./textpick.js').Pick} start
+   * @param {number} lines down positive
+   * @returns {{ pick: import('./textpick.js').Pick, crossed: import('./textpick.js').Boundary | null }}
+   */
+  const moveLines = (map, start, lines) => {
+    let pick = start
+    /** @type {import('./textpick.js').Boundary | null} */
+    let crossed = null
+    for (let step = 0; step < Math.abs(lines); step++) {
+      const at = pick.moving === 'end' ? pick.to : pick.from
+      const caret = caretRect(map, at, pick.moving)
+      if (caret === null) break
+      const column = pick.moving === 'end' ? caret.right : caret.left
+      const target = lineOffset(map, at, lines > 0 ? 1 : -1, column)
+      if (target === null) break
+      const next = jumpTo(map.text, pick, target)
+      const landed = next.moving === 'end' ? next.to : next.from
+      if (landed === at && next.moving === pick.moving) break
+      crossed = firmer(crossed, boundaryOf(map.text, at, landed))
+      pick = next
+    }
+    return { pick, crossed }
+  }
+
+  const trackpad = createTrackpad({ wordPx: PICK_WORD_PX, linePx: PICK_LINE_PX })
+  /** @type {import('./textmap.js').TextMap | null} the chat's text for the slide in progress */
   let slideMap = null
   refs.pickPad.addEventListener(
     'touchstart',
@@ -949,7 +968,7 @@ const boot = async () => {
       const touch = event.touches[0]
       if (touch === undefined || state.textPick === null) return
       slideMap = buildTextMap(refs.transcript)
-      trackpad.begin(touch.clientX)
+      trackpad.begin(touch.clientX, touch.clientY)
     },
     { passive: true },
   )
@@ -960,60 +979,60 @@ const boot = async () => {
       const picking = state.textPick
       if (touch === undefined || picking === null || slideMap === null) return
       event.preventDefault()
-      const steps = trackpad.move(touch.clientX)
-      if (steps === 0) return
-      const { pick, crossed } = moveBy(slideMap.text, picking.pick, steps)
+      const { words, lines } = trackpad.move(touch.clientX, touch.clientY)
+      if (words === 0 && lines === 0) return
+      const down = moveLines(slideMap, picking, lines)
+      const across = moveBy(slideMap.text, down.pick, words)
+      const crossed = firmer(down.crossed, across.crossed)
       if (crossed === null) return
       haptic(crossed)
-      apply(setTextPick(state, pick))
-      revealPickEnd(slideMap, pick)
+      apply(setTextPick(state, across.pick))
+      revealPickEnd(slideMap, across.pick)
     },
     { passive: false },
   )
   const liftPad = () => {
     trackpad.end()
     slideMap = null
-    if (state.textPick !== null && state.textPick.copied === null) copyPick()
   }
   refs.pickPad.addEventListener('touchend', liftPad)
   refs.pickPad.addEventListener('touchcancel', liftPad)
 
-  /** @type {Record<import('./textpick.js').Unit, import('./haptics.js').HapticKind>} */
-  const unitHaptic = {
-    word: 'word',
-    sentence: 'sentence',
-    paragraph: 'paragraph',
-    all: 'paragraph',
-  }
-  refs.pickChips.addEventListener('click', (event) => {
-    const chip = /** @type {HTMLElement} */ (event.target).closest('[data-unit]')
-    const picking = state.textPick
-    if (chip === null || picking === null) return
-    const unit = /** @type {import('./textpick.js').Unit} */ (chip.getAttribute('data-unit'))
-    haptic(unitHaptic[unit])
-    apply(setTextPick(state, grow(buildTextMap(refs.transcript).text, picking.pick, unit)))
-    copyPick()
-  })
   refs.pickSwap.addEventListener('click', () => {
-    const picking = state.textPick
-    if (picking === null) return
+    if (state.textPick === null) return
     haptic('word')
-    const swapped = setTextPick(state, swapEnds(picking.pick))
-    apply(picking.copied === null ? swapped : markCopied(swapped, picking.copied))
+    apply(setTextPick(state, swapEnds(state.textPick)))
   })
-  refs.pickMessage.addEventListener('click', async () => {
-    const picking = state.textPick
-    if (picking === null) return
-    const index = segmentAt(buildTextMap(refs.transcript), picking.pick.from)
-    const text = index === null ? null : messageText(state, index)
-    if (text === null) return
+  /**
+   * Copy text and stop picking.
+   *
+   * @param {string} text
+   */
+  const copyAndFinish = async (text) => {
     haptic('confirm')
+    apply(endTextPick(state))
     try {
       await copyText(text)
-      apply(markCopied(state, text.length))
     } catch {
       apply(fail(state, 'copy failed: clipboard unavailable'))
     }
+  }
+  refs.pickCopy.addEventListener('click', () => {
+    if (state.textPick === null) return
+    copyAndFinish(pickedText(buildTextMap(refs.transcript).text, state.textPick))
+  })
+  refs.pickAsk.addEventListener('click', () => {
+    if (state.textPick === null) return
+    const quote = asQuote(pickedText(buildTextMap(refs.transcript).text, state.textPick))
+    const draft = refs.textarea.value
+    refs.textarea.value = draft.trim() === '' ? quote : `${draft.trimEnd()}\n\n${quote}`
+    haptic('confirm')
+    apply(endTextPick(state))
+    // the render that uncovers the composer waits for the next frame; a hidden field takes no focus
+    refs.composer.classList.remove('covered')
+    refs.textarea.dispatchEvent(new Event('input', { bubbles: true }))
+    refs.textarea.focus()
+    refs.textarea.setSelectionRange(refs.textarea.value.length, refs.textarea.value.length)
   })
   // While picking, a tap in the chat moves the end to the tapped word, and a
   // tap off the text ends picking; nothing under the tap (links, buttons,
@@ -1032,8 +1051,7 @@ const boot = async () => {
       const offset = onText ? offsetFromPoint(map, event.clientX, event.clientY) : null
       if (offset === null) return apply(endTextPick(state))
       haptic('word')
-      apply(setTextPick(state, jumpTo(map.text, picking.pick, offset)))
-      copyPick()
+      apply(setTextPick(state, jumpTo(map.text, picking, offset)))
     },
     true,
   )

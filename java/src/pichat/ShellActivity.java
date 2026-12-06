@@ -17,6 +17,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -92,6 +94,24 @@ public final class ShellActivity extends Activity {
     }
     voteForHighFrameRate();
     web.loadUrl(ShellPolicy.HOME);
+  }
+
+  /**
+   * Plays a pulse on the vibration motor: its composition primitive where the motor supports it
+   * (Android 11+), else its predefined effect (Android 10+); silent on older phones.
+   */
+  private void pulseMotor(Haptics.Pulse pulse) {
+    Vibrator vibrator = getSystemService(Vibrator.class);
+    if (vibrator == null || !vibrator.hasVibrator()) {
+      return;
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        && vibrator.areAllPrimitivesSupported(pulse.primitive)) {
+      vibrator.vibrate(
+          VibrationEffect.startComposition().addPrimitive(pulse.primitive, pulse.scale).compose());
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      vibrator.vibrate(VibrationEffect.createPredefined(pulse.fallback));
+    }
   }
 
   /**
@@ -371,6 +391,11 @@ public final class ShellActivity extends Activity {
      */
     @JavascriptInterface
     public void haptic(String kind) {
+      Haptics.Pulse pulse = Haptics.pulseFor(kind);
+      if (pulse != null) {
+        pulseMotor(pulse);
+        return;
+      }
       int feedback = Haptics.feedbackFor(kind);
       if (feedback != Haptics.NONE) {
         web.post(() -> web.performHapticFeedback(feedback, Haptics.FLAGS));

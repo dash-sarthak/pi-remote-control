@@ -2530,19 +2530,10 @@ ol {
   border-radius: 1.75rem;
 }
 
-.text-pick-chips,
 .text-pick-bar {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-}
-
-.text-pick-chip {
-  flex: 1;
-  height: 2.5rem;
-  border-radius: var(--radius-full);
-  background: var(--secondary);
-  font-size: 0.9375rem;
 }
 
 .text-pick-pad {
@@ -2550,13 +2541,14 @@ ol {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
-  height: 4rem;
+  height: 6rem;
+  padding: 0 var(--space-6);
   overflow: hidden;
   border-radius: 1.25rem;
   background: var(--secondary);
   color: var(--muted-foreground);
   font-size: 0.9375rem;
+  text-align: center;
   touch-action: none;
 }
 
@@ -2569,14 +2561,7 @@ ol {
   background: repeating-linear-gradient(90deg, rgb(255 255 255 / 18%) 0 2px, transparent 2px 14px);
 }
 
-.text-pick-pad .icon,
-.text-pick-swap .icon,
-.text-pick-message .icon {
-  width: 1.125rem;
-  height: 1.125rem;
-}
-
-.text-pick-swap {
+.text-pick-round {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -2587,6 +2572,12 @@ ol {
   background: var(--secondary);
 }
 
+.text-pick-round .icon,
+.text-pick-ask .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
 .text-pick-status {
   flex: 1;
   color: var(--muted-foreground);
@@ -2594,31 +2585,25 @@ ol {
   text-align: center;
 }
 
-.text-pick-status b {
-  color: var(--foreground);
+.text-pick-ask {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: 3.25rem;
+  border-radius: var(--radius-full);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 1.0625rem;
   font-weight: var(--font-semibold);
 }
 
-.text-pick-message {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-2);
-  height: 3.25rem;
-  padding: 0 1.25rem;
-  border-radius: var(--radius-full);
-  background: var(--secondary);
-  font-size: 1.0625rem;
-}
-
-.text-pick-chip,
-.text-pick-swap,
-.text-pick-message {
+.text-pick-round,
+.text-pick-ask {
   transition: transform var(--duration) var(--ease-standard);
 }
 
-.text-pick-chip:active,
-.text-pick-swap:active,
-.text-pick-message:active {
+.text-pick-round:active,
+.text-pick-ask:active {
   transform: scale(0.94);
 }

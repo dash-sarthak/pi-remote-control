@@ -43,10 +43,8 @@ import {
   pickTrashed,
   toggleTrashedPick,
   endTrashPicking,
-  messageText,
   startTextPick,
   setTextPick,
-  markCopied,
   endTextPick,
   openModels,
   openPicker,
@@ -576,16 +574,6 @@ describe('long-press menus', () => {
   it('starts with no menu and nothing picked', () => {
     assert.equal(initialState().contextMenu, null)
     assert.equal(initialState().textPick, null)
-  })
-
-  it("copies a whole message as the user's text or pi's markdown source", () => {
-    assert.equal(messageText(chat(), 0), 'hello')
-    assert.equal(messageText(chat(), 2), '**hi** there')
-  })
-
-  it('has no message text for rows that are not messages', () => {
-    assert.equal(messageText(chat(), 1), null)
-    assert.equal(messageText(chat(), 9), null)
   })
 
   it("opens a recent's menu, asking before anything is deleted", () => {
@@ -1235,21 +1223,17 @@ describe('rebuilding the transcript', () => {
 })
 
 describe('picking text in the chat', () => {
-  it('starts on a word, closing any menu, with nothing copied yet', () => {
+  it('starts on a word, closing any menu', () => {
     const recent = { id: 's9', title: 'old chat', modified: 1 }
     const state = startTextPick(toggleMenu(openRecentMenu(booted(), recent)), pick)
-    assert.deepEqual(state.textPick, { pick, copied: null })
+    assert.deepEqual(state.textPick, pick)
     assert.equal(state.contextMenu, null)
     assert.equal(state.menuOpen, false)
   })
 
-  it('forgets what was copied when the pick moves, and remembers the next copy', () => {
+  it('moves', () => {
     const moved = { ...pick, to: 9 }
-    let state = markCopied(startTextPick(booted(), pick), 3)
-    assert.equal(state.textPick?.copied, 3)
-    state = setTextPick(state, moved)
-    assert.deepEqual(state.textPick, { pick: moved, copied: null })
-    assert.equal(markCopied(state, 9).textPick?.copied, 9)
+    assert.deepEqual(setTextPick(startTextPick(booted(), pick), moved).textPick, moved)
   })
 
   it('ends on request, and with the chat it was in', () => {
@@ -1259,9 +1243,8 @@ describe('picking text in the chat', () => {
     assert.equal(newSession(state, 's2', '/tmp').textPick, null)
   })
 
-  it('ignores moves and copies when nothing is being picked', () => {
+  it('ignores moves when nothing is being picked', () => {
     const state = booted()
     assert.equal(setTextPick(state, pick), state)
-    assert.equal(markCopied(state, 3), state)
   })
 })

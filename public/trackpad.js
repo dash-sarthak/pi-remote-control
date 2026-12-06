@@ -1,31 +1,36 @@
 /**
- * The selection trackpad's gesture: horizontal travel of one finger turned
- * into whole word steps for the moving end. Travel short of a step is kept,
- * so a slow slide still steps.
+ * The selection trackpad's gesture: one finger's travel turned into whole
+ * steps for the moving end, sideways into words and up or down into
+ * lines. Travel short of a step is kept, so a slow slide still steps.
  *
- * @param {{ stepPx: number }} options how far a finger travels per word
+ * @param {{ wordPx: number, linePx: number }} options how far a finger
+ *   travels per word and per line
  * @returns {{
- *   begin(x: number): void,
- *   move(x: number): number,
+ *   begin(x: number, y: number): void,
+ *   move(x: number, y: number): { words: number, lines: number },
  *   end(): void,
- * }} `move` answers the steps since the last move: positive right, negative
- *   left, 0 between touches
+ * }} `move` answers the steps since the last move: right and down
+ *   positive; none between touches
  */
-export const createTrackpad = ({ stepPx }) => {
-  /** @type {number | null} */
+export const createTrackpad = ({ wordPx, linePx }) => {
+  /** @type {{ x: number, y: number } | null} */
   let origin = null
-  let taken = 0
+  let wordsTaken = 0
+  let linesTaken = 0
   return {
-    begin(x) {
-      origin = x
-      taken = 0
+    begin(x, y) {
+      origin = { x, y }
+      wordsTaken = 0
+      linesTaken = 0
     },
-    move(x) {
-      if (origin === null) return 0
-      const total = Math.trunc((x - origin) / stepPx)
-      const steps = total - taken
-      taken = total
-      return steps
+    move(x, y) {
+      if (origin === null) return { words: 0, lines: 0 }
+      const words = Math.trunc((x - origin.x) / wordPx)
+      const lines = Math.trunc((y - origin.y) / linePx)
+      const step = { words: words - wordsTaken, lines: lines - linesTaken }
+      wordsTaken = words
+      linesTaken = lines
+      return step
     },
     end() {
       origin = null

@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { grow, jumpTo, moveBy, pickedText, swapEnds, wordAt } from '../public/textpick.js'
+import {
+  asQuote,
+  boundaryOf,
+  jumpTo,
+  moveBy,
+  pickedText,
+  swapEnds,
+  wordAt,
+} from '../public/textpick.js'
 
 const text = 'The typecheck fails. The res parameter lost it.\nAdd the param back.'
 /** @param {string} word @param {number} [nth] */
@@ -70,43 +78,6 @@ describe('picking text: sliding an end', () => {
   })
 })
 
-describe('picking text: growing to a unit', () => {
-  const lost = /** @type {import('../public/textpick.js').Pick} */ (wordAt(text, at('lost')))
-
-  it('grows to the sentence, without its trailing space', () => {
-    assert.equal(pickedText(text, grow(text, lost, 'sentence')), 'The res parameter lost it.')
-  })
-
-  it('grows to a sentence without crossing a line break: a heading is its own sentence', () => {
-    const notes = 'What changed\nNew pure shortPath in state.js.'
-    const pick = /** @type {import('../public/textpick.js').Pick} */ (
-      wordAt(notes, notes.indexOf('pure'))
-    )
-    assert.equal(
-      pickedText(notes, grow(notes, pick, 'sentence')),
-      'New pure shortPath in state.js.',
-    )
-    const head = /** @type {import('../public/textpick.js').Pick} */ (wordAt(notes, 0))
-    assert.equal(pickedText(notes, grow(notes, head, 'sentence')), 'What changed')
-  })
-
-  it('grows to the paragraph (the line)', () => {
-    assert.equal(
-      pickedText(text, grow(text, lost, 'paragraph')),
-      'The typecheck fails. The res parameter lost it.',
-    )
-  })
-
-  it('grows to everything', () => {
-    assert.equal(pickedText(text, grow(text, lost, 'all')), text)
-  })
-
-  it('snaps a pick back to whole words', () => {
-    const ragged = { from: at('res') + 1, to: at('lost') + 2, moving: /** @type {const} */ ('end') }
-    assert.equal(pickedText(text, grow(text, ragged, 'word')), 'res parameter lost')
-  })
-})
-
 describe('picking text: tapping a word', () => {
   const res = /** @type {import('../public/textpick.js').Pick} */ (wordAt(text, at('res')))
 
@@ -126,5 +97,19 @@ describe('picking text: tapping a word', () => {
   it('moves the start when the start is moving', () => {
     const pick = jumpTo(text, swapEnds(moveBy(text, res, 2).pick), at('lost'))
     assert.equal(pickedText(text, pick), 'lost')
+  })
+})
+
+describe('picking text: what an end passed', () => {
+  it('names the strongest boundary between two offsets, either way round', () => {
+    assert.equal(boundaryOf(text, at('res'), at('lost')), 'word')
+    assert.equal(boundaryOf(text, at('lost'), at('fails')), 'sentence')
+    assert.equal(boundaryOf(text, at('Add'), at('lost')), 'paragraph')
+  })
+})
+
+describe('picking text: asking pi about it', () => {
+  it('quotes the pick for the composer, every line marked, the cursor after a blank line', () => {
+    assert.equal(asQuote('lost its JSDoc\nadd it back'), '> lost its JSDoc\n> add it back\n\n')
   })
 })
