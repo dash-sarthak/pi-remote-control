@@ -354,7 +354,7 @@ ol {
 .pivot-strip {
   position: relative;
   display: flex;
-  gap: var(--pivot-gap, var(--space-6));
+  gap: var(--space-6);
   width: max-content;
   transition: translate var(--dur-pivot) var(--ease-slide);
   will-change: translate;
@@ -559,31 +559,20 @@ ol {
   padding: calc(var(--chat-top-h) + var(--space-2)) var(--chat-gutter) var(--space-6);
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 1.375rem;
   font-size: var(--text-reading);
   font-weight: var(--font-reading);
   line-height: var(--leading-reading);
   color: var(--reading-foreground);
 }
 
-/* one reply reads as one message: its parts sit close, a bigger gap sets
-   the speakers apart */
-.group-start {
-  margin-top: 0.875rem;
-}
-
-.transcript > .group-start:first-child {
-  margin-top: 0;
-}
-
-/* each reply headed by its speaker in small uppercase type; CSS-only, so
-   visual-mode picking and copy never see the label */
+/* each speaker named in small uppercase type; CSS-only, so visual-mode
+   picking and copy never see the label */
 .message.user:not(.queued)::before,
-.group-start.message.assistant::before,
-.group-start.activity-wrap::before {
+.message.assistant::before {
   display: block;
   font-size: var(--text-2xs);
-  font-weight: var(--font-semibold);
+  font-weight: var(--font-normal);
   letter-spacing: 0.22em;
   line-height: var(--leading-normal);
   text-transform: uppercase;
@@ -594,28 +583,22 @@ ol {
   color: var(--speaker-dim);
 }
 
-/* pi speaks in the cortana magenta, her ring beside the name */
-.group-start.activity-wrap::before,
-.group-start.message.assistant::before {
+.message.assistant::before {
   content: 'pi';
   margin-bottom: var(--space-1);
-  padding-left: 1.1rem;
-  color: var(--pi);
-  background: var(--pi-ring) left center / 0.8125rem 0.8125rem no-repeat;
+  color: var(--foreground);
 }
 
 .message.user {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: var(--space-2);
 }
 
-/* your words in a solid rectangular box on the right; pi stays open text */
 .message.user .bubble {
-  max-width: 85%;
-  padding: var(--space-2) var(--space-3);
-  background: var(--you-bubble);
+  padding: 0;
+  background: transparent;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -1216,7 +1199,7 @@ ol {
   flex: 1;
   min-width: 0;
   max-height: 10rem;
-  padding: 0.5rem 0;
+  padding: 0.6875rem 0;
   border: none;
   background: transparent;
   resize: none;
@@ -1514,13 +1497,6 @@ ol {
 
 .composer-bar .round.send {
   color: var(--foreground);
-}
-
-/* the + hangs in the margin, further out than the text gutter, with more
-   air before the text */
-.composer-bar .ghost {
-  margin-left: -1.25rem;
-  margin-right: -0.25rem;
 }
 
 .menu-item {

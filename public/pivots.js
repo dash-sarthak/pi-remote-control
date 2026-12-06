@@ -17,24 +17,6 @@ import { FLICK_SPEED, FLICK_WINDOW_MS, SLOP } from './drawerdrag.js'
 /** @type {readonly Pivot[]} */
 export const PIVOTS = ['chat', 'media', 'artifacts', 'usage']
 
-/** The strip's resting gap when the names need no spreading; --space-6 in px. */
-export const PIVOT_BASE_GAP = 24
-
-/**
- * The gap between pivot names so the four names span the row exactly, edge
- * to edge, and no fifth name peeks in at rest: the row's width less the
- * names, shared by the three gaps. Never below PIVOT_BASE_GAP — a row too
- * narrow for the names keeps the base gap and clips at its edge as before.
- *
- * @param {number} rowWidth the row's content width in px
- * @param {number[]} nameWidths the four names' widths in px
- * @returns {number} the gap in px
- */
-export const pivotGap = (rowWidth, nameWidths) => {
-  const names = nameWidths.reduce((total, width) => total + width, 0)
-  return Math.max(PIVOT_BASE_GAP, (rowWidth - names) / (nameWidths.length - 1))
-}
-
 /**
  * @param {Pivot} pivot
  * @param {PivotWay} way

@@ -11,18 +11,7 @@ const appJs = await readFile(new URL('../public/app.js', import.meta.url), 'utf8
 describe('the metro design tokens', () => {
   it('defines a display tier for panorama-scale headlines', () => {
     assert.match(tokens, /--text-display: 4\.5rem;/)
-    assert.match(tokens, /--font-display: 200;/)
-  })
-
-  it('sets the type in Nunito and the code in Cascadia Code, both vendored', async () => {
-    assert.match(tokens, /--font-sans:\s*'Nunito Variable'/)
-    assert.match(tokens, /--font-mono: 'Cascadia Code Variable'/)
-    assert.doesNotMatch(tokens, /Inter|JetBrains/)
-    const { access } = await import('node:fs/promises')
-    await access(new URL('../public/vendor/fonts/nunito-variable-latin.woff2', import.meta.url))
-    await access(
-      new URL('../public/vendor/fonts/cascadia-code-variable-latin.woff2', import.meta.url),
-    )
+    assert.match(tokens, /--font-display: 100;/)
   })
 })
 
@@ -64,19 +53,16 @@ describe('the chat screen in the metro language', () => {
 
   it('labels each speaker in small uppercase type, in CSS so picking and copy never see it', () => {
     assert.match(appCss, /\.message\.user:not\(\.queued\)::before \{\s*content: 'you';/)
-    assert.match(appCss, /\.group-start\.message\.assistant::before,/)
+    assert.match(appCss, /\.message\.assistant::before \{\s*content: 'pi';/)
+    assert.match(appCss, /\.message\.assistant::before \{[^}]*text-transform: uppercase/)
     assert.doesNotMatch(renderJs, /speaker/)
   })
 
-  it('sets your message as a right-aligned rectangular box in a solid color', () => {
-    assert.match(tokens, /--you-bubble: #26262b;/)
-    assert.match(appCss, /\.message\.user \{[^}]*align-items: flex-end/)
-    const bubble = /\.message\.user \.bubble \{([^}]*)\}/.exec(appCss)?.[1] ?? ''
-    assert.match(bubble, /background: var\(--you-bubble\)/)
-    assert.match(bubble, /max-width: 85%/)
-    assert.doesNotMatch(bubble, /border-radius|border/)
-    assert.doesNotMatch(renderJs, /'message user surface'/)
-    assert.doesNotMatch(tokens, /--you-rule/)
+  it("sets the user's words as open text, not a bubble", () => {
+    assert.match(appCss, /\.message\.user \{[^}]*align-items: flex-start/)
+    assert.match(appCss, /\.message\.user \.bubble \{[^}]*background: transparent/)
+    assert.doesNotMatch(appCss, /--chat-user-bubble/)
+    assert.doesNotMatch(tokens, /--chat-user-bubble/)
   })
 
   it('drops the bar in a chat; the headline and its pivot row stand alone, no buttons', () => {
@@ -97,15 +83,11 @@ describe('the chat screen in the metro language', () => {
     assert.doesNotMatch(top, /gradient|border(-bottom)?:|box-shadow/)
   })
 
-  it('leaves a gutter of black under the pivots deeper than a clipped text line, so it never crowds the names', () => {
-    assert.match(tokens, /--chat-top-h: calc\(var\(--inset-top\) \+ 9\.25rem\);/)
-  })
-
   it('names the pivots under the headline in thin lowercase type, the current one lit', () => {
     assert.match(renderJs, /PIVOTS\.map\(/)
     assert.match(appCss, /\.pivot-row \{[^}]*font-weight: var\(--font-pivot\)/)
     assert.match(appCss, /\.pivot-name\.on \{[^}]*color: var\(--foreground\)/)
-    assert.match(tokens, /--font-pivot: 300;/)
+    assert.match(tokens, /--font-pivot: 200;/)
   })
 
   it('rotates the pivot names like Windows Phone: the current one slides to the left edge', () => {
@@ -116,12 +98,6 @@ describe('the chat screen in the metro language', () => {
     assert.match(appCss, /\.pivot-strip \{[^}]*transition: translate var\(--dur-pivot\)/)
     assert.match(appCss, /\.pivot-row \{[^}]*margin: 0 calc\(-1 \* var\(--chat-gutter\)\)/)
     assert.doesNotMatch(appCss, /\.pivot-strip \{[^}]*\btransform:/)
-  })
-
-  it('shows at most the four names at rest, none half-visible: the gap spreads them across the row', () => {
-    assert.match(appCss, /\.pivot-strip \{[^}]*gap: var\(--pivot-gap, var\(--space-6\)\)/)
-    assert.match(renderJs, /pivotGap\(/)
-    assert.match(renderJs, /--pivot-gap/)
   })
 
   it('slides the pages with one translate, compositor-only; the composer rides in the chat page', () => {
@@ -199,9 +175,9 @@ describe('the chat screen in the panorama look (lab board: panorama, chat)', () 
     assert.match(rule('\\.composer-shell'), /padding: var\(--space-2\) var\(--chat-gutter\)/)
   })
 
-  it('reads light and airy: 17px, regular weight, 1.55 leading, a soft white', () => {
+  it('reads light and airy: 17px, weight 300, 1.55 leading, a soft white', () => {
     assert.match(tokens, /--text-reading: 1\.0625rem;/)
-    assert.match(tokens, /--font-reading: 400;/)
+    assert.match(tokens, /--font-reading: 300;/)
     assert.match(tokens, /--leading-reading: 1\.55;/)
     assert.match(tokens, /--reading-foreground: #ececec;/)
     const transcript = rule('\\.transcript')
@@ -215,36 +191,17 @@ describe('the chat screen in the panorama look (lab board: panorama, chat)', () 
     }
   })
 
-  it('reads as one message per reply: parts close together, a big gap only between speakers', () => {
-    assert.match(rule('\\.transcript'), /gap: 0\.5rem/)
-    assert.match(appCss, /\.group-start \{[^}]*margin-top: 0\.875rem/)
-    assert.match(appCss, /\.transcript > \.group-start:first-child \{\n\s*margin-top: 0/)
-    assert.match(renderJs, /group-start/)
-  })
-
-  it('names speakers in widely spaced semibold capitals, one label heading each reply, tools included', () => {
+  it('names speakers in widely spaced capitals, you dimmed', () => {
     assert.match(tokens, /--speaker-dim: #626262;/)
     const labels = rule(
-      '\\.message\\.user:not\\(\\.queued\\)::before,\\n\\.group-start\\.message\\.assistant::before,\\n\\.group-start\\.activity-wrap::before',
+      '\\.message\\.user:not\\(\\.queued\\)::before,\\n\\.message\\.assistant::before',
     )
     assert.match(labels, /letter-spacing: 0\.22em/)
-    assert.match(labels, /font-weight: var\(--font-semibold\)/)
     assert.match(
       rule('\\.message\\.user:not\\(\\.queued\\)::before'),
       /color: var\(--speaker-dim\)/,
     )
-    assert.doesNotMatch(appCss, /\n\.message\.assistant::before \{/)
-  })
-
-  it('marks pi in the cortana magenta with her ring; you stay dim', () => {
-    assert.match(tokens, /--pi: #e3008c;/)
-    assert.match(tokens, /--pi-ring: url\("data:image\/svg\+xml,[^"]*e3008c/)
-    const pi = rule(
-      '\\.group-start\\.activity-wrap::before,\\n\\.group-start\\.message\\.assistant::before',
-    )
-    assert.match(pi, /content: 'pi'/)
-    assert.match(pi, /color: var\(--pi\)/)
-    assert.match(pi, /background: var\(--pi-ring\)/)
+    assert.match(rule('\\.transcript'), /gap: 1\.375rem/)
   })
 
   it('sets code on a thin rule, monochrome, no box', () => {
@@ -276,15 +233,8 @@ describe('the chat screen in the panorama look (lab board: panorama, chat)', () 
     assert.doesNotMatch(shell, /border-radius|background/)
     assert.match(rule('\\.composer textarea::placeholder'), /color: var\(--hint\)/)
     assert.match(rule('\\.composer-bar \\.round'), /background: none/)
-    assert.match(renderJs, /button\('round send', 'Send', icon\('arrowUp'\)\)/)
+    assert.match(renderJs, /button\('round send', 'Send', icon\('enter'\)\)/)
     assert.match(renderJs, /'composer-bar', plus, textarea, sendButton/)
-  })
-
-  it('sets the buttons on the text line and moves the + out to the margin', () => {
-    assert.match(rule('\\.composer textarea'), /padding: 0\.5rem 0/)
-    const plus = rule('\\.composer-bar \\.ghost')
-    assert.match(plus, /margin-left: -1\.25rem/)
-    assert.match(plus, /margin-right: -0\.25rem/)
   })
 
   it('shows every photo in the chat as a small cropped square; a tap still opens it full screen', () => {

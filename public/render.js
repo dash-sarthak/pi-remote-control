@@ -13,7 +13,7 @@ import { highlightRanges } from './fuzzy.js'
 import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
 import { installCard } from './installs.js'
-import { PIVOTS, chatArtifacts, chatMedia, headerSteps, pivotGap } from './pivots.js'
+import { PIVOTS, chatArtifacts, chatMedia, headerSteps } from './pivots.js'
 import { buildTextMap, pickedMarkdown, rangeOf } from './textmap.js'
 import { wordAt } from './textpick.js'
 import { createDisclosures, createEntrances, titleLands } from './motion.js'
@@ -613,9 +613,6 @@ const transcriptNodes = (state, disclose) => {
   const copies = new Map(replyCopies(laid).map((copy) => [copy.after, copy.text]))
   const nodes = laid.flatMap((segment, i) => {
     const node = segmentView(segment, i, streaming && i === laid.length - 1, disclose)
-    if (i === 0 || segment.kind === 'user' || laid[i - 1]?.kind === 'user') {
-      node.classList.add('group-start')
-    }
     const copy = copies.get(i)
     const answering = streaming && i === laid.length - 1
     if (copy === undefined || answering) return [entering(node, `seg:${session}:${i}`)]
@@ -652,7 +649,7 @@ const queuedNodes = (queued, session) =>
     entering(
       el(
         'div',
-        'message user queued group-start',
+        'message user queued',
         el('span', 'queued-label', 'Queued · read at the next step'),
         el('div', 'bubble', el('span', 'msg-text', text)),
       ),
@@ -1117,14 +1114,10 @@ export const buildSkeleton = (root) => {
   const pivotRow = el('nav', 'pivot-row', pivotStrip)
   /** @type {Refs['shownPivot']} */
   const shownPivot = { value: null }
-  // the names were measured and placed in whatever font was ready; do both
-  // again in the real one, and again when the viewport changes
-  const refitPivotRow = () => {
-    fitPivotRow(pivotRow, pivotStrip)
+  // the names were placed in whatever font was ready; place them again in the real one
+  void document.fonts?.ready.then(() => {
     if (shownPivot.value !== null) placeStrip(pivotStrip, restOf(shownPivot.value.pivot), false)
-  }
-  void document.fonts?.ready.then(refitPivotRow)
-  window.addEventListener('resize', refitPivotRow)
+  })
   const chatTop = el('div', 'chat-top', chatHead, pivotRow)
   const mediaPage = el('div', 'pivot-page media-page')
   const artifactsPage = el('div', 'pivot-page artifacts-page')
@@ -1148,7 +1141,7 @@ export const buildSkeleton = (root) => {
   documentInput.multiple = true
   documentInput.hidden = true
   const plus = button('round ghost', 'Add', icon('plus'))
-  const sendButton = button('round send', 'Send', icon('arrowUp'))
+  const sendButton = button('round send', 'Send', icon('enter'))
   sendButton.type = 'submit'
   const tile = (/** @type {string} */ label, /** @type {Parameters<typeof icon>[0]} */ name) =>
     button('tray-tile', label, icon(name), el('span', '', label))
@@ -1710,29 +1703,6 @@ const PIVOT_COPIES = 3
  */
 const restOf = (pivot) => PIVOTS.length + PIVOTS.indexOf(pivot)
 
-/** Rows whose names were measured and spread across the row. */
-const fittedRows = new WeakSet()
-
-/**
- * Measure the four names and spread them across the row (--pivot-gap), so
- * exactly they fill it at rest and no fifth name peeks in. Runs once the row
- * has real width, again when the real font or the viewport changes it.
- *
- * @param {HTMLElement} row
- * @param {HTMLElement} strip
- * @returns {void}
- */
-const fitPivotRow = (row, strip) => {
-  const style = getComputedStyle(row)
-  const rowWidth = row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-  if (rowWidth <= 0) return
-  const names = [...strip.children]
-    .slice(PIVOTS.length, PIVOTS.length * 2)
-    .map((name) => /** @type {HTMLElement} */ (name).offsetWidth)
-  strip.style.setProperty('--pivot-gap', `${pivotGap(rowWidth, names)}px`)
-  fittedRows.add(row)
-}
-
 /**
  * Slide the pivot strip so its `index`th name sits at the row's left edge.
  * Reads that name's offset — one layout read per pivot turn, never per frame.
@@ -1760,7 +1730,6 @@ const placeStrip = (strip, index, animate) => {
  * @returns {void}
  */
 const slideHeaders = (refs, state) => {
-  if (!fittedRows.has(refs.pivotRow)) fitPivotRow(refs.pivotRow, refs.pivotStrip)
   const last = refs.shownPivot.value
   refs.shownPivot.value = { pivot: state.pivot, session: state.sessionId }
   if (last === null || last.session !== state.sessionId) {
@@ -1932,7 +1901,7 @@ export const renderApp = (refs, state, { pinned, holding = false, greeting, now 
   renderPreview(refs, state.preview)
   refs.menuDirectory.hidden = inChat
   const stops = sendButtonMode(state) === 'stop'
-  refs.sendButton.replaceChildren(icon(stops ? 'stop' : 'arrowUp'))
+  refs.sendButton.replaceChildren(icon(stops ? 'stop' : 'enter'))
   refs.sendButton.setAttribute('aria-label', stops ? 'Stop' : 'Send')
   refs.sendButton.classList.toggle('stop', stops)
   refs.sendButton.classList.toggle('waiting', state.sendWaiting)

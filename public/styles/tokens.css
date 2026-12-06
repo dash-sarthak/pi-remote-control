@@ -4,19 +4,19 @@
    fonts (see tools/fetch-fonts.sh). */
 
 @font-face {
-  font-family: 'Nunito Variable';
+  font-family: 'Inter Variable';
   font-style: normal;
-  font-weight: 200 1000;
+  font-weight: 100 900;
   font-display: swap;
-  src: url('../vendor/fonts/nunito-variable-latin.woff2') format('woff2');
+  src: url('../vendor/fonts/inter-variable-latin.woff2') format('woff2');
 }
 
 @font-face {
-  font-family: 'Cascadia Code Variable';
+  font-family: 'JetBrains Mono Variable';
   font-style: normal;
-  font-weight: 200 700;
+  font-weight: 100 800;
   font-display: swap;
-  src: url('../vendor/fonts/cascadia-code-variable-latin.woff2') format('woff2');
+  src: url('../vendor/fonts/jetbrains-mono-variable-latin.woff2') format('woff2');
 }
 
 :root {
@@ -26,9 +26,8 @@
   --header-h: calc(4.5rem + var(--inset-top));
   /* the top of a chat: air above the headline (0.5rem), the cropped display
      headline (4.335rem), the pivot row (0.25rem + 2.1rem) and the black
-     gutter under it (2.065rem — deeper than a clipped text line, so a line
-     scrolling under the hard edge never crowds the pivot names) */
-  --chat-top-h: calc(var(--inset-top) + 9.25rem);
+     gutter under it (1.315rem) */
+  --chat-top-h: calc(var(--inset-top) + 8.5rem);
 
   /* the chat in the panorama look (lab board: panorama, chat): pure black,
      a 24px gutter, light airy reading type, code and tools in dim mono, a
@@ -36,13 +35,10 @@
   --canvas: #000;
   --chat-gutter: 1.5rem;
   --text-reading: 1.0625rem; /* 17px */
-  --font-reading: 400;
+  --font-reading: 300;
   --leading-reading: 1.55;
   --reading-foreground: #ececec;
   --speaker-dim: #626262;
-  --you-bubble: #26262b; /* the solid box your messages sit in */
-  --pi: #e3008c; /* pi's voice: the cortana magenta, from the panorama board */
-  --pi-ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Ccircle cx='6.5' cy='6.5' r='4.5' fill='none' stroke='%23e3008c' stroke-width='2'/%3E%3Ccircle cx='6.5' cy='6.5' r='1.8' fill='%23e3008c'/%3E%3C/svg%3E");
   --rule: #2b2b2b;
   --tool-dim: #5d5d5d;
   --hairline: #262626;
@@ -73,8 +69,8 @@
 
   /* type */
   --font-sans:
-    'Nunito Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'Cascadia Code Variable', ui-monospace, 'Cascadia Mono', Menlo, monospace;
+    'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Mono', Menlo, monospace;
 
   --text-2xs: 0.6875rem; /* 11px — meta, badges */
   --text-xs: 0.75rem; /* 12px — labels, tool chips */
@@ -88,8 +84,8 @@
   --leading-tight: 1.3;
   --leading-normal: 1.5;
 
-  --font-display: 200; /* the display tier: giant, airy headlines */
-  --font-pivot: 300; /* pivot names: a step heavier than the headline */
+  --font-display: 100; /* the display tier: giant, airy headlines */
+  --font-pivot: 200; /* pivot names: thin, a step heavier than the headline */
   --font-normal: 400;
   --font-medium: 500;
   --font-semibold: 600;

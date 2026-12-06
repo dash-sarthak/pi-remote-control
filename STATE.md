@@ -34,17 +34,8 @@ bottom — likely the WebView still resizing from the keyboard. Watch it.
   agreed it was not): no compact/expanded modes, no morph — removed
   `composerMode`, `setComposerFocus`/`composer.focused`, `setComposerLayout`,
   `composerMorphsHeight`, `.composer.compact`. Bare: hairline
-  (`--hairline`), `+ | textarea | ↑` (`arrowUp` icon; stop is a square),
+  (`--hairline`), `+ | textarea | ↵` (`enter` icon; stop is a square),
   hint "type a message" (`--hint`). The textarea still grows with typing.
-  **Placement fix (user pick "fix-up", rounds in
-  `~/shared/renders/composer/round1/`)**: the `↵` enter glyph duplicated the
-  keyboard's own return key and the buttons hung ~4 px below the text line
-  (46 px textarea, 40 px buttons, bottom-aligned) — textarea padding is now
-  0.5rem so the bar is one 40 px row and the glyph centers land on the text
-  line (verified on device: both centers 653.1); the `+` hangs in the left
-  margin (`margin: -1.25rem -0.25rem`, glyph at 14 px from the edge, 14 px
-  of air before the text — user: "move the plus button more to the left").
-  Fixture: `tools/visual/composer.html` (`?grown`).
   The composer no longer floats: it sits in `.chat-page` under the
   transcript (a column), so `--composer-h`, `fitComposerClearance` and its
   ResizeObserver are gone and it slides with the chat page natively.
@@ -59,55 +50,6 @@ cover`, square corners, wrapping with a 4px gap; a tap opens the full
   row under the tiles opens the model sheet (`menuModel`).
 - Renders: `~/shared/renders/panorama/round1/` (board as
   `0-panorama-board-reference.png`). `ff-shot.mjs` takes an optional scale.
-- **Pivot gutter deepened (user pick "b", 2026-12-06 night)**: a text line
-  scrolling under the chat top was clipped mid-glyph with its caps ~21px
-  under the pivot names — read as a glitch. `--chat-top-h` is now inset +
-  9.25rem: the black gutter under the pivot row is 2.065rem (33px), deeper
-  than a clipped line, so a sliver always reads as "scrolled under the
-  header". Mechanism unchanged (solid black, hard edge, no fade). Renders:
-  `~/shared/renders/chat-top-slice/round1/` (`?slice&band=` on the composer
-  fixture; the fixture transcript is too short to scroll, so the slice is a
-  translate, not scrollTop).
-
-**One message per reply + cortana magenta (2026-12-06, night; user pick 2).**
-User: a reply "doesn't seem like a message, too separated, too many visual
-breaks", and you cannot tell user and pi apart. Fixed per the lab boards
-(long-press the drawer's pi mark opens them): a reply's parts sit 0.5rem
-apart, speakers 1.375rem apart (`.group-start` margin, set in
-`transcriptNodes`: first segment, every user message, whatever follows a
-user message), and ONE label heads each reply, tools included
-(`.group-start.message.assistant::before` and `.group-start.activity-wrap::before`;
-mid-reply segments get none). Pi's label is the panorama board's cortana
-magenta `--pi: #e3008c` with her ring (`--pi-ring` SVG); `you` stays dim.
-User picked magenta over cyan and over right-aligned user text (renders:
-`~/shared/renders/messages/round1/`). Verified on device: label magenta,
-36 groups, gap 8px. **Your messages were still hard to spot** (user), so
-they are now **right-aligned rectangular boxes in a solid color**
-(`--you-bubble: #26262b`, square corners, hugging content up to 85% wide;
-user: "get rid of that surface, right aligned rectangular chat box, solid
-color" — the surface card and the zinc rule before it were both rejected).
-Pi stays open text on black with the magenta label. Verified on device.
-
-**Writing rules (user, 2026-12-06; all chats, all sessions).** No
-em-dashes. Plain, boring sentences, no fancy English, no jargon. Do not
-repeat what is already said or clearly implied. Lives in
-`src/chat-context.mjs` (`styleSection`, every session's prompt) and is
-specced in `test/chat-context.test.mjs`.
-
-**Type system: Nunito + Cascadia Code (2026-12-06, night; user picks).** Inter
-was "not it" — the whole sans stack is now **Nunito Variable** (rounded,
-clean; user picked it over Rubik/DM Sans/Manrope/Quicksand from 2x renders in
-`~/shared/renders/type/round2/`), code is **Cascadia Code Variable** (user's
-pick; both OFL, pinned in `tools/fetch-fonts.sh`; Inter and JetBrains Mono
-removed). Selawik (Segoe's open twin) was tried first and rejected ("more
-rounded, clean"). Hierarchy comes from weight contrast on one family, the
-metro way (WP7 HIG: Segoe WP in five weights, ≥15pt, typography as the
-design element): headline **200** (user: 300 was "too thick" — round3
-renders), pivots **300**, body **400** (was 300 — light body read flat),
-speaker labels **semibold** caps, meta dim mono. Verified on device: body
-Nunito 400, head 200, pivots 300, code Cascadia, both fonts loaded. Specs
-pin families, weights, and that the woff2 files exist. ff-shot takes a
-scale arg (`... out.png 2`) — the "2x sharp renders" the user asked for.
 
 **Chat screen in the metro language (2026-12-06, evening).** The redesign
 the home screen started (display-tier thin type, left-aligned, bare π)
