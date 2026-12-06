@@ -75,6 +75,12 @@ describe('the chat screen in the metro language', () => {
     assert.doesNotMatch(tokens, /--chat-user-bubble/)
   })
 
+  it("marks your messages with a zinc rule down their left, so they stand out from pi's", () => {
+    assert.match(tokens, /--you-rule: #3f3f46;/)
+    assert.match(appCss, /\.message\.user \{[^}]*border-left: 2px solid var\(--you-rule\)/)
+    assert.match(appCss, /\.message\.user \{[^}]*padding-left: var\(--space-3\)/)
+  })
+
   it('drops the bar in a chat; the headline and its pivot row stand alone, no buttons', () => {
     assert.match(renderJs, /refs\.header\.hidden = inChat/)
     assert.doesNotMatch(renderJs, /topButtons|chat-top-buttons|usageButton|menuUsage/)

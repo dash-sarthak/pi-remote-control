@@ -81,7 +81,10 @@ mid-reply segments get none). Pi's label is the panorama board's cortana
 magenta `--pi: #e3008c` with her ring (`--pi-ring` SVG); `you` stays dim.
 User picked magenta over cyan and over right-aligned user text (renders:
 `~/shared/renders/messages/round1/`). Verified on device: label magenta,
-36 groups, gap 8px.
+36 groups, gap 8px. **Your messages were still hard to spot** (user), so
+they now carry a 2px zinc rule down their left (`--you-rule: #3f3f46`,
+12px padding; user pick over a label ring and bright semibold text, renders
+`~/shared/renders/messages/round2/`). Verified on device.
 
 **Writing rules (user, 2026-12-06; all chats, all sessions).** No
 em-dashes. Plain, boring sentences, no fancy English, no jargon. Do not
