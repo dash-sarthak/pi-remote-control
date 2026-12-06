@@ -28,13 +28,16 @@ frame-rate category (API 35+, reflective) and its own long-press haptic
 is off (the user felt two buzzes per long press). **Needs
 `~/shared/outbox/pichat-120hz-2.apk`**, then re-run the touch bench.
 
-**Menus (2026-12-06):** user said yes; round 6 renders in
-`~/shared/renders/pichat-menus/round6` (model, message, drawer, confirm;
-mock page `build/concepts/menus.html`) await their pick.
-**Earlier proposal:** composer tray redesign committed
-(5aed9ba). Proposed to the user: model sheet and message long-press menu
-into the tray; drawer/search/trash chat menus restyled in place; delete
-confirm folded into the menu. Render first, awaiting the user's answer.
+**Menus, decided 2026-12-06:** no menus grow out of the composer (the user
+rejected round 6, and a × in the composer read as "stop the reply"). Every
+menu is a bottom flyout on the **flyout surface** (`--flyout-alpha-bottom`
+98% to a third of the height, fading to `--flyout-alpha-top` 40%): long-press
+menus, model switcher, usage, + menu, folder picker (38e199d). Menus have
+no × (tap outside / Back). Search, trash and select-text are full panels
+and keep their × for now. Fixed: the compact composer's + and send sat 4px
+low (an empty tray grid row). The 120 Hz APK verified: taps hold 8.3 ms
+frames, idle drops to 60 Hz; single slow frames remain on tray/drawer
+open (layout-animated height, grid-template-rows) — next.
 
 ## Status snapshot (2026-12-05)
 
