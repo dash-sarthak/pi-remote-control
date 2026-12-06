@@ -176,20 +176,27 @@ describe('the floating header', () => {
     )
   })
 
-  it('changes size on a spring, its contents following a beat behind the bar', async () => {
+  it('changes size with a slide that never overshoots, its contents a beat behind the bar', async () => {
     const tokens = await css('tokens.css')
-    assert.match(
-      tokens,
-      /--ease-spring: linear\(\s*0,[^)]*1\.0[5-9][^)]*,\s*1\s*\);/,
-      'a spring that overshoots',
-    )
+    const slide = /--ease-slide: cubic-bezier\(([^)]*)\)/.exec(tokens)
+    assert.ok(slide !== null, 'a slide easing')
+    const [, y1, , y2] = (slide[1] ?? '').split(',').map(Number)
+    for (const y of [y1, y2]) {
+      assert.ok(y !== undefined && y >= 0 && y <= 1, 'no bounce: control points stay within 0..1')
+    }
+    assert.doesNotMatch(tokens, /--ease-spring/)
     const app = await css('app.css')
-    assert.match(block(app, /\.app-header \{([^}]*)\}/), /transform \d+ms var\(--ease-spring\)/)
-    assert.match(
-      block(app, /\.app-header > \* \{([^}]*)\}/),
-      /transform \d+ms var\(--ease-spring\)/,
-    )
+    assert.match(block(app, /\.app-header \{([^}]*)\}/), /transform \d+ms var\(--ease-slide\)/)
+    assert.match(block(app, /\.app-header > \* \{([^}]*)\}/), /transform \d+ms var\(--ease-slide\)/)
     assert.match(block(app, /\.app-header > \.heading \{([^}]*)\}/), /transition-delay: \d+ms/)
+  })
+
+  it('carries its fill above its top edge, so no movement shows the chat over it', async () => {
+    const raised = block(await css('app.css'), /\.surface\.bar\.raised \{([^}]*)\}/)
+    assert.match(
+      raised,
+      /box-shadow: 0 -[0-9.]+rem 0 rgb\(var\(--surface-tint\) \/ var\(--surface-alpha\)\)/,
+    )
   })
 
   it('shrinks to its compact size by transform alone, so it moves at the display rate', async () => {

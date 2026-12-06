@@ -112,21 +112,21 @@ ol {
   padding: var(--space-3) var(--space-4);
   padding-top: calc(var(--space-3) + var(--inset-top));
   transition:
-    transform 600ms var(--ease-spring),
+    transform 420ms var(--ease-slide),
     opacity 160ms var(--ease-standard);
 }
 
 /* The contents follow the bar a beat behind, left to right. */
 .app-header > * {
-  transition: transform 600ms var(--ease-spring);
+  transition: transform 420ms var(--ease-slide);
 }
 
 .app-header > .heading {
-  transition-delay: 40ms;
+  transition-delay: 30ms;
 }
 
 .app-header > .icon-button:last-child {
-  transition-delay: 80ms;
+  transition-delay: 60ms;
 }
 
 /* Compact while the reader heads down or a reply streams: the bar rises
@@ -197,6 +197,8 @@ ol {
 
 .surface.bar.raised {
   background: rgb(var(--surface-tint) / var(--surface-alpha));
+  /* the fill reaches past the top edge: a bar moving down never shows the chat above it */
+  box-shadow: 0 -1rem 0 rgb(var(--surface-tint) / var(--surface-alpha));
 }
 
 .surface.bar.raised::after,

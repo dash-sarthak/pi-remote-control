@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   headerAfterScroll,
+  headerShown,
   isPinnedToBottom,
   isScrolledUnder,
   keepPinned,
@@ -147,5 +148,39 @@ describe('the header size while the reader scrolls', () => {
 
   it('is large at the very top of the chat', () => {
     assert.equal(scrolled(scrolled(large, [40]), [5], 0).size, 'large')
+  })
+})
+
+describe('when the header shows its new size', () => {
+  /** @type {import('../public/scroll.js').HeaderShown} */
+  const resting = { shown: 'large', target: 'large', since: 0 }
+
+  it('waits while the reader is still scrolling', () => {
+    const turned = headerShown(resting, 'compact', 1000, false)
+    assert.equal(turned.shown, 'large')
+    assert.equal(headerShown(turned, 'compact', 1500, false).shown, 'large')
+  })
+
+  it('shows it once the reader has held one way for a second', () => {
+    const turned = headerShown(resting, 'compact', 1000, false)
+    assert.equal(headerShown(turned, 'compact', 2000, false).shown, 'compact')
+  })
+
+  it('shows it as soon as the scroll comes to rest', () => {
+    const turned = headerShown(resting, 'compact', 1000, false)
+    assert.equal(headerShown(turned, 'compact', 1100, true).shown, 'compact')
+  })
+
+  it('never moves for quick turns back and forth', () => {
+    let header = resting
+    for (const [at, size] of /** @type {[number, 'large' | 'compact'][]} */ ([
+      [100, 'compact'],
+      [600, 'large'],
+      [1200, 'compact'],
+      [1700, 'large'],
+    ])) {
+      header = headerShown(header, size, at, false)
+      assert.equal(header.shown, 'large', `at ${at} ms`)
+    }
   })
 })

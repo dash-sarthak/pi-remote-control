@@ -99,3 +99,28 @@ export const headerAfterScroll = (header, by, top) => {
   if (run >= HEADER_TURN) return { size: 'compact', run }
   return { size: header.size, run }
 }
+
+/**
+ * @typedef {{ shown: 'large' | 'compact', target: 'large' | 'compact', since: number }} HeaderShown
+ *   the size on screen, the size the scrolling asks for, and since when (ms) it has asked
+ */
+
+/** How long (ms) the reader must keep asking for a size before the header changes mid-scroll. */
+export const HEADER_HOLD_MS = 1000
+
+/**
+ * The size the header shows: the scrolling's size only once it has held
+ * for `HEADER_HOLD_MS` or the scroll has come to rest, so fast scrolling
+ * back and forth never sets the header moving.
+ *
+ * @param {HeaderShown} header
+ * @param {'large' | 'compact'} target the size the scrolling asks for now
+ * @param {number} now ms
+ * @param {boolean} settled whether the scroll has come to rest
+ * @returns {HeaderShown}
+ */
+export const headerShown = (header, target, now, settled) => {
+  const since = target === header.target ? header.since : now
+  const shown = settled || now - since >= HEADER_HOLD_MS ? target : header.shown
+  return { shown, target, since }
+}

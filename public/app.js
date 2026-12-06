@@ -43,7 +43,9 @@ import { createTrackpad } from './trackpad.js'
 import { startCaptures } from './capture.js'
 import { buildSkeleton, renderApp } from './render.js'
 import {
+  HEADER_HOLD_MS,
   headerAfterScroll,
+  headerShown,
   isPinnedToBottom,
   isScrolledUnder,
   keepPinned,
@@ -215,19 +217,47 @@ const boot = async () => {
   let wasStreaming = false
   /** @type {string | null} */
   let headerSession = null
+  /** @type {import('./scroll.js').HeaderShown} */
+  let headerOnScreen = { shown: 'large', target: 'large', since: 0 }
+  let headerTimer = 0
+  /** @param {'large' | 'compact'} size */
+  const paintHeaderSize = (size) =>
+    refs.header.classList.toggle('compact', state.view === 'chat' && size === 'compact')
+  /**
+   * Show the size the scrolling asks for once it has held or the scroll
+   * has come to rest; until then, check back when the hold is up.
+   *
+   * @param {boolean} settled
+   */
+  const showHeaderSize = (settled) => {
+    headerOnScreen = headerShown(headerOnScreen, headerSize.size, Date.now(), settled)
+    paintHeaderSize(headerOnScreen.shown)
+    clearTimeout(headerTimer)
+    if (headerOnScreen.shown === headerOnScreen.target) return
+    const waited = Date.now() - headerOnScreen.since
+    headerTimer = window.setTimeout(() => showHeaderSize(false), HEADER_HOLD_MS - waited)
+  }
   /**
    * The header's size for a render: large on opening a chat, compact when
-   * a reply starts streaming; the reader's scrolling turns it in between.
+   * a reply starts streaming, both at once; the reader's scrolling turns
+   * it in between, once it settles.
    *
    * @param {import('./state.js').ChatState} next
    */
   const sizeHeader = (next) => {
     const streaming = next.status === 'streaming'
-    if (next.sessionId !== headerSession) headerSize = { size: 'large', run: 0 }
-    if (streaming && !wasStreaming) headerSize = { size: 'compact', run: 0 }
+    /** @type {'large' | 'compact' | null} */
+    let now = null
+    if (next.sessionId !== headerSession) now = 'large'
+    if (streaming && !wasStreaming) now = 'compact'
     headerSession = next.sessionId
     wasStreaming = streaming
-    refs.header.classList.toggle('compact', next.view === 'chat' && headerSize.size === 'compact')
+    if (now !== null) {
+      clearTimeout(headerTimer)
+      headerSize = { size: now, run: 0 }
+      headerOnScreen = { shown: now, target: now, since: Date.now() }
+    }
+    paintHeaderSize(headerOnScreen.shown)
   }
 
   const batch = createFrameBatch(
@@ -863,10 +893,7 @@ const boot = async () => {
     const top = refs.transcript.scrollTop
     if (holding || top <= 0) {
       headerSize = headerAfterScroll(headerSize, top - lastScrollTop, top)
-      refs.header.classList.toggle(
-        'compact',
-        state.view === 'chat' && headerSize.size === 'compact',
-      )
+      showHeaderSize(false)
     }
     lastScrollTop = top
     lastScrollAt = Date.now()
@@ -907,6 +934,7 @@ const boot = async () => {
       clearInterval(settleTimer)
       settleTimer = 0
       holding = false
+      showHeaderSize(true)
       if (!pinned && state.textPick === null && streamingInView()) glideToBottom()
       else refs.transcript.scrollTop = keepPinned(refs.transcript, followsBottom(), holding)
       syncJump()

@@ -30,10 +30,14 @@ earlier]` (same session, pi has them). Copy keeps `![photo]()`.
   93%; shell spec pins transform-only). `headerAfterScroll` (scroll.js):
   24 px one way while the finger/fling holds the chat — down → compact,
   up → large; large at the top and on opening a chat; compact when a
-  reply starts streaming. The change is kinetic, not scroll-linked: a
-  spring (`--ease-spring`, damping 0.62, 2.6 Hz, 600 ms, ~8% overshoot,
-  CSS `linear()`), the heading 40 ms and the right button 80 ms behind
-  the bar (user: "kinetic … look kind of nice"). Renders: `~/shared/renders/header-height/`,
+  reply starts streaming. The change is not scroll-linked: a 420 ms slide (`--ease-slide`,
+  ease-out quint, no overshoot — the spring was "too bouncy" and its
+  overshoot let the chat peek through a 1 px gap above the bar), the
+  heading 30 ms and the right button 60 ms behind the bar. The raised bar
+  casts its fill 1rem above its top edge so no movement shows a gap. The
+  size only changes once the scroll settles or the reader has asked for
+  it for `HEADER_HOLD_MS` (1 s) — `headerShown` in scroll.js; fast
+  back-and-forth never animates (user: a 1–2 s delay is fine). Renders: `~/shared/renders/header-height/`,
   `~/shared/renders/visual-mode/round5/`.
 
 **Visual mode round 5 — careless-proof trackpad, markdown picks, thought
