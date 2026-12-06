@@ -6,6 +6,37 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-06)
 
+**Model choices + quota fallback — server BUILT (6a4cf4e), UI next
+(2026-12-06, night).** User asks: no separate effort picking — offer
+model+effort combos ranked by intelligence and session length, separate
+for conversation and project; per-mode defaults; on a plan's quota limit,
+switch to the other plan automatically.
+
+- Facts measured: both plans list their models at `GET {baseUrl}/models`;
+  Kimi `kimi-for-coding` = K2.8 Preview, plan also has k3, k3-256k,
+  k3.1-pro(-highspeed, 2× cost), kimi-for-coding-highspeed. One Kimi quota
+  for all models (`/coding/v1/usages`: 5 h window + monthly); 362 turns at
+  ~117k context used one whole 5 h window. GLM Lite: 2,000 credits / 5 h,
+  10,000 / week (`open.bigmodel.cn/api/monitor/usage/quota/limit`);
+  credits = (in×m + cached×m + out×m)/10k, GLM-5.4 4.6/1.1/16, GLM-5.3
+  6.9/1.7/24 (dominated by 5.4), 5.3-Flash 1.15/0.28/4; off-peak half.
+  **Both plans filter politics** (Kimi `content_filter`, GLM code 1301 on
+  a plain Tiananmen/Taiwan question) — neither is uncensored.
+- `public/model-plan.js` ranking: project K3·High, K3.1 Pro·High,
+  GLM-5.4·High, GLM-5.4·Max, K2.8·High, 5.3 Flash·High; conversation
+  GLM-5.4·High, K3·High, GLM-5.4·Max, 5.3 Flash·High.
+- `src/quota-fallback.mjs` (pi extension): Kimi 429 → switch during pi's
+  retry backoff (verified live: K3 → GLM-5.4, "pong" in 6.7 s); GLM 1308
+  (pi does not retry) → `agent_before_settle` carries on with a hidden note
+  (verified with a local stub provider). Book resets on server restart.
+- Server: `GET /api/models/choices?cwd=`, new chats without a model start
+  on the mode's best choice, model switch takes `{provider, id, thinking}`.
+- **Not yet**: the UI still sends pi's settings default (`kimi-for-coding`)
+  on new chats and shows the old sheet + effort row. Next: render the
+  ranked-choice sheet (`~/shared/renders/model-choices/round1`), then
+  build it, send `choice` on create, show the switch in the transcript
+  (the failed reply's error row stays in pi's transcript).
+
 **Visual mode round 6 + two-size header (2026-12-06, later still).** User
 asks, built and specced, not yet tried on device (reload the app):
 
