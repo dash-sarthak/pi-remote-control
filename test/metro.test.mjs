@@ -233,8 +233,15 @@ describe('the chat screen in the panorama look (lab board: panorama, chat)', () 
     assert.doesNotMatch(shell, /border-radius|background/)
     assert.match(rule('\\.composer textarea::placeholder'), /color: var\(--hint\)/)
     assert.match(rule('\\.composer-bar \\.round'), /background: none/)
-    assert.match(renderJs, /button\('round send', 'Send', icon\('enter'\)\)/)
+    assert.match(renderJs, /button\('round send', 'Send', icon\('arrowUp'\)\)/)
     assert.match(renderJs, /'composer-bar', plus, textarea, sendButton/)
+  })
+
+  it('sets the buttons on the text line and moves the + out to the margin', () => {
+    assert.match(rule('\\.composer textarea'), /padding: 0\.5rem 0/)
+    const plus = rule('\\.composer-bar \\.ghost')
+    assert.match(plus, /margin-left: -1\.25rem/)
+    assert.match(plus, /margin-right: -0\.25rem/)
   })
 
   it('shows every photo in the chat as a small cropped square; a tap still opens it full screen', () => {

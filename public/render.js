@@ -1141,7 +1141,7 @@ export const buildSkeleton = (root) => {
   documentInput.multiple = true
   documentInput.hidden = true
   const plus = button('round ghost', 'Add', icon('plus'))
-  const sendButton = button('round send', 'Send', icon('enter'))
+  const sendButton = button('round send', 'Send', icon('arrowUp'))
   sendButton.type = 'submit'
   const tile = (/** @type {string} */ label, /** @type {Parameters<typeof icon>[0]} */ name) =>
     button('tray-tile', label, icon(name), el('span', '', label))
@@ -1901,7 +1901,7 @@ export const renderApp = (refs, state, { pinned, holding = false, greeting, now 
   renderPreview(refs, state.preview)
   refs.menuDirectory.hidden = inChat
   const stops = sendButtonMode(state) === 'stop'
-  refs.sendButton.replaceChildren(icon(stops ? 'stop' : 'enter'))
+  refs.sendButton.replaceChildren(icon(stops ? 'stop' : 'arrowUp'))
   refs.sendButton.setAttribute('aria-label', stops ? 'Stop' : 'Send')
   refs.sendButton.classList.toggle('stop', stops)
   refs.sendButton.classList.toggle('waiting', state.sendWaiting)

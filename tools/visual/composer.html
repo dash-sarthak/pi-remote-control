@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>composer placement fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, transcript, HOME } from './fixture.js'
+
+      const params = new URLSearchParams(location.search)
+
+      show(s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, transcript))
+      const transcriptEl = document.querySelector('.transcript')
+      transcriptEl.scrollTop = transcriptEl.scrollHeight
+
+      if (params.has('grown')) {
+        const textarea = document.querySelector('.composer textarea')
+        textarea.value = 'the build is red because\nof the annotation,\ncan you also check\nthe drawer while at it?'
+        textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`
+      }
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

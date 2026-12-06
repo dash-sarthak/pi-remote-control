@@ -34,8 +34,17 @@ bottom — likely the WebView still resizing from the keyboard. Watch it.
   agreed it was not): no compact/expanded modes, no morph — removed
   `composerMode`, `setComposerFocus`/`composer.focused`, `setComposerLayout`,
   `composerMorphsHeight`, `.composer.compact`. Bare: hairline
-  (`--hairline`), `+ | textarea | ↵` (`enter` icon; stop is a square),
+  (`--hairline`), `+ | textarea | ↑` (`arrowUp` icon; stop is a square),
   hint "type a message" (`--hint`). The textarea still grows with typing.
+  **Placement fix (user pick "fix-up", rounds in
+  `~/shared/renders/composer/round1/`)**: the `↵` enter glyph duplicated the
+  keyboard's own return key and the buttons hung ~4 px below the text line
+  (46 px textarea, 40 px buttons, bottom-aligned) — textarea padding is now
+  0.5rem so the bar is one 40 px row and the glyph centers land on the text
+  line (verified on device: both centers 653.1); the `+` hangs in the left
+  margin (`margin: -1.25rem -0.25rem`, glyph at 14 px from the edge, 14 px
+  of air before the text — user: "move the plus button more to the left").
+  Fixture: `tools/visual/composer.html` (`?grown`).
   The composer no longer floats: it sits in `.chat-page` under the
   transcript (a column), so `--composer-h`, `fitComposerClearance` and its
   ResizeObserver are gone and it slides with the chat page natively.

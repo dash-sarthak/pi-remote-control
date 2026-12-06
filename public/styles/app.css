@@ -1199,7 +1199,7 @@ ol {
   flex: 1;
   min-width: 0;
   max-height: 10rem;
-  padding: 0.6875rem 0;
+  padding: 0.5rem 0;
   border: none;
   background: transparent;
   resize: none;
@@ -1497,6 +1497,13 @@ ol {
 
 .composer-bar .round.send {
   color: var(--foreground);
+}
+
+/* the + hangs in the margin, further out than the text gutter, with more
+   air before the text */
+.composer-bar .ghost {
+  margin-left: -1.25rem;
+  margin-right: -0.25rem;
 }
 
 .menu-item {
