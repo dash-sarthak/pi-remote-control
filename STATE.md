@@ -28,6 +28,17 @@ frame-rate category (API 35+, reflective) and its own long-press haptic
 is off (the user felt two buzzes per long press). **Needs
 `~/shared/outbox/pichat-120hz-2.apk`**, then re-run the touch bench.
 
+**Text picking, round 2 (2026-12-06, after the user's first try):** no
+auto-copy (round Copy button copies + ends); trackpad also moves by line
+(22 px, `lineOffset`/`caretRect` in textmap.js keep the column; words
+14 px); chips and Message removed; **Ask pi** quotes the pick (`asQuote`)
+into the composer and focuses it (user said "directly sends it in a new
+message" — built as quote + keyboard; offered to auto-send instead).
+Haptics: selection steps drive the Vibrator with composition primitives
+(word CLICK 0.7, sentence CLICK 1.0, paragraph THUD; EFFECT_* fallbacks),
+VIBRATE permission. **Needs `~/shared/outbox/pichat-select.apk`.**
+Vertical slide not yet benched on device.
+
 **Text picking — BUILT 2026-12-06 (cfbb510, fixes 6d3071b).** Bench on
 device (synthetic touches): long press picked "What", a 60 px slide moved
 the end 4 words, Sentence grew to 187 chars, highlight painted. Found and
