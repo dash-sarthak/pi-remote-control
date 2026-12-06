@@ -26,10 +26,25 @@ describe('model choices', () => {
     }
   })
 
-  it('ranks Kimi K3 first for project work and GLM-5.4 first for conversations', () => {
+  it('ranks Kimi K3 first for project work and GLM-5.3 Flash at Max first for conversations', () => {
     assert.deepEqual(defaultChoice('project', {}, NOW), CHOICES.project[0])
     assert.equal(CHOICES.project[0]?.model, 'k3')
-    assert.equal(CHOICES.conversation[0]?.model, 'glm-5.4')
+    assert.equal(CHOICES.conversation[0]?.label, 'GLM-5.3 Flash · Max')
+  })
+
+  it('offers GLM-5.3 Flash only at Max, the effort measured in real use', () => {
+    for (const mode of /** @type {const} */ (['conversation', 'project'])) {
+      const flash = CHOICES[mode].filter((choice) => choice.model === 'glm-5.3-flash')
+      assert.deepEqual(
+        flash.map((choice) => choice.thinking),
+        ['max'],
+      )
+    }
+  })
+
+  it('moves a Kimi conversation to GLM-5.3 Flash at Max when Kimi runs out', () => {
+    const to = fallbackChoice('conversation', { 'kimi-coding': NOW + 3_600_000 }, NOW)
+    assert.equal(to?.label, 'GLM-5.3 Flash · Max')
   })
 
   it('offers both plans in both modes, so either can carry on when the other runs out', () => {

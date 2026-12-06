@@ -62,25 +62,32 @@ export const CHOICES = {
     {
       provider: 'zai-coding-cn',
       model: 'glm-5.3-flash',
-      thinking: 'high',
-      label: 'GLM-5.3 Flash · High',
+      thinking: 'max',
+      label: 'GLM-5.3 Flash · Max',
       note: 'Longest sessions, least sharp',
     },
   ],
   conversation: [
     {
       provider: 'zai-coding-cn',
-      model: 'glm-5.4',
-      thinking: 'high',
-      label: 'GLM-5.4 · High',
-      note: 'Sharp, sees photos, keeps Kimi for projects',
+      model: 'glm-5.3-flash',
+      thinking: 'max',
+      label: 'GLM-5.3 Flash · Max',
+      note: 'Longest sessions, sees photos, keeps Kimi for projects',
     },
     {
       provider: 'kimi-coding',
       model: 'k3',
       thinking: 'high',
       label: 'Kimi K3 · High',
-      note: 'Equally sharp, on the Kimi plan',
+      note: 'Sharper, on the Kimi plan',
+    },
+    {
+      provider: 'zai-coding-cn',
+      model: 'glm-5.4',
+      thinking: 'high',
+      label: 'GLM-5.4 · High',
+      note: 'Sharper and quicker, about 3× the quota',
     },
     {
       provider: 'zai-coding-cn',
@@ -88,13 +95,6 @@ export const CHOICES = {
       thinking: 'max',
       label: 'GLM-5.4 · Max',
       note: 'Thinks longest',
-    },
-    {
-      provider: 'zai-coding-cn',
-      model: 'glm-5.3-flash',
-      thinking: 'high',
-      label: 'GLM-5.3 Flash · High',
-      note: 'Quick, lightest on quota',
     },
   ],
 }

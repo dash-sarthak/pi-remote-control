@@ -23,8 +23,10 @@ switch to the other plan automatically.
   **Both plans filter politics** (Kimi `content_filter`, GLM code 1301 on
   a plain Tiananmen/Taiwan question) — neither is uncensored.
 - `public/model-plan.js` ranking: project K3·High, K3.1 Pro·High,
-  GLM-5.4·High, GLM-5.4·Max, K2.8·High, 5.3 Flash·High; conversation
-  GLM-5.4·High, K3·High, GLM-5.4·Max, 5.3 Flash·High.
+  GLM-5.4·High, GLM-5.4·Max, K2.8·High, 5.3 Flash·Max; conversation
+  5.3 Flash·Max (user pick after measuring: ~2.6 credits/turn vs ~9 for
+  GLM-5.4·High, 0 errors in a 72-turn research chat; 2× slower), K3·High,
+  GLM-5.4·High, GLM-5.4·Max.
 - `src/quota-fallback.mjs` (pi extension): Kimi 429 → switch during pi's
   retry backoff (verified live: K3 → GLM-5.4, "pong" in 6.7 s); GLM 1308
   (pi does not retry) → `agent_before_settle` carries on with a hidden note

@@ -309,7 +309,7 @@ describe('the pi-serve HTTP API', () => {
     const handle = fakeSessions.lastHandle
     assert.deepEqual(
       [handle?.providerSet, handle?.modelSet, handle?.thinkingSet],
-      ['zai-coding-cn', 'glm-5.4', 'high'],
+      ['zai-coding-cn', 'glm-5.3-flash', 'max'],
     )
   })
 
