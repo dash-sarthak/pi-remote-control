@@ -43,7 +43,7 @@ speed in trackpad.js): < 0.12 px/ms char (9 px), < 0.5 word (14 px),
 pick, steps, size)`; `boundaryOf` adds `char`; motor pulse `char` =
 PRIMITIVE_TICK. The chat stops snapping to its bottom while picking
 (`followsBottom()`), so the view follows the moving end up and down; a new
-pick is revealed above the strip. Strip: one slim 75%-alpha row (swap ·
+pick is revealed above the strip. Strip: one slim row in the composer's own material (75% alpha was "too translucent") (swap ·
 pad with "Visual · N characters" · copy · Ask pi). User feedback driving
 it: selection hidden behind the big opaque card. Bench script for the
 follow-scroll check: tmp `flow3.js` pattern (long press, slide up 22×11 px).
