@@ -2,11 +2,13 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   PIVOTS,
+  PIVOT_BASE_GAP,
   chatArtifacts,
   chatMedia,
   createPivotDrag,
   headerSteps,
   pivotAfter,
+  pivotGap,
   swipeWays,
 } from '../public/pivots.js'
 
@@ -71,6 +73,16 @@ describe('the pivot headers', () => {
   it('stay put on the same pivot', () => {
     assert.equal(headerSteps('media', 'media', 'next'), 0)
     assert.equal(headerSteps('media', 'media', 'back'), 0)
+  })
+})
+
+describe('the pivot row gap', () => {
+  it('spreads the four names across the row exactly, so no fifth name peeks in at rest', () => {
+    assert.equal(pivotGap(403, [57, 78, 108, 72]), (403 - 315) / 3)
+  })
+
+  it('never squeezes below the base gap; a row too narrow for the names clips as before', () => {
+    assert.equal(pivotGap(360, [57, 78, 108, 72]), PIVOT_BASE_GAP)
   })
 })
 

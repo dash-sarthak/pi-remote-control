@@ -354,7 +354,7 @@ ol {
 .pivot-strip {
   position: relative;
   display: flex;
-  gap: var(--space-6);
+  gap: var(--pivot-gap, var(--space-6));
   width: max-content;
   transition: translate var(--dur-pivot) var(--ease-slide);
   will-change: translate;

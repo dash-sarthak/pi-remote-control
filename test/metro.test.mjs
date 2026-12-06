@@ -104,6 +104,12 @@ describe('the chat screen in the metro language', () => {
     assert.doesNotMatch(appCss, /\.pivot-strip \{[^}]*\btransform:/)
   })
 
+  it('shows at most the four names at rest, none half-visible: the gap spreads them across the row', () => {
+    assert.match(appCss, /\.pivot-strip \{[^}]*gap: var\(--pivot-gap, var\(--space-6\)\)/)
+    assert.match(renderJs, /pivotGap\(/)
+    assert.match(renderJs, /--pivot-gap/)
+  })
+
   it('slides the pages with one translate, compositor-only; the composer rides in the chat page', () => {
     assert.match(
       appCss,

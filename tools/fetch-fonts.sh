@@ -42,3 +42,15 @@ fetch_pinned \
     "https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@5.2.8/LICENSE" \
     public/vendor/fonts/jetbrains-mono-OFL.txt \
     403581b69dac5cff4079205e01c6b467e56af449ecbd7247693ddb1baafa005b
+
+fetch_pinned \
+    "https://cdn.jsdelivr.net/npm/@fontsource-variable/cascadia-code@5.3.1/files/cascadia-code-latin-wght-normal.woff2" \
+    public/vendor/fonts/cascadia-code-variable-latin.woff2 \
+    a3018c0c6b4ed21b123349cc6c8d4d35d32cb11f91fe5e960aa4886eb27a9209
+
+fetch_pinned \
+    "https://cdn.jsdelivr.net/npm/@fontsource-variable/cascadia-code@5.3.1/LICENSE" \
+    public/vendor/fonts/cascadia-code-OFL.txt \
+    18aabf190848725e2576eefb5c29ba06aac1029d02132252a7f312eac2e50cf3
+
+

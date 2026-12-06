@@ -6,10 +6,71 @@
     <title>composer placement fixture</title>
     <link rel="stylesheet" href="../../public/styles/tokens.css" />
     <link rel="stylesheet" href="../../public/styles/app.css" />
+    <style>
+      /* rounded sans candidates on the metro ramp (light display, regular
+         chrome and body, semibold labels), Cascadia Code for mono */
+      @font-face {
+        font-family: 'Nunito Variable';
+        font-weight: 200 1000;
+        font-display: swap;
+        src: url('../../public/vendor/fonts/candidate-nunito.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'Rubik Variable';
+        font-weight: 300 900;
+        font-display: swap;
+        src: url('../../public/vendor/fonts/candidate-rubik.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'DM Sans Variable';
+        font-weight: 100 1000;
+        font-display: swap;
+        src: url('../../public/vendor/fonts/candidate-dm-sans.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'Manrope Variable';
+        font-weight: 200 800;
+        font-display: swap;
+        src: url('../../public/vendor/fonts/candidate-manrope.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'Quicksand Variable';
+        font-weight: 300 700;
+        font-display: swap;
+        src: url('../../public/vendor/fonts/candidate-quicksand.woff2') format('woff2');
+      }
+      html.candidate {
+        --font-mono: 'Cascadia Code Variable', ui-monospace, monospace;
+        --font-display: 300;
+        --font-pivot: 400;
+        --font-reading: 400;
+      }
+      html.candidate .message.user:not(.queued)::before,
+      html.candidate .message.assistant::before {
+        font-weight: 600;
+      }
+      html.nunito {
+        --font-sans: 'Nunito Variable', sans-serif;
+      }
+      html.rubik {
+        --font-sans: 'Rubik Variable', sans-serif;
+      }
+      html.dmsans {
+        --font-sans: 'DM Sans Variable', sans-serif;
+      }
+      html.manrope {
+        --font-sans: 'Manrope Variable', sans-serif;
+      }
+      html.quicksand {
+        --font-sans: 'Quicksand Variable', sans-serif;
+      }
+    </style>
     <script type="module">
       import { booted, show, s, transcript, HOME } from './fixture.js'
 
       const params = new URLSearchParams(location.search)
+      const font = params.get('font')
+      if (font) document.documentElement.classList.add('candidate', font)
 
       show(s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, transcript))
       const transcriptEl = document.querySelector('.transcript')
