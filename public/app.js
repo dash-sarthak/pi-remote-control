@@ -983,23 +983,37 @@ const boot = async () => {
   const trackpad = createTrackpad({ tiers: PICK_TIERS, linePx: PICK_LINE_PX })
   /** @type {import('./textmap.js').TextMap | null} the chat's text for the slide in progress */
   let slideMap = null
-  refs.pickPad.addEventListener(
+  /**
+   * In visual mode the whole chat is the trackpad: a drag anywhere moves
+   * the pick's moving end (a tap still jumps, through the click handler).
+   * A slide begins at the touch's start, or mid-touch when a long press
+   * has just started picking, so press-and-drag is one gesture. Native
+   * scrolling is held off; the view follows the end instead.
+   *
+   * @param {Touch} touch
+   * @param {number} at the event's timestamp
+   */
+  const beginSlide = (touch, at) => {
+    slideMap = buildTextMap(refs.transcript)
+    trackpad.begin(touch.clientX, touch.clientY, at)
+  }
+  refs.transcript.addEventListener(
     'touchstart',
     (event) => {
       const touch = event.touches[0]
-      if (touch === undefined || state.textPick === null) return
-      slideMap = buildTextMap(refs.transcript)
-      trackpad.begin(touch.clientX, touch.clientY, event.timeStamp)
+      if (touch === undefined || state.textPick === null || event.touches.length > 1) return
+      beginSlide(touch, event.timeStamp)
     },
     { passive: true },
   )
-  refs.pickPad.addEventListener(
+  refs.transcript.addEventListener(
     'touchmove',
     (event) => {
       const touch = event.touches[0]
       const picking = state.textPick
-      if (touch === undefined || picking === null || slideMap === null) return
+      if (touch === undefined || picking === null) return
       event.preventDefault()
+      if (slideMap === null) return beginSlide(touch, event.timeStamp)
       const { steps, size, lines } = trackpad.move(touch.clientX, touch.clientY, event.timeStamp)
       if (steps === 0 && lines === 0) return
       const down = moveLines(slideMap, picking, lines)
@@ -1012,12 +1026,12 @@ const boot = async () => {
     },
     { passive: false },
   )
-  const liftPad = () => {
+  const endSlide = () => {
     trackpad.end()
     slideMap = null
   }
-  refs.pickPad.addEventListener('touchend', liftPad)
-  refs.pickPad.addEventListener('touchcancel', liftPad)
+  refs.transcript.addEventListener('touchend', endSlide)
+  refs.transcript.addEventListener('touchcancel', endSlide)
 
   refs.pickSwap.addEventListener('click', () => {
     if (state.textPick === null) return

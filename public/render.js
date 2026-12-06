@@ -69,7 +69,7 @@ import {
  *   trashPickClose: HTMLButtonElement, trashPickRestore: HTMLButtonElement,
  *   searchResults: HTMLElement, pickBar: HTMLElement, pickCount: HTMLElement,
  *   pickClose: HTMLButtonElement, pickDelete: HTMLButtonElement,
- *   pickStrip: HTMLElement, pickPad: HTMLElement, pickSwap: HTMLButtonElement,
+ *   pickStrip: HTMLElement, pickSwap: HTMLButtonElement,
  *   pickStatus: HTMLElement, pickCopy: HTMLButtonElement, pickAsk: HTMLButtonElement,
  *   preview: HTMLElement, previewTrack: HTMLElement, previewCount: HTMLElement,
  *   previewClose: HTMLButtonElement,
@@ -1267,12 +1267,6 @@ export const buildSkeleton = (root) => {
   contextSheet.hidden = true
 
   const pickStatus = el('span', 'text-pick-status')
-  const pickPad = el('div', 'text-pick-pad', el('span', 'text-pick-ticks'), pickStatus)
-  pickPad.setAttribute('role', 'slider')
-  pickPad.setAttribute(
-    'aria-label',
-    'Visual mode: slide to move the end; slowly by character, faster by word, sentence or paragraph, up or down by line',
-  )
   const pickSwap = button(
     'text-pick-round',
     'Move the other end',
@@ -1284,7 +1278,7 @@ export const buildSkeleton = (root) => {
   const pickStrip = el(
     'div',
     'text-pick-strip',
-    el('div', 'text-pick-panel surface', pickSwap, pickPad, pickCopy, pickAsk),
+    el('div', 'text-pick-panel surface', pickSwap, pickStatus, pickCopy, pickAsk),
   )
   pickStrip.hidden = true
   chatPane.append(pickStrip)
@@ -1396,7 +1390,6 @@ export const buildSkeleton = (root) => {
     pickClose,
     pickDelete,
     pickStrip,
-    pickPad,
     pickSwap,
     pickStatus,
     pickCopy,
@@ -1677,6 +1670,7 @@ const paintTextPick = (refs, state) => {
   const picking = state.textPick !== null && state.view === 'chat'
   setPresence(refs.pickStrip, picking)
   refs.composer.classList.toggle('covered', picking)
+  refs.transcript.classList.toggle('visual', picking)
   const highlights = globalThis.CSS?.highlights
   if (!picking || state.textPick === null) {
     highlights?.delete('text-pick')
