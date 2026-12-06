@@ -19,6 +19,8 @@ import {
   closeContextMenu,
   closePicker,
   closeSearch,
+  closeUsage,
+  composerMode,
   confirmDelete,
   dismissTop,
   forgetSession,
@@ -46,7 +48,6 @@ import {
   endTextPick,
   openModels,
   openPicker,
-  rankModels,
   setNaming,
   explorePicker,
   pickerBackPath,
@@ -60,11 +61,12 @@ import {
   confirmDeletePicked,
   endPicking,
   togglePicked,
-  showPivot,
+  openUsage,
   photosBlocked,
   pickDirectory,
   removeAttachment,
   resumeSession,
+  setComposerFocus,
   setDefaultModel,
   setDraft,
   setModelList,
@@ -316,6 +318,14 @@ describe('the directory sheet', () => {
   })
 })
 
+describe('the + menu and the folder picker', () => {
+  it('fly out as sheets: the composer keeps its layout under them', () => {
+    assert.equal(composerMode(booted()), 'compact')
+    assert.equal(composerMode(toggleMenu(booted())), 'compact')
+    assert.equal(composerMode(openPicker(booted())), 'compact')
+  })
+})
+
 describe('parentPath', () => {
   it('goes up one level, to the root at the top', () => {
     assert.equal(parentPath('/home/u/p'), '/home/u')
@@ -458,75 +468,19 @@ describe('model switching', () => {
 
   it('choosing a model adopts it and closes the sheet', () => {
     let state = openModels(newSession(booted(), 's1', SCRATCH, glm))
-    state = setModelList(state, [
-      { model: glm, level: 'high' },
-      { model: vision, level: 'max' },
-    ])
+    state = setModelList(state, [glm, vision])
     state = chooseModel(state, vision)
     assert.deepEqual(state.model, vision)
     assert.equal(state.modelSheet.open, false)
   })
 
-  it('choosing a model on home also sets the effort the chat will start at', () => {
-    const state = chooseModel(booted(), vision, 'max')
-    assert.deepEqual(state.model, vision)
-    assert.equal(state.thinking, 'max')
-  })
-
-  it('choosing a model in an open chat leaves its effort to the server', () => {
-    let state = applyWire(newSession(booted(), 's1', SCRATCH, glm), {
-      type: 'snapshot',
-      running: false,
-      messages: [],
-      model: glm,
-      thinking: 'low',
-    })
-    state = chooseModel(state, vision, 'max')
-    assert.deepEqual(state.model, vision)
-    assert.equal(state.thinking, 'low')
-  })
-
   it('opens, fills, and closes the model sheet', () => {
     let state = openModels(booted())
     assert.deepEqual(state.modelSheet, { open: true, list: [] })
-    state = setModelList(state, [{ model: glm, level: 'high' }])
-    assert.deepEqual(state.modelSheet.list, [{ model: glm, level: 'high' }])
+    state = setModelList(state, [glm])
+    assert.deepEqual(state.modelSheet.list, [glm])
     state = closeModels(state)
     assert.equal(state.modelSheet.open, false)
-  })
-
-  it('pairs each model with its best effort for long sessions, best-first, unknown models last', () => {
-    const kimi = {
-      provider: 'kimi-coding',
-      id: 'kimi-for-coding',
-      name: 'kimi-for-coding',
-      input: ['text', 'image'],
-      thinkingLevels: ['low', 'high', 'max'],
-    }
-    const kimiPro = { ...kimi, id: 'k3.1-pro', name: 'Kimi K3.1 Pro' }
-    const blind = { ...kimi, provider: 'zai-coding-cn', id: 'glm-5.3', name: 'GLM-5.3' }
-    const flash = { ...blind, id: 'glm-5.3-flash', name: 'GLM-5.3-Flash', input: ['text', 'image'] }
-    const stranger = { ...kimi, provider: 'baseten', id: 'deepseek-v4', name: 'DeepSeek V4' }
-    const pairs = (/** @type {any[]} */ list) => list.map((c) => `${c.model.id}+${c.level}`)
-    assert.deepEqual(pairs(rankModels([stranger, blind, kimi, flash, kimiPro])), [
-      'kimi-for-coding+high',
-      'k3.1-pro+max',
-      'glm-5.3-flash+high',
-      'glm-5.3+max',
-      'deepseek-v4+max',
-    ])
-    assert.deepEqual(rankModels([]), [])
-  })
-
-  it('falls back to the top effort when the preferred one is unavailable', () => {
-    const kimi = {
-      provider: 'kimi-coding',
-      id: 'kimi-for-coding',
-      name: 'kimi-for-coding',
-      input: ['text', 'image'],
-      thinkingLevels: ['off'],
-    }
-    assert.deepEqual(rankModels([kimi]), [{ model: kimi, level: 'off' }])
   })
 
   it("returns home on the default model, not the chat's, and keeps the photo draft", () => {
@@ -745,6 +699,7 @@ describe('the drawer swipe', () => {
     )
     assert.equal(overlayAboveDrawer(openSearch(booted())), true)
     assert.equal(overlayAboveDrawer(openTrash(booted())), true)
+    assert.equal(overlayAboveDrawer(openUsage(booted())), true)
     assert.equal(overlayAboveDrawer(openModels(booted())), true)
     assert.equal(overlayAboveDrawer(openPicker(booted())), true)
     assert.equal(overlayAboveDrawer(toggleMenu(booted())), true)
@@ -933,36 +888,11 @@ describe('chat usage', () => {
     assert.equal(setUsage(state, 's1', usage), state)
   })
 
-  it('shows usage as a pivot of the chat, not a sheet', () => {
-    const state = showPivot(newSession(booted(), 's1', SCRATCH), 'usage')
-    assert.equal(state.pivot, 'usage')
-    assert.equal('usageOpen' in state, false)
-  })
-})
-
-describe('the chat pivots', () => {
-  it('opens every chat on its conversation', () => {
-    assert.equal(booted().pivot, 'chat')
-    const elsewhere = showPivot(newSession(booted(), 's1', SCRATCH), 'media')
-    assert.equal(newSession(elsewhere, 's2', SCRATCH).pivot, 'chat')
-    assert.equal(resumeSession(elsewhere, 's3', SCRATCH, []).pivot, 'chat')
-  })
-
-  it('goes back to the conversation on Back, after any overlay', () => {
-    const state = showPivot(newSession(booted(), 's1', SCRATCH), 'artifacts')
-    assert.equal(dismissTop(state).pivot, 'chat')
-    const previewing = openPreview(state, [{ data: 'a', mimeType: 'image/png' }], 0)
-    assert.equal(dismissTop(previewing).pivot, 'artifacts')
-    const onChat = showPivot(state, 'chat')
-    assert.equal(dismissTop(onChat), onChat)
-  })
-
-  it('remembers which way the last turn went, for the headers to slide that way', () => {
-    const chat = newSession(booted(), 's1', SCRATCH)
-    assert.equal(chat.pivotWay, 'next')
-    assert.equal(showPivot(chat, 'media').pivotWay, 'next')
-    assert.equal(showPivot(showPivot(chat, 'media'), 'chat', 'back').pivotWay, 'back')
-    assert.equal(dismissTop(showPivot(chat, 'usage')).pivotWay, 'back')
+  it('opens and closes the usage sheet; Back closes it', () => {
+    let state = openUsage(newSession(booted(), 's1', SCRATCH))
+    assert.equal(state.usageOpen, true)
+    assert.equal(closeUsage(state).usageOpen, false)
+    assert.equal(dismissTop(state).usageOpen, false)
   })
 })
 
@@ -985,10 +915,10 @@ describe('the photo preview', () => {
   })
 
   it('closes on Back before anything underneath it', () => {
-    const state = openPreview(toggleMenu(newSession(booted(), 's1', SCRATCH)), photos, 0)
+    const state = openPreview(openUsage(newSession(booted(), 's1', SCRATCH)), photos, 0)
     const closed = dismissTop(state)
     assert.equal(closed.preview, null)
-    assert.equal(closed.menuOpen, true)
+    assert.equal(closed.usageOpen, true)
     assert.equal(closePreview(state).preview, null)
   })
 
@@ -1043,10 +973,22 @@ describe('the photo preview', () => {
 })
 
 describe('the composer', () => {
-  it('has one layout: nothing about focus is kept', () => {
-    assert.deepEqual(booted().composer, { empty: true })
-    assert.equal(setDraft(booted(), 'half a thought').composer.empty, false)
-    assert.equal(setDraft(booted(), '   ').composer.empty, true)
+  it('rests compact: one row, until the user engages with it', () => {
+    assert.equal(composerMode(booted()), 'compact')
+  })
+
+  it('expands while focused', () => {
+    assert.equal(composerMode(setComposerFocus(booted(), true)), 'expanded')
+    assert.equal(composerMode(setComposerFocus(setComposerFocus(booted(), true), false)), 'compact')
+  })
+
+  it('stays expanded while it holds a draft or photos', () => {
+    assert.equal(composerMode(setDraft(booted(), 'half a thought')), 'expanded')
+    assert.equal(composerMode(setDraft(booted(), '   ')), 'compact')
+    assert.equal(
+      composerMode(addAttachment(booted(), { data: 'a', mimeType: 'image/png' })),
+      'expanded',
+    )
   })
 })
 

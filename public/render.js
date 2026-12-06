@@ -13,12 +13,12 @@ import { highlightRanges } from './fuzzy.js'
 import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
 import { installCard } from './installs.js'
-import { PIVOTS, chatArtifacts, chatMedia, headerSteps } from './pivots.js'
 import { buildTextMap, pickedMarkdown, rangeOf } from './textmap.js'
 import { wordAt } from './textpick.js'
-import { createDisclosures, createEntrances, titleLands } from './motion.js'
+import { composerMorphsHeight, createDisclosures, createEntrances, titleLands } from './motion.js'
 import { keepPinned } from './scroll.js'
 import {
+  composerMode,
   headerText,
   heldChat,
   folderLabel,
@@ -42,22 +42,15 @@ import {
  * @typedef {{
  *   header: HTMLElement, menu: HTMLButtonElement, title: HTMLElement, subtitle: HTMLElement,
  *   banner: HTMLElement,
- *   pivotRow: HTMLElement, pivotStrip: HTMLElement, pivotPages: HTMLElement, mediaPage: HTMLElement,
- *   shownPivot: { value: { pivot: import('./pivots.js').Pivot, session: string | null } | null },
- *   artifactsPage: HTMLElement, usagePage: HTMLElement,
- *   shownPages: {
- *     turns: import('./conversation.js').Turn[] | null, media: string | null,
- *     artifacts: string | null, opened: string, usage: import('./state.js').ChatUsage | null | undefined,
- *   },
- *   drawerMore: HTMLButtonElement,
- *   homePane: HTMLElement, greetingEl: HTMLElement, chatPane: HTMLElement, chatTop: HTMLElement,
- *   chatPage: HTMLElement,
- *   chatHead: HTMLElement, transcript: HTMLElement,
+ *   usageButton: HTMLButtonElement, usageSheet: HTMLElement, usagePanel: HTMLElement,
+ *   drawerMore: HTMLButtonElement, composerLayout: { value: 'compact' | 'expanded' | null },
+ *   composerFocus: { value: boolean | null },
+ *   homePane: HTMLElement, greetingEl: HTMLElement, chatPane: HTMLElement, transcript: HTMLElement,
  *   jumpButton: HTMLButtonElement,
  *   composer: HTMLFormElement, textarea: HTMLTextAreaElement, plus: HTMLButtonElement,
  *   photoRow: HTMLElement, photoInput: HTMLInputElement, menuPhoto: HTMLButtonElement,
  *   documentInput: HTMLInputElement, menuDocument: HTMLButtonElement, shownRow: { value: string | null },
- *   menuModel: HTMLButtonElement, menuModelLabel: HTMLElement,
+ *   modelChip: HTMLButtonElement, modelLabel: HTMLElement,
  *   modelSheet: HTMLElement, modelList: HTMLElement,
  *   effortRow: HTMLElement, effortList: HTMLElement,
  *   sendButton: HTMLButtonElement, attachMenu: HTMLElement, menuDirectory: HTMLButtonElement,
@@ -104,7 +97,9 @@ const el = (tag, className, ...children) => {
 }
 
 /**
- * A photo from its wire shape (base64 data with a mime type).
+ * A photo from its wire shape (base64 data with a mime type). The wire
+ * carries no dimensions, so landscape orientation is learned at load and
+ * marked for the collage CSS.
  *
  * @param {import('./conversation.js').WireImage} image
  * @returns {HTMLImageElement}
@@ -113,6 +108,11 @@ const photoView = (image) => {
   const img = /** @type {HTMLImageElement} */ (el('img', 'photo'))
   img.src = `data:${image.mimeType};base64,${image.data}`
   img.alt = 'photo'
+  img.addEventListener(
+    'load',
+    () => img.classList.toggle('wide', img.naturalWidth > img.naturalHeight),
+    { once: true },
+  )
   return img
 }
 
@@ -946,29 +946,6 @@ const trashRows = (state, now) => {
 const EXIT_MS = 200
 
 /**
- * Scroll the home pane up and away as a chat takes its place: the pane
- * stays mounted, out of flow, for the length of the scroll (app.css
- * `canvas-out`), then hides. Reduced motion hides it at once. Going home
- * mid-scroll cancels the exit.
- *
- * @param {HTMLElement} pane
- * @returns {void}
- */
-const leaveHome = (pane) => {
-  if (pane.hidden || pane.classList.contains('leaving')) return
-  if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true) {
-    pane.hidden = true
-    return
-  }
-  pane.classList.add('leaving')
-  setTimeout(() => {
-    if (!pane.classList.contains('leaving')) return
-    pane.classList.remove('leaving')
-    pane.hidden = true
-  }, LEAVE_MS)
-}
-
-/**
  * Show or hide an overlay. Showing replays its CSS entrance (it leaves
  * `display: none`); hiding plays the `.closing` exit first, unless the
  * user asked the system for reduced motion.
@@ -1082,7 +1059,15 @@ export const buildSkeleton = (root) => {
   const menu = button('icon-button outlined', 'Open menu', icon('menu'))
   const title = el('h1', 'title', '')
   const subtitle = el('p', 'subtitle', '')
-  const header = el('header', 'app-header surface bar', menu, el('div', 'heading', title, subtitle))
+  const usageButton = button('icon-button outlined usage-button', 'Usage')
+  usageButton.hidden = true
+  const header = el(
+    'header',
+    'app-header surface bar',
+    menu,
+    el('div', 'heading', title, subtitle),
+    usageButton,
+  )
   const banner = el(
     'div',
     'banner hidden',
@@ -1095,41 +1080,12 @@ export const buildSkeleton = (root) => {
 
   const transcript = el('div', 'transcript')
   const jumpButton = button('round jump', 'Scroll to bottom', icon('arrowDown'))
-  const chatHead = el('h2', 'chat-head', '')
-  const pivotStrip = el(
-    'div',
-    'pivot-strip',
-    ...Array.from({ length: PIVOT_COPIES }, (_, copy) =>
-      PIVOTS.map((name) => {
-        const pivot = button('pivot-name', name, name)
-        pivot.setAttribute('data-pivot', name)
-        if (copy !== 1) {
-          pivot.setAttribute('aria-hidden', 'true')
-          pivot.tabIndex = -1
-        }
-        return pivot
-      }),
-    ).flat(),
-  )
-  const pivotRow = el('nav', 'pivot-row', pivotStrip)
-  /** @type {Refs['shownPivot']} */
-  const shownPivot = { value: null }
-  // the names were placed in whatever font was ready; place them again in the real one
-  void document.fonts?.ready.then(() => {
-    if (shownPivot.value !== null) placeStrip(pivotStrip, restOf(shownPivot.value.pivot), false)
-  })
-  const chatTop = el('div', 'chat-top', chatHead, pivotRow)
-  const mediaPage = el('div', 'pivot-page media-page')
-  const artifactsPage = el('div', 'pivot-page artifacts-page')
-  const usagePage = el('div', 'pivot-page usage-page')
-  const chatPage = el('div', 'chat-page', transcript)
-  const pivotPages = el('div', 'pivot-pages', chatPage, mediaPage, artifactsPage, usagePage)
-  const chatPane = el('main', 'chat', chatTop, pivotPages)
+  const chatPane = el('main', 'chat', transcript)
   chatPane.hidden = true
 
   const textarea = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'))
   textarea.rows = 1
-  textarea.placeholder = 'type a message'
+  textarea.placeholder = 'Message pi…'
   const photoRow = el('div', 'photo-row')
   const photoInput = /** @type {HTMLInputElement} */ (document.createElement('input'))
   photoInput.type = 'file'
@@ -1141,7 +1097,15 @@ export const buildSkeleton = (root) => {
   documentInput.multiple = true
   documentInput.hidden = true
   const plus = button('round ghost', 'Add', icon('plus'))
-  const sendButton = button('round send', 'Send', icon('enter'))
+  const modelLabel = el('span', 'model-label', '')
+  const modelChip = button(
+    'model-chip',
+    'Switch model',
+    icon('thought'),
+    modelLabel,
+    icon('chevronDown'),
+  )
+  const sendButton = button('round send', 'Send', icon('arrowUp'))
   sendButton.type = 'submit'
   const tile = (/** @type {string} */ label, /** @type {Parameters<typeof icon>[0]} */ name) =>
     button('tray-tile', label, icon(name), el('span', '', label))
@@ -1149,25 +1113,18 @@ export const buildSkeleton = (root) => {
   const menuDocument = tile('Document', 'file')
   const menuDirectory = tile('Folder', 'folder')
   const attachMenu = el('div', 'tray-tiles', menuPhoto, menuDocument, menuDirectory)
-  const menuModelLabel = el('span', 'model-label', '')
-  const menuModel = button(
-    'tray-row model-row',
-    'Switch model',
-    icon('thought'),
-    el('span', 'model-row-title', 'Model'),
-    menuModelLabel,
-    icon('chevronRight'),
-  )
-  const menuSheet = el(
-    'div',
-    'sheet',
-    el('div', 'sheet-panel tray-sheet flyout', attachMenu, menuModel),
-  )
+  const menuSheet = el('div', 'sheet', el('div', 'sheet-panel tray-sheet flyout', attachMenu))
   menuSheet.hidden = true
   const composer = /** @type {HTMLFormElement} */ (el('form', 'composer'))
   composer.append(
     jumpButton,
-    el('div', 'composer-shell', photoRow, el('div', 'composer-bar', plus, textarea, sendButton)),
+    el(
+      'div',
+      'composer-shell surface',
+      photoRow,
+      textarea,
+      el('div', 'composer-bar', plus, modelChip, el('span', 'spacer'), sendButton),
+    ),
   )
 
   const drawerSearch = button('icon-button outlined', 'Search chats', icon('search'))
@@ -1251,6 +1208,10 @@ export const buildSkeleton = (root) => {
     ),
   )
   modelSheet.hidden = true
+
+  const usagePanel = el('div', 'sheet-panel action-sheet usage-panel flyout')
+  const usageSheet = el('div', 'sheet', usagePanel)
+  usageSheet.hidden = true
 
   const searchInput = /** @type {HTMLInputElement} */ (document.createElement('input'))
   searchInput.type = 'search'
@@ -1348,6 +1309,7 @@ export const buildSkeleton = (root) => {
     pickerSheet,
     searchSheet,
     trashSheet,
+    usageSheet,
     contextSheet,
     preview,
   )
@@ -1366,9 +1328,6 @@ export const buildSkeleton = (root) => {
     homePane,
     greetingEl,
     chatPane,
-    chatTop,
-    chatPage,
-    chatHead,
     transcript,
     jumpButton,
     composer,
@@ -1380,8 +1339,8 @@ export const buildSkeleton = (root) => {
     documentInput,
     menuDocument,
     shownRow: { value: null },
-    menuModel,
-    menuModelLabel,
+    modelChip,
+    modelLabel,
     modelSheet,
     modelList,
     effortRow,
@@ -1413,14 +1372,9 @@ export const buildSkeleton = (root) => {
     contextPanel,
     drawerSearch,
     drawerMore,
-    pivotRow,
-    pivotStrip,
-    shownPivot,
-    pivotPages,
-    mediaPage,
-    artifactsPage,
-    usagePage,
-    shownPages: { turns: null, media: null, artifacts: null, opened: '', usage: undefined },
+    usageButton,
+    usageSheet,
+    usagePanel,
     searchSheet,
     searchInput,
     searchClose,
@@ -1446,7 +1400,9 @@ export const buildSkeleton = (root) => {
     disclosures: createDisclosures({ duration: ENTER_MS }),
     recentTitles: createEntrances({ duration: LAND_MS, burst: 1 }),
     shownTitle: { value: null },
+    composerLayout: { value: null },
     transcriptBuilt: { value: null },
+    composerFocus: { value: null },
   }
 }
 
@@ -1538,6 +1494,66 @@ const renderPicker = (refs, state) => {
   )
 }
 
+/** How long the composer takes to morph between its layouts. */
+const MORPH_MS = 260
+
+/** The composer's morph easing (app.css `--ease-standard`). */
+const MORPH_EASE = 'cubic-bezier(0.2, 0, 0, 1)'
+
+/**
+ * Lay the composer out compact (one row) or expanded (text over the bar).
+ * A change morphs locally, never touching the rest of the page: the
+ * composer's parts slide from where they were to where they now sit
+ * (FLIP), its height animates, and the model chip fades in. The page around
+ * it follows the height through ordinary layout. Without motion it
+ * switches. A change that coincides with a focus change (the keyboard is
+ * coming or going) skips the height animation; the slides and fade still
+ * run.
+ *
+ * @param {Refs} refs
+ * @param {'compact' | 'expanded'} layout
+ * @param {boolean} focusChanged whether the change coincides with a composer
+ *   focus change
+ * @returns {void}
+ */
+const setComposerLayout = (refs, layout, focusChanged) => {
+  const previous = refs.composerLayout.value
+  if (previous === layout) return
+  refs.composerLayout.value = layout
+  const switchLayout = () => refs.composer.classList.toggle('compact', layout === 'compact')
+  const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+  const shell = /** @type {HTMLElement | null} */ (refs.composer.querySelector('.composer-shell'))
+  if (previous === null || calm || shell === null || typeof shell.animate !== 'function') {
+    switchLayout()
+    return
+  }
+  const moving = [refs.plus, refs.textarea, refs.sendButton]
+  const before = moving.map((part) => part.getBoundingClientRect())
+  const fromHeight = shell.getBoundingClientRect().height
+  switchLayout()
+  const toHeight = shell.getBoundingClientRect().height
+  const timing = { duration: MORPH_MS, easing: MORPH_EASE }
+  moving.forEach((part, i) => {
+    const was = before[i]
+    const now = part.getBoundingClientRect()
+    if (was === undefined) return
+    const dx = was.left - now.left
+    const dy = was.top - now.top
+    if (dx === 0 && dy === 0) return
+    part.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], timing)
+  })
+  if (composerMorphsHeight(focusChanged) && fromHeight !== toHeight) {
+    shell.style.overflow = 'hidden'
+    shell
+      .animate([{ height: `${fromHeight}px` }, { height: `${toHeight}px` }], timing)
+      .finished.then(
+        () => (shell.style.overflow = ''),
+        () => (shell.style.overflow = ''),
+      )
+  }
+  if (layout === 'expanded') refs.modelChip.animate([{ opacity: 0 }, { opacity: 1 }], timing)
+}
+
 /**
  * The full-screen photo preview: one slide per photo of the set, the track
  * scrolled to the shown one, and its place in the set when there are
@@ -1623,168 +1639,6 @@ const usageView = (usage) => {
   ]
 }
 
-/**
- * The media pivot: the chat's photos as a grid, then its documents.
- *
- * @param {ReturnType<typeof chatMedia>} media
- * @returns {HTMLElement[]}
- */
-const mediaView = ({ photos, documents }) => {
-  if (photos.length === 0 && documents.length === 0) {
-    return [el('p', 'pivot-empty', 'nothing shared yet')]
-  }
-  return [
-    ...(photos.length === 0
-      ? []
-      : [
-          el('h3', 'pivot-section', 'photos'),
-          el(
-            'div',
-            'media-grid',
-            ...photos.map((image, i) => {
-              const photo = photoView(image)
-              photo.setAttribute('data-media-photo', String(i))
-              return photo
-            }),
-          ),
-        ]),
-    ...(documents.length === 0
-      ? []
-      : [el('h3', 'pivot-section', 'documents'), ...documentCards(documents)]),
-  ]
-}
-
-/**
- * The artifacts pivot: each file pi made or changed, its edits' diffs shown
- * when opened.
- *
- * @param {import('./pivots.js').Artifact[]} artifacts
- * @param {string[]} expanded
- * @returns {HTMLElement[]}
- */
-const artifactsView = (artifacts, expanded) => {
-  if (artifacts.length === 0) return [el('p', 'pivot-empty', 'nothing made yet')]
-  return artifacts.map((artifact) => {
-    const cut = artifact.path.lastIndexOf('/')
-    const open = expanded.includes(`artifact:${artifact.path}`)
-    const row = button(
-      'artifact-row',
-      artifact.path,
-      el('span', 'artifact-name', artifact.path.slice(cut + 1)),
-      el(
-        'span',
-        'artifact-meta',
-        ...(cut > 0 ? [el('span', 'artifact-dir', artifact.path.slice(0, cut))] : []),
-        el('span', '', artifact.edits === 1 ? '1 edit' : `${artifact.edits} edits`),
-        changeCounts(artifact),
-      ),
-    )
-    row.setAttribute('data-artifact', artifact.path)
-    row.setAttribute('aria-expanded', String(open))
-    return el(
-      'div',
-      'artifact',
-      row,
-      ...(open ? artifact.diffs.map((lines) => diffView(lines)) : []),
-    )
-  })
-}
-
-/**
- * How many times the pivot names repeat along the strip: the middle copy is
- * where the current name rests, the copies either side are what a turn
- * slides through as the row wraps round.
- */
-const PIVOT_COPIES = 3
-
-/**
- * @param {import('./pivots.js').Pivot} pivot
- * @returns {number} where the pivot's name rests on the strip: its middle copy
- */
-const restOf = (pivot) => PIVOTS.length + PIVOTS.indexOf(pivot)
-
-/**
- * Slide the pivot strip so its `index`th name sits at the row's left edge.
- * Reads that name's offset — one layout read per pivot turn, never per frame.
- *
- * @param {HTMLElement} strip
- * @param {number} index
- * @param {boolean} animate slide, or jump there at once
- * @returns {void}
- */
-const placeStrip = (strip, index, animate) => {
-  const name = /** @type {HTMLElement | undefined} */ (strip.children[index])
-  if (name === undefined) return
-  strip.style.transition = animate ? '' : 'none'
-  strip.style.translate = `${-name.offsetLeft}px 0`
-}
-
-/**
- * Bring the current pivot's name to the left edge: a new chat places it at
- * once; a turn first jumps the row to the last name's middle copy, which
- * looks the same as wherever the last slide ended, then slides it the way
- * the turn went, into the wrapped copies when it passes either end.
- *
- * @param {Refs} refs
- * @param {ChatState} state
- * @returns {void}
- */
-const slideHeaders = (refs, state) => {
-  const last = refs.shownPivot.value
-  refs.shownPivot.value = { pivot: state.pivot, session: state.sessionId }
-  if (last === null || last.session !== state.sessionId) {
-    placeStrip(refs.pivotStrip, restOf(state.pivot), false)
-    return
-  }
-  if (last.pivot === state.pivot) return
-  const steps = headerSteps(last.pivot, state.pivot, state.pivotWay)
-  placeStrip(refs.pivotStrip, restOf(last.pivot), false)
-  void refs.pivotStrip.offsetWidth
-  placeStrip(refs.pivotStrip, restOf(last.pivot) + steps, true)
-}
-
-/**
- * Light the current pivot, slide the pages to it, and fill the pages whose
- * contents changed.
- *
- * @param {Refs} refs
- * @param {ChatState} state
- * @returns {void}
- */
-const renderPivots = (refs, state) => {
-  refs.chatPane.style.setProperty('--pivot-index', String(PIVOTS.indexOf(state.pivot)))
-  for (const name of refs.pivotStrip.children) {
-    const on = name.getAttribute('data-pivot') === state.pivot
-    name.classList.toggle('on', on)
-    name.setAttribute('aria-current', String(on))
-  }
-  slideHeaders(refs, state)
-  const shown = refs.shownPages
-  const opened = state.expanded.filter((key) => key.startsWith('artifact:')).join('\n')
-  if (shown.turns !== state.turns) {
-    const media = chatMedia(state.turns)
-    const mediaKey = `${state.sessionId}:${media.photos.length}:${media.documents.length}`
-    if (mediaKey !== shown.media) refs.mediaPage.replaceChildren(...mediaView(media))
-    shown.media = mediaKey
-  }
-  if (shown.turns !== state.turns || opened !== shown.opened) {
-    const artifacts = chatArtifacts(state.turns)
-    const artifactsKey = JSON.stringify([
-      state.sessionId,
-      opened,
-      artifacts.map((each) => [each.path, each.edits, each.added, each.removed]),
-    ])
-    if (artifactsKey !== shown.artifacts) {
-      refs.artifactsPage.replaceChildren(...artifactsView(artifacts, state.expanded))
-    }
-    shown.artifacts = artifactsKey
-    shown.opened = opened
-  }
-  shown.turns = state.turns
-  if (shown.usage !== state.usage) refs.usagePage.replaceChildren(...usageView(state.usage))
-  shown.usage = state.usage
-}
-
 /** How long a chat name takes to land (app.css `title-land`). */
 const LAND_MS = 450
 
@@ -1804,9 +1658,6 @@ const land = (element, delay = 0) => {
 
 /** How long entrance animations run (app.css `--dur-enter`). */
 const ENTER_MS = 320
-
-/** How long the home pane's scroll away runs (app.css `--dur-canvas`). */
-const LEAVE_MS = 450
 
 /**
  * Text being picked in the chat: the pick painted on the text itself (the
@@ -1869,18 +1720,11 @@ const paintTextPick = (refs, state) => {
  */
 export const renderApp = (refs, state, { pinned, holding = false, greeting, now }) => {
   const inChat = state.view === 'chat'
-  if (inChat) {
-    leaveHome(refs.homePane)
-  } else {
-    refs.homePane.classList.remove('leaving')
-    refs.homePane.hidden = false
-  }
+  refs.homePane.hidden = inChat
   refs.chatPane.hidden = !inChat
-  const pane = inChat ? refs.chatPage : refs.homePane
+  const pane = inChat ? refs.chatPane : refs.homePane
   if (refs.composer.parentElement !== pane) pane.append(refs.composer)
   const heading = headerText(state)
-  refs.header.hidden = inChat
-  refs.chatHead.textContent = heading.title
   refs.title.textContent = heading.title
   refs.subtitle.textContent = heading.subtitle
   const shown = {
@@ -1890,18 +1734,23 @@ export const renderApp = (refs, state, { pinned, holding = false, greeting, now 
   }
   if (titleLands(refs.shownTitle.value, shown)) land(refs.title)
   refs.shownTitle.value = shown
-  if (inChat) renderPivots(refs, state)
+  refs.usageButton.hidden = !inChat
+  refs.usageButton.replaceChildren(ring(state.usage?.context?.percent ?? 0, 'small'))
+  if (state.usageOpen) refs.usagePanel.replaceChildren(...usageView(state.usage))
+  setPresence(refs.usageSheet, state.usageOpen)
 
   refs.banner.querySelector('.banner-text')?.replaceChildren(String(state.error ?? ''))
   refs.banner.classList.toggle('hidden', state.error === null)
   refs.greetingEl.textContent = greeting
 
-  refs.menuModel.hidden = state.model === null
-  refs.menuModelLabel.textContent = state.model?.name ?? ''
+  refs.modelChip.hidden = state.model === null
+  refs.modelLabel.textContent = state.model?.name ?? ''
+  const focusChanged = state.composer.focused !== refs.composerFocus.value
+  refs.composerFocus.value = state.composer.focused
   renderPreview(refs, state.preview)
   refs.menuDirectory.hidden = inChat
   const stops = sendButtonMode(state) === 'stop'
-  refs.sendButton.replaceChildren(icon(stops ? 'stop' : 'enter'))
+  refs.sendButton.replaceChildren(icon(stops ? 'stop' : 'arrowUp'))
   refs.sendButton.setAttribute('aria-label', stops ? 'Stop' : 'Send')
   refs.sendButton.classList.toggle('stop', stops)
   refs.sendButton.classList.toggle('waiting', state.sendWaiting)
@@ -1944,33 +1793,15 @@ export const renderApp = (refs, state, { pinned, holding = false, greeting, now 
   }
   showUploadProgress(refs.photoRow, state)
   setPresence(refs.modelSheet, state.modelSheet.open)
-  const choices = state.modelSheet.list
-  const shared = new Set(choices.map(({ model }) => model.provider)).size > 1
-  const isDefault = (/** @type {import('./state.js').ModelInfo} */ model) => {
-    const defaultModel = state.defaultModel
-    return (
-      defaultModel !== null &&
-      defaultModel.provider === model.provider &&
-      defaultModel.id === model.id
-    )
-  }
   refs.modelList.replaceChildren(
-    ...(choices.length === 0
+    ...(state.modelSheet.list.length === 0
       ? [el('li', 'picker-label', 'Loading…')]
-      : choices.map(({ model, level }) => {
+      : state.modelSheet.list.map((model) => {
           const current = model.id === state.model?.id
-          const meta = [
-            level === '' ? '' : level.charAt(0).toUpperCase() + level.slice(1),
-            model.input.includes('image') ? '' : 'no photo',
-            isDefault(model) ? 'default' : '',
-            shared ? model.provider : '',
-          ]
-            .filter(Boolean)
-            .join(' · ')
           const item = el(
             'li',
             `picker-item model${current ? ' current' : ''}`,
-            el('span', 'model-text', el('span', '', model.name), el('span', 'model-meta', meta)),
+            el('span', '', model.name),
             ...(current ? [icon('check')] : []),
           )
           item.setAttribute('data-model-id', model.id)
@@ -1996,6 +1827,7 @@ export const renderApp = (refs, state, { pinned, holding = false, greeting, now 
   // A closed picker keeps what it last showed while its sheet slides away.
   if (state.picker.open) renderPicker(refs, state)
   setPresence(refs.pickerSheet, state.picker.open)
+  setComposerLayout(refs, composerMode(state), focusChanged)
 
   if (state.search.open) refs.searchResults.replaceChildren(...searchRows(state, now))
   else if (document.activeElement === refs.searchInput) refs.searchInput.blur()

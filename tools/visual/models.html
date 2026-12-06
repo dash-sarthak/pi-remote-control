@@ -7,35 +7,10 @@
     <link rel="stylesheet" href="../../public/styles/tokens.css" />
     <link rel="stylesheet" href="../../public/styles/app.css" />
     <script type="module">
-      import { booted, show, s, HOME } from './fixture.js'
-      const kimi = {
-        provider: 'kimi-coding',
-        id: 'kimi-for-coding',
-        name: 'kimi-for-coding',
-        input: ['text', 'image'],
-        thinkingLevels: ['low', 'high', 'max'],
-      }
-      const glm = {
-        provider: 'zai-coding-cn',
-        id: 'glm-5.3',
-        name: 'GLM-5.3',
-        input: ['text'],
-        thinkingLevels: ['low', 'high', 'max'],
-      }
-      let state = s.newSession(booted(), 'r1', `${HOME}/projects/pichat`, kimi)
-      state = s.setDefaultModel(state, kimi)
+      import { booted, show, s, MODEL, VISION, HOME } from './fixture.js'
+      let state = s.newSession(booted(), 'r1', `${HOME}/projects/pichat`, MODEL)
       state = s.openModels(state)
-      state = s.setModelList(
-        state,
-        s.rankModels([
-          { ...glm, id: 'glm-5.4', name: 'GLM-5.4', input: ['text', 'image'] },
-          { ...kimi, id: 'k3.1-pro', name: 'Kimi K3.1 Pro' },
-          glm,
-          kimi,
-          { ...kimi, id: 'k3.1-pro-highspeed', name: 'Kimi K3.1 Pro Highspeed' },
-          { ...glm, id: 'glm-5.3-flash', name: 'GLM-5.3-Flash', input: ['text', 'image'] },
-        ]),
-      )
+      state = s.setModelList(state, [MODEL, VISION])
       state = s.chooseThinking(state, 'high')
       show(state)
     </script>

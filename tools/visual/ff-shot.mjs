@@ -119,12 +119,10 @@ async function connect(url) {
  * of firing at the load event, which beat pages that render after a fetch.
  * @param {string} url page to shoot.
  * @param {string} out png path to write.
- * @param {number} [scale] device pixels per CSS pixel; 1 for checks, 2 or
- *   more for a render a person will look at.
  * @returns {Promise<string>} `out`, once the png is written.
  * @throws if firefox fails to start, the page fails to load, or no file is written.
  */
-export async function shoot(url, out, scale = 1) {
+export async function shoot(url, out) {
   const profile = await seedProfile()
   const firefox = spawn(
     'firefox',
@@ -161,7 +159,6 @@ export async function shoot(url, out, scale = 1) {
       await bidi.send('browsingContext.setViewport', {
         context,
         viewport: { width: 412, height: 915 },
-        devicePixelRatio: scale,
       })
       await bidi.send('browsingContext.navigate', { context, url, wait: 'complete' })
       await bidi.send('script.callFunction', {
@@ -188,10 +185,10 @@ export async function shoot(url, out, scale = 1) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [url, out, scale] = process.argv.slice(2)
+  const [url, out] = process.argv.slice(2)
   if (!url || !out) {
-    console.error('usage: node tools/visual/ff-shot.mjs <url> <out.png> [scale]')
+    console.error('usage: node tools/visual/ff-shot.mjs <url> <out.png>')
     process.exit(1)
   }
-  await shoot(url, out, scale === undefined ? 1 : Number(scale))
+  await shoot(url, out)
 }

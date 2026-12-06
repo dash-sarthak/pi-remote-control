@@ -5,6 +5,7 @@ import { documentBlock } from '../public/documents.js'
 import {
   addDocument,
   beginTurn,
+  composerMode,
   documentProgress,
   documentUploaded,
   dropDocument,
@@ -86,6 +87,10 @@ describe('documents in the composer', () => {
       { id: 'id-a', name: 'a.txt' },
       { id: 'id-b', name: 'b.txt' },
     ])
+  })
+
+  it('opens the composer while documents are attached', () => {
+    assert.equal(composerMode(addDocument(initialState(), picked('a'))), 'expanded')
   })
 
   it('sends rather than stops mid-reply when only documents are attached', () => {

@@ -7,9 +7,8 @@
     <link rel="stylesheet" href="../../public/styles/tokens.css" />
     <link rel="stylesheet" href="../../public/styles/app.css" />
     <script type="module">
-      import { booted, show, s, HOME, MODEL } from './fixture.js'
-      const state = s.setDefaultModel(s.pickDirectory(booted(), `${HOME}/projects/pichat`), MODEL)
-      show(s.toggleMenu(state))
+      import { booted, show, s, transcript, HOME } from './fixture.js'
+      show(s.toggleMenu(s.pickDirectory(booted(), `${HOME}/projects/pichat`)))
     </script>
   </head>
   <body>

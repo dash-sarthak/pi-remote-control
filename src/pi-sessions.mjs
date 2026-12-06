@@ -306,15 +306,10 @@ const wrapSession = (session, registryOf, visionTools) => ({
     session.prompt(text, images !== undefined && images.length > 0 ? { images } : undefined),
   model: async () => modelInfo(session.model),
   async setModel(/** @type {string} */ id) {
-    // `provider/model-id` names any provider's model; a bare id resolves in
-    // the session model's provider. Model ids may themselves contain '/'.
-    const at = id.indexOf('/')
-    const named =
-      at === -1
-        ? registryOf().find(modelInfo(session.model)?.provider ?? '', id)
-        : registryOf().find(id.slice(0, at), id.slice(at + 1))
-    if (named === undefined || named === null) throw new Error(`no such model: ${id}`)
-    await session.setModel(named)
+    const provider = modelInfo(session.model)?.provider ?? ''
+    const model = registryOf().find(provider, id)
+    if (model === undefined || model === null) throw new Error(`no such model: ${id}`)
+    await session.setModel(model)
     syncVisionTools(session, visionTools)
   },
   abort: () => session.abort(),
@@ -385,7 +380,7 @@ const freePath = (dir, name) => {
  * is injected so the release directory is resolved by the caller and the
  * adapter stays testable without the package.
  *
- * @param {{ SessionManager: { create(cwd: string): Promise<{sessionId: string}>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(dir?: string): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<{sessionId: string}> }, createAgentSession(opts: { sessionManager: unknown, customTools?: unknown[] }): Promise<{ session: unknown }>, ModelRegistry: new (runtime: unknown) => { find(provider: string, id: string): unknown, getAll(): unknown[], hasConfiguredAuth(model: unknown): boolean } }} pi
+ * @param {{ SessionManager: { create(cwd: string): Promise<{sessionId: string}>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(dir?: string): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<{sessionId: string}> }, createAgentSession(opts: { sessionManager: unknown, customTools?: unknown[] }): Promise<{ session: unknown }>, ModelRegistry: new (runtime: unknown) => { find(provider: string, id: string): unknown, getAll(): unknown[] } }} pi
  * @param {{ customTools?: unknown[], extensions?: unknown[], visionTools?: string[], trashDir?: string, settingsDefault?: () => { provider?: string, id?: string } }} [options]
  *   custom tool definitions registered on every session this port creates
  *   or opens; pi extensions loaded into each of them; the directory `trash` moves session files into; and the
@@ -394,7 +389,7 @@ const freePath = (dir, name) => {
  *   which the session index provides
  */
 export const createPiSessions = (pi, options = {}) => {
-  /** @type {{ find(provider: string, id: string): unknown, getAll(): unknown[], hasConfiguredAuth(model: any): boolean } | null} */
+  /** @type {{ find(provider: string, id: string): unknown, getAll(): unknown[] } | null} */
   let registry = null
   /** @type {Promise<any> | null} */
   let titleRegistry = null
@@ -450,21 +445,12 @@ export const createPiSessions = (pi, options = {}) => {
         modified: info.modified.getTime(),
       }))
     },
-    async listModels(/** @type {string} */ provider = '') {
-      /**
-       * Only models whose provider has credentials: pi refuses to route a
-       * prompt to any other, so offering one would be a dead end.
-       * @type {{ find(provider: string, id: string): unknown, getAll(): unknown[], hasConfiguredAuth(model: any): boolean }}
-       */
+    async listModels(/** @type {string} */ provider) {
+      /** @type {{ find(provider: string, id: string): unknown, getAll(): unknown[] }} */
       const models = registry ?? (await titleRegistryOf())
       return models
         .getAll()
-        .filter(
-          (/** @type {any} */ model) =>
-            model.type === 'chat' &&
-            models.hasConfiguredAuth(model) &&
-            (provider === '' || model.provider === provider),
-        )
+        .filter((/** @type {any} */ model) => model.type === 'chat' && model.provider === provider)
         .map((/** @type {any} */ model) => modelInfo(model))
         .flatMap((model) => (model === null ? [] : [model]))
     },

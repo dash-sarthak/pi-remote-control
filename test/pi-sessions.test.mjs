@@ -42,7 +42,7 @@ import { TITLE_PROMPT } from '../src/titles.mjs'
  * @property {FakeAgentSession | null} lastSession
  * @property {{ create(cwd: string): Promise<FakeAgentSession>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<FakeAgentSession> }} SessionManager
  * @property {(opts: { sessionManager: unknown }) => Promise<{ session: FakeAgentSession }>} createAgentSession
- * @property {new (runtime: unknown) => { find(provider: string, id: string): unknown, getAll(): unknown[], hasConfiguredAuth(model: unknown): boolean }} ModelRegistry
+ * @property {new (runtime: unknown) => { find(provider: string, id: string): unknown, getAll(): unknown[] }} ModelRegistry
  */
 
 /**
@@ -94,9 +94,6 @@ const makeFakePi = () => {
       }
       getAll() {
         return []
-      }
-      hasConfiguredAuth() {
-        return false
       }
     },
     SessionManager: {
@@ -759,30 +756,18 @@ describe('model awareness through the pi adapter', () => {
   /**
    * A fake pi whose sessions report a model, switch models, and share a
    * registry over their model runtime.
-   * @returns {FakePi & { registry: any, credentialedProviders: Set<string> }}
+   * @returns {FakePi & { registry: any }}
    */
   const makeModelAwarePi = () => {
     const pi = /** @type {any} */ (makeFakePi())
     const model = fakeModel()
-    /** All the chat models the fake registry knows, as pi's catalog does. */
-    const catalog = () => [
-      model,
-      { ...model, id: 'glm-5.4', name: 'GLM 5.4', input: ['text', 'image'] },
-      { provider: 'anthropic', id: 'claude-opus', name: 'Opus', input: ['text'], type: 'chat' },
-      {
-        provider: 'kimi-coding',
-        id: 'kimi-for-coding',
-        name: 'Kimi For Coding',
-        input: ['text', 'image'],
-        type: 'chat',
-      },
-    ]
     /** @type {{ find(provider: string, id: string): any }} */
     const registry = {
       find(/** @type {string} */ provider, /** @type {string} */ id) {
-        return catalog().find(
-          (/** @type {any} */ known) => known.provider === provider && known.id === id,
-        )
+        if (provider === 'zai-coding-cn' && id === 'glm-5.4') {
+          return { ...model, id: 'glm-5.4', name: 'GLM 5.4', input: ['text', 'image'] }
+        }
+        return undefined
       },
     }
     pi.ModelRegistry = class {
@@ -793,14 +778,13 @@ describe('model awareness through the pi adapter', () => {
         return registry.find(provider, id)
       }
       getAll() {
-        return catalog()
-      }
-      hasConfiguredAuth(/** @type {{ provider: string }} */ next) {
-        return pi.credentialedProviders.has(next.provider)
+        return [
+          model,
+          { ...model, id: 'glm-5.4', name: 'GLM 5.4', input: ['text', 'image'] },
+          { provider: 'anthropic', id: 'claude-opus', name: 'Opus', input: ['text'], type: 'chat' },
+        ]
       }
     }
-    /** The providers the fake reports credentials for; specs may edit it. */
-    pi.credentialedProviders = new Set(['zai-coding-cn', 'kimi-coding'])
     pi.SessionManager.create = async (/** @type {string} */ cwd) => {
       pi.createdCwd = cwd
       const session = /** @type {any} */ (makeSession('fresh-1', []))
@@ -885,21 +869,6 @@ describe('model awareness through the pi adapter', () => {
     await assert.rejects(handle.setModel('glm-nope'), /no such model/)
   })
 
-  it('switches to another provider’s model by a provider-prefixed id', async () => {
-    const port = createPiSessions(makeModelAwarePi())
-    const handle = await port.create('/tmp/demo')
-    await handle.setModel('kimi-coding/kimi-for-coding')
-    const model = await handle.model()
-    assert.equal(model?.provider, 'kimi-coding')
-    assert.equal(model?.id, 'kimi-for-coding')
-  })
-
-  it('rejects a provider-prefixed id naming an unknown model', async () => {
-    const port = createPiSessions(makeModelAwarePi())
-    const handle = await port.create('/tmp/demo')
-    await assert.rejects(handle.setModel('kimi-coding/kimi-nope'), /no such model/)
-  })
-
   it('lists chat models for one provider', async () => {
     const port = createPiSessions(makeModelAwarePi())
     await port.create('/tmp/demo')
@@ -919,27 +888,6 @@ describe('model awareness through the pi adapter', () => {
         thinkingLevels: ['low', 'high', 'max'],
       },
     ])
-  })
-
-  it('lists only the chat models whose provider has credentials, across every provider', async () => {
-    const port = createPiSessions(makeModelAwarePi())
-    await port.create('/tmp/demo')
-    assert.deepEqual(
-      (await port.listModels()).map((model) => `${model.provider}/${model.id}`),
-      ['zai-coding-cn/glm-5.3', 'zai-coding-cn/glm-5.4', 'kimi-coding/kimi-for-coding'],
-    )
-  })
-
-  it('drops a provider from the list once its credentials are gone, even when named', async () => {
-    const pi = makeModelAwarePi()
-    pi.credentialedProviders.delete('zai-coding-cn')
-    const port = createPiSessions(pi)
-    await port.create('/tmp/demo')
-    assert.deepEqual(
-      (await port.listModels()).map((model) => `${model.provider}/${model.id}`),
-      ['kimi-coding/kimi-for-coding'],
-    )
-    assert.deepEqual(await port.listModels('zai-coding-cn'), [])
   })
 
   /**
