@@ -16,6 +16,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -85,8 +86,41 @@ public final class ShellActivity extends Activity {
     setContentView(root);
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
       drawEdgeToEdge(root);
+      askForFullRefreshRate();
     }
     web.loadUrl(ShellPolicy.HOME);
+  }
+
+  /**
+   * Asks for the display's fastest mode at its current resolution (120 Hz on this phone). Without a
+   * preference the phone's refresh manager held the app at 60 Hz: frames measured 16.6 ms in the
+   * page.
+   */
+  private void askForFullRefreshRate() {
+    Display display = getDisplay();
+    if (display == null) {
+      return;
+    }
+    Display.Mode current = display.getMode();
+    Display.Mode[] supported = display.getSupportedModes();
+    RefreshRate.Mode[] modes = new RefreshRate.Mode[supported.length];
+    for (int i = 0; i < supported.length; i++) {
+      Display.Mode mode = supported[i];
+      modes[i] =
+          new RefreshRate.Mode(
+              mode.getModeId(),
+              mode.getPhysicalWidth(),
+              mode.getPhysicalHeight(),
+              mode.getRefreshRate());
+    }
+    int fastest =
+        RefreshRate.fastestModeAt(modes, current.getPhysicalWidth(), current.getPhysicalHeight());
+    if (fastest == RefreshRate.NO_PREFERENCE) {
+      return;
+    }
+    WindowManager.LayoutParams params = getWindow().getAttributes();
+    params.preferredDisplayModeId = fastest;
+    getWindow().setAttributes(params);
   }
 
   /**
