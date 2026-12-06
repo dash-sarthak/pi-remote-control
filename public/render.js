@@ -1868,7 +1868,6 @@ export const renderApp = (refs, state, { pinned, holding = false, greeting, now 
   if (state.contextMenu !== null)
     refs.contextPanel.replaceChildren(...contextActions(state.contextMenu, state.search.open))
   setPresence(refs.contextSheet, state.contextMenu !== null)
-  paintTextPick(refs, state)
 
   const session = state.sessionId ?? ''
   const moving = refs.disclosures.frame(
@@ -1892,5 +1891,8 @@ export const renderApp = (refs, state, { pinned, holding = false, greeting, now 
     refs.transcript.replaceChildren(...nodes)
     refs.transcriptBuilt.value = inputs
   }
+  // after the transcript: a rebuilt transcript drops the old text nodes the
+  // highlight's ranges pointed at
+  paintTextPick(refs, state)
   refs.transcript.scrollTop = keepPinned(refs.transcript, pinned, holding)
 }

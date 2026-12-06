@@ -24,6 +24,7 @@ import {
 import { greetingHolder } from './greeting.js'
 import { createDrawerDrag } from './drawerdrag.js'
 import { createFrameBatch } from './frame.js'
+import { createClipboard } from './clipboard.js'
 import { createHaptics } from './haptics.js'
 import { keyboardDismissed } from './keyboard.js'
 import { createLongPress } from './longpress.js'
@@ -224,6 +225,12 @@ const boot = async () => {
       /** @type {unknown} */ (window)
     ).PiChatShell,
     vibrate: (ms) => navigator.vibrate?.(ms) ?? false,
+  })
+  const copyText = createClipboard({
+    shell: /** @type {{ PiChatShell?: { copy?: (text: string) => void } }} */ (
+      /** @type {unknown} */ (window)
+    ).PiChatShell,
+    writeText: (text) => navigator.clipboard.writeText(text),
   })
 
   /** @param {string} id */
@@ -783,7 +790,7 @@ const boot = async () => {
     }
     const copy = /** @type {HTMLElement} */ (event.target).closest('[data-copy]')
     if (copy !== null) {
-      navigator.clipboard?.writeText(copy.getAttribute('data-copy') ?? '').then(
+      copyText(copy.getAttribute('data-copy') ?? '').then(
         () => {
           copy.classList.add('copied')
           setTimeout(() => copy.classList.remove('copied'), 1500)
@@ -891,7 +898,7 @@ const boot = async () => {
     if (picking === null) return
     const text = pickedText(buildTextMap(refs.transcript).text, picking.pick)
     try {
-      await navigator.clipboard.writeText(text)
+      await copyText(text)
       if (state.textPick?.pick === picking.pick) apply(markCopied(state, text.length))
     } catch {
       apply(fail(state, 'copy failed: clipboard unavailable'))
@@ -1002,7 +1009,7 @@ const boot = async () => {
     if (text === null) return
     haptic('confirm')
     try {
-      await navigator.clipboard.writeText(text)
+      await copyText(text)
       apply(markCopied(state, text.length))
     } catch {
       apply(fail(state, 'copy failed: clipboard unavailable'))

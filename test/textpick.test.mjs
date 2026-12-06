@@ -77,6 +77,19 @@ describe('picking text: growing to a unit', () => {
     assert.equal(pickedText(text, grow(text, lost, 'sentence')), 'The res parameter lost it.')
   })
 
+  it('grows to a sentence without crossing a line break: a heading is its own sentence', () => {
+    const notes = 'What changed\nNew pure shortPath in state.js.'
+    const pick = /** @type {import('../public/textpick.js').Pick} */ (
+      wordAt(notes, notes.indexOf('pure'))
+    )
+    assert.equal(
+      pickedText(notes, grow(notes, pick, 'sentence')),
+      'New pure shortPath in state.js.',
+    )
+    const head = /** @type {import('../public/textpick.js').Pick} */ (wordAt(notes, 0))
+    assert.equal(pickedText(notes, grow(notes, head, 'sentence')), 'What changed')
+  })
+
   it('grows to the paragraph (the line)', () => {
     assert.equal(
       pickedText(text, grow(text, lost, 'paragraph')),

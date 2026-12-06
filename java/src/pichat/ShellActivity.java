@@ -3,6 +3,7 @@ package pichat;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -342,6 +343,27 @@ public final class ShellActivity extends Activity {
    * load in this WebView; every other url is handed to the system by {@link ShellClient}.
    */
   private final class ShellBridge {
+    /**
+     * Puts text on the system clipboard; called from the WebView's binder thread. The page's own
+     * clipboard refuses writes that do not follow a tap, and a long press copies its pick while the
+     * finger is still down.
+     *
+     * @param text what to copy; null copies nothing
+     */
+    @JavascriptInterface
+    public void copy(String text) {
+      if (text == null) {
+        return;
+      }
+      runOnUiThread(
+          () -> {
+            ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+            if (clipboard != null) {
+              clipboard.setPrimaryClip(ClipData.newPlainText("PiChat", text));
+            }
+          });
+    }
+
     /**
      * Plays system haptic feedback; called from the WebView's binder thread.
      *
