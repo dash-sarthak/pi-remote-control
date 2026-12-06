@@ -28,6 +28,19 @@ frame-rate category (API 35+, reflective) and its own long-press haptic
 is off (the user felt two buzzes per long press). **Needs
 `~/shared/outbox/pichat-120hz-2.apk`**, then re-run the touch bench.
 
+**Visual mode (text picking), round 3 (2026-12-06):** user named it
+visual mode (Vim). Trackpad speed tiers (`PICK_TIERS` in app.js, smoothed
+speed in trackpad.js): < 0.12 px/ms char (9 px), < 0.5 word (14 px),
+< 1.2 sentence (22 px), else paragraph (30 px); lines 22 px. `moveBy(text,
+pick, steps, size)`; `boundaryOf` adds `char`; motor pulse `char` =
+PRIMITIVE_TICK. The chat stops snapping to its bottom while picking
+(`followsBottom()`), so the view follows the moving end up and down; a new
+pick is revealed above the strip. Strip: one slim 75%-alpha row (swap ·
+pad with "Visual · N characters" · copy · Ask pi). User feedback driving
+it: selection hidden behind the big opaque card. Bench script for the
+follow-scroll check: tmp `flow3.js` pattern (long press, slide up 22×11 px).
+**Needs `~/shared/outbox/pichat-select.apk`** for the char tick.
+
 **Text picking, round 2 (2026-12-06, after the user's first try):** no
 auto-copy (round Copy button copies + ends); trackpad also moves by line
 (22 px, `lineOffset`/`caretRect` in textmap.js keep the column; words
