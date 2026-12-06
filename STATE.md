@@ -4,6 +4,27 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
+## Status snapshot (2026-12-06)
+
+**In flight 2026-12-06 — every animation at 120 fps (user ask).** Measured
+with the bench in the real app (OnePlus 13, CPH2691, Android 16, WebView
+157): rAF frames at a 16.6 ms median, so the app ran at 60 Hz. Built
+`RefreshRate` + `ShellActivity.askForFullRefreshRate` (window prefers
+the fastest mode at the current resolution; JUnit spec). **Needs the new
+APK** (`~/shared/outbox/pichat-120hz.apk`), then re-measure. Next, by evidence: time
+frames during the tray morph and the drawer (bench script: a `run` step
+that times rAF around clicks on `Add` / `Close` / `Open menu`). Suspects
+for missing 8.3 ms: the composer morph animates `height` (plus
+`--composer-h` re-laying the transcript every frame), disclosures animate
+`grid-template-rows`, the document bar `width`. Plan: rebuild those with
+transform/opacity only, and a spec that pins app.css animations to
+transform/opacity/filter.
+
+**Menus, open question (2026-12-06):** composer tray redesign committed
+(5aed9ba). Proposed to the user: model sheet and message long-press menu
+into the tray; drawer/search/trash chat menus restyled in place; delete
+confirm folded into the menu. Render first, awaiting the user's answer.
+
 ## Status snapshot (2026-12-05)
 
 **Resume with Next → 5, step 3 (PDF)** — user will start it in a new session.
