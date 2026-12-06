@@ -26,14 +26,18 @@ earlier]` (same session, pi has them). Copy keeps `![photo]()`.
 - **Clean screen in Visual mode**: `#app.visual-mode` fades the header,
   hides code/reply copy buttons, dims tool rows (thought text stays).
 - **Header**: back to 72 px (`--header-h` 4.5rem) as the large size;
-  `.app-header.compact` is transform-only (rise 12 px → 60 px, contents
-  93%; shell spec pins transform-only). `headerAfterScroll` (scroll.js):
+  `.app-header.compact` tucks in, transform/opacity only (user: text
+  scaling was "too jumpy", wanted a subtle tuck): the bar rises 16 px
+  (72 → 56 px), buttons and title slide to centre at full size, the
+  subtitle tucks up behind the title and fades; shell spec forbids
+  `scale` there. `headerAfterScroll` (scroll.js):
   24 px one way while the finger/fling holds the chat — down → compact,
   up → large; large at the top and on opening a chat; compact when a
-  reply starts streaming. The change is not scroll-linked: a 420 ms slide (`--ease-slide`,
+  reply starts streaming. The change is not scroll-linked: one 420 ms slide (`--ease-slide`,
   ease-out quint, no overshoot — the spring was "too bouncy" and its
-  overshoot let the chat peek through a 1 px gap above the bar), the
-  heading 30 ms and the right button 60 ms behind the bar. The raised bar
+  overshoot let the chat peek through a 1 px gap above the bar), bar
+  and contents together (stagger dropped), all on `will-change:
+transform` layers. The raised bar
   casts its fill 1rem above its top edge so no movement shows a gap. The
   size only changes once the scroll settles or the reader has asked for
   it for `HEADER_HOLD_MS` (1 s) — `headerShown` in scroll.js; fast

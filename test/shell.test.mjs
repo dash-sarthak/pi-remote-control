@@ -176,7 +176,7 @@ describe('the floating header', () => {
     )
   })
 
-  it('changes size with a slide that never overshoots, its contents a beat behind the bar', async () => {
+  it('tucks in with one slide that never overshoots, the bar and its contents together', async () => {
     const tokens = await css('tokens.css')
     const slide = /--ease-slide: cubic-bezier\(([^)]*)\)/.exec(tokens)
     assert.ok(slide !== null, 'a slide easing')
@@ -184,11 +184,10 @@ describe('the floating header', () => {
     for (const y of [y1, y2]) {
       assert.ok(y !== undefined && y >= 0 && y <= 1, 'no bounce: control points stay within 0..1')
     }
-    assert.doesNotMatch(tokens, /--ease-spring/)
     const app = await css('app.css')
     assert.match(block(app, /\.app-header \{([^}]*)\}/), /transform \d+ms var\(--ease-slide\)/)
     assert.match(block(app, /\.app-header > \* \{([^}]*)\}/), /transform \d+ms var\(--ease-slide\)/)
-    assert.match(block(app, /\.app-header > \.heading \{([^}]*)\}/), /transition-delay: \d+ms/)
+    assert.doesNotMatch(app, /\.app-header[^{]*\{[^}]*transition-delay/, 'no stagger')
   })
 
   it('carries its fill above its top edge, so no movement shows the chat over it', async () => {
@@ -199,16 +198,21 @@ describe('the floating header', () => {
     )
   })
 
-  it('shrinks to its compact size by transform alone, so it moves at the display rate', async () => {
+  it('tucks in by transform and opacity alone, so it moves at the display rate', async () => {
     const app = await css('app.css')
     const rules = [...app.matchAll(/\.app-header\.compact[^{]*\{([^}]*)\}/g)]
     assert.ok(rules.length > 0, 'a compact header')
     for (const [, body = ''] of rules) {
       const properties = [...body.matchAll(/([a-z-]+):/g)].map((match) => match[1])
       assert.deepEqual(
-        properties.filter((name) => name !== 'transform' && name !== 'transform-origin'),
+        properties.filter((name) => name !== 'transform' && name !== 'opacity'),
         [],
         `compact header rule changes layout: ${body.trim()}`,
+      )
+      assert.doesNotMatch(
+        body,
+        /scale/,
+        'text keeps its size: the header tucks, it never shrinks text',
       )
     }
   })
