@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>picker fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, HOME } from './fixture.js'
+      // ?view=recents (default) | explore | parent (explore one level up) | folder (new-folder field open)
+      const view = new URLSearchParams(location.search).get('view') ?? 'recents'
+      let state = s.setWorkspaces(
+        s.pickDirectory(booted(), `${HOME}/projects/pichat`),
+        [
+          `${HOME}/conversations`,
+          `${HOME}/projects/pichat`,
+          `${HOME}/projects/docmaker`,
+          `${HOME}/tmp/remaster`,
+          `${HOME}/projects/synthesis-pc/src`,
+        ],
+        `${HOME}/conversations`,
+        HOME,
+      )
+      state = s.openPicker(state)
+      if (view === 'parent') {
+        state = s.setPicker(s.explorePicker(state), {
+          path: `${HOME}/projects`,
+          dirs: ['docmaker', 'pichat', 'rea', 'synthesis-pc'],
+        })
+      } else if (view !== 'recents') {
+        state = s.setPicker(s.explorePicker(state), {
+          path: `${HOME}/projects/pichat`,
+          dirs: ['android', 'build', 'docs', 'java', 'node_modules', 'public', 'scripts', 'src', 'test', 'tools'],
+        })
+      }
+      if (view === 'folder') state = s.setNaming(state, true)
+      show(state)
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

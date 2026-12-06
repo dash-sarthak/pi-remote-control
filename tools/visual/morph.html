@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>composer morph fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      // A composer morph frozen mid-way: ?from=rest&to=explore&t=0.5
+      // States: rest | menu | recents | explore. Motion runs even though the
+      // screenshot browser asks for reduced motion.
+      globalThis.matchMedia = () => /** @type {MediaQueryList} */ ({ matches: false })
+      import { booted, s, HOME } from './fixture.js'
+      import { buildSkeleton, renderApp } from '../../public/render.js'
+      const params = new URLSearchParams(location.search)
+      const base = s.setWorkspaces(
+        s.pickDirectory(booted(), `${HOME}/projects/pichat`),
+        [`${HOME}/conversations`, `${HOME}/projects/pichat`, `${HOME}/projects/docmaker`, `${HOME}/tmp/remaster`],
+        `${HOME}/conversations`,
+        HOME,
+      )
+      const states = {
+        rest: () => base,
+        menu: () => s.pressPlus(base),
+        recents: () => s.openPicker(base),
+        explore: () =>
+          s.setPicker(s.explorePicker(s.openPicker(base)), {
+            path: `${HOME}/projects/pichat`,
+            dirs: ['android', 'build', 'docs', 'java', 'public', 'src', 'test', 'tools'],
+          }),
+      }
+      const refs = buildSkeleton(document.querySelector('#app'))
+      const draw = (state) => renderApp(refs, state, { pinned: true, greeting: 'Good evening', now: Date.now() })
+      draw(states[params.get('from') ?? 'rest']())
+      draw(states[params.get('to') ?? 'explore']())
+      const t = Number(params.get('t') ?? '0.5')
+      for (const animation of document.getAnimations()) {
+        animation.pause()
+        animation.currentTime = t * Number(animation.effect?.getTiming().duration ?? 0)
+      }
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

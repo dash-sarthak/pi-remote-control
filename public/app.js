@@ -53,7 +53,6 @@ import {
   closeMenu,
   closeModels,
   closePreview,
-  closePicker,
   closeSearch,
   closeTrash,
   forgetTrashed,
@@ -63,6 +62,12 @@ import {
   closeSelection,
   confirmDelete,
   dismissTop,
+  setNaming,
+  pressPlus,
+  trayOpen,
+  explorePicker,
+  parentPath,
+  pickerBackPath,
   fail,
   confirmDeletePicked,
   endPicking,
@@ -106,7 +111,6 @@ import {
   showPreviewPhoto,
   setWorkspaces,
   toggleExpanded,
-  toggleMenu,
   addDocument,
   cancelPhoto,
   documentProgress,
@@ -429,7 +433,9 @@ const boot = async () => {
   const browse = async (path) => {
     try {
       const listing = await fetchDirs(path)
-      apply((current) => setPicker(current, listing))
+      apply((current) =>
+        current.picker.open && current.picker.exploring ? setPicker(current, listing) : current,
+      )
     } catch (error) {
       apply((current) => fail(current, String(error)))
     }
@@ -589,7 +595,9 @@ const boot = async () => {
     })
   })
 
-  refs.plus.addEventListener('click', () => apply(toggleMenu(state)))
+  refs.plus.addEventListener('click', () => {
+    apply(pressPlus(state))
+  })
   refs.menuPhoto.addEventListener('click', () => {
     apply(closeMenu(state))
     refs.photoInput.click()
@@ -684,18 +692,30 @@ const boot = async () => {
   })
   refs.menuDirectory.addEventListener('click', async () => {
     apply(openPicker(state))
-    await browse(state.cwd ?? '~')
+    if (state.picker.exploring) await browse(state.cwd ?? '~')
   })
   document.addEventListener('click', (event) => {
     const target = /** @type {HTMLElement} */ (event.target)
     if (target.classList.contains('sheet')) apply(dismissTop(state))
   })
+  // A tap anywhere outside the composer folds its tray away.
+  document.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (!trayOpen(state) || !(event.target instanceof Node)) return
+      if (refs.composer.contains(event.target)) return
+      apply(pressPlus(state))
+    },
+    true,
+  )
 
-  refs.pickerClose.addEventListener('click', () => apply(closePicker(state)))
+  refs.pickerExplore.addEventListener('click', async () => {
+    apply(explorePicker(state))
+    await browse(state.cwd ?? '~')
+  })
   refs.pickerUp.addEventListener('click', () => {
-    const path = (state.picker.path ?? '').replace(/\/+$/, '')
-    const cut = path.lastIndexOf('/')
-    browse(cut <= 0 ? '/' : path.slice(0, cut))
+    const up = state.picker.path === null ? null : parentPath(state.picker.path)
+    if (up !== null) browse(up)
   })
   refs.pickerList.addEventListener('click', (event) => {
     const item = /** @type {HTMLElement} */ (event.target).closest('[data-dir]')
@@ -719,8 +739,7 @@ const boot = async () => {
       apply((current) => fail(current, `directory: ${String(error)}`))
     }
   })
-  refs.newFolderForm.addEventListener('submit', async (event) => {
-    event.preventDefault()
+  const createFolder = async () => {
     const name = refs.newFolderInput.value.trim()
     if (name === '' || state.picker.path === null) return
     try {
@@ -730,6 +749,21 @@ const boot = async () => {
     } catch (error) {
       apply(fail(state, `folder: ${String(error)}`))
     }
+  }
+  refs.createFolder.addEventListener('click', createFolder)
+  refs.newFolderInput.addEventListener('keydown', (event) => {
+    // the field sits inside the composer's form: Enter must not send the message
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    createFolder()
+  })
+  refs.newFolderButton.addEventListener('click', () => {
+    apply(setNaming(state, !state.picker.naming))
+    if (state.picker.naming) refs.newFolderInput.focus()
+  })
+  refs.cancelFolder.addEventListener('click', () => {
+    refs.newFolderInput.value = ''
+    apply(setNaming(state, false))
   })
 
   refs.transcript.addEventListener('click', (event) => {
@@ -1158,9 +1192,7 @@ const boot = async () => {
   /** @type {{ sheet: HTMLElement, panel: HTMLElement } | null} */
   let dragged = null
   for (const sheet of [
-    refs.picker,
     refs.modelSheet,
-    refs.attachMenu,
     refs.searchSheet,
     refs.trashSheet,
     refs.usageSheet,
@@ -1346,6 +1378,11 @@ const boot = async () => {
   /** Back from the app shell: closes the topmost overlay, if any. */
   Object.assign(window, {
     piChatBack: () => {
+      const up = pickerBackPath(state)
+      if (up !== null) {
+        browse(up)
+        return true
+      }
       const next = dismissTop(state)
       if (next === state) return false
       apply(next)

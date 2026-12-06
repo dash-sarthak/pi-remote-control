@@ -34,7 +34,7 @@ import { MAX_PHOTOS } from './photo-size.js'
  *   error: string | null,
  *   turns: import('./conversation.js').Turn[],
  *   expanded: string[],
- *   picker: { open: boolean, path: string | null, dirs: string[] },
+ *   picker: { open: boolean, exploring: boolean, naming: boolean, path: string | null, start: string | null, dirs: string[] },
  *   attachments: import('./conversation.js').WireImage[],
  *   documents: ComposerDocument[],
  *   photoJobs: PhotoJob[],
@@ -65,7 +65,14 @@ import { MAX_PHOTOS } from './photo-size.js'
  *   `key` names one pick for the length of its upload; `id` is the stored file's, once uploaded
  */
 
-const closedPicker = () => ({ open: false, path: null, dirs: [] })
+const closedPicker = () => ({
+  open: false,
+  exploring: false,
+  naming: false,
+  path: null,
+  start: null,
+  dirs: [],
+})
 const closedModelSheet = () => ({ open: false, list: [] })
 
 /** How many chats the drawer lists before the first "Show more". */
@@ -161,24 +168,165 @@ export const toggleMenu = (state) => ({ ...state, menuOpen: !state.menuOpen })
 export const closeMenu = (state) => ({ ...state, menuOpen: false })
 
 /**
+ * Whether the composer has grown its tray: the + menu or the folder picker.
+ *
+ * @param {ChatState} state
+ * @returns {boolean}
+ */
+export const trayOpen = (state) => state.menuOpen || state.picker.open
+
+/**
+ * The + button: opens the + menu, or closes whatever the tray shows.
+ *
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const pressPlus = (state) =>
+  trayOpen(state) ? { ...state, menuOpen: false, picker: closedPicker() } : toggleMenu(state)
+
+/**
+ * Open the directory sheet on its recent folders; with none saved it opens
+ * straight into exploring.
+ *
  * @param {ChatState} state
  * @returns {ChatState}
  */
 export const openPicker = (state) => ({
   ...state,
   menuOpen: false,
-  picker: { open: true, path: null, dirs: [] },
+  picker: { ...closedPicker(), open: true, exploring: recentFolders(state).length === 0 },
 })
 
 /**
+ * Grow the directory sheet from its recent folders into the folder browser.
+ *
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const explorePicker = (state) => ({
+  ...state,
+  picker: { ...closedPicker(), open: true, exploring: true },
+})
+
+/**
+ * Show a browsed folder. The first listing sets where exploring started;
+ * going up past it moves that start up with it, so Back always retraces
+ * down to the highest folder visited before it returns to the recents.
+ *
  * @param {ChatState} state
  * @param {{ path: string, dirs: string[] }} listing
  * @returns {ChatState}
  */
-export const setPicker = (state, listing) => ({
+export const setPicker = (state, listing) => {
+  const { start } = state.picker
+  const above = start === null || start === listing.path || isInside(start, listing.path)
+  return {
+    ...state,
+    picker: {
+      open: true,
+      exploring: true,
+      naming: false,
+      path: listing.path,
+      start: above ? listing.path : start,
+      dirs: listing.dirs,
+    },
+  }
+}
+
+/**
+ * Open or close the new-folder field in the folder browser. While it is
+ * open the folder list folds away, so the field sits right above the
+ * keyboard.
+ *
+ * @param {ChatState} state
+ * @param {boolean} naming
+ * @returns {ChatState}
+ */
+export const setNaming = (state, naming) => ({
   ...state,
-  picker: { open: true, path: listing.path, dirs: listing.dirs },
+  picker: {
+    ...state.picker,
+    naming: naming && state.picker.exploring && state.picker.path !== null,
+  },
 })
+
+/**
+ * Whether `path` sits somewhere below `folder`.
+ *
+ * @param {string} path
+ * @param {string} folder
+ * @returns {boolean}
+ */
+const isInside = (path, folder) =>
+  path.startsWith(folder === '/' ? '/' : `${folder}/`) && path !== folder
+
+/**
+ * The folder one level up from `path`, null at the root.
+ *
+ * @param {string} path
+ * @returns {string | null}
+ */
+export const parentPath = (path) => {
+  const clean = path.replace(/\/+$/, '')
+  if (clean === '') return null
+  const cut = clean.lastIndexOf('/')
+  return cut <= 0 ? '/' : clean.slice(0, cut)
+}
+
+/**
+ * Where Back takes the folder browser when the directory sheet is the
+ * topmost overlay: one folder up while below where exploring started;
+ * null when Back should leave the browser instead.
+ *
+ * @param {ChatState} state
+ * @returns {string | null}
+ */
+export const pickerBackPath = (state) => {
+  const { open, exploring, naming, path, start } = state.picker
+  if (!open || !exploring || naming || path === null || start === null || !isInside(path, start)) {
+    return null
+  }
+  if (
+    state.preview !== null ||
+    state.selection !== null ||
+    state.contextMenu !== null ||
+    state.search.open ||
+    state.trash.open ||
+    state.usageOpen ||
+    state.modelSheet.open
+  ) {
+    return null
+  }
+  return parentPath(path)
+}
+
+/**
+ * Saved folders the directory sheet offers first, newest first, without
+ * the default scratch folder.
+ *
+ * @param {ChatState} state
+ * @returns {string[]}
+ */
+export const recentFolders = (state) =>
+  state.workspaces.filter((path) => path !== state.defaultWorkspace)
+
+/**
+ * A folder as the directory sheet names it: its own name, and the folder it
+ * sits in (home as `~`); home itself is `~` and the root `/`, with nothing
+ * beside them.
+ *
+ * @param {string} path
+ * @param {string | null} home
+ * @returns {{ name: string, where: string }}
+ */
+export const folderLabel = (path, home) => {
+  const clean = path.replace(/\/+$/, '') || '/'
+  const homeClean = home === null ? null : home.replace(/\/+$/, '')
+  if (clean === homeClean) return { name: '~', where: '' }
+  if (clean === '/') return { name: '/', where: '' }
+  const parent = parentPath(clean) ?? '/'
+  return { name: clean.slice(clean.lastIndexOf('/') + 1), where: tildePath(parent, homeClean) }
+}
 
 /**
  * @param {ChatState} state
@@ -282,13 +430,14 @@ export const setDraft = (state, text) => ({
 
 /**
  * How the composer lays out: one compact row at rest, two rows (text over
- * the + / model / send bar) while the user is engaged — focused, or
- * holding a draft or photos.
+ * the + / model / send bar) while the user is engaged — focused, holding a
+ * draft or photos, or with its tray (the + menu or the folder picker) open.
  *
  * @param {ChatState} state
  * @returns {'compact' | 'expanded'}
  */
 export const composerMode = (state) =>
+  !trayOpen(state) &&
   !state.composer.focused &&
   state.composer.empty &&
   state.attachments.length === 0 &&
@@ -1102,7 +1251,9 @@ export const closePreview = (state) => ({ ...state, preview: null })
 /**
  * Close the topmost open overlay, as Android's Back does: photo preview, selection sheet,
  * context menu, picking in search, search, picking in the trash, trash, usage, model sheet, directory picker, + menu,
- * then the drawer.
+ * then the drawer. The directory picker first closes its new-folder field, then leaves its folder
+ * browser for the recent folders, when
+ * it has any (going up through folders happens before this, via `pickerBackPath`).
  * Returns the same state object when nothing is open.
  *
  * @param {ChatState} state
@@ -1118,6 +1269,10 @@ export const dismissTop = (state) => {
   if (state.trash.open) return closeTrash(state)
   if (state.usageOpen) return closeUsage(state)
   if (state.modelSheet.open) return closeModels(state)
+  if (state.picker.open && state.picker.naming) return setNaming(state, false)
+  if (state.picker.open && state.picker.exploring && recentFolders(state).length > 0) {
+    return { ...state, picker: { ...closedPicker(), open: true } }
+  }
   if (state.picker.open) return closePicker(state)
   if (state.menuOpen) return closeMenu(state)
   if (state.drawerOpen) return closeDrawer(state)

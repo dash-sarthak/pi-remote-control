@@ -126,7 +126,7 @@ describe('the plain chat layout', () => {
     const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
     assert.match(
       render,
-      /if \(composerMorphsHeight\(focusChanged\)[^)]*\) \{\s*shell\.style\.overflow/,
+      /if \(composerMorphsHeight\(focusChanged\)[^{]*\) \{[^}]*shell\.classList\.add\('morphing'\)/,
     )
   })
 

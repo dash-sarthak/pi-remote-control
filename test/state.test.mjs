@@ -47,6 +47,14 @@ import {
   openMessageMenu,
   openModels,
   openPicker,
+  setNaming,
+  pressPlus,
+  trayOpen,
+  explorePicker,
+  pickerBackPath,
+  parentPath,
+  folderLabel,
+  recentFolders,
   openRecentMenu,
   openSearch,
   overlayAboveDrawer,
@@ -187,7 +195,14 @@ describe('the composer directory', () => {
     assert.equal(state.menuOpen, false)
     assert.equal(state.picker.open, true)
     const listed = setPicker(state, { path: '/home/u', dirs: ['p'] })
-    assert.deepEqual(listed.picker, { open: true, path: '/home/u', dirs: ['p'] })
+    assert.deepEqual(listed.picker, {
+      open: true,
+      exploring: true,
+      naming: false,
+      path: '/home/u',
+      start: '/home/u',
+      dirs: ['p'],
+    })
     assert.equal(closePicker(listed).picker.open, false)
   })
 
@@ -220,6 +235,134 @@ describe('the composer directory', () => {
 
   it('joins a child name onto a browsed path', () => {
     assert.equal(joinWorkspacePath('/home/u/', 'p'), '/home/u/p')
+  })
+})
+
+describe('the directory sheet', () => {
+  it('opens on the recent folders, without the scratch folder', () => {
+    const state = openPicker(booted())
+    assert.equal(state.picker.exploring, false)
+    assert.deepEqual(recentFolders(state), ['/home/u/p/x'])
+  })
+
+  it('opens straight into exploring when there are no recent folders', () => {
+    const state = openPicker(setWorkspaces(initialState(), [SCRATCH], SCRATCH, HOME))
+    assert.equal(state.picker.exploring, true)
+  })
+
+  it('explores from the recents and keeps where exploring started', () => {
+    const exploring = explorePicker(openPicker(booted()))
+    assert.equal(exploring.picker.exploring, true)
+    assert.equal(exploring.picker.path, null)
+    const listed = setPicker(exploring, { path: '/home/u/p', dirs: ['x'] })
+    const deeper = setPicker(listed, { path: '/home/u/p/x', dirs: [] })
+    assert.equal(deeper.picker.start, '/home/u/p')
+  })
+
+  it('Back goes up one folder until where exploring started, then to the recents', () => {
+    const started = setPicker(explorePicker(openPicker(booted())), { path: '/home/u/p', dirs: [] })
+    const deeper = setPicker(started, { path: '/home/u/p/x/y', dirs: [] })
+    assert.equal(pickerBackPath(deeper), '/home/u/p/x')
+    assert.equal(pickerBackPath(started), null)
+    const back = dismissTop(started)
+    assert.equal(back.picker.open, true)
+    assert.equal(back.picker.exploring, false)
+    assert.equal(dismissTop(back).picker.open, false)
+  })
+
+  it('going up past the start moves the start with it', () => {
+    const started = setPicker(explorePicker(openPicker(booted())), { path: '/home/u/p', dirs: [] })
+    const up = setPicker(started, { path: '/home/u', dirs: [] })
+    assert.equal(up.picker.start, '/home/u')
+    const sideways = setPicker(up, { path: '/home/u/tmp/a', dirs: [] })
+    assert.equal(sideways.picker.start, '/home/u')
+    assert.equal(pickerBackPath(sideways), '/home/u/tmp')
+  })
+
+  it('a folder sibling of the start is not below it', () => {
+    const started = setPicker(explorePicker(openPicker(booted())), { path: '/home/u/p', dirs: [] })
+    const sibling = setPicker(started, { path: '/home/u/pp', dirs: [] })
+    assert.equal(pickerBackPath(sibling), null)
+  })
+
+  it('Back closes the sheet when exploring with no recents to return to', () => {
+    const bare = setWorkspaces(initialState(), [SCRATCH], SCRATCH, HOME)
+    const listed = setPicker(openPicker(bare), { path: '/home/u', dirs: [] })
+    assert.equal(dismissTop(listed).picker.open, false)
+  })
+
+  it('folds the new-folder field away with Back before going up', () => {
+    const started = setPicker(explorePicker(openPicker(booted())), { path: '/home/u', dirs: [] })
+    const deeper = setPicker(started, { path: '/home/u/p', dirs: [] })
+    const naming = setNaming(deeper, true)
+    assert.equal(naming.picker.naming, true)
+    assert.equal(pickerBackPath(naming), null)
+    const back = dismissTop(naming)
+    assert.equal(back.picker.naming, false)
+    assert.equal(back.picker.path, '/home/u/p')
+    assert.equal(pickerBackPath(back), '/home/u')
+  })
+
+  it('names a folder only while browsing a listed folder, and a new listing ends it', () => {
+    assert.equal(setNaming(openPicker(booted()), true).picker.naming, false)
+    const listed = setPicker(explorePicker(openPicker(booted())), { path: '/home/u', dirs: [] })
+    const naming = setNaming(listed, true)
+    assert.equal(setPicker(naming, { path: '/home/u/new', dirs: [] }).picker.naming, false)
+  })
+
+  it('leaves Back to an overlay above the sheet', () => {
+    const started = setPicker(explorePicker(openPicker(booted())), { path: '/home/u', dirs: [] })
+    const deeper = setPicker(started, { path: '/home/u/p', dirs: [] })
+    assert.equal(pickerBackPath({ ...deeper, selection: 'x' }), null)
+  })
+})
+
+describe('the composer tray', () => {
+  it('opens the + menu from the + button, and the + button closes the tray', () => {
+    const menu = pressPlus(booted())
+    assert.equal(menu.menuOpen, true)
+    assert.equal(trayOpen(menu), true)
+    assert.equal(trayOpen(pressPlus(menu)), false)
+    const picker = openPicker(menu)
+    assert.equal(trayOpen(picker), true)
+    assert.equal(trayOpen(pressPlus(picker)), false)
+  })
+
+  it('lays the composer out expanded while the tray is open', () => {
+    assert.equal(composerMode(booted()), 'compact')
+    assert.equal(composerMode(pressPlus(booted())), 'expanded')
+    assert.equal(composerMode(openPicker(booted())), 'expanded')
+  })
+})
+
+describe('parentPath', () => {
+  it('goes up one level, to the root at the top', () => {
+    assert.equal(parentPath('/home/u/p'), '/home/u')
+    assert.equal(parentPath('/home/'), '/')
+    assert.equal(parentPath('/'), null)
+  })
+})
+
+describe('folderLabel', () => {
+  it('names a folder and where it sits, home as a tilde', () => {
+    assert.deepEqual(folderLabel('/home/u/projects/pichat', HOME), {
+      name: 'pichat',
+      where: '~/projects',
+    })
+    assert.deepEqual(folderLabel('/home/u/conversations', HOME), {
+      name: 'conversations',
+      where: '~',
+    })
+  })
+
+  it('keeps absolute parents outside home', () => {
+    assert.deepEqual(folderLabel('/sdcard/Download', HOME), { name: 'Download', where: '/sdcard' })
+    assert.deepEqual(folderLabel('/sdcard', HOME), { name: 'sdcard', where: '/' })
+  })
+
+  it('names home and the root on their own', () => {
+    assert.deepEqual(folderLabel('/home/u/', HOME), { name: '~', where: '' })
+    assert.deepEqual(folderLabel('/', HOME), { name: '/', where: '' })
   })
 })
 
