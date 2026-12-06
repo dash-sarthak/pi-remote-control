@@ -28,6 +28,17 @@ frame-rate category (API 35+, reflective) and its own long-press haptic
 is off (the user felt two buzzes per long press). **Needs
 `~/shared/outbox/pichat-120hz-2.apk`**, then re-run the touch bench.
 
+**Next up — text selection redesign (user, 2026-12-06):** today's
+Select-text sheet with native handles is imprecise. Decided: (1) anything
+selected is copied automatically, like the pi / Claude Code terminals
+(copy on finger lift, not per word — Android 13+ shows its own clipboard
+popup on each copy); (2) select **in place in the chat** (can span
+messages); (3) **long press starts selecting** the word under the finger
+(no menu first; Copy message moves into the strip). Builds the
+2026-12-04 thumb-trackpad pick (Next → 8b). Round 1 renders:
+`~/shared/renders/pichat-select/round1/{panel,row}.png` (mock
+`build/concepts/select.html`) — awaiting the user's pick.
+
 **Menus, decided 2026-12-06:** no menus grow out of the composer (the user
 rejected round 6, and a × in the composer read as "stop the reply"). Every
 menu is a bottom flyout on the **flyout surface**: solid (100%) at the bottom, fading to exactly the chat box's opacity (`--flyout-alpha-top: var(--surface-alpha)`, 98%) at the top. User rule: no point of a menu may show more background than the chat box (40% and 85% tops were too transparent). Applies to: long-press
