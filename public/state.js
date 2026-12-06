@@ -168,23 +168,6 @@ export const toggleMenu = (state) => ({ ...state, menuOpen: !state.menuOpen })
 export const closeMenu = (state) => ({ ...state, menuOpen: false })
 
 /**
- * Whether the composer has grown its tray: the + menu or the folder picker.
- *
- * @param {ChatState} state
- * @returns {boolean}
- */
-export const trayOpen = (state) => state.menuOpen || state.picker.open
-
-/**
- * The + button: opens the + menu, or closes whatever the tray shows.
- *
- * @param {ChatState} state
- * @returns {ChatState}
- */
-export const pressPlus = (state) =>
-  trayOpen(state) ? { ...state, menuOpen: false, picker: closedPicker() } : toggleMenu(state)
-
-/**
  * Open the directory sheet on its recent folders; with none saved it opens
  * straight into exploring.
  *
@@ -430,14 +413,13 @@ export const setDraft = (state, text) => ({
 
 /**
  * How the composer lays out: one compact row at rest, two rows (text over
- * the + / model / send bar) while the user is engaged — focused, holding a
- * draft or photos, or with its tray (the + menu or the folder picker) open.
+ * the + / model / send bar) while the user is engaged — focused, or
+ * holding a draft or photos.
  *
  * @param {ChatState} state
  * @returns {'compact' | 'expanded'}
  */
 export const composerMode = (state) =>
-  !trayOpen(state) &&
   !state.composer.focused &&
   state.composer.empty &&
   state.attachments.length === 0 &&

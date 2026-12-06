@@ -63,8 +63,6 @@ import {
   confirmDelete,
   dismissTop,
   setNaming,
-  pressPlus,
-  trayOpen,
   explorePicker,
   parentPath,
   pickerBackPath,
@@ -111,6 +109,7 @@ import {
   showPreviewPhoto,
   setWorkspaces,
   toggleExpanded,
+  toggleMenu,
   addDocument,
   cancelPhoto,
   documentProgress,
@@ -595,9 +594,7 @@ const boot = async () => {
     })
   })
 
-  refs.plus.addEventListener('click', () => {
-    apply(pressPlus(state))
-  })
+  refs.plus.addEventListener('click', () => apply(toggleMenu(state)))
   refs.menuPhoto.addEventListener('click', () => {
     apply(closeMenu(state))
     refs.photoInput.click()
@@ -662,7 +659,6 @@ const boot = async () => {
       apply((current) => fail(closeModels(current), `models: ${String(error)}`))
     }
   })
-  refs.modelClose.addEventListener('click', () => apply(closeModels(state)))
   refs.modelList.addEventListener('click', async (event) => {
     const item = /** @type {HTMLElement} */ (event.target).closest('[data-model-id]')
     if (item === null) return
@@ -698,16 +694,6 @@ const boot = async () => {
     const target = /** @type {HTMLElement} */ (event.target)
     if (target.classList.contains('sheet')) apply(dismissTop(state))
   })
-  // A tap anywhere outside the composer folds its tray away.
-  document.addEventListener(
-    'pointerdown',
-    (event) => {
-      if (!trayOpen(state) || !(event.target instanceof Node)) return
-      if (refs.composer.contains(event.target)) return
-      apply(pressPlus(state))
-    },
-    true,
-  )
 
   refs.pickerExplore.addEventListener('click', async () => {
     apply(explorePicker(state))
@@ -1193,6 +1179,8 @@ const boot = async () => {
   let dragged = null
   for (const sheet of [
     refs.modelSheet,
+    refs.menuSheet,
+    refs.pickerSheet,
     refs.searchSheet,
     refs.trashSheet,
     refs.usageSheet,

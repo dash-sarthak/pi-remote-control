@@ -42,8 +42,6 @@ import {
  *   banner: HTMLElement,
  *   usageButton: HTMLButtonElement, usageSheet: HTMLElement, usagePanel: HTMLElement,
  *   drawerMore: HTMLButtonElement, composerLayout: { value: 'compact' | 'expanded' | null },
- *   trayShown: { value: 'menu' | 'recents' | 'explore' | 'naming' | null },
- *   composerMorph: { value: Animation | null },
  *   composerFocus: { value: boolean | null },
  *   homePane: HTMLElement, greetingEl: HTMLElement, chatPane: HTMLElement, transcript: HTMLElement,
  *   jumpButton: HTMLButtonElement,
@@ -51,14 +49,15 @@ import {
  *   photoRow: HTMLElement, photoInput: HTMLInputElement, menuPhoto: HTMLButtonElement,
  *   documentInput: HTMLInputElement, menuDocument: HTMLButtonElement, shownRow: { value: string | null },
  *   modelChip: HTMLButtonElement, modelLabel: HTMLElement,
- *   modelSheet: HTMLElement, modelClose: HTMLButtonElement, modelList: HTMLElement,
+ *   modelSheet: HTMLElement, modelList: HTMLElement,
  *   effortRow: HTMLElement, effortList: HTMLElement,
  *   sendButton: HTMLButtonElement, attachMenu: HTMLElement, menuDirectory: HTMLButtonElement,
+ *   menuSheet: HTMLElement, pickerSheet: HTMLElement,
  *   drawerPane: HTMLElement, drawerNew: HTMLButtonElement, recentsList: HTMLElement, scrim: HTMLElement,
  *   picker: HTMLElement, pickerPanel: HTMLElement, pickerTitle: HTMLElement, pickerWhere: HTMLElement,
  *   pickerSaved: HTMLElement, pickerExplore: HTMLButtonElement, pickerList: HTMLElement,
  *   newFolderInput: HTMLInputElement, createFolder: HTMLButtonElement,
- *   cancelFolder: HTMLButtonElement, composerTray: HTMLElement,
+ *   cancelFolder: HTMLButtonElement,
  *   pickerActions: HTMLElement, pickerUp: HTMLButtonElement, pickerUse: HTMLButtonElement,
  *   newFolderButton: HTMLButtonElement,
  *   contextSheet: HTMLElement, contextPanel: HTMLElement, drawerSearch: HTMLButtonElement,
@@ -1119,16 +1118,14 @@ export const buildSkeleton = (root) => {
   const menuDocument = tile('Document', 'file')
   const menuDirectory = tile('Folder', 'folder')
   const attachMenu = el('div', 'tray-tiles', menuPhoto, menuDocument, menuDirectory)
-  attachMenu.hidden = true
-  const composerTray = el('div', 'composer-tray', attachMenu)
-  composerTray.hidden = true
+  const menuSheet = el('div', 'sheet', el('div', 'sheet-panel tray-sheet flyout', attachMenu))
+  menuSheet.hidden = true
   const composer = /** @type {HTMLFormElement} */ (el('form', 'composer'))
   composer.append(
     jumpButton,
     el(
       'div',
       'composer-shell surface',
-      composerTray,
       photoRow,
       textarea,
       el('div', 'composer-bar', plus, modelChip, el('span', 'spacer'), sendButton),
@@ -1171,7 +1168,7 @@ export const buildSkeleton = (root) => {
   newFolderInput.hidden = true
   const createFolder = button('tray-round create', 'Create folder', icon('check'))
   createFolder.hidden = true
-  const cancelFolder = button('tray-round', 'Cancel new folder', icon('x'))
+  const cancelFolder = button('tray-round', 'Cancel new folder', icon('chevronLeft'))
   cancelFolder.hidden = true
   const pickerUp = button('tray-round', 'Up one folder', icon('chevronLeft'))
   const pickerUse = button('tray-use', 'Use this directory', 'Use this directory')
@@ -1197,11 +1194,10 @@ export const buildSkeleton = (root) => {
     pickerList,
     pickerActions,
   )
-  pickerPanel.hidden = true
+  const pickerSheet = el('div', 'sheet', el('div', 'sheet-panel tray-sheet flyout', pickerPanel))
+  pickerSheet.hidden = true
   const picker = pickerPanel
-  composerTray.append(pickerPanel)
 
-  const modelClose = button('icon-button outlined', 'Close', icon('x'))
   const effortList = el('div', 'effort-list')
   const effortRow = el('div', 'effort-row', el('span', 'picker-label', 'Effort'), effortList)
   const modelList = el('ul', 'picker-list model-list')
@@ -1211,13 +1207,7 @@ export const buildSkeleton = (root) => {
     el(
       'div',
       'sheet-panel flyout',
-      el(
-        'div',
-        'sheet-head',
-        modelClose,
-        el('span', 'sheet-title', 'Switch model'),
-        el('span', 'icon-button-space'),
-      ),
+      el('div', 'sheet-head', el('span', 'sheet-title', 'Switch model')),
       effortRow,
       modelList,
     ),
@@ -1323,6 +1313,8 @@ export const buildSkeleton = (root) => {
     drawerPane,
     scrim,
     modelSheet,
+    menuSheet,
+    pickerSheet,
     searchSheet,
     trashSheet,
     usageSheet,
@@ -1359,12 +1351,13 @@ export const buildSkeleton = (root) => {
     modelChip,
     modelLabel,
     modelSheet,
-    modelClose,
     modelList,
     effortRow,
     effortList,
     sendButton,
     attachMenu,
+    menuSheet,
+    pickerSheet,
     menuDirectory,
     drawerPane,
     drawerNew,
@@ -1380,7 +1373,6 @@ export const buildSkeleton = (root) => {
     newFolderInput,
     createFolder,
     cancelFolder,
-    composerTray,
     pickerActions,
     pickerUp,
     pickerUse,
@@ -1416,8 +1408,6 @@ export const buildSkeleton = (root) => {
     recentTitles: createEntrances({ duration: LAND_MS, burst: 1 }),
     shownTitle: { value: null },
     composerLayout: { value: null },
-    trayShown: { value: null },
-    composerMorph: { value: null },
     transcriptBuilt: { value: null },
     composerFocus: { value: null },
   }
@@ -1445,7 +1435,7 @@ const ring = (percent, className) => {
 }
 
 /**
- * The folder picker in the composer's tray: the recent folders, or the
+ * The folder picker's sheet: the recent folders, or the
  * folder browser with its bar; the folder the next chat will use is ticked.
  *
  * @param {Refs} refs
@@ -1518,8 +1508,7 @@ const MORPH_MS = 260
 const MORPH_EASE = 'cubic-bezier(0.2, 0, 0, 1)'
 
 /**
- * Lay the composer out compact (one row) or expanded (text over the bar),
- * with or without its tray.
+ * Lay the composer out compact (one row) or expanded (text over the bar).
  * A change morphs locally, never touching the rest of the page: the
  * composer's parts slide from where they were to where they now sit
  * (FLIP), its height animates, and the model chip fades in. The page around
@@ -1532,41 +1521,21 @@ const MORPH_EASE = 'cubic-bezier(0.2, 0, 0, 1)'
  * @param {'compact' | 'expanded'} layout
  * @param {boolean} focusChanged whether the change coincides with a composer
  *   focus change
- * @param {'menu' | 'recents' | 'explore' | 'naming' | null} tray what the
- *   composer's tray shows above the text: the + menu, the folder picker's
- *   recents, its browser, or its new-folder field; null when it is closed. Opening, closing or switching it morphs
- *   the same way as a layout change.
  * @returns {void}
  */
-const setComposerLayout = (refs, layout, focusChanged, tray) => {
+const setComposerLayout = (refs, layout, focusChanged) => {
   const previous = refs.composerLayout.value
-  const previousTray = refs.trayShown.value
-  if (previous === layout && previousTray === tray) return
+  if (previous === layout) return
   refs.composerLayout.value = layout
-  refs.trayShown.value = tray
-  /** @param {'menu' | 'recents' | 'explore' | 'naming' | null} shown */
-  const showTray = (shown) => {
-    refs.composerTray.hidden = shown === null
-    refs.attachMenu.hidden = shown !== 'menu'
-    refs.picker.hidden = shown === null || shown === 'menu'
-  }
-  const switchLayout = () => {
-    refs.composer.classList.toggle('compact', layout === 'compact')
-    showTray(tray)
-  }
+  const switchLayout = () => refs.composer.classList.toggle('compact', layout === 'compact')
   const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
   const shell = /** @type {HTMLElement | null} */ (refs.composer.querySelector('.composer-shell'))
-  const interrupted = refs.composerMorph.value
-  refs.composerMorph.value = null
-  interrupted?.cancel()
-  shell?.classList.remove('morphing')
   if (previous === null || calm || shell === null || typeof shell.animate !== 'function') {
     switchLayout()
     return
   }
   const moving = [refs.plus, refs.textarea, refs.sendButton]
   const before = moving.map((part) => part.getBoundingClientRect())
-  const trayWas = refs.composerTray.getBoundingClientRect()
   const fromHeight = shell.getBoundingClientRect().height
   switchLayout()
   const toHeight = shell.getBoundingClientRect().height
@@ -1580,47 +1549,16 @@ const setComposerLayout = (refs, layout, focusChanged, tray) => {
     if (dx === 0 && dy === 0) return
     part.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], timing)
   })
-  // The new-folder field brings the keyboard, which resizes the page itself.
-  const keyboard = tray === 'naming' || previousTray === 'naming'
-  if (composerMorphsHeight(focusChanged) && !keyboard && fromHeight !== toHeight) {
-    // The shell grows and shrinks from its top edge: its contents stay
-    // pinned to the bottom, where the slides above already put them, and the
-    // tray is clipped in and out at the top. A tray being put away stays on
-    // screen until the shell has folded over it.
-    const folding = tray === null && previousTray !== null
-    shell.classList.add('morphing')
-    if (folding) {
-      // it starts from where it was, then rides up with the shell's top edge
-      showTray(previousTray)
-      const trayNow = refs.composerTray.getBoundingClientRect()
-      const dy = trayWas.top - trayNow.top
-      if (dy !== 0) {
-        refs.composerTray.animate(
-          [{ transform: `translateY(${dy}px)` }, { transform: 'none' }],
-          timing,
-        )
-      }
-    }
-    const morph = shell.animate(
-      [{ height: `${fromHeight}px` }, { height: `${toHeight}px` }],
-      timing,
-    )
-    refs.composerMorph.value = morph
-    const settle = () => {
-      // a later morph cancelled this one and owns the shell now
-      if (refs.composerMorph.value !== morph) return
-      refs.composerMorph.value = null
-      shell.classList.remove('morphing')
-      if (folding && refs.trayShown.value === null) showTray(null)
-    }
-    morph.finished.then(settle, settle)
+  if (composerMorphsHeight(focusChanged) && fromHeight !== toHeight) {
+    shell.style.overflow = 'hidden'
+    shell
+      .animate([{ height: `${fromHeight}px` }, { height: `${toHeight}px` }], timing)
+      .finished.then(
+        () => (shell.style.overflow = ''),
+        () => (shell.style.overflow = ''),
+      )
   }
-  if (layout === 'expanded' && previous !== layout) {
-    refs.modelChip.animate([{ opacity: 0 }, { opacity: 1 }], timing)
-  }
-  if (tray !== null && previousTray === null) {
-    refs.composerTray.animate([{ opacity: 0 }, { opacity: 1 }], timing)
-  }
+  if (layout === 'expanded') refs.modelChip.animate([{ opacity: 0 }, { opacity: 1 }], timing)
 }
 
 /**
@@ -1841,21 +1779,11 @@ export const renderApp = (refs, state, { pinned, holding = false, greeting, now 
       return chip
     }),
   )
-  // A closed picker keeps what it last showed, so the tray can fold it away.
+  setPresence(refs.menuSheet, state.menuOpen)
+  // A closed picker keeps what it last showed while its sheet slides away.
   if (state.picker.open) renderPicker(refs, state)
-
-  const tray = state.menuOpen
-    ? 'menu'
-    : !state.picker.open
-      ? null
-      : !state.picker.exploring
-        ? 'recents'
-        : state.picker.naming
-          ? 'naming'
-          : 'explore'
-  setComposerLayout(refs, composerMode(state), focusChanged, tray)
-  refs.plus.classList.toggle('closes', tray !== null)
-  refs.plus.setAttribute('aria-label', tray === null ? 'Add' : 'Close')
+  setPresence(refs.pickerSheet, state.picker.open)
+  setComposerLayout(refs, composerMode(state), focusChanged)
 
   if (state.search.open) refs.searchResults.replaceChildren(...searchRows(state, now))
   else if (document.activeElement === refs.searchInput) refs.searchInput.blur()

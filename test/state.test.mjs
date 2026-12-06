@@ -48,8 +48,6 @@ import {
   openModels,
   openPicker,
   setNaming,
-  pressPlus,
-  trayOpen,
   explorePicker,
   pickerBackPath,
   parentPath,
@@ -317,21 +315,11 @@ describe('the directory sheet', () => {
   })
 })
 
-describe('the composer tray', () => {
-  it('opens the + menu from the + button, and the + button closes the tray', () => {
-    const menu = pressPlus(booted())
-    assert.equal(menu.menuOpen, true)
-    assert.equal(trayOpen(menu), true)
-    assert.equal(trayOpen(pressPlus(menu)), false)
-    const picker = openPicker(menu)
-    assert.equal(trayOpen(picker), true)
-    assert.equal(trayOpen(pressPlus(picker)), false)
-  })
-
-  it('lays the composer out expanded while the tray is open', () => {
+describe('the + menu and the folder picker', () => {
+  it('fly out as sheets: the composer keeps its layout under them', () => {
     assert.equal(composerMode(booted()), 'compact')
-    assert.equal(composerMode(pressPlus(booted())), 'expanded')
-    assert.equal(composerMode(openPicker(booted())), 'expanded')
+    assert.equal(composerMode(toggleMenu(booted())), 'compact')
+    assert.equal(composerMode(openPicker(booted())), 'compact')
   })
 })
 

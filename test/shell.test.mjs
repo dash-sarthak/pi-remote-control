@@ -126,7 +126,7 @@ describe('the plain chat layout', () => {
     const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
     assert.match(
       render,
-      /if \(composerMorphsHeight\(focusChanged\)[^{]*\) \{[^}]*shell\.classList\.add\('morphing'\)/,
+      /if \(composerMorphsHeight\(focusChanged\)[^)]*\) \{\s*shell\.style\.overflow/,
     )
   })
 
@@ -425,5 +425,49 @@ describe('the flyout surface', () => {
       render,
       /const modelSheet = el\( 'div', 'sheet', el\( 'div', 'sheet-panel flyout',/,
     )
+  })
+})
+
+describe('menus', () => {
+  const read = async (/** @type {string} */ path) =>
+    (await readFile(new URL(path, import.meta.url), 'utf8')).replace(/\s+/g, ' ')
+
+  it('have no close button: a tap outside or Back folds them away', async () => {
+    const render = await read('../public/render.js')
+    assert.doesNotMatch(render, /modelClose/, 'the model switcher has no ×')
+    assert.doesNotMatch(render, /'closes'/, 'the + never turns into a ×: it reads as stop')
+    assert.doesNotMatch(
+      render,
+      /'Cancel new folder', icon\('x'\)/,
+      'naming a folder backs out with ‹',
+    )
+  })
+
+  it('fly out from the bottom on the flyout surface, the + menu and the folder picker too', async () => {
+    const render = await read('../public/render.js')
+    assert.doesNotMatch(render, /composer-tray/, 'nothing grows out of the composer')
+    assert.match(
+      render,
+      /const menuSheet = el\('div', 'sheet', el\('div', 'sheet-panel tray-sheet flyout'/,
+    )
+    assert.match(
+      render,
+      /const pickerSheet = el\('div', 'sheet', el\('div', 'sheet-panel tray-sheet flyout'/,
+    )
+  })
+})
+
+describe('the compact composer', () => {
+  it('centres its one row: no empty grid row above it adds a row gap', async () => {
+    const app = (
+      await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    ).replace(/\s+/g, ' ')
+    for (const part of ['.round.ghost', 'textarea', '.round.send']) {
+      const rule =
+        app.match(
+          new RegExp(`\\.composer\\.compact ${part.replace('.', '\\.')} \\{([^}]*)\\}`),
+        )?.[1] ?? ''
+      assert.match(rule, /grid-area: 1 \//, `${part} must sit on grid row 1`)
+    }
   })
 })
