@@ -9,7 +9,23 @@ final class RefreshRate {
   /** {@code WindowManager.LayoutParams#preferredDisplayModeId}'s value for no preference. */
   static final int NO_PREFERENCE = 0;
 
+  /** Android 15, where {@code View#setRequestedFrameRate} and its categories arrived. */
+  static final int FRAME_RATE_CATEGORIES_SDK = 35;
+
+  /** The {@code View} constant for the high frame-rate category, read reflectively. */
+  static final String HIGH_CATEGORY_FIELD = "REQUESTED_FRAME_RATE_CATEGORY_HIGH";
+
   private RefreshRate() {}
+
+  /**
+   * @param sdk the running {@code Build.VERSION.SDK_INT}
+   * @return whether the WebView should vote for the high frame-rate category: a view that votes
+   *     high makes the display run at its full rate whenever the view draws, and lets it idle when
+   *     nothing moves. The display mode preference alone left animations at 60 Hz on the phone.
+   */
+  static boolean votesHighCategory(int sdk) {
+    return sdk >= FRAME_RATE_CATEGORIES_SDK;
+  }
 
   /** One display mode, as {@code android.view.Display.Mode} describes it. */
   static final class Mode {

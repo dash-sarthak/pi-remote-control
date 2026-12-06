@@ -26,4 +26,10 @@ class HapticsTest {
     assertEquals(Haptics.NONE, Haptics.feedbackFor("explode"));
     assertEquals(Haptics.NONE, Haptics.feedbackFor(null));
   }
+
+  @Test
+  @DisplayName("plays its own feedback while the WebView's built-in long-press haptic is off")
+  void ignores_the_view_setting() {
+    assertEquals(HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING, Haptics.FLAGS);
+  }
 }

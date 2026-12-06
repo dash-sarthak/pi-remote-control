@@ -7,6 +7,13 @@ final class Haptics {
   /** Returned for kinds with no haptic; never passed to the system. */
   static final int NONE = -1;
 
+  /**
+   * Flags for every haptic the page asks for. The WebView's own haptics are off ({@code
+   * setHapticFeedbackEnabled(false)}): it buzzed on every long press the page took over, a beat
+   * before the page's own press haptic, so a long press vibrated twice.
+   */
+  static final int FLAGS = HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING;
+
   private Haptics() {}
 
   /**

@@ -37,4 +37,12 @@ class RefreshRateTest {
     assertEquals(
         RefreshRate.NO_PREFERENCE, RefreshRate.fastestModeAt(new RefreshRate.Mode[0], 1440, 3168));
   }
+
+  @Test
+  @DisplayName("votes for the high frame-rate category from Android 15 on")
+  void high_category_from_android_15() {
+    assertEquals(false, RefreshRate.votesHighCategory(34));
+    assertEquals(true, RefreshRate.votesHighCategory(35));
+    assertEquals(true, RefreshRate.votesHighCategory(36));
+  }
 }

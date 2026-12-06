@@ -75,6 +75,7 @@ public final class ShellActivity extends Activity {
     super.onCreate(state);
     web = new WebView(this);
     web.setBackgroundColor(Color.parseColor(OfflinePage.BACKGROUND));
+    web.setHapticFeedbackEnabled(false);
     WebSettings settings = web.getSettings();
     settings.setJavaScriptEnabled(true);
     settings.setDomStorageEnabled(true);
@@ -88,6 +89,7 @@ public final class ShellActivity extends Activity {
       drawEdgeToEdge(root);
       askForFullRefreshRate();
     }
+    voteForHighFrameRate();
     web.loadUrl(ShellPolicy.HOME);
   }
 
@@ -121,6 +123,23 @@ public final class ShellActivity extends Activity {
     WindowManager.LayoutParams params = getWindow().getAttributes();
     params.preferredDisplayModeId = fastest;
     getWindow().setAttributes(params);
+  }
+
+  /**
+   * Has the WebView vote for the high frame-rate category (Android 15+), so the display runs at
+   * full rate while the page draws. The shell builds against API 34, so the call is reflective;
+   * where the API is missing nothing changes.
+   */
+  private void voteForHighFrameRate() {
+    if (!RefreshRate.votesHighCategory(Build.VERSION.SDK_INT)) {
+      return;
+    }
+    try {
+      float high = View.class.getField(RefreshRate.HIGH_CATEGORY_FIELD).getFloat(null);
+      View.class.getMethod("setRequestedFrameRate", float.class).invoke(web, high);
+    } catch (ReflectiveOperationException e) {
+      return;
+    }
   }
 
   /**
@@ -332,7 +351,7 @@ public final class ShellActivity extends Activity {
     public void haptic(String kind) {
       int feedback = Haptics.feedbackFor(kind);
       if (feedback != Haptics.NONE) {
-        web.post(() -> web.performHapticFeedback(feedback));
+        web.post(() -> web.performHapticFeedback(feedback, Haptics.FLAGS));
       }
     }
 
