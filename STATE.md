@@ -69,6 +69,21 @@ cover`, square corners, wrapping with a 4px gap; a tap opens the full
   fixture; the fixture transcript is too short to scroll, so the slice is a
   translate, not scrollTop).
 
+**Type system: Nunito + Cascadia Code (2026-12-06, night; user picks).** Inter
+was "not it" — the whole sans stack is now **Nunito Variable** (rounded,
+clean; user picked it over Rubik/DM Sans/Manrope/Quicksand from 2x renders in
+`~/shared/renders/type/round2/`), code is **Cascadia Code Variable** (user's
+pick; both OFL, pinned in `tools/fetch-fonts.sh`; Inter and JetBrains Mono
+removed). Selawik (Segoe's open twin) was tried first and rejected ("more
+rounded, clean"). Hierarchy comes from weight contrast on one family, the
+metro way (WP7 HIG: Segoe WP in five weights, ≥15pt, typography as the
+design element): headline **200** (user: 300 was "too thick" — round3
+renders), pivots **300**, body **400** (was 300 — light body read flat),
+speaker labels **semibold** caps, meta dim mono. Verified on device: body
+Nunito 400, head 200, pivots 300, code Cascadia, both fonts loaded. Specs
+pin families, weights, and that the woff2 files exist. ff-shot takes a
+scale arg (`... out.png 2`) — the "2x sharp renders" the user asked for.
+
 **Chat screen in the metro language (2026-12-06, evening).** The redesign
 the home screen started (display-tier thin type, left-aligned, bare π)
 reaches the conversation, specced in `test/metro.test.mjs`, built, not yet

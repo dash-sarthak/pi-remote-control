@@ -11,7 +11,18 @@ const appJs = await readFile(new URL('../public/app.js', import.meta.url), 'utf8
 describe('the metro design tokens', () => {
   it('defines a display tier for panorama-scale headlines', () => {
     assert.match(tokens, /--text-display: 4\.5rem;/)
-    assert.match(tokens, /--font-display: 100;/)
+    assert.match(tokens, /--font-display: 200;/)
+  })
+
+  it('sets the type in Nunito and the code in Cascadia Code, both vendored', async () => {
+    assert.match(tokens, /--font-sans:\s*'Nunito Variable'/)
+    assert.match(tokens, /--font-mono: 'Cascadia Code Variable'/)
+    assert.doesNotMatch(tokens, /Inter|JetBrains/)
+    const { access } = await import('node:fs/promises')
+    await access(new URL('../public/vendor/fonts/nunito-variable-latin.woff2', import.meta.url))
+    await access(
+      new URL('../public/vendor/fonts/cascadia-code-variable-latin.woff2', import.meta.url),
+    )
   })
 })
 
@@ -91,7 +102,7 @@ describe('the chat screen in the metro language', () => {
     assert.match(renderJs, /PIVOTS\.map\(/)
     assert.match(appCss, /\.pivot-row \{[^}]*font-weight: var\(--font-pivot\)/)
     assert.match(appCss, /\.pivot-name\.on \{[^}]*color: var\(--foreground\)/)
-    assert.match(tokens, /--font-pivot: 200;/)
+    assert.match(tokens, /--font-pivot: 300;/)
   })
 
   it('rotates the pivot names like Windows Phone: the current one slides to the left edge', () => {
@@ -185,9 +196,9 @@ describe('the chat screen in the panorama look (lab board: panorama, chat)', () 
     assert.match(rule('\\.composer-shell'), /padding: var\(--space-2\) var\(--chat-gutter\)/)
   })
 
-  it('reads light and airy: 17px, weight 300, 1.55 leading, a soft white', () => {
+  it('reads light and airy: 17px, regular weight, 1.55 leading, a soft white', () => {
     assert.match(tokens, /--text-reading: 1\.0625rem;/)
-    assert.match(tokens, /--font-reading: 300;/)
+    assert.match(tokens, /--font-reading: 400;/)
     assert.match(tokens, /--leading-reading: 1\.55;/)
     assert.match(tokens, /--reading-foreground: #ececec;/)
     const transcript = rule('\\.transcript')
@@ -201,12 +212,13 @@ describe('the chat screen in the panorama look (lab board: panorama, chat)', () 
     }
   })
 
-  it('names speakers in widely spaced capitals, you dimmed', () => {
+  it('names speakers in widely spaced semibold capitals, you dimmed', () => {
     assert.match(tokens, /--speaker-dim: #626262;/)
     const labels = rule(
       '\\.message\\.user:not\\(\\.queued\\)::before,\\n\\.message\\.assistant::before',
     )
     assert.match(labels, /letter-spacing: 0\.22em/)
+    assert.match(labels, /font-weight: var\(--font-semibold\)/)
     assert.match(
       rule('\\.message\\.user:not\\(\\.queued\\)::before'),
       /color: var\(--speaker-dim\)/,

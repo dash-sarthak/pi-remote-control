@@ -24,24 +24,14 @@ fetch_pinned() {
 }
 
 fetch_pinned \
-    "https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.2.8/files/inter-latin-wght-normal.woff2" \
-    public/vendor/fonts/inter-variable-latin.woff2 \
-    3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62
+    "https://cdn.jsdelivr.net/npm/@fontsource-variable/nunito@5.3.1/files/nunito-latin-wght-normal.woff2" \
+    public/vendor/fonts/nunito-variable-latin.woff2 \
+    ba344451eab25b217a165363b1982048a5e5830a0daf36577973955a04cac793
 
 fetch_pinned \
-    "https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@5.2.8/files/jetbrains-mono-latin-wght-normal.woff2" \
-    public/vendor/fonts/jetbrains-mono-variable-latin.woff2 \
-    18be452724bfdc236c074ca94a249a7f41a86752c7d04ab258ce9ed5651f6a7e
-
-fetch_pinned \
-    "https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.2.8/LICENSE" \
-    public/vendor/fonts/inter-OFL.txt \
-    3b0a5fca3d17942cde889069889dedbbbd075e9b599968c82a95f4d944e9b345
-
-fetch_pinned \
-    "https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@5.2.8/LICENSE" \
-    public/vendor/fonts/jetbrains-mono-OFL.txt \
-    403581b69dac5cff4079205e01c6b467e56af449ecbd7247693ddb1baafa005b
+    "https://cdn.jsdelivr.net/npm/@fontsource-variable/nunito@5.3.1/LICENSE" \
+    public/vendor/fonts/nunito-OFL.txt \
+    40991bfa02ac620aae16dc527f3c47765a25e43f270d4c301ee6ab663a8d9015
 
 fetch_pinned \
     "https://cdn.jsdelivr.net/npm/@fontsource-variable/cascadia-code@5.3.1/files/cascadia-code-latin-wght-normal.woff2" \
