@@ -677,7 +677,7 @@ const segmentView = (segment, index, live, disclose) => {
     segment.kind === 'user'
       ? el(
           'div',
-          'message user surface',
+          'message user',
           ...documentCards(segment.documents ?? []),
           ...galleryOf(segment.images ?? []),
           ...(segment.text === ''

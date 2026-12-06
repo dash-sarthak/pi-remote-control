@@ -68,21 +68,15 @@ describe('the chat screen in the metro language', () => {
     assert.doesNotMatch(renderJs, /speaker/)
   })
 
-  it("sets your message on the v1 surface, the chat box's material, so it has dimension of its own", () => {
-    assert.match(renderJs, /'message user surface'/)
-    assert.match(
-      appCss,
-      /\.surface \{[^}]*background: rgb\(var\(--surface-tint\) \/ var\(--surface-alpha\)\)/,
-    )
-    assert.match(appCss, /\.message\.user \{[^}]*padding: var\(--space-3\)/)
-    assert.doesNotMatch(appCss, /--chat-user-bubble/)
-    assert.doesNotMatch(tokens, /--chat-user-bubble/)
-  })
-
-  it('marks your messages with a zinc rule down their right edge', () => {
-    assert.match(tokens, /--you-rule: #3f3f46;/)
-    assert.match(appCss, /\.message\.user \{[^}]*border-right: 2px solid var\(--you-rule\)/)
-    assert.doesNotMatch(appCss, /\.message\.user \{[^}]*border-left/)
+  it('sets your message as a right-aligned rectangular box in a solid color', () => {
+    assert.match(tokens, /--you-bubble: #26262b;/)
+    assert.match(appCss, /\.message\.user \{[^}]*align-items: flex-end/)
+    const bubble = /\.message\.user \.bubble \{([^}]*)\}/.exec(appCss)?.[1] ?? ''
+    assert.match(bubble, /background: var\(--you-bubble\)/)
+    assert.match(bubble, /max-width: 85%/)
+    assert.doesNotMatch(bubble, /border-radius|border/)
+    assert.doesNotMatch(renderJs, /'message user surface'/)
+    assert.doesNotMatch(tokens, /--you-rule/)
   })
 
   it('drops the bar in a chat; the headline and its pivot row stand alone, no buttons', () => {
