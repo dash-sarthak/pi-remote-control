@@ -402,8 +402,12 @@ describe('the flyout surface', () => {
 
   it('is nearly opaque at the bottom and fades toward the top', async () => {
     const tokens = await read('../public/styles/tokens.css')
-    assert.match(tokens, /--flyout-alpha-bottom: 9\d%;/)
-    assert.match(tokens, /--flyout-alpha-top: \d+%;/)
+    assert.match(tokens, /--flyout-alpha-bottom: 100%;/)
+    assert.match(
+      tokens,
+      /--flyout-alpha-top: var\(--surface-alpha\);/,
+      'no point of a flyout shows more of the background than the chat box does',
+    )
     const app = await read('../public/styles/app.css')
     const rule = app.match(/\.sheet-panel\.flyout \{([^}]*)\}/)?.[1] ?? ''
     assert.match(

@@ -30,8 +30,7 @@ is off (the user felt two buzzes per long press). **Needs
 
 **Menus, decided 2026-12-06:** no menus grow out of the composer (the user
 rejected round 6, and a × in the composer read as "stop the reply"). Every
-menu is a bottom flyout on the **flyout surface** (`--flyout-alpha-bottom`
-98% up to 40% of the height, fading to `--flyout-alpha-top` 85%; 40% was "too transparent"): long-press
+menu is a bottom flyout on the **flyout surface**: solid (100%) at the bottom, fading to exactly the chat box's opacity (`--flyout-alpha-top: var(--surface-alpha)`, 98%) at the top. User rule: no point of a menu may show more background than the chat box (40% and 85% tops were too transparent). Applies to: long-press
 menus, model switcher, usage, + menu, folder picker (38e199d). Menus have
 no × (tap outside / Back). Search, trash and select-text are full panels
 and keep their × for now. Fixed: the compact composer's + and send sat 4px

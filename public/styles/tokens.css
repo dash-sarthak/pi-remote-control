@@ -38,10 +38,12 @@
   --surface-shadow: 45%; /* black at the line, fading to none */
   --surface-shadow-size: 20px;
   /* flyout: the surface menus fly out on (long-press menus, model switcher,
-     usage). The surface tint as a gradient: nearly opaque at the bottom,
-     fading toward the top so the chat shows faintly through. */
-  --flyout-alpha-bottom: 98%;
-  --flyout-alpha-top: 85%;
+     usage, + menu, folder picker). The surface tint as a gradient: solid at
+     the bottom, fading toward the top to exactly the chat box's opacity —
+     no point of a flyout may show more of the background than the chat box
+     (user rule). */
+  --flyout-alpha-bottom: 100%;
+  --flyout-alpha-top: var(--surface-alpha); /* never more see-through than the chat box */
 
   /* the chat running on under the chat box dims toward the bottom edge */
   --composer-dim: 50%;
