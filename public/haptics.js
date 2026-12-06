@@ -2,11 +2,11 @@
  * `press` a long press, `confirm` send and delete; `word`, `sentence` and
  * `paragraph` a selection end passing that boundary, lightest to firmest.
  *
- * @typedef {'press' | 'confirm' | 'word' | 'sentence' | 'paragraph'} HapticKind
+ * @typedef {'press' | 'confirm' | 'char' | 'word' | 'sentence' | 'paragraph'} HapticKind
  */
 
 /** Fallback pulse lengths in ms for browsers without the app shell. */
-const PULSE = { press: 15, confirm: 8, word: 3, sentence: 7, paragraph: 12 }
+const PULSE = { press: 15, confirm: 8, char: 2, word: 4, sentence: 7, paragraph: 12 }
 
 /**
  * Haptic feedback that prefers the app shell's bridge to Android's native

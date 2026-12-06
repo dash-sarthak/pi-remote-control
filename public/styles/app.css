@@ -2522,33 +2522,27 @@ ol {
 
 .text-pick-panel {
   --surface-tint: 15 15 18;
+  --surface-alpha: 75%;
   --surface-shadow: 0%;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  border-radius: 1.75rem;
-}
-
-.text-pick-bar {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-full);
 }
 
+/* Slim, so the picked text stays in view; a finger may slide on past it. */
 .text-pick-pad {
   position: relative;
   display: flex;
+  flex: 1;
   align-items: center;
   justify-content: center;
-  height: 6rem;
-  padding: 0 var(--space-6);
+  min-width: 0;
+  height: 2.75rem;
   overflow: hidden;
-  border-radius: 1.25rem;
-  background: var(--secondary);
-  color: var(--muted-foreground);
-  font-size: 0.9375rem;
-  text-align: center;
+  border-radius: var(--radius-full);
+  background: rgb(255 255 255 / 6%);
   touch-action: none;
 }
 
@@ -2556,9 +2550,17 @@ ol {
   position: absolute;
   left: var(--space-4);
   right: var(--space-4);
-  bottom: 0.6rem;
-  height: 6px;
-  background: repeating-linear-gradient(90deg, rgb(255 255 255 / 18%) 0 2px, transparent 2px 14px);
+  bottom: 0.3rem;
+  height: 4px;
+  background: repeating-linear-gradient(90deg, rgb(255 255 255 / 18%) 0 2px, transparent 2px 10px);
+}
+
+.text-pick-status {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .text-pick-round {
@@ -2566,35 +2568,25 @@ ol {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 3.25rem;
-  height: 3.25rem;
+  width: 2.75rem;
+  height: 2.75rem;
   border-radius: var(--radius-full);
-  background: var(--secondary);
+  background: rgb(255 255 255 / 8%);
 }
 
-.text-pick-round .icon,
-.text-pick-ask .icon {
+.text-pick-round .icon {
   width: 1.125rem;
   height: 1.125rem;
 }
 
-.text-pick-status {
-  flex: 1;
-  color: var(--muted-foreground);
-  font-size: 0.9375rem;
-  text-align: center;
-}
-
 .text-pick-ask {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  height: 3.25rem;
+  flex: none;
+  height: 2.75rem;
+  padding: 0 var(--space-4);
   border-radius: var(--radius-full);
   background: var(--primary);
   color: var(--primary-foreground);
-  font-size: 1.0625rem;
+  font-size: 0.9375rem;
   font-weight: var(--font-semibold);
 }
 

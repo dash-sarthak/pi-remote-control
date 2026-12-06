@@ -113,3 +113,46 @@ describe('picking text: asking pi about it', () => {
     assert.equal(asQuote('lost its JSDoc\nadd it back'), '> lost its JSDoc\n> add it back\n\n')
   })
 })
+
+describe('picking text: steps of any size', () => {
+  const res = /** @type {import('../public/textpick.js').Pick} */ (wordAt(text, at('res')))
+
+  it('moves the end a character at a time, for precision', () => {
+    const { pick, crossed } = moveBy(text, res, 3, 'char')
+    assert.equal(pickedText(text, pick), 'res pa')
+    assert.equal(crossed, 'word', 'the step past the space passes a word boundary')
+    assert.equal(moveBy(text, pick, 1, 'char').crossed, 'char')
+  })
+
+  it('moves the start a character at a time too', () => {
+    const { pick } = moveBy(text, swapEnds(res), -2, 'char')
+    assert.equal(pickedText(text, pick), 'e res')
+  })
+
+  it('keeps one character picked at least', () => {
+    assert.equal(pickedText(text, moveBy(text, res, -9, 'char').pick), 'r')
+  })
+
+  it('moves the end a sentence at a time, to where each sentence ends', () => {
+    const fails = /** @type {import('../public/textpick.js').Pick} */ (
+      wordAt(text, at('typecheck'))
+    )
+    const { pick, crossed } = moveBy(text, fails, 1, 'sentence')
+    assert.equal(pickedText(text, pick), 'typecheck fails.')
+    assert.equal(crossed, 'word')
+    const next = moveBy(text, pick, 1, 'sentence')
+    assert.equal(pickedText(text, next.pick), 'typecheck fails. The res parameter lost it.')
+    assert.equal(next.crossed, 'sentence')
+  })
+
+  it('moves the end a paragraph at a time', () => {
+    const { pick, crossed } = moveBy(text, res, 1, 'paragraph')
+    assert.equal(pickedText(text, pick), 'res parameter lost it.')
+    assert.equal(moveBy(text, pick, 1, 'paragraph').crossed, 'paragraph')
+    assert.equal(crossed, 'word')
+  })
+
+  it('names a step inside a word as a character', () => {
+    assert.equal(boundaryOf(text, at('res'), at('res') + 2), 'char')
+  })
+})

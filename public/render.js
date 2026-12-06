@@ -1266,38 +1266,25 @@ export const buildSkeleton = (root) => {
   const contextSheet = el('div', 'sheet', contextPanel)
   contextSheet.hidden = true
 
-  const pickPad = el(
-    'div',
-    'text-pick-pad',
-    el('span', 'text-pick-ticks'),
-    el('span', 'text-pick-hint', 'Slide to move the end — sideways by word, up or down by line'),
-  )
+  const pickStatus = el('span', 'text-pick-status')
+  const pickPad = el('div', 'text-pick-pad', el('span', 'text-pick-ticks'), pickStatus)
   pickPad.setAttribute('role', 'slider')
-  pickPad.setAttribute('aria-label', 'Move the end of the picked text')
+  pickPad.setAttribute(
+    'aria-label',
+    'Visual mode: slide to move the end; slowly by character, faster by word, sentence or paragraph, up or down by line',
+  )
   const pickSwap = button(
     'text-pick-round',
     'Move the other end',
     icon('chevronLeft'),
     icon('chevronRight'),
   )
-  const pickStatus = el('span', 'text-pick-status')
   const pickCopy = button('text-pick-round', 'Copy', icon('copy'))
-  const pickAsk = button(
-    'text-pick-ask',
-    'Ask pi about this',
-    icon('thought'),
-    el('span', '', 'Ask pi'),
-  )
+  const pickAsk = button('text-pick-ask', 'Ask pi about this', 'Ask pi')
   const pickStrip = el(
     'div',
     'text-pick-strip',
-    el(
-      'div',
-      'text-pick-panel surface',
-      pickPad,
-      el('div', 'text-pick-bar', pickSwap, pickStatus, pickCopy),
-      pickAsk,
-    ),
+    el('div', 'text-pick-panel surface', pickSwap, pickPad, pickCopy, pickAsk),
   )
   pickStrip.hidden = true
   chatPane.append(pickStrip)
@@ -1699,7 +1686,7 @@ const paintTextPick = (refs, state) => {
   const pick = state.textPick
   const map = buildTextMap(refs.transcript)
   const length = pick.to - pick.from
-  refs.pickStatus.textContent = `${length} character${length === 1 ? '' : 's'}`
+  refs.pickStatus.textContent = `Visual · ${length} character${length === 1 ? '' : 's'}`
   if (highlights === undefined) return
   const range = rangeOf(map, pick.from, pick.to)
   const endWord = wordAt(

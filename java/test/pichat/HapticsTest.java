@@ -37,6 +37,14 @@ class HapticsTest {
   }
 
   @Test
+  @DisplayName("ticks the motor for every character a selection end passes")
+  void char_is_a_tick() {
+    Haptics.Pulse tick = Haptics.pulseFor("char");
+    assertEquals(VibrationEffect.Composition.PRIMITIVE_TICK, tick.primitive);
+    assertEquals(VibrationEffect.EFFECT_TICK, tick.fallback);
+  }
+
+  @Test
   @DisplayName("clicks the motor for every word a selection end passes")
   void word_is_a_click() {
     Haptics.Pulse word = Haptics.pulseFor("word");

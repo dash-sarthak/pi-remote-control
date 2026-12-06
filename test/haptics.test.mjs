@@ -35,14 +35,15 @@ describe('haptic feedback', () => {
     assert.doesNotThrow(() => createHaptics({})('press'))
   })
 
-  it('ticks lighter for a word than a sentence, and a sentence than a paragraph', () => {
+  it('ticks lightest for a character, then a word, a sentence and a paragraph', () => {
     /** @type {number[]} */
     const vibrated = []
     const haptic = createHaptics({ vibrate: (ms) => vibrated.push(ms) > 0 })
+    haptic('char')
     haptic('word')
     haptic('sentence')
     haptic('paragraph')
-    const [word = 0, sentence = 0, paragraph = 0] = vibrated
-    assert.ok(word > 0 && word < sentence && sentence < paragraph, String(vibrated))
+    const [char = 0, word = 0, sentence = 0, paragraph = 0] = vibrated
+    assert.ok(char > 0 && char < word && word < sentence && sentence < paragraph, String(vibrated))
   })
 })

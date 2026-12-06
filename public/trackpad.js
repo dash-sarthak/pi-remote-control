@@ -1,39 +1,61 @@
 /**
- * The selection trackpad's gesture: one finger's travel turned into whole
- * steps for the moving end, sideways into words and up or down into
- * lines. Travel short of a step is kept, so a slow slide still steps.
+ * The visual mode trackpad's gesture: one finger's travel turned into
+ * steps for the moving end. Up and down go by line. Sideways, the step
+ * follows the finger's speed: slow travel steps by character for
+ * precision, quicker travel by word, then sentence, then paragraph, and
+ * slowing down brings the precision back. Travel short of a step is kept,
+ * so a slow slide still steps; a change of step size starts afresh.
  *
- * @param {{ wordPx: number, linePx: number }} options how far a finger
- *   travels per word and per line
+ * @typedef {import('./textpick.js').Step} Step
+ * @typedef {{ size: Step, px: number, below: number }} Tier a step size, the
+ *   travel per step, and the speed (px/ms) it holds below
+ * @param {{ tiers: Tier[], linePx: number }} options tiers from slowest
  * @returns {{
- *   begin(x: number, y: number): void,
- *   move(x: number, y: number): { words: number, lines: number },
+ *   begin(x: number, y: number, t: number): void,
+ *   move(x: number, y: number, t: number): { steps: number, size: Step, lines: number },
  *   end(): void,
- * }} `move` answers the steps since the last move: right and down
- *   positive; none between touches
+ * }} `move` answers the steps since the last move (right and down
+ *   positive) and their size; none between touches
  */
-export const createTrackpad = ({ wordPx, linePx }) => {
-  /** @type {{ x: number, y: number } | null} */
-  let origin = null
-  let wordsTaken = 0
-  let linesTaken = 0
+export const createTrackpad = ({ tiers, linePx }) => {
+  /** How much each move's speed counts against the speed so far. */
+  const SMOOTHING = 0.4
+  const slowest = /** @type {Tier} */ (tiers[0])
+  /** @type {{ x: number, y: number, t: number } | null} */
+  let last = null
+  let speed = 0
+  let tier = slowest
+  let across = 0
+  let down = 0
   return {
-    begin(x, y) {
-      origin = { x, y }
-      wordsTaken = 0
-      linesTaken = 0
+    begin(x, y, t) {
+      last = { x, y, t }
+      speed = 0
+      tier = slowest
+      across = 0
+      down = 0
     },
-    move(x, y) {
-      if (origin === null) return { words: 0, lines: 0 }
-      const words = Math.trunc((x - origin.x) / wordPx)
-      const lines = Math.trunc((y - origin.y) / linePx)
-      const step = { words: words - wordsTaken, lines: lines - linesTaken }
-      wordsTaken = words
-      linesTaken = lines
-      return step
+    move(x, y, t) {
+      if (last === null) return { steps: 0, size: slowest.size, lines: 0 }
+      const dx = x - last.x
+      const dt = t - last.t
+      if (dt > 0) speed += SMOOTHING * (Math.abs(dx) / dt - speed)
+      const now = tiers.find((each) => speed < each.below) ?? tier
+      if (now !== tier) {
+        tier = now
+        across = 0
+      }
+      across += dx
+      down += y - last.y
+      last = { x, y, t }
+      const steps = Math.trunc(across / tier.px)
+      across -= steps * tier.px
+      const lines = Math.trunc(down / linePx)
+      down -= lines * linePx
+      return { steps, size: tier.size, lines }
     },
     end() {
-      origin = null
+      last = null
     },
   }
 }

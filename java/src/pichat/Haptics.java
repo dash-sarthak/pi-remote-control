@@ -52,11 +52,14 @@ final class Haptics {
    * The motor pulse for a selection end passing a boundary. These drive the vibrator directly: the
    * system's text-handle tick was too faint to feel each word (user, 2026-12-06).
    *
-   * @param kind {@code word}, {@code sentence} or {@code paragraph}; may be null
-   * @return a click per word, a harder click per sentence, a thud per paragraph; null for every
-   *     other kind, which keeps the system's touch feedback
+   * @param kind {@code char}, {@code word}, {@code sentence} or {@code paragraph}; may be null
+   * @return a tick per character, a click per word, a harder click per sentence, a thud per
+   *     paragraph; null for every other kind, which keeps the system's touch feedback
    */
   static Pulse pulseFor(String kind) {
+    if ("char".equals(kind)) {
+      return new Pulse(VibrationEffect.Composition.PRIMITIVE_TICK, 1f, VibrationEffect.EFFECT_TICK);
+    }
     if ("word".equals(kind)) {
       return new Pulse(
           VibrationEffect.Composition.PRIMITIVE_CLICK, 0.7f, VibrationEffect.EFFECT_CLICK);

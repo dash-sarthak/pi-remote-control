@@ -135,10 +135,21 @@ import { shrinkPhoto } from './photo-shrink.js'
  *   | { kind: 'recent', id: string } | { kind: 'trashed', id: string }} PressTarget
  */
 
-/** How far a finger slides sideways on the selection trackpad per word. */
-const PICK_WORD_PX = 14
+/**
+ * Visual mode's trackpad steps, slowest first: the finger's speed (px/ms)
+ * picks how far a step goes and how much travel it takes. Slow travel
+ * steps by character for precision.
+ *
+ * @type {import('./trackpad.js').Tier[]}
+ */
+const PICK_TIERS = [
+  { size: 'char', px: 9, below: 0.12 },
+  { size: 'word', px: 14, below: 0.5 },
+  { size: 'sentence', px: 22, below: 1.2 },
+  { size: 'paragraph', px: 30, below: Infinity },
+]
 
-/** How far a finger slides up or down on the selection trackpad per line. */
+/** How far a finger slides up or down on the visual mode trackpad per line. */
 const PICK_LINE_PX = 22
 
 const boot = async () => {
@@ -150,6 +161,12 @@ const boot = async () => {
   let state = initialState()
   const refs = buildSkeleton(root)
   let pinned = true
+  /**
+   * Whether the chat should snap to its bottom as it grows: when the user
+   * was at the bottom, unless visual mode is on, where the view follows
+   * the pick's moving end instead.
+   */
+  const followsBottom = () => pinned && state.textPick === null
   let glidingUntil = 0
   let holding = false
   let settleTimer = 0
@@ -178,7 +195,7 @@ const boot = async () => {
   const batch = createFrameBatch(
     (next) => {
       renderApp(refs, next, {
-        pinned,
+        pinned: pinned && next.textPick === null,
         holding,
         greeting: nextGreeting(next.view === 'home', new Date()),
         now: Date.now(),
@@ -819,7 +836,7 @@ const boot = async () => {
       clearInterval(settleTimer)
       settleTimer = 0
       holding = false
-      refs.transcript.scrollTop = keepPinned(refs.transcript, pinned, holding)
+      refs.transcript.scrollTop = keepPinned(refs.transcript, followsBottom(), holding)
       syncJump()
     }, 100)
   }
@@ -903,6 +920,10 @@ const boot = async () => {
     const pick = offset === null ? null : wordAt(map.text, offset)
     if (pick === null) return false
     apply(startTextPick(state, pick))
+    // once the strip is laid out, lift the picked word clear of it
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => revealPickEnd(buildTextMap(refs.transcript), pick)),
+    )
     return true
   }
 
@@ -923,7 +944,7 @@ const boot = async () => {
   }
 
   /** @type {Record<import('./textpick.js').Boundary, number>} */
-  const firmness = { word: 1, sentence: 2, paragraph: 3 }
+  const firmness = { char: 0, word: 1, sentence: 2, paragraph: 3 }
   /**
    * @param {import('./textpick.js').Boundary | null} a
    * @param {import('./textpick.js').Boundary | null} b
@@ -959,7 +980,7 @@ const boot = async () => {
     return { pick, crossed }
   }
 
-  const trackpad = createTrackpad({ wordPx: PICK_WORD_PX, linePx: PICK_LINE_PX })
+  const trackpad = createTrackpad({ tiers: PICK_TIERS, linePx: PICK_LINE_PX })
   /** @type {import('./textmap.js').TextMap | null} the chat's text for the slide in progress */
   let slideMap = null
   refs.pickPad.addEventListener(
@@ -968,7 +989,7 @@ const boot = async () => {
       const touch = event.touches[0]
       if (touch === undefined || state.textPick === null) return
       slideMap = buildTextMap(refs.transcript)
-      trackpad.begin(touch.clientX, touch.clientY)
+      trackpad.begin(touch.clientX, touch.clientY, event.timeStamp)
     },
     { passive: true },
   )
@@ -979,10 +1000,10 @@ const boot = async () => {
       const picking = state.textPick
       if (touch === undefined || picking === null || slideMap === null) return
       event.preventDefault()
-      const { words, lines } = trackpad.move(touch.clientX, touch.clientY)
-      if (words === 0 && lines === 0) return
+      const { steps, size, lines } = trackpad.move(touch.clientX, touch.clientY, event.timeStamp)
+      if (steps === 0 && lines === 0) return
       const down = moveLines(slideMap, picking, lines)
-      const across = moveBy(slideMap.text, down.pick, words)
+      const across = moveBy(slideMap.text, down.pick, steps, size)
       const crossed = firmer(down.crossed, across.crossed)
       if (crossed === null) return
       haptic(crossed)
@@ -1563,7 +1584,7 @@ const boot = async () => {
   }
 
   new ResizeObserver(() => {
-    refs.transcript.scrollTop = keepPinned(refs.transcript, pinned, holding)
+    refs.transcript.scrollTop = keepPinned(refs.transcript, followsBottom(), holding)
     syncJump()
   }).observe(refs.transcript)
 
@@ -1579,7 +1600,7 @@ const boot = async () => {
     const height = `${refs.composer.getBoundingClientRect().height}px`
     if (refs.chatPane.style.getPropertyValue('--composer-h') === height) return
     refs.chatPane.style.setProperty('--composer-h', height)
-    refs.transcript.scrollTop = keepPinned(refs.transcript, pinned, holding)
+    refs.transcript.scrollTop = keepPinned(refs.transcript, followsBottom(), holding)
     syncJump()
   }
   new ResizeObserver(fitComposerClearance).observe(refs.composer)
@@ -1591,7 +1612,7 @@ const boot = async () => {
    * at the bottom through all of it.
    */
   const rowsObserver = new ResizeObserver(() => {
-    refs.transcript.scrollTop = keepPinned(refs.transcript, pinned, holding)
+    refs.transcript.scrollTop = keepPinned(refs.transcript, followsBottom(), holding)
     syncJump()
   })
   /** @type {import('./state.js').TranscriptInputs | null} */
