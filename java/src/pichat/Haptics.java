@@ -17,7 +17,8 @@ final class Haptics {
   private Haptics() {}
 
   /**
-   * @param kind a haptic kind from the web layer ({@code press}, {@code confirm}); may be null
+   * @param kind a haptic kind from the web layer ({@code press}, {@code confirm}, and a selection
+   *     end passing a {@code word}, {@code sentence} or {@code paragraph}); may be null
    * @return the matching {@link HapticFeedbackConstants} value, or {@link #NONE}
    */
   static int feedbackFor(String kind) {
@@ -26,6 +27,15 @@ final class Haptics {
     }
     if ("confirm".equals(kind)) {
       return HapticFeedbackConstants.CONFIRM;
+    }
+    if ("word".equals(kind)) {
+      return HapticFeedbackConstants.TEXT_HANDLE_MOVE;
+    }
+    if ("sentence".equals(kind)) {
+      return HapticFeedbackConstants.CONTEXT_CLICK;
+    }
+    if ("paragraph".equals(kind)) {
+      return HapticFeedbackConstants.VIRTUAL_KEY;
     }
     return NONE;
   }

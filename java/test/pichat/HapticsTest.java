@@ -32,4 +32,17 @@ class HapticsTest {
   void ignores_the_view_setting() {
     assertEquals(HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING, Haptics.FLAGS);
   }
+
+  @Test
+  @DisplayName("ticks a selection end past a word like Android's own text handle")
+  void word_is_text_handle_move() {
+    assertEquals(HapticFeedbackConstants.TEXT_HANDLE_MOVE, Haptics.feedbackFor("word"));
+  }
+
+  @Test
+  @DisplayName("clicks firmer past a sentence and bumps past a paragraph")
+  void sentence_and_paragraph_are_firmer() {
+    assertEquals(HapticFeedbackConstants.CONTEXT_CLICK, Haptics.feedbackFor("sentence"));
+    assertEquals(HapticFeedbackConstants.VIRTUAL_KEY, Haptics.feedbackFor("paragraph"));
+  }
 }

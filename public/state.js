@@ -12,10 +12,12 @@ import { MAX_PHOTOS } from './photo-size.js'
  * @typedef {{ id: string, title: string, modified: number, cwd: string, snippet: string }} SearchHit
  * @typedef {import('../src/server.mjs').ChatUsage} ChatUsage
  * @typedef {import('../src/server.mjs').TrashedChat} TrashedChat
- * @typedef {{ kind: 'message', text: string }
- *   | { kind: 'recent', id: string, title: string, confirming: boolean }
+ * @typedef {{ kind: 'recent', id: string, title: string, confirming: boolean }
  *   | { kind: 'chats', ids: string[] }
  *   | { kind: 'trashed', id: string, title: string }} ContextMenu
+ * @typedef {{ pick: import('./textpick.js').Pick, copied: number | null }} TextPick text being
+ *   picked in the chat; `copied` counts the characters last put on the clipboard, null while
+ *   the pick has moved since
  * @typedef {{
  *   view: 'home' | 'chat',
  *   drawerOpen: boolean,
@@ -44,7 +46,7 @@ import { MAX_PHOTOS } from './photo-size.js'
  *   thinking: string | null,
  *   modelSheet: { open: boolean, list: ModelInfo[] },
  *   contextMenu: ContextMenu | null,
- *   selection: string | null,
+ *   textPick: TextPick | null,
  *   search: {
  *     open: boolean,
  *     query: string,
@@ -113,7 +115,7 @@ export const initialState = () => ({
   thinking: null,
   modelSheet: closedModelSheet(),
   contextMenu: null,
-  selection: null,
+  textPick: null,
   search: { open: false, query: '', results: [], answered: null, picked: null },
   trash: { open: false, chats: null, picked: null },
   usage: null,
@@ -271,7 +273,7 @@ export const pickerBackPath = (state) => {
   }
   if (
     state.preview !== null ||
-    state.selection !== null ||
+    state.textPick !== null ||
     state.contextMenu !== null ||
     state.search.open ||
     state.trash.open ||
@@ -618,6 +620,7 @@ export const newSession = (state, sessionId, cwd, model) => ({
   usage: sessionId === state.sessionId ? state.usage : null,
   usageOpen: false,
   preview: null,
+  textPick: null,
   turns: [],
   expanded: [],
   error: null,
@@ -868,17 +871,18 @@ export const closeModels = (state) => ({
 })
 
 /**
- * Open the long-press menu of a transcript row. Only messages (the user's
- * text and pi's text replies) have one; other rows leave the state as is.
+ * A whole message as the selection strip's Message button copies it: the
+ * user's text, or pi's reply as markdown source.
  *
  * @param {ChatState} state
- * @param {number} index the row's position in `segments(state.turns)`
- * @returns {ChatState}
+ * @param {number} index the message's place in `segments`
+ * @returns {string | null} null for rows that are not messages
  */
-export const openMessageMenu = (state, index) => {
+export const messageText = (state, index) => {
   const segment = segments(state.turns)[index]
-  if (segment === undefined || (segment.kind !== 'user' && segment.kind !== 'text')) return state
-  return { ...state, menuOpen: false, contextMenu: { kind: 'message', text: segment.text } }
+  return segment !== undefined && (segment.kind === 'user' || segment.kind === 'text')
+    ? segment.text
+    : null
 }
 
 /**
@@ -933,21 +937,43 @@ export const confirmDelete = (state) =>
 export const closeContextMenu = (state) => ({ ...state, contextMenu: null })
 
 /**
- * Replace a message menu with a sheet where its text can be selected freely.
+ * Start picking text in the chat on the word under the finger, closing any
+ * menu.
  *
  * @param {ChatState} state
+ * @param {import('./textpick.js').Pick} pick
  * @returns {ChatState}
  */
-export const openSelection = (state) =>
-  state.contextMenu?.kind === 'message'
-    ? { ...state, contextMenu: null, selection: state.contextMenu.text }
-    : state
+export const startTextPick = (state, pick) => ({
+  ...state,
+  menuOpen: false,
+  contextMenu: null,
+  textPick: { pick, copied: null },
+})
+
+/**
+ * @param {ChatState} state
+ * @param {import('./textpick.js').Pick} pick
+ * @returns {ChatState} unchanged when nothing is being picked
+ */
+export const setTextPick = (state, pick) =>
+  state.textPick === null ? state : { ...state, textPick: { pick, copied: null } }
+
+/**
+ * @param {ChatState} state
+ * @param {number} characters how many went on the clipboard
+ * @returns {ChatState} unchanged when nothing is being picked
+ */
+export const markCopied = (state, characters) =>
+  state.textPick === null
+    ? state
+    : { ...state, textPick: { ...state.textPick, copied: characters } }
 
 /**
  * @param {ChatState} state
  * @returns {ChatState}
  */
-export const closeSelection = (state) => ({ ...state, selection: null })
+export const endTextPick = (state) => ({ ...state, textPick: null })
 
 /**
  * Drop a deleted session from recents and search results and close the
@@ -1231,7 +1257,7 @@ export const openMessagePhoto = (state, index, photo) => {
 export const closePreview = (state) => ({ ...state, preview: null })
 
 /**
- * Close the topmost open overlay, as Android's Back does: photo preview, selection sheet,
+ * Close the topmost open overlay, as Android's Back does: photo preview, text being picked,
  * context menu, picking in search, search, picking in the trash, trash, usage, model sheet, directory picker, + menu,
  * then the drawer. The directory picker first closes its new-folder field, then leaves its folder
  * browser for the recent folders, when
@@ -1243,7 +1269,7 @@ export const closePreview = (state) => ({ ...state, preview: null })
  */
 export const dismissTop = (state) => {
   if (state.preview !== null) return closePreview(state)
-  if (state.selection !== null) return closeSelection(state)
+  if (state.textPick !== null) return endTextPick(state)
   if (state.contextMenu !== null) return closeContextMenu(state)
   if (state.search.picked !== null) return endPicking(state)
   if (state.search.open) return closeSearch(state)
@@ -1262,7 +1288,7 @@ export const dismissTop = (state) => {
 }
 
 /**
- * Whether any overlay sits above the drawer in the stack: the photo preview, selection sheet,
+ * Whether any overlay sits above the drawer in the stack: the photo preview, text being picked,
  * context menu, picking in search, search, picking in the trash, trash, usage, model sheet,
  * directory picker or the + menu. The drawer swipe defers to all of them.
  *
@@ -1271,7 +1297,7 @@ export const dismissTop = (state) => {
  */
 export const overlayAboveDrawer = (state) =>
   state.preview !== null ||
-  state.selection !== null ||
+  state.textPick !== null ||
   state.contextMenu !== null ||
   state.search.picked !== null ||
   state.search.open ||
@@ -1369,6 +1395,7 @@ export const backToHome = (state) => ({
   usage: null,
   usageOpen: false,
   preview: null,
+  textPick: null,
   turns: [],
   expanded: [],
   status: 'idle',

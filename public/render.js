@@ -13,6 +13,8 @@ import { highlightRanges } from './fuzzy.js'
 import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
 import { installCard } from './installs.js'
+import { buildTextMap, rangeOf } from './textmap.js'
+import { wordAt } from './textpick.js'
 import { composerMorphsHeight, createDisclosures, createEntrances, titleLands } from './motion.js'
 import { keepPinned } from './scroll.js'
 import {
@@ -67,7 +69,8 @@ import {
  *   trashPickClose: HTMLButtonElement, trashPickRestore: HTMLButtonElement,
  *   searchResults: HTMLElement, pickBar: HTMLElement, pickCount: HTMLElement,
  *   pickClose: HTMLButtonElement, pickDelete: HTMLButtonElement,
- *   selectionSheet: HTMLElement, selectionClose: HTMLButtonElement, selectionText: HTMLElement,
+ *   pickStrip: HTMLElement, pickChips: HTMLElement, pickPad: HTMLElement,
+ *   pickSwap: HTMLButtonElement, pickStatus: HTMLElement, pickMessage: HTMLButtonElement,
  *   preview: HTMLElement, previewTrack: HTMLElement, previewCount: HTMLElement,
  *   previewClose: HTMLButtonElement,
  *   shownPreview: { value: import('./conversation.js').WireImage[] | null },
@@ -138,16 +141,14 @@ const dots = () => el('span', 'dots', el('i', ''), el('i', ''), el('i', ''))
 
 /**
  * @param {md.Inline[]} parts
- * @param {boolean} [inert] render links as styled spans, not anchors
  * @returns {Node[]}
  */
-const inlineNodes = (parts, inert = false) =>
+const inlineNodes = (parts) =>
   parts.map((part) => {
     if (part.type === 'bold') return el('strong', '', part.text)
     if (part.type === 'italic') return el('em', '', part.text)
     if (part.type === 'code') return el('code', '', part.text)
     if (part.type === 'link') {
-      if (inert) return el('span', 'md-link', part.text)
       const a = document.createElement('a')
       a.href = part.url ?? ''
       a.textContent = part.text
@@ -192,18 +193,15 @@ const codeBlock = (code, lang) => {
  *   button, real tables.
  * - `basic` — thought blocks: paragraphs, headings, lists and inline
  *   styles, code as a plain listing, tables as their rows in plain text.
- * - `select` — the select-text sheet: like `full`, but nothing is
- *   interactive (links are styled spans, code a plain listing), so a
- *   long-press always selects text and a copy yields rendered plain text.
  *
  * @param {string} source
- * @param {'full' | 'basic' | 'select'} [mode]
+ * @param {'full' | 'basic'} [mode]
  * @returns {Node[]}
  */
 const markdownNodes = (source, mode = 'full') =>
   md.parseMarkdown(source).flatMap((block) => {
     if (block.type === 'paragraph')
-      return [el('p', '', ...inlineNodes(md.parseInline(block.text ?? ''), mode === 'select'))]
+      return [el('p', '', ...inlineNodes(md.parseInline(block.text ?? '')))]
     if (block.type === 'heading') return [el('h3', '', block.text ?? '')]
     if (block.type === 'code' && mode !== 'full')
       return [el('pre', '', el('code', '', block.text ?? ''))]
@@ -239,7 +237,7 @@ const markdownNodes = (source, mode = 'full') =>
                 'tr',
                 '',
                 ...(headerRow ?? []).map((cellText, i) =>
-                  cell('th', i, ...inlineNodes(md.parseInline(cellText), mode === 'select')),
+                  cell('th', i, ...inlineNodes(md.parseInline(cellText))),
                 ),
               ),
             ),
@@ -251,7 +249,7 @@ const markdownNodes = (source, mode = 'full') =>
                   'tr',
                   '',
                   ...row.map((cellText, i) =>
-                    cell('td', i, ...inlineNodes(md.parseInline(cellText), mode === 'select')),
+                    cell('td', i, ...inlineNodes(md.parseInline(cellText))),
                   ),
                 ),
               ),
@@ -265,9 +263,7 @@ const markdownNodes = (source, mode = 'full') =>
         el(
           block.ordered ? 'ol' : 'ul',
           '',
-          ...(block.items ?? []).map((item) =>
-            el('li', '', ...inlineNodes(md.parseInline(item), mode === 'select')),
-          ),
+          ...(block.items ?? []).map((item) => el('li', '', ...inlineNodes(md.parseInline(item)))),
         ),
       ]
     }
@@ -1024,9 +1020,6 @@ const deleteQuestion = (question, note) => {
  * @returns {HTMLElement[]}
  */
 const contextActions = (menu, inSearch) => {
-  if (menu.kind === 'message') {
-    return [actionItem('copy', 'copy', 'Copy'), actionItem('select', 'textSelect', 'Select text')]
-  }
   if (menu.kind === 'trashed') {
     return [
       el('div', 'action-title', menu.title || 'Untitled'),
@@ -1273,25 +1266,55 @@ export const buildSkeleton = (root) => {
   const contextSheet = el('div', 'sheet', contextPanel)
   contextSheet.hidden = true
 
-  const selectionClose = button('icon-button outlined', 'Close', icon('x'))
-  const selectionText = el('div', 'selectable')
-  const selectionSheet = el(
+  const pickChip = (/** @type {string} */ unit, /** @type {string} */ label) => {
+    const chip = button('text-pick-chip', `Pick the ${unit === 'all' ? 'whole chat' : unit}`, label)
+    chip.setAttribute('data-unit', unit)
+    return chip
+  }
+  const pickChips = el(
     'div',
-    'sheet',
+    'text-pick-chips',
+    pickChip('word', 'Word'),
+    pickChip('sentence', 'Sentence'),
+    pickChip('paragraph', 'Paragraph'),
+    pickChip('all', 'All'),
+  )
+  const pickPad = el(
+    'div',
+    'text-pick-pad',
+    el('span', 'text-pick-ticks'),
+    icon('chevronLeft'),
+    el('span', '', 'Slide here to move the end'),
+    icon('chevronRight'),
+  )
+  pickPad.setAttribute('role', 'slider')
+  pickPad.setAttribute('aria-label', 'Move the end of the picked text')
+  const pickSwap = button(
+    'text-pick-swap',
+    'Move the other end',
+    icon('chevronLeft'),
+    icon('chevronRight'),
+  )
+  const pickStatus = el('span', 'text-pick-status')
+  const pickMessage = button(
+    'text-pick-message',
+    'Copy the whole message',
+    icon('copy'),
+    el('span', '', 'Message'),
+  )
+  const pickStrip = el(
+    'div',
+    'text-pick-strip',
     el(
       'div',
-      'sheet-panel',
-      el(
-        'div',
-        'sheet-head',
-        selectionClose,
-        el('span', 'sheet-title', 'Select text'),
-        el('span', 'icon-button-space'),
-      ),
-      selectionText,
+      'text-pick-panel surface',
+      pickChips,
+      pickPad,
+      el('div', 'text-pick-bar', pickSwap, pickStatus, pickMessage),
     ),
   )
-  selectionSheet.hidden = true
+  pickStrip.hidden = true
+  chatPane.append(pickStrip)
 
   const previewTrack = el('div', 'preview-track')
   const previewCount = el('div', 'preview-count')
@@ -1319,7 +1342,6 @@ export const buildSkeleton = (root) => {
     trashSheet,
     usageSheet,
     contextSheet,
-    selectionSheet,
     preview,
   )
   homePane.append(composer)
@@ -1400,9 +1422,12 @@ export const buildSkeleton = (root) => {
     pickCount,
     pickClose,
     pickDelete,
-    selectionSheet,
-    selectionClose,
-    selectionText,
+    pickStrip,
+    pickChips,
+    pickPad,
+    pickSwap,
+    pickStatus,
+    pickMessage,
     entrances: createEntrances({ duration: ENTER_MS, burst: 2 }),
     disclosures: createDisclosures({ duration: ENTER_MS }),
     recentTitles: createEntrances({ duration: LAND_MS, burst: 1 }),
@@ -1667,6 +1692,52 @@ const land = (element, delay = 0) => {
 const ENTER_MS = 320
 
 /**
+ * Text being picked in the chat: the pick painted on the text itself (the
+ * CSS Highlight API, so it follows scrolling and layout with no
+ * measuring), the word at the moving end underlined, and the selection
+ * strip standing in for the composer.
+ *
+ * @param {Refs} refs
+ * @param {ChatState} state
+ */
+const paintTextPick = (refs, state) => {
+  const picking = state.textPick !== null && state.view === 'chat'
+  setPresence(refs.pickStrip, picking)
+  refs.composer.classList.toggle('covered', picking)
+  const highlights = globalThis.CSS?.highlights
+  if (!picking || state.textPick === null) {
+    highlights?.delete('text-pick')
+    highlights?.delete('text-pick-end')
+    return
+  }
+  const { pick, copied } = state.textPick
+  const map = buildTextMap(refs.transcript)
+  const length = pick.to - pick.from
+  refs.pickStatus.replaceChildren(
+    ...(copied === null ? [] : [el('b', '', 'Copied'), ' · ']),
+    `${length} character${length === 1 ? '' : 's'}`,
+  )
+  if (highlights === undefined) return
+  const range = rangeOf(map, pick.from, pick.to)
+  const endWord = wordAt(
+    map.text,
+    pick.moving === 'end' ? Math.max(pick.from, pick.to - 1) : pick.from,
+  )
+  const endRange =
+    endWord === null
+      ? null
+      : rangeOf(
+          map,
+          pick.moving === 'end' ? Math.max(pick.from, endWord.from) : pick.from,
+          pick.moving === 'end' ? pick.to : Math.min(pick.to, endWord.to),
+        )
+  if (range === null) highlights.delete('text-pick')
+  else highlights.set('text-pick', new Highlight(range))
+  if (endRange === null) highlights.delete('text-pick-end')
+  else highlights.set('text-pick-end', new Highlight(endRange))
+}
+
+/**
  * Render the state into the persistent skeleton.
  *
  * @param {Refs} refs
@@ -1797,9 +1868,7 @@ export const renderApp = (refs, state, { pinned, holding = false, greeting, now 
   if (state.contextMenu !== null)
     refs.contextPanel.replaceChildren(...contextActions(state.contextMenu, state.search.open))
   setPresence(refs.contextSheet, state.contextMenu !== null)
-  if (state.selection !== null)
-    refs.selectionText.replaceChildren(...markdownNodes(state.selection, 'select'))
-  setPresence(refs.selectionSheet, state.selection !== null)
+  paintTextPick(refs, state)
 
   const session = state.sessionId ?? ''
   const moving = refs.disclosures.frame(

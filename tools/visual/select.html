@@ -3,14 +3,23 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
-    <title>select text fixture</title>
+    <title>text picking fixture</title>
     <link rel="stylesheet" href="../../public/styles/tokens.css" />
     <link rel="stylesheet" href="../../public/styles/app.css" />
     <script type="module">
       import { booted, show, s, transcript, HOME } from './fixture.js'
-      let state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, transcript)
-      state = s.openSelection(s.openMessageMenu(state, 2))
+      import { buildTextMap } from '../../public/textmap.js'
+      import { grow, moveBy, swapEnds, wordAt } from '../../public/textpick.js'
+      // ?pick=word (default) | slid (the end slid four words) | sentence | swapped
+      const view = new URLSearchParams(location.search).get('pick') ?? 'slid'
+      const state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, transcript)
       show(state)
+      const { text } = buildTextMap(/** @type {HTMLElement} */ (document.querySelector('.transcript')))
+      let pick = /** @type {import('../../public/textpick.js').Pick} */ (wordAt(text, text.indexOf('the res')))
+      if (view === 'slid' || view === 'swapped') pick = moveBy(text, pick, 4).pick
+      if (view === 'sentence') pick = grow(text, pick, 'sentence')
+      if (view === 'swapped') pick = swapEnds(pick)
+      show(s.markCopied(s.startTextPick(state, pick), pick.to - pick.from))
     </script>
   </head>
   <body>

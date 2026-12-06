@@ -29,6 +29,9 @@ import { keyboardDismissed } from './keyboard.js'
 import { createLongPress } from './longpress.js'
 import { createPhotoGesture } from './photogesture.js'
 import { createSheetDrag } from './sheetdrag.js'
+import { buildTextMap, offsetFromPoint, rangeOf, segmentAt } from './textmap.js'
+import { grow, jumpTo, moveBy, pickedText, swapEnds, wordAt } from './textpick.js'
+import { createTrackpad } from './trackpad.js'
 import { startCaptures } from './capture.js'
 import { buildSkeleton, renderApp } from './render.js'
 import {
@@ -59,7 +62,6 @@ import {
   pickTrashed,
   toggleTrashedPick,
   endTrashPicking,
-  closeSelection,
   confirmDelete,
   dismissTop,
   setNaming,
@@ -78,7 +80,11 @@ import {
   joinWorkspacePath,
   newSession,
   openDrawer,
-  openMessageMenu,
+  messageText,
+  startTextPick,
+  setTextPick,
+  markCopied,
+  endTextPick,
   openMessagePhoto,
   openPreview,
   openModels,
@@ -89,7 +95,6 @@ import {
   overlayAboveDrawer,
   openTrashedMenu,
   setTrash,
-  openSelection,
   openUsage,
   photosBlocked,
   pickDirectory,
@@ -130,6 +135,9 @@ import { shrinkPhoto } from './photo-shrink.js'
  * @typedef {{ kind: 'segment', index: number } | { kind: 'photo', index: number, photo: number }
  *   | { kind: 'recent', id: string } | { kind: 'trashed', id: string }} PressTarget
  */
+
+/** How far a finger slides on the selection trackpad per word. */
+const PICK_STEP_PX = 14
 
 const boot = async () => {
   const root = /** @type {HTMLElement | null} */ (document.querySelector('#app'))
@@ -871,6 +879,158 @@ const boot = async () => {
     return null
   }
 
+  /** Where the finger went down for the current long press. */
+  let pressPoint = { x: 0, y: 0 }
+
+  /**
+   * Put the picked text on the clipboard, as terminals do with a selection;
+   * the strip then says it was copied.
+   */
+  const copyPick = async () => {
+    const picking = state.textPick
+    if (picking === null) return
+    const text = pickedText(buildTextMap(refs.transcript).text, picking.pick)
+    try {
+      await navigator.clipboard.writeText(text)
+      if (state.textPick?.pick === picking.pick) apply(markCopied(state, text.length))
+    } catch {
+      apply(fail(state, 'copy failed: clipboard unavailable'))
+    }
+  }
+
+  /**
+   * Start picking on the word under a point of the chat, and copy it.
+   *
+   * @param {number} x
+   * @param {number} y
+   * @returns {boolean} false when no message text is there
+   */
+  const startPickAt = (x, y) => {
+    const map = buildTextMap(refs.transcript)
+    const offset = offsetFromPoint(map, x, y)
+    const pick = offset === null ? null : wordAt(map.text, offset)
+    if (pick === null) return false
+    apply(startTextPick(state, pick))
+    copyPick()
+    return true
+  }
+
+  /**
+   * Scroll the chat just enough to keep the moving end clear of the header
+   * and the selection strip.
+   *
+   * @param {import('./textmap.js').TextMap} map
+   * @param {import('./textpick.js').Pick} pick
+   */
+  const revealPickEnd = (map, pick) => {
+    const at = pick.moving === 'end' ? pick.to : pick.from
+    const rect = rangeOf(map, Math.max(0, at - 1), at)?.getBoundingClientRect()
+    if (rect === undefined) return
+    const top = refs.header.getBoundingClientRect().bottom + 8
+    const bottom = refs.pickStrip.getBoundingClientRect().top - 8
+    if (rect.bottom > bottom) refs.transcript.scrollTop += rect.bottom - bottom
+    else if (rect.top < top) refs.transcript.scrollTop -= top - rect.top
+  }
+
+  const trackpad = createTrackpad({ stepPx: PICK_STEP_PX })
+  /** The chat's text for the slide in progress, read once when it starts. */
+  /** @type {import('./textmap.js').TextMap | null} */
+  let slideMap = null
+  refs.pickPad.addEventListener(
+    'touchstart',
+    (event) => {
+      const touch = event.touches[0]
+      if (touch === undefined || state.textPick === null) return
+      slideMap = buildTextMap(refs.transcript)
+      trackpad.begin(touch.clientX)
+    },
+    { passive: true },
+  )
+  refs.pickPad.addEventListener(
+    'touchmove',
+    (event) => {
+      const touch = event.touches[0]
+      const picking = state.textPick
+      if (touch === undefined || picking === null || slideMap === null) return
+      event.preventDefault()
+      const steps = trackpad.move(touch.clientX)
+      if (steps === 0) return
+      const { pick, crossed } = moveBy(slideMap.text, picking.pick, steps)
+      if (crossed === null) return
+      haptic(crossed)
+      apply(setTextPick(state, pick))
+      revealPickEnd(slideMap, pick)
+    },
+    { passive: false },
+  )
+  const liftPad = () => {
+    trackpad.end()
+    slideMap = null
+    if (state.textPick !== null && state.textPick.copied === null) copyPick()
+  }
+  refs.pickPad.addEventListener('touchend', liftPad)
+  refs.pickPad.addEventListener('touchcancel', liftPad)
+
+  /** @type {Record<import('./textpick.js').Unit, import('./haptics.js').HapticKind>} */
+  const unitHaptic = {
+    word: 'word',
+    sentence: 'sentence',
+    paragraph: 'paragraph',
+    all: 'paragraph',
+  }
+  refs.pickChips.addEventListener('click', (event) => {
+    const chip = /** @type {HTMLElement} */ (event.target).closest('[data-unit]')
+    const picking = state.textPick
+    if (chip === null || picking === null) return
+    const unit = /** @type {import('./textpick.js').Unit} */ (chip.getAttribute('data-unit'))
+    haptic(unitHaptic[unit])
+    apply(setTextPick(state, grow(buildTextMap(refs.transcript).text, picking.pick, unit)))
+    copyPick()
+  })
+  refs.pickSwap.addEventListener('click', () => {
+    const picking = state.textPick
+    if (picking === null) return
+    haptic('word')
+    const swapped = setTextPick(state, swapEnds(picking.pick))
+    apply(picking.copied === null ? swapped : markCopied(swapped, picking.copied))
+  })
+  refs.pickMessage.addEventListener('click', async () => {
+    const picking = state.textPick
+    if (picking === null) return
+    const index = segmentAt(buildTextMap(refs.transcript), picking.pick.from)
+    const text = index === null ? null : messageText(state, index)
+    if (text === null) return
+    haptic('confirm')
+    try {
+      await navigator.clipboard.writeText(text)
+      apply(markCopied(state, text.length))
+    } catch {
+      apply(fail(state, 'copy failed: clipboard unavailable'))
+    }
+  })
+  // While picking, a tap in the chat moves the end to the tapped word, and a
+  // tap off the text ends picking; nothing under the tap (links, buttons,
+  // disclosures) acts.
+  refs.transcript.addEventListener(
+    'click',
+    (event) => {
+      const picking = state.textPick
+      if (picking === null) return
+      event.preventDefault()
+      event.stopPropagation()
+      const map = buildTextMap(refs.transcript)
+      const onText =
+        event.target instanceof Element &&
+        event.target.closest('.message.user .msg-text, .message.assistant.md') !== null
+      const offset = onText ? offsetFromPoint(map, event.clientX, event.clientY) : null
+      if (offset === null) return apply(endTextPick(state))
+      haptic('word')
+      apply(setTextPick(state, jumpTo(map.text, picking.pick, offset)))
+      copyPick()
+    },
+    true,
+  )
+
   const press = createLongPress({
     slop: 10,
     schedule: (task, ms) => window.setTimeout(task, ms),
@@ -885,17 +1045,19 @@ const boot = async () => {
         haptic('press')
         return apply(next)
       }
+      if (target.kind === 'segment') {
+        if (startPickAt(pressPoint.x, pressPoint.y)) haptic('press')
+        return
+      }
       const recent = target.kind === 'recent' ? findChat(state, target.id) : undefined
       const next =
         target.kind === 'photo'
           ? openMessagePhoto(state, target.index, target.photo)
-          : target.kind === 'segment'
-            ? openMessageMenu(state, target.index)
-            : recent === undefined
-              ? state
-              : state.search.picked !== null
-                ? togglePicked(state, recent.id)
-                : openRecentMenu(state, recent)
+          : recent === undefined
+            ? state
+            : state.search.picked !== null
+              ? togglePicked(state, recent.id)
+              : openRecentMenu(state, recent)
       if (next === state) return
       haptic('press')
       apply(next)
@@ -905,6 +1067,7 @@ const boot = async () => {
     'pointerdown',
     (event) => {
       if (!event.isPrimary || event.button !== 0) return
+      pressPoint = { x: event.clientX, y: event.clientY }
       press.down(pressTargetOf(event.target), event.clientX, event.clientY)
     },
     { capture: true },
@@ -1125,22 +1288,12 @@ const boot = async () => {
     if (actionEl === null || menu === null) return
     const action = actionEl.getAttribute('data-action')
     if (action === 'cancel') return apply(closeContextMenu(state))
-    if (action === 'select') return apply(openSelection(state))
     if (action === 'delete') return apply(confirmDelete(state))
     if (action === 'pick' && menu.kind === 'recent') return apply(pickChat(state, menu.id))
     if (action === 'confirm-delete' && menu.kind === 'chats') return deleteChats(menu.ids)
     if (action === 'restore' && menu.kind === 'trashed') return restoreChats([menu.id])
     if (action === 'pick-trashed' && menu.kind === 'trashed')
       return apply(pickTrashed(state, menu.id))
-    if (action === 'copy' && menu.kind === 'message') {
-      apply(closeContextMenu(state))
-      try {
-        await navigator.clipboard.writeText(menu.text)
-      } catch {
-        apply(fail(state, 'copy failed: clipboard unavailable'))
-      }
-      return
-    }
     if (action === 'confirm-delete' && menu.kind === 'recent') {
       haptic('confirm')
       try {
@@ -1152,7 +1305,6 @@ const boot = async () => {
       }
     }
   })
-  refs.selectionClose.addEventListener('click', () => apply(closeSelection(state)))
 
   /**
    * Whether a touch on `target` may drag its sheet: nothing between it and
@@ -1185,7 +1337,6 @@ const boot = async () => {
     refs.trashSheet,
     refs.usageSheet,
     refs.contextSheet,
-    refs.selectionSheet,
   ]) {
     const panel = /** @type {HTMLElement} */ (sheet.querySelector('.sheet-panel'))
     sheet.addEventListener(

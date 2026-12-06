@@ -63,7 +63,7 @@ describe('text selection', () => {
   it('is off across the UI, like a native app, except where the user selects on purpose', async () => {
     const app = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
     assert.match(app, /body \{[^}]*user-select: none;/)
-    assert.match(app, /\.selectable,\s*input,\s*textarea \{[^}]*user-select: text;/)
+    assert.match(app, /\binput,\s*textarea \{[^}]*user-select: text;/)
   })
 })
 

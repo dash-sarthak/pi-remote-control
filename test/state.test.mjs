@@ -20,7 +20,6 @@ import {
   closePicker,
   closeSearch,
   closeUsage,
-  closeSelection,
   composerMode,
   confirmDelete,
   dismissTop,
@@ -44,7 +43,11 @@ import {
   pickTrashed,
   toggleTrashedPick,
   endTrashPicking,
-  openMessageMenu,
+  messageText,
+  startTextPick,
+  setTextPick,
+  markCopied,
+  endTextPick,
   openModels,
   openPicker,
   setNaming,
@@ -61,7 +64,6 @@ import {
   endPicking,
   togglePicked,
   openUsage,
-  openSelection,
   photosBlocked,
   pickDirectory,
   removeAttachment,
@@ -92,6 +94,9 @@ const SCRATCH = '/home/u/conversations'
 
 /** @returns {import('../public/state.js').ChatState} */
 const booted = () => setWorkspaces(initialState(), [SCRATCH, '/home/u/p/x'], SCRATCH, HOME)
+
+/** A pick of the first word, for specs that only need one. */
+const pick = { from: 0, to: 3, moving: /** @type {const} */ ('end') }
 
 describe('the chat state', () => {
   it('starts on home, idle, with nothing open', () => {
@@ -311,7 +316,7 @@ describe('the directory sheet', () => {
   it('leaves Back to an overlay above the sheet', () => {
     const started = setPicker(explorePicker(openPicker(booted())), { path: '/home/u', dirs: [] })
     const deeper = setPicker(started, { path: '/home/u/p', dirs: [] })
-    assert.equal(pickerBackPath({ ...deeper, selection: 'x' }), null)
+    assert.equal(pickerBackPath(startTextPick(deeper, pick)), null)
   })
 })
 
@@ -568,33 +573,19 @@ describe('long-press menus', () => {
     ]),
   })
 
-  it('starts with no menu and no selection sheet', () => {
+  it('starts with no menu and nothing picked', () => {
     assert.equal(initialState().contextMenu, null)
-    assert.equal(initialState().selection, null)
+    assert.equal(initialState().textPick, null)
   })
 
-  it("opens a message menu holding the user's text", () => {
-    assert.deepEqual(openMessageMenu(chat(), 0).contextMenu, { kind: 'message', text: 'hello' })
+  it("copies a whole message as the user's text or pi's markdown source", () => {
+    assert.equal(messageText(chat(), 0), 'hello')
+    assert.equal(messageText(chat(), 2), '**hi** there')
   })
 
-  it("opens a message menu holding pi's reply as markdown source", () => {
-    assert.deepEqual(openMessageMenu(chat(), 2).contextMenu, {
-      kind: 'message',
-      text: '**hi** there',
-    })
-  })
-
-  it('ignores long presses on rows that are not messages', () => {
-    const state = chat()
-    assert.equal(openMessageMenu(state, 1), state)
-    assert.equal(openMessageMenu(state, 9), state)
-  })
-
-  it('turns "Select text" into a selection sheet holding the message', () => {
-    const state = openSelection(openMessageMenu(chat(), 2))
-    assert.equal(state.contextMenu, null)
-    assert.equal(state.selection, '**hi** there')
-    assert.equal(closeSelection(state).selection, null)
+  it('has no message text for rows that are not messages', () => {
+    assert.equal(messageText(chat(), 1), null)
+    assert.equal(messageText(chat(), 9), null)
   })
 
   it("opens a recent's menu, asking before anything is deleted", () => {
@@ -612,7 +603,8 @@ describe('long-press menus', () => {
   })
 
   it('closes a menu without acting', () => {
-    assert.equal(closeContextMenu(openMessageMenu(chat(), 0)).contextMenu, null)
+    const recent = { id: 's9', title: 'old chat', modified: 1 }
+    assert.equal(closeContextMenu(openRecentMenu(booted(), recent)).contextMenu, null)
   })
 
   it('forgets a deleted session: gone from recents, menu closed', () => {
@@ -648,7 +640,7 @@ describe('long-press menus', () => {
     assert.equal(heldChat(state), 's9', 'still held while asking to confirm')
     assert.equal(heldChat(closeContextMenu(state)), null)
     assert.equal(heldChat(forgetSession(state, 's9')), null)
-    assert.equal(heldChat(openMessageMenu(chat(), 0)), null, 'message menus hold no chat')
+    assert.equal(heldChat(startTextPick(booted(), pick)), null, 'picking text holds no chat')
   })
 
   it('forgets a chat deleted from search: gone from results, search stays open', () => {
@@ -689,8 +681,8 @@ describe('the back gesture', () => {
     assert.equal(state.drawerOpen, false)
   })
 
-  it('closes the selection sheet, sheets, pickers and the + menu', () => {
-    assert.equal(dismissTop({ ...booted(), selection: 'x' }).selection, null)
+  it('ends text picking, and closes sheets, pickers and the + menu', () => {
+    assert.equal(dismissTop(startTextPick(booted(), pick)).textPick, null)
     assert.equal(dismissTop(openModels(booted())).modelSheet.open, false)
     assert.equal(dismissTop(openPicker(booted())).picker.open, false)
     assert.equal(dismissTop(toggleMenu(booted())).menuOpen, false)
@@ -712,7 +704,7 @@ describe('the drawer swipe', () => {
 
   it('finds every overlay above the drawer occupied', () => {
     assert.equal(overlayAboveDrawer(openPreview(booted(), [photo('a')], 0)), true)
-    assert.equal(overlayAboveDrawer({ ...booted(), selection: 'x' }), true)
+    assert.equal(overlayAboveDrawer(startTextPick(booted(), pick)), true)
     assert.equal(
       overlayAboveDrawer(openRecentMenu(booted(), { id: 's9', title: 'old', modified: 1 })),
       true,
@@ -1239,5 +1231,37 @@ describe('rebuilding the transcript', () => {
     const state = chat()
     assert.equal(sameTranscript(transcriptInputs(state, ''), transcriptInputs(state, 'a1')), false)
     assert.equal(sameTranscript(null, transcriptInputs(state, '')), false)
+  })
+})
+
+describe('picking text in the chat', () => {
+  it('starts on a word, closing any menu, with nothing copied yet', () => {
+    const recent = { id: 's9', title: 'old chat', modified: 1 }
+    const state = startTextPick(toggleMenu(openRecentMenu(booted(), recent)), pick)
+    assert.deepEqual(state.textPick, { pick, copied: null })
+    assert.equal(state.contextMenu, null)
+    assert.equal(state.menuOpen, false)
+  })
+
+  it('forgets what was copied when the pick moves, and remembers the next copy', () => {
+    const moved = { ...pick, to: 9 }
+    let state = markCopied(startTextPick(booted(), pick), 3)
+    assert.equal(state.textPick?.copied, 3)
+    state = setTextPick(state, moved)
+    assert.deepEqual(state.textPick, { pick: moved, copied: null })
+    assert.equal(markCopied(state, 9).textPick?.copied, 9)
+  })
+
+  it('ends on request, and with the chat it was in', () => {
+    const state = startTextPick(booted(), pick)
+    assert.equal(endTextPick(state).textPick, null)
+    assert.equal(backToHome(state).textPick, null)
+    assert.equal(newSession(state, 's2', '/tmp').textPick, null)
+  })
+
+  it('ignores moves and copies when nothing is being picked', () => {
+    const state = booted()
+    assert.equal(setTextPick(state, pick), state)
+    assert.equal(markCopied(state, 3), state)
   })
 })
