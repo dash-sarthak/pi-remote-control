@@ -1688,7 +1688,7 @@ ol {
 .sheet-panel.flyout {
   background: linear-gradient(
     to top,
-    rgb(var(--surface-tint) / var(--flyout-alpha-bottom)) 30%,
+    rgb(var(--surface-tint) / var(--flyout-alpha-bottom)) 40%,
     rgb(var(--surface-tint) / var(--flyout-alpha-top))
   );
 }

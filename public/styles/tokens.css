@@ -41,7 +41,7 @@
      usage). The surface tint as a gradient: nearly opaque at the bottom,
      fading toward the top so the chat shows faintly through. */
   --flyout-alpha-bottom: 98%;
-  --flyout-alpha-top: 40%;
+  --flyout-alpha-top: 85%;
 
   /* the chat running on under the chat box dims toward the bottom edge */
   --composer-dim: 50%;
