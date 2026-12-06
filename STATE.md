@@ -20,7 +20,18 @@ for missing 8.3 ms: the composer morph animates `height` (plus
 transform/opacity only, and a spec that pins app.css animations to
 transform/opacity/filter.
 
-**Menus, open question (2026-12-06):** composer tray redesign committed
+**Measured on the 120 Hz APK (2026-12-06):** taps reach 8.3 ms frames, but
+the refresh manager still flips between 60 and 120 (one run had the tray
+at a flat 16.7 ms); tap handlers run 0–2 ms (Event Timing), so drops are
+rate switches plus layout. Then built: the WebView votes for the high
+frame-rate category (API 35+, reflective) and its own long-press haptic
+is off (the user felt two buzzes per long press). **Needs
+`~/shared/outbox/pichat-120hz-2.apk`**, then re-run the touch bench.
+
+**Menus (2026-12-06):** user said yes; round 6 renders in
+`~/shared/renders/pichat-menus/round6` (model, message, drawer, confirm;
+mock page `build/concepts/menus.html`) await their pick.
+**Earlier proposal:** composer tray redesign committed
 (5aed9ba). Proposed to the user: model sheet and message long-press menu
 into the tray; drawer/search/trash chat menus restyled in place; delete
 confirm folded into the menu. Render first, awaiting the user's answer.
