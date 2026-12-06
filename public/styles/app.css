@@ -112,12 +112,21 @@ ol {
   padding: var(--space-3) var(--space-4);
   padding-top: calc(var(--space-3) + var(--inset-top));
   transition:
-    transform 200ms var(--ease-standard),
+    transform 600ms var(--ease-spring),
     opacity 160ms var(--ease-standard);
 }
 
+/* The contents follow the bar a beat behind, left to right. */
 .app-header > * {
-  transition: transform 200ms var(--ease-standard);
+  transition: transform 600ms var(--ease-spring);
+}
+
+.app-header > .heading {
+  transition-delay: 40ms;
+}
+
+.app-header > .icon-button:last-child {
+  transition-delay: 80ms;
 }
 
 /* Compact while the reader heads down or a reply streams: the bar rises

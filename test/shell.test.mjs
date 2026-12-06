@@ -176,6 +176,22 @@ describe('the floating header', () => {
     )
   })
 
+  it('changes size on a spring, its contents following a beat behind the bar', async () => {
+    const tokens = await css('tokens.css')
+    assert.match(
+      tokens,
+      /--ease-spring: linear\(\s*0,[^)]*1\.0[5-9][^)]*,\s*1\s*\);/,
+      'a spring that overshoots',
+    )
+    const app = await css('app.css')
+    assert.match(block(app, /\.app-header \{([^}]*)\}/), /transform \d+ms var\(--ease-spring\)/)
+    assert.match(
+      block(app, /\.app-header > \* \{([^}]*)\}/),
+      /transform \d+ms var\(--ease-spring\)/,
+    )
+    assert.match(block(app, /\.app-header > \.heading \{([^}]*)\}/), /transition-delay: \d+ms/)
+  })
+
   it('shrinks to its compact size by transform alone, so it moves at the display rate', async () => {
     const app = await css('app.css')
     const rules = [...app.matchAll(/\.app-header\.compact[^{]*\{([^}]*)\}/g)]
