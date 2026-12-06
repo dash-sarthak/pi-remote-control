@@ -28,6 +28,14 @@ frame-rate category (API 35+, reflective) and its own long-press haptic
 is off (the user felt two buzzes per long press). **Needs
 `~/shared/outbox/pichat-120hz-2.apk`**, then re-run the touch bench.
 
+**Visual mode round 4 (2026-12-06):** the bottom trackpad left no room to
+slide down → the whole chat is the trackpad in visual mode (user's pick
+over hold-to-repeat): transcript touch handlers drive the same tiers,
+`.transcript.visual { touch-action: none }`, a slide may begin mid-touch
+right after the long press (press-and-drag). Strip: swap · status · copy ·
+Ask pi. Not yet benched on device (`flow4.js` pattern: touches on
+`.transcript`).
+
 **Visual mode (text picking), round 3 (2026-12-06):** user named it
 visual mode (Vim). Trackpad speed tiers (`PICK_TIERS` in app.js, smoothed
 speed in trackpad.js): < 0.12 px/ms char (9 px), < 0.5 word (14 px),
