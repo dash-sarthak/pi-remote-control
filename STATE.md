@@ -28,7 +28,14 @@ frame-rate category (API 35+, reflective) and its own long-press haptic
 is off (the user felt two buzzes per long press). **Needs
 `~/shared/outbox/pichat-120hz-2.apk`**, then re-run the touch bench.
 
-**Text picking — BUILT 2026-12-06 (cfbb510), not yet tried on device.**
+**Text picking — BUILT 2026-12-06 (cfbb510, fixes 6d3071b).** Bench on
+device (synthetic touches): long press picked "What", a 60 px slide moved
+the end 4 words, Sentence grew to 187 chars, highlight painted. Found and
+fixed there: the page clipboard refused the long press's copy (no user
+activation while the finger is down) → all copies go through
+`PiChatShell.copy` (ClipboardManager), `clipboard.js` falls back to the
+page's; and the pick was painted before the transcript rebuilt. Real
+finger feel not yet tried.
 User asks: picks copy themselves (terminal style); select in place in the
 chat; long press starts; layout `pichat-select/round1/panel.png`; haptics
 firm up with the boundary passed. Pure: `textpick.js` (word/sentence/
