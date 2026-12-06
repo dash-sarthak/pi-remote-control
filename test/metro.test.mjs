@@ -83,6 +83,10 @@ describe('the chat screen in the metro language', () => {
     assert.doesNotMatch(top, /gradient|border(-bottom)?:|box-shadow/)
   })
 
+  it('leaves a gutter of black under the pivots deeper than a clipped text line, so it never crowds the names', () => {
+    assert.match(tokens, /--chat-top-h: calc\(var\(--inset-top\) \+ 9\.25rem\);/)
+  })
+
   it('names the pivots under the headline in thin lowercase type, the current one lit', () => {
     assert.match(renderJs, /PIVOTS\.map\(/)
     assert.match(appCss, /\.pivot-row \{[^}]*font-weight: var\(--font-pivot\)/)

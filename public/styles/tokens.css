@@ -26,8 +26,9 @@
   --header-h: calc(4.5rem + var(--inset-top));
   /* the top of a chat: air above the headline (0.5rem), the cropped display
      headline (4.335rem), the pivot row (0.25rem + 2.1rem) and the black
-     gutter under it (1.315rem) */
-  --chat-top-h: calc(var(--inset-top) + 8.5rem);
+     gutter under it (2.065rem — deeper than a clipped text line, so a line
+     scrolling under the hard edge never crowds the pivot names) */
+  --chat-top-h: calc(var(--inset-top) + 9.25rem);
 
   /* the chat in the panorama look (lab board: panorama, chat): pure black,
      a 24px gutter, light airy reading type, code and tools in dim mono, a

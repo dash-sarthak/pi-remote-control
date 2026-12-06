@@ -59,6 +59,15 @@ cover`, square corners, wrapping with a 4px gap; a tap opens the full
   row under the tiles opens the model sheet (`menuModel`).
 - Renders: `~/shared/renders/panorama/round1/` (board as
   `0-panorama-board-reference.png`). `ff-shot.mjs` takes an optional scale.
+- **Pivot gutter deepened (user pick "b", 2026-12-06 night)**: a text line
+  scrolling under the chat top was clipped mid-glyph with its caps ~21px
+  under the pivot names — read as a glitch. `--chat-top-h` is now inset +
+  9.25rem: the black gutter under the pivot row is 2.065rem (33px), deeper
+  than a clipped line, so a sliver always reads as "scrolled under the
+  header". Mechanism unchanged (solid black, hard edge, no fade). Renders:
+  `~/shared/renders/chat-top-slice/round1/` (`?slice&band=` on the composer
+  fixture; the fixture transcript is too short to scroll, so the slice is a
+  translate, not scrollTop).
 
 **Chat screen in the metro language (2026-12-06, evening).** The redesign
 the home screen started (display-tier thin type, left-aligned, bare π)

@@ -13,12 +13,27 @@
 
       show(s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, transcript))
       const transcriptEl = document.querySelector('.transcript')
-      transcriptEl.scrollTop = transcriptEl.scrollHeight
+      if (!params.has('slice')) transcriptEl.scrollTop = transcriptEl.scrollHeight
 
       if (params.has('grown')) {
         const textarea = document.querySelector('.composer textarea')
         textarea.value = 'the build is red because\nof the annotation,\ncan you also check\nthe drawer while at it?'
         textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`
+      }
+      // ?band=9.25rem deepens the black under the pivots; ?slice scrolls a
+      // text line half under the hard edge
+      const band = params.get('band')
+      if (band) document.documentElement.style.setProperty('--chat-top-h', `calc(var(--inset-top) + ${band})`)
+      // the fixture's transcript is too short to scroll, so the slice pulls
+      // the content up under the chat top with a translate instead
+      if (params.has('slice')) {
+        const edge = document.querySelector('.chat-top').getBoundingClientRect().bottom
+        const p = [...transcriptEl.querySelectorAll('p')].find(
+          (el) => el.getBoundingClientRect().height > 40 && el.getBoundingClientRect().top > edge + 100,
+        )
+        const lineH = parseFloat(getComputedStyle(p).lineHeight)
+        const up = p.getBoundingClientRect().top + lineH * 0.5 - edge
+        transcriptEl.style.translate = `0 ${-up}px`
       }
     </script>
   </head>
