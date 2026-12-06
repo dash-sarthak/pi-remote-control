@@ -30,7 +30,14 @@ import { keyboardDismissed } from './keyboard.js'
 import { createLongPress } from './longpress.js'
 import { createPhotoGesture } from './photogesture.js'
 import { createSheetDrag } from './sheetdrag.js'
-import { buildTextMap, caretRect, lineOffset, offsetFromPoint } from './textmap.js'
+import {
+  PICKABLE,
+  buildTextMap,
+  caretRect,
+  lineOffset,
+  offsetFromPoint,
+  pickedMarkdown,
+} from './textmap.js'
 import { asQuote, boundaryOf, jumpTo, moveBy, pickedText, swapEnds, wordAt } from './textpick.js'
 import { createTrackpad } from './trackpad.js'
 import { startCaptures } from './capture.js'
@@ -40,6 +47,7 @@ import {
   isScrolledUnder,
   keepPinned,
   pinnedAfterRender,
+  seesStreaming,
   showsJumpButton,
 } from './scroll.js'
 import {
@@ -148,6 +156,9 @@ const PICK_TIERS = [
   { size: 'sentence', px: 22, below: 1.2 },
   { size: 'paragraph', px: 30, below: Infinity },
 ]
+
+/** The blocks a streaming reply grows by: the last one is where its text is coming in. */
+const STREAMING_BLOCK = 'p, li, pre, h1, h2, h3, h4, h5, h6, blockquote, tr, .msg-text'
 
 /** How far a finger slides up or down on the visual mode trackpad per line. */
 const PICK_LINE_PX = 22
@@ -826,9 +837,32 @@ const boot = async () => {
     syncJump()
   })
 
+  /** Glide to the newest message and stay with it. */
+  const glideToBottom = () => {
+    pinned = true
+    glidingUntil = Date.now() + 600
+    refs.transcript.scrollTo({ top: refs.transcript.scrollHeight, behavior: 'smooth' })
+  }
+  /**
+   * Whether the reply still streaming in shows on screen: its last block
+   * of text (or an open thought's) between the header and the chat box.
+   *
+   * @returns {boolean}
+   */
+  const streamingInView = () => {
+    if (state.status !== 'streaming') return false
+    const row = [...refs.transcript.querySelectorAll('.message, .activity-wrap')].at(-1)
+    if (row === undefined) return false
+    const growing = [...row.querySelectorAll(STREAMING_BLOCK)].at(-1) ?? row
+    return seesStreaming(growing.getBoundingClientRect(), {
+      top: refs.header.getBoundingClientRect().bottom,
+      bottom: refs.composer.getBoundingClientRect().top,
+    })
+  }
   // While the reader's finger is on the transcript — dragging, or a fling
   // still settling — nothing may scroll it programmatically: the hand owns
-  // the scroll until it is off and the momentum has died.
+  // the scroll until it is off and the momentum has died. If it comes to
+  // rest with the reply still streaming in on screen, the chat follows it.
   const releaseHold = () => {
     if (settleTimer !== 0) return
     settleTimer = window.setInterval(() => {
@@ -836,7 +870,8 @@ const boot = async () => {
       clearInterval(settleTimer)
       settleTimer = 0
       holding = false
-      refs.transcript.scrollTop = keepPinned(refs.transcript, followsBottom(), holding)
+      if (!pinned && state.textPick === null && streamingInView()) glideToBottom()
+      else refs.transcript.scrollTop = keepPinned(refs.transcript, followsBottom(), holding)
       syncJump()
     }, 100)
   }
@@ -860,9 +895,7 @@ const boot = async () => {
   refs.transcript.addEventListener('touchcancel', releaseHold, { passive: true })
   refs.jumpButton.addEventListener('click', () => {
     haptic('press')
-    pinned = true
-    glidingUntil = Date.now() + 600
-    refs.transcript.scrollTo({ top: refs.transcript.scrollHeight, behavior: 'smooth' })
+    glideToBottom()
   })
   /**
    * The sent photo under a touch, with its message row.
@@ -897,6 +930,7 @@ const boot = async () => {
     if (message !== null) {
       return { kind: 'segment', index: Number(message.getAttribute('data-segment')) }
     }
+    if (target.closest('.transcript .thinking-text') !== null) return { kind: 'segment', index: -1 }
     const trashed = target.closest('.trash-results [data-id]')
     if (trashed !== null) return { kind: 'trashed', id: trashed.getAttribute('data-id') ?? '' }
     const recent = target.closest('.recents [data-id], .search-results [data-id]')
@@ -984,6 +1018,13 @@ const boot = async () => {
   /** @type {import('./textmap.js').TextMap | null} the chat's text for the slide in progress */
   let slideMap = null
   /**
+   * The pick before each step of the slide in progress, oldest first: the
+   * trackpad retraces steps by handing back how many to undo.
+   *
+   * @type {import('./textpick.js').Pick[]}
+   */
+  let slidePicks = []
+  /**
    * In visual mode the whole chat is the trackpad: a drag anywhere moves
    * the pick's moving end (a tap still jumps, through the click handler).
    * A slide begins at the touch's start, or mid-touch when a long press
@@ -995,7 +1036,24 @@ const boot = async () => {
    */
   const beginSlide = (touch, at) => {
     slideMap = buildTextMap(refs.transcript)
+    slidePicks = []
     trackpad.begin(touch.clientX, touch.clientY, at)
+  }
+  /**
+   * Undo the slide's latest steps, back to the pick before them.
+   *
+   * @param {import('./textmap.js').TextMap} map
+   * @param {import('./textpick.js').Pick} pick the pick now
+   * @param {number} steps
+   * @returns {{ pick: import('./textpick.js').Pick, crossed: import('./textpick.js').Boundary | null }}
+   */
+  const retrace = (map, pick, steps) => {
+    const kept = Math.max(0, slidePicks.length - steps)
+    const earlier = slidePicks[kept] ?? pick
+    slidePicks.length = kept
+    const from = pick.moving === 'end' ? pick.to : pick.from
+    const to = earlier.moving === 'end' ? earlier.to : earlier.from
+    return { pick: earlier, crossed: from === to ? null : boundaryOf(map.text, from, to) }
   }
   refs.transcript.addEventListener(
     'touchstart',
@@ -1014,21 +1072,47 @@ const boot = async () => {
       if (touch === undefined || picking === null) return
       event.preventDefault()
       if (slideMap === null) return beginSlide(touch, event.timeStamp)
-      const { steps, size, lines } = trackpad.move(touch.clientX, touch.clientY, event.timeStamp)
-      if (steps === 0 && lines === 0) return
-      const down = moveLines(slideMap, picking, lines)
-      const across = moveBy(slideMap.text, down.pick, steps, size)
-      const crossed = firmer(down.crossed, across.crossed)
-      if (crossed === null) return
-      haptic(crossed)
-      apply(setTextPick(state, across.pick))
-      revealPickEnd(slideMap, across.pick)
+      const map = slideMap
+      const motion = trackpad.move(touch.clientX, touch.clientY, event.timeStamp)
+      let { pick, crossed } = retrace(map, picking, motion.back)
+      for (let line = 0; line < Math.abs(motion.lines); line++) {
+        slidePicks.push(pick)
+        const next = moveLines(map, pick, Math.sign(motion.lines))
+        pick = next.pick
+        crossed = firmer(crossed, next.crossed)
+      }
+      for (let step = 0; step < Math.abs(motion.steps); step++) {
+        slidePicks.push(pick)
+        const next = moveBy(map.text, pick, Math.sign(motion.steps), motion.size)
+        pick = next.pick
+        crossed = firmer(crossed, next.crossed)
+      }
+      showSlide(map, pick, crossed)
     },
     { passive: false },
   )
-  const endSlide = () => {
-    trackpad.end()
+  /**
+   * Show where a slide moved the pick, with the haptic for the firmest boundary it crossed.
+   *
+   * @param {import('./textmap.js').TextMap} map
+   * @param {import('./textpick.js').Pick} pick
+   * @param {import('./textpick.js').Boundary | null} crossed null when the end did not move
+   */
+  const showSlide = (map, pick, crossed) => {
+    if (crossed === null) return
+    haptic(crossed)
+    apply(setTextPick(state, pick))
+    revealPickEnd(map, pick)
+  }
+  /** @param {Event} event */
+  const endSlide = (event) => {
+    const back = trackpad.end(event.timeStamp)
+    if (slideMap !== null && state.textPick !== null && back > 0) {
+      const { pick, crossed } = retrace(slideMap, state.textPick, back)
+      showSlide(slideMap, pick, crossed)
+    }
     slideMap = null
+    slidePicks = []
   }
   refs.transcript.addEventListener('touchend', endSlide)
   refs.transcript.addEventListener('touchcancel', endSlide)
@@ -1052,13 +1136,24 @@ const boot = async () => {
       apply(fail(state, 'copy failed: clipboard unavailable'))
     }
   }
+  /**
+   * The picked text as it copies: markdown when the pick reaches over a
+   * code block, photo, table or document, plain text otherwise.
+   *
+   * @param {import('./textpick.js').Pick} pick
+   * @returns {string}
+   */
+  const pickedCopy = (pick) => {
+    const map = buildTextMap(refs.transcript)
+    return pickedMarkdown(map, pick.from, pick.to) ?? pickedText(map.text, pick)
+  }
   refs.pickCopy.addEventListener('click', () => {
     if (state.textPick === null) return
-    copyAndFinish(pickedText(buildTextMap(refs.transcript).text, state.textPick))
+    copyAndFinish(pickedCopy(state.textPick))
   })
   refs.pickAsk.addEventListener('click', () => {
     if (state.textPick === null) return
-    const quote = asQuote(pickedText(buildTextMap(refs.transcript).text, state.textPick))
+    const quote = asQuote(pickedCopy(state.textPick))
     const draft = refs.textarea.value
     refs.textarea.value = draft.trim() === '' ? quote : `${draft.trimEnd()}\n\n${quote}`
     haptic('confirm')
@@ -1069,9 +1164,10 @@ const boot = async () => {
     refs.textarea.focus()
     refs.textarea.setSelectionRange(refs.textarea.value.length, refs.textarea.value.length)
   })
-  // While picking, a tap in the chat moves the end to the tapped word, and a
-  // tap off the text ends picking; nothing under the tap (links, buttons,
-  // disclosures) acts.
+  // While picking, a clean tap in the chat moves the end to the tapped word,
+  // and one off the text ends picking; the lift of a slide, of a long press
+  // or of a resting finger is no tap. Nothing under the tap (links,
+  // buttons, disclosures) acts.
   refs.transcript.addEventListener(
     'click',
     (event) => {
@@ -1079,10 +1175,9 @@ const boot = async () => {
       if (picking === null) return
       event.preventDefault()
       event.stopPropagation()
+      if (!press.takeClick() || !trackpad.tapped()) return
       const map = buildTextMap(refs.transcript)
-      const onText =
-        event.target instanceof Element &&
-        event.target.closest('.message.user .msg-text, .message.assistant.md') !== null
+      const onText = event.target instanceof Element && event.target.closest(PICKABLE) !== null
       const offset = onText ? offsetFromPoint(map, event.clientX, event.clientY) : null
       if (offset === null) return apply(endTextPick(state))
       haptic('word')
@@ -1106,7 +1201,7 @@ const boot = async () => {
         return apply(next)
       }
       if (target.kind === 'segment') {
-        if (startPickAt(pressPoint.x, pressPoint.y)) haptic('press')
+        if (state.textPick === null && startPickAt(pressPoint.x, pressPoint.y)) haptic('press')
         return
       }
       const recent = target.kind === 'recent' ? findChat(state, target.id) : undefined

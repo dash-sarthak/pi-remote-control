@@ -6,6 +6,42 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-06)
 
+**Visual mode round 5 — careless-proof trackpad, markdown picks, thought
+text; header 56 px; streaming follow (2026-12-06, later).** User asks:
+"idiot-proof" selection (a misplaced finger that moves selected a lot,
+and moving back was a hassle), picks over code/photos copy as markdown,
+picking in thought blocks, a smaller top bar, and following a reply that
+is still streaming when a scroll stops on it. Built, specced, not yet
+tried on device (web only, no APK needed; reload the app):
+
+- `trackpad.js` rewritten: 8 px slop before anything steps; axis lock
+  (off-axis needs 24 px and 2× the on-axis travel since the last step);
+  char/word at once, sentence/paragraph unlock one at a time after
+  100 ms of held speed; every step is a mark on the path and moving back
+  past a mark's middle **retraces** it (finger back at the start = the
+  pick the touch began with); char steps in the last 50 ms before lift
+  are retraced; `tapped()` = < 300 ms and never left the slop. app.js
+  keeps `slidePicks` (pick before each step) for retracing.
+- A tap while picking acts only if clean (`tapped()` and
+  `press.takeClick()`): the lift of a slide / long press / resting
+  finger no longer jumps or ends the pick (GLM's 03:18 session suspected
+  the lift killed press-and-drag picks; never confirmed on device). A
+  long press while picking no longer restarts the pick.
+- `pickmarkdown.js` (pure, specced) + `pickedMarkdown` in textmap.js
+  (reads the live DOM clipped to the range — never `cloneContents`, a
+  cloned photo would decode again each repaint). Markdown only when the
+  pick reaches over a code block, photo (`![photo]()`), table or document
+  (`[name]()`); a pick inside one code block stays raw code. Copy and
+  Ask pi use it; the strip says "Markdown · N characters". Code blocks
+  carry `data-lang`. Checked in headless Firefox on the chat fixture.
+- `PICKABLE` (exported from textmap.js) includes `.thinking-text`; a long
+  press on open thought text starts a pick.
+- Header `--header-h` 4.5rem → 3.5rem (+ inset), header buttons 40 px,
+  title 1.125rem; renders in `~/shared/renders/header-height/`.
+- Scroll settle: if the reply is streaming and its last text block (or
+  open thought) shows between header and composer (`seesStreaming` in
+  scroll.js), glide to the bottom and stay pinned; otherwise stay put.
+
 **In flight 2026-12-06 — every animation at 120 fps (user ask).** Measured
 with the bench in the real app (OnePlus 13, CPH2691, Android 16, WebView
 157): rAF frames at a 16.6 ms median, so the app ran at 60 Hz. Built

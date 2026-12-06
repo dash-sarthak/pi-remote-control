@@ -13,7 +13,7 @@ import { highlightRanges } from './fuzzy.js'
 import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
 import { installCard } from './installs.js'
-import { buildTextMap, rangeOf } from './textmap.js'
+import { buildTextMap, pickedMarkdown, rangeOf } from './textmap.js'
 import { wordAt } from './textpick.js'
 import { composerMorphsHeight, createDisclosures, createEntrances, titleLands } from './motion.js'
 import { keepPinned } from './scroll.js'
@@ -177,12 +177,14 @@ const codeBlock = (code, lang) => {
       token.kind === 'plain' ? token.text : el('span', `tok-${token.kind}`, token.text),
     ),
   )
-  return el(
+  const block = el(
     'div',
     'code-block',
     el('header', '', el('span', 'code-lang', languageLabel(lang)), copy),
     el('pre', '', listing),
   )
+  block.setAttribute('data-lang', lang)
+  return block
 }
 
 /**
@@ -1680,7 +1682,8 @@ const paintTextPick = (refs, state) => {
   const pick = state.textPick
   const map = buildTextMap(refs.transcript)
   const length = pick.to - pick.from
-  refs.pickStatus.textContent = `Visual · ${length} character${length === 1 ? '' : 's'}`
+  const kind = pickedMarkdown(map, pick.from, pick.to) === null ? 'Visual' : 'Markdown'
+  refs.pickStatus.textContent = `${kind} · ${length} character${length === 1 ? '' : 's'}`
   if (highlights === undefined) return
   const range = rangeOf(map, pick.from, pick.to)
   const endWord = wordAt(

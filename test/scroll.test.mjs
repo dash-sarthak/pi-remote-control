@@ -5,6 +5,7 @@ import {
   isScrolledUnder,
   keepPinned,
   pinnedAfterRender,
+  seesStreaming,
   showsJumpButton,
 } from '../public/scroll.js'
 
@@ -95,5 +96,24 @@ describe('the header edge', () => {
 
   it('separates the header once content has scrolled under it', () => {
     assert.equal(isScrolledUnder({ scrollTop: 40, scrollHeight: 1500, clientHeight: 500 }), true)
+  })
+})
+
+describe('following a reply after the reader stops scrolling', () => {
+  const view = { top: 80, bottom: 700 }
+
+  it('follows when the text still streaming in is on screen', () => {
+    assert.equal(seesStreaming({ top: 640, bottom: 760 }, view), true, 'its first lines show')
+    assert.equal(seesStreaming({ top: 300, bottom: 420 }, view), true, 'all of it shows')
+  })
+
+  it('stays put when it is all below the screen, or above it', () => {
+    assert.equal(seesStreaming({ top: 720, bottom: 900 }, view), false)
+    assert.equal(seesStreaming({ top: -400, bottom: 60 }, view), false)
+  })
+
+  it('stays put when it only shows under the header or the chat box', () => {
+    assert.equal(seesStreaming({ top: 700, bottom: 800 }, view), false, 'under the chat box')
+    assert.equal(seesStreaming({ top: 0, bottom: 80 }, view), false, 'under the header')
   })
 })

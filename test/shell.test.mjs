@@ -160,7 +160,7 @@ describe('the floating header', () => {
 
   it('settles its height once from the status-bar inset, like any design constant', async () => {
     const tokens = await css('tokens.css')
-    assert.match(tokens, /--header-h: calc\(4\.5rem \+ var\(--inset-top\)\)/)
+    assert.match(tokens, /--header-h: calc\(3\.5rem \+ var\(--inset-top\)\)/)
     // a later duplicate in :root silently wins (a stale 3.25rem shrank the tint off the subtitle)
     assert.equal(
       tokens.match(/--header-h:/g)?.length,

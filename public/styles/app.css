@@ -109,8 +109,13 @@ ol {
   align-items: center;
   gap: var(--space-3);
   height: var(--header-h);
-  padding: var(--space-3) var(--space-4);
-  padding-top: calc(var(--space-3) + var(--inset-top));
+  padding: var(--space-1) var(--space-4);
+  padding-top: calc(var(--space-1) + var(--inset-top));
+}
+
+.app-header .icon-button.outlined {
+  width: 2.5rem;
+  height: 2.5rem;
 }
 
 /* The surface: any bounded box, any size or radius. Tint fill, the line as its
@@ -168,7 +173,7 @@ ol {
 .heading .title {
   margin: 0;
   overflow: hidden;
-  font-size: 1.25rem;
+  font-size: 1.125rem;
   font-weight: var(--font-semibold);
   line-height: 1.2;
   letter-spacing: -0.015em;

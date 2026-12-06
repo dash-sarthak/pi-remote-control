@@ -8,8 +8,10 @@
  *   `nodes[i]`'s text begins in `text`
  */
 
-/** Where picking may land: a user's message text and pi's replies. */
-const PICKABLE = '.message.user .msg-text, .message.assistant.md'
+import { isRich, toMarkdown } from './pickmarkdown.js'
+
+/** Where picking may land: a user's message text, pi's replies and open thought text. */
+export const PICKABLE = '.message.user .msg-text, .message.assistant.md, .thinking-text'
 
 /** Text inside these is chrome, not message: code headers and buttons. */
 const CHROME = 'button, .code-block > header, .reply-actions'
@@ -107,6 +109,80 @@ export const rangeOf = (map, from, to) => {
   range.setStart(start.node, start.offset)
   range.setEnd(end.node, end.offset)
   return range
+}
+
+/** The attributes markdown needs: a link's target and a code block's language. */
+const KEPT_ATTRIBUTES = ['href', 'data-lang']
+
+/**
+ * The part of a page node inside a range, as a plain tree for markdown.
+ * Read from the page in place, never cloned: a cloned photo would decode
+ * its image again.
+ *
+ * @param {Node} node
+ * @param {Range} range whose ends sit in text nodes
+ * @returns {import('./pickmarkdown.js').PickNode[]}
+ */
+const treeIn = (node, range) => {
+  if (!range.intersectsNode(node)) return []
+  if (node instanceof Text) {
+    const start = node === range.startContainer ? range.startOffset : 0
+    const end = node === range.endContainer ? range.endOffset : node.data.length
+    return [{ text: node.data.slice(start, end) }]
+  }
+  if (!(node instanceof Element)) return []
+  return [
+    { ...shellOf(node), children: [...node.childNodes].flatMap((child) => treeIn(child, range)) },
+  ]
+}
+
+/**
+ * An element without its children.
+ *
+ * @param {Element} element
+ * @returns {import('./pickmarkdown.js').PickElement}
+ */
+const shellOf = (element) => ({
+  tag: element.tagName.toLowerCase(),
+  classes: [...element.classList],
+  attrs: Object.fromEntries(
+    KEPT_ATTRIBUTES.flatMap((name) => {
+      const value = element.getAttribute(name)
+      return value === null ? [] : [[name, value]]
+    }),
+  ),
+  children: [],
+})
+
+/**
+ * A flat span as markdown, when it reaches over something plain text
+ * loses (a code block, a photo, a table, a document); null when plain
+ * text keeps it whole. The elements around the span come with it, so a
+ * span inside a list item still reads as one.
+ *
+ * @param {TextMap} map
+ * @param {number} from
+ * @param {number} to
+ * @returns {string | null}
+ */
+export const pickedMarkdown = (map, from, to) => {
+  const range = rangeOf(map, from, to)
+  if (range === null) return null
+  const common = range.commonAncestorContainer
+  const picked =
+    common instanceof Element
+      ? [...common.childNodes].flatMap((child) => treeIn(child, range))
+      : treeIn(common, range)
+  if (!isRich(picked)) return null
+  let nodes = picked
+  for (
+    let around = common instanceof Element ? common : common.parentElement;
+    around !== null && !around.classList.contains('transcript');
+    around = around.parentElement
+  ) {
+    nodes = [{ ...shellOf(around), children: nodes }]
+  }
+  return toMarkdown(nodes)
 }
 
 /**

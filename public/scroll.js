@@ -43,6 +43,19 @@ export const keepPinned = (m, pinned, holding = false) =>
  */
 export const pinnedAfterRender = (m, pinned, holding) => (holding ? pinned : isPinnedToBottom(m))
 
+/**
+ * Whether a reader who has stopped scrolling sees the reply still
+ * streaming in, so the chat should carry them down with it: its growing
+ * block (the paragraph, list or code being written, or the open thought)
+ * shows in the band between the header and the chat box.
+ *
+ * @param {{ top: number, bottom: number }} streaming the growing block's box
+ * @param {{ top: number, bottom: number }} view the band of the chat left visible
+ * @returns {boolean}
+ */
+export const seesStreaming = (streaming, view) =>
+  streaming.bottom > view.top && streaming.top < view.bottom
+
 /** Distance (px) above the bottom past which the scroll-to-bottom button shows. */
 const JUMP_DISTANCE = 160
 
