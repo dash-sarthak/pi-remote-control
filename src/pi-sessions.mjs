@@ -305,9 +305,8 @@ const wrapSession = (session, registryOf, visionTools) => ({
   prompt: (/** @type {string} */ text, /** @type {WireImage[] | undefined} */ images) =>
     session.prompt(text, images !== undefined && images.length > 0 ? { images } : undefined),
   model: async () => modelInfo(session.model),
-  async setModel(/** @type {string} */ id) {
-    const provider = modelInfo(session.model)?.provider ?? ''
-    const model = registryOf().find(provider, id)
+  async setModel(/** @type {string} */ id, /** @type {string | undefined} */ provider) {
+    const model = registryOf().find(provider ?? modelInfo(session.model)?.provider ?? '', id)
     if (model === undefined || model === null) throw new Error(`no such model: ${id}`)
     await session.setModel(model)
     syncVisionTools(session, visionTools)

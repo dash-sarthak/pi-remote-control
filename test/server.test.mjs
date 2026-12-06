@@ -7,6 +7,7 @@ import { after, before, describe, it } from 'node:test'
 import { readSse } from '../public/sse-reader.js'
 import { createCaptureBroker } from '../src/captures.mjs'
 import { createInstallDecisions } from '../src/installs.mjs'
+import { createQuotaBook } from '../src/quota-fallback.mjs'
 import { createServer } from '../src/server.mjs'
 
 const publicDir = new URL('../public', import.meta.url).pathname
@@ -29,7 +30,7 @@ const GLM = {
   thinkingLevels: ['low', 'high', 'max'],
 }
 
-/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], trashed: string[], restored: string[], searched: Array<[string, number]>, storedNames: Array<[string, string]>, live: Map<string, import('../src/server.mjs').SessionHandle>, usage: import('../src/server.mjs').TitleUsage, namedToo: boolean, recentLimit: number | null, listedProvider: string | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null, thinkingSet: string | null } | null }} */
+/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], trashed: string[], restored: string[], searched: Array<[string, number]>, storedNames: Array<[string, string]>, live: Map<string, import('../src/server.mjs').SessionHandle>, usage: import('../src/server.mjs').TitleUsage, namedToo: boolean, recentLimit: number | null, listedProvider: string | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null, providerSet: string | null, thinkingSet: string | null } | null }} */
 const fakeSessions = {
   listed: /** @type {string[]} */ ([]),
   created: /** @type {string[]} */ ([]),
@@ -42,7 +43,7 @@ const fakeSessions = {
   namedToo: false,
   recentLimit: /** @type {number | null} */ (null),
   listedProvider: /** @type {string | null} */ (null),
-  /** @type {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null, thinkingSet: string | null } | null} */
+  /** @type {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null, providerSet: string | null, thinkingSet: string | null } | null} */
   lastHandle: null,
   async list(/** @type {string} */ cwd) {
     this.listed.push(cwd)
@@ -137,7 +138,7 @@ const fakeSessions = {
  * or, with `settles: false`, stays in flight forever.
  * @param {string} id
  * @param {{ settles?: boolean }} [options]
- * @returns {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null, thinkingSet: string | null }}
+ * @returns {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null, providerSet: string | null, thinkingSet: string | null }}
  */
 const fakeHandle = (id, { settles = true } = {}) => {
   /** @type {import('../src/server.mjs').SessionListener | null} */
@@ -147,6 +148,7 @@ const fakeHandle = (id, { settles = true } = {}) => {
     id,
     promptImages: /** @type {unknown[]} */ ([]),
     modelSet: /** @type {string | null} */ (null),
+    providerSet: /** @type {string | null} */ (null),
     thinkingSet: /** @type {string | null} */ (null),
     subscribe(/** @type {import('../src/server.mjs').SessionListener} */ fn) {
       listener = fn
@@ -166,9 +168,10 @@ const fakeHandle = (id, { settles = true } = {}) => {
     async model() {
       return GLM
     },
-    async setModel(/** @type {string} */ modelId) {
+    async setModel(/** @type {string} */ modelId, /** @type {string | undefined} */ provider) {
       if (modelId === 'glm-nope') throw new Error('no such model')
       handle.modelSet = modelId
+      handle.providerSet = provider ?? null
     },
     thinkingLevelValue: 'off',
     async thinkingLevel() {
@@ -208,7 +211,14 @@ const fakeHandle = (id, { settles = true } = {}) => {
   return handle
 }
 
-const server = createServer({ sessions: fakeSessions, publicDir, workspacesFile, defaultWorkspace })
+const quotaBook = createQuotaBook()
+const server = createServer({
+  sessions: fakeSessions,
+  publicDir,
+  workspacesFile,
+  defaultWorkspace,
+  quotaBook,
+})
 await new Promise((resolveListen) => {
   server.listen({ host: '127.0.0.1', port: 0 }, () => resolveListen(null))
 })
@@ -275,6 +285,62 @@ describe('the pi-serve HTTP API', () => {
     })
     assert.equal(res.status, 201)
     assert.deepEqual(await res.json(), { id: 's2', model: GLM })
+  })
+
+  it("starts a new project chat on the project's best choice when none was picked", async () => {
+    await fetch(`${base}/api/sessions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cwd: '/tmp/demo' }),
+    })
+    const handle = fakeSessions.lastHandle
+    assert.deepEqual(
+      [handle?.providerSet, handle?.modelSet, handle?.thinkingSet],
+      ['kimi-coding', 'k3', 'high'],
+    )
+  })
+
+  it("starts a new conversation on the conversation's best choice", async () => {
+    await fetch(`${base}/api/sessions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cwd: defaultWorkspace }),
+    })
+    const handle = fakeSessions.lastHandle
+    assert.deepEqual(
+      [handle?.providerSet, handle?.modelSet, handle?.thinkingSet],
+      ['zai-coding-cn', 'glm-5.4', 'high'],
+    )
+  })
+
+  it('starts a new chat on the plan that still has quota', async () => {
+    quotaBook.mark('kimi-coding', Date.now() + 60_000)
+    try {
+      await fetch(`${base}/api/sessions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cwd: '/tmp/demo' }),
+      })
+      assert.equal(fakeSessions.lastHandle?.providerSet, 'zai-coding-cn')
+    } finally {
+      quotaBook.mark('kimi-coding', 0)
+    }
+  })
+
+  it('creates a chat on a picked choice, model and effort together', async () => {
+    await fetch(`${base}/api/sessions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        cwd: '/tmp/demo',
+        choice: { provider: 'zai-coding-cn', model: 'glm-5.3-flash', thinking: 'high' },
+      }),
+    })
+    const handle = fakeSessions.lastHandle
+    assert.deepEqual(
+      [handle?.providerSet, handle?.modelSet, handle?.thinkingSet],
+      ['zai-coding-cn', 'glm-5.3-flash', 'high'],
+    )
   })
 
   it('rejects a create request without a cwd', async () => {
@@ -621,6 +687,27 @@ describe('the pi-serve HTTP API', () => {
     assert.deepEqual(await res.json(), { model: GLM })
   })
 
+  it("lists a folder's ranked choices, which one a new chat starts on, and plans out of quota", async () => {
+    const until = Date.now() + 60_000
+    quotaBook.mark('kimi-coding', until)
+    try {
+      const res = await fetch(`${base}/api/models/choices?cwd=${encodeURIComponent('/tmp/demo')}`)
+      assert.equal(res.status, 200)
+      const body = await res.json()
+      assert.equal(body.mode, 'project')
+      assert.equal(body.choices[0].label, 'Kimi K3 · High')
+      assert.equal(body.default.label, 'GLM-5.4 · High')
+      assert.equal(body.out['kimi-coding'], until)
+    } finally {
+      quotaBook.mark('kimi-coding', 0)
+    }
+  })
+
+  it('rejects a choice list without a folder', async () => {
+    const res = await fetch(`${base}/api/models/choices`)
+    assert.equal(res.status, 400)
+  })
+
   it('rejects a model list without a provider', async () => {
     const res = await fetch(`${base}/api/models`)
     assert.equal(res.status, 400)
@@ -641,6 +728,28 @@ describe('the pi-serve HTTP API', () => {
     })
     assert.equal(res.status, 200)
     assert.deepEqual(await res.json(), { model: GLM })
+  })
+
+  it('switches a session to a choice on another plan, with its effort', async () => {
+    const created = await (
+      await fetch(`${base}/api/sessions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cwd: '/tmp/demo' }),
+      })
+    ).json()
+    const res = await fetch(`${base}/api/sessions/${created.id}/model`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ provider: 'zai-coding-cn', id: 'glm-5.4', thinking: 'max' }),
+    })
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), { model: GLM, thinking: 'max' })
+    const handle = fakeSessions.lastHandle
+    assert.deepEqual(
+      [handle?.providerSet, handle?.modelSet, handle?.thinkingSet],
+      ['zai-coding-cn', 'glm-5.4', 'max'],
+    )
   })
 
   it('rejects model switches for unknown sessions with a JSON 404', async () => {
@@ -713,13 +822,14 @@ describe("a chat's thinking level", () => {
 
   it('rejects a level the model does not support, without changing anything', async () => {
     const id = await newChat()
+    const before = fakeSessions.lastHandle?.thinkingSet
     const res = await fetch(`${base}/api/sessions/${id}/thinking`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ level: 'medium' }),
     })
     assert.equal(res.status, 400)
-    assert.equal(fakeSessions.lastHandle?.thinkingSet, null)
+    assert.equal(fakeSessions.lastHandle?.thinkingSet, before)
   })
 
   it('rejects a body without a level', async () => {

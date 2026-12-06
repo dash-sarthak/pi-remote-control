@@ -16,6 +16,7 @@ import {
   runApt,
 } from './installs.mjs'
 import { createPiSessions } from './pi-sessions.mjs'
+import { createQuotaBook, quotaFallbackExtension } from './quota-fallback.mjs'
 import { notifyReply } from './notify.mjs'
 import { latestVersionDir } from './releases.mjs'
 import { loadSearchConfig } from './search-config.mjs'
@@ -85,6 +86,7 @@ const main = async () => {
   const install = createInstallTool({ type: pi.Type, apt: runApt, decisions: installs })
   const index = createSessionIndex({ root: join(pi.getAgentDir(), 'sessions') })
   const rules = [...defaultRules(), ...(await loadRuleFiles([userRulesDir(HOME)]))]
+  const quotaBook = createQuotaBook()
   const sessions = {
     ...createPiSessions(pi, {
       customTools: [webSearch, screenshot, bench, install],
@@ -93,6 +95,7 @@ const main = async () => {
         createEditExtension({ type: pi.Type, rules }),
         createBashEditGuard(),
         createInstallGuard(),
+        quotaFallbackExtension({ conversationsDir: DEFAULT_WORKSPACE, book: quotaBook }),
       ],
       visionTools: [screenshot.name, bench.name],
       trashDir: join(PICHAT_DIR, 'trash'),
@@ -115,6 +118,7 @@ const main = async () => {
     fixturesDir: FIXTURES_DIR,
     files: createFileStore(join(PICHAT_DIR, 'files')),
     installs,
+    quotaBook,
   })
   server.listen(PORT, HOST, () => {
     console.log(`pi-serve listening on http://${HOST}:${PORT}`)

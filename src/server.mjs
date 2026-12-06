@@ -4,7 +4,10 @@ import { createServer as createHttpServer } from 'node:http'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { MAX_DOCUMENTS, formatSize } from '../public/documents.js'
+import { CHOICES, defaultChoice } from '../public/model-plan.js'
 import { MAX_PHOTOS } from '../public/photo-size.js'
+import { chatMode } from './chat-context.mjs'
+import { createQuotaBook } from './quota-fallback.mjs'
 import { resolveStatic } from './static-files.mjs'
 import { createRun } from './runs.mjs'
 import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspaces.mjs'
@@ -34,7 +37,7 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   subscribe(listener: SessionListener): () => void,
  *   transcript(): Promise<import('../public/conversation.js').WireMessage[]>,
  *   model(): Promise<ModelInfo | null>,
- *   setModel(id: string): Promise<void>,
+ *   setModel(id: string, provider?: string): Promise<void>,
  *   thinkingLevel(): Promise<string>,
  *   setThinkingLevel(level: string): Promise<string>,
  *   name(): Promise<string | null>,
@@ -160,6 +163,22 @@ const readJson = async (req) => {
 }
 
 /**
+ * The model choice a request body names under `choice`, or null when it
+ * names none.
+ *
+ * @param {object} body
+ * @returns {{ provider: string, model: string, thinking: string } | null}
+ */
+const choiceIn = (body) => {
+  const choice = 'choice' in body ? body.choice : null
+  if (choice === null || typeof choice !== 'object') return null
+  const { provider, model, thinking } = /** @type {Record<string, unknown>} */ (choice)
+  return typeof provider === 'string' && typeof model === 'string' && typeof thinking === 'string'
+    ? { provider, model, thinking }
+    : null
+}
+
+/**
  * @param {import('node:http').IncomingMessage} req
  * @returns {Promise<Buffer>} the whole request body
  */
@@ -247,10 +266,12 @@ const resolveWorkspaceDir = async (raw) => {
  *   fixturesDir?: string,
  *   files?: ReturnType<typeof import('./files.mjs').createFileStore>,
  *   installs?: { answer(id: string, install: boolean): boolean },
+ *   quotaBook?: import('./quota-fallback.mjs').QuotaBook,
  * }} deps `captures` relays app screenshots; `fixturesDir` serves the UI
  *   fixture pages (with the app files they import) that captures can show;
  *   `files` stores the documents the app uploads; `installs` takes the
- *   user's tap on an Install card
+ *   user's tap on an Install card; `quotaBook` knows which plans are out
+ *   of quota, so new chats start on one that is not
  * @returns {import('node:http').Server}
  */
 export const createServer = ({
@@ -263,7 +284,19 @@ export const createServer = ({
   fixturesDir,
   files,
   installs,
+  quotaBook = createQuotaBook(),
 }) => {
+  /**
+   * Put a session on a choice: its model, then its effort. A model the
+   * session cannot use leaves it where it was.
+   *
+   * @param {SessionHandle} handle
+   * @param {{ provider: string, model: string, thinking: string }} choice
+   */
+  const applyChoice = async (handle, choice) => {
+    await handle.setModel(choice.model, choice.provider)
+    await handle.setThinkingLevel(choice.thinking)
+  }
   /**
    * A run for a live session, naming the chat when it is unnamed.
    *
@@ -424,8 +457,13 @@ export const createServer = ({
         const handle = typeof id === 'string' ? await sessions.open(id) : await sessions.create(cwd)
         const model =
           typeof body === 'object' && body !== null && 'model' in body ? body.model : null
+        const picked = typeof body === 'object' && body !== null ? choiceIn(body) : null
         if (typeof id !== 'string' && typeof model === 'string') {
           await handle.setModel(model).catch(() => {})
+        } else if (typeof id !== 'string') {
+          const choice =
+            picked ?? defaultChoice(chatMode(cwd, defaultWorkspace), quotaBook.out(), Date.now())
+          await applyChoice(handle, choice).catch(() => {})
         }
         active.set(handle.id, runFor(handle))
         return sendJson(res, 201, { id: handle.id, model: await handle.model() })
@@ -433,6 +471,19 @@ export const createServer = ({
 
       if (url.pathname === '/api/models/default' && req.method === 'GET') {
         return sendJson(res, 200, { model: await sessions.defaultModel() })
+      }
+
+      if (url.pathname === '/api/models/choices' && req.method === 'GET') {
+        const cwd = url.searchParams.get('cwd')
+        if (cwd === null) return sendJson(res, 400, { error: 'cwd query parameter is required' })
+        const mode = chatMode(cwd, defaultWorkspace)
+        const out = quotaBook.out()
+        return sendJson(res, 200, {
+          mode,
+          choices: CHOICES[mode],
+          default: defaultChoice(mode, out, Date.now()),
+          out,
+        })
       }
 
       if (url.pathname === '/api/models' && req.method === 'GET') {
@@ -503,12 +554,18 @@ export const createServer = ({
         const body = await readJson(req)
         const id = body !== null && typeof body === 'object' && 'id' in body ? body.id : null
         if (typeof id !== 'string') return sendJson(res, 400, { error: 'id is required' })
+        const fields = /** @type {{ provider?: unknown, thinking?: unknown }} */ (body)
+        const provider = typeof fields.provider === 'string' ? fields.provider : undefined
         try {
-          await run.handle.setModel(id)
+          await run.handle.setModel(id, provider)
         } catch {
           return sendJson(res, 400, { error: `no such model: ${id}` })
         }
-        return sendJson(res, 200, { model: await run.handle.model() })
+        if (typeof fields.thinking !== 'string') {
+          return sendJson(res, 200, { model: await run.handle.model() })
+        }
+        const thinking = await run.handle.setThinkingLevel(fields.thinking)
+        return sendJson(res, 200, { model: await run.handle.model(), thinking })
       }
 
       const thinkingRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)\/thinking$/)

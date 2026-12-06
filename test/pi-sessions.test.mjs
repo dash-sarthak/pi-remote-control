@@ -767,6 +767,9 @@ describe('model awareness through the pi adapter', () => {
         if (provider === 'zai-coding-cn' && id === 'glm-5.4') {
           return { ...model, id: 'glm-5.4', name: 'GLM 5.4', input: ['text', 'image'] }
         }
+        if (provider === 'kimi-coding' && id === 'k3') {
+          return { ...model, provider, id, name: 'Kimi K3', input: ['text', 'image'] }
+        }
         return undefined
       },
     }
@@ -824,6 +827,16 @@ describe('model awareness through the pi adapter', () => {
     const session = /** @type {any} */ (pi.lastSession)
     assert.equal(session.model.id, 'glm-5.4')
     assert.equal((await handle.model())?.id, 'glm-5.4')
+  })
+
+  it('switches to a model on another plan when the plan is named', async () => {
+    const pi = makeModelAwarePi()
+    const handle = await createPiSessions(pi).create('/tmp/demo')
+    await handle.setModel('k3', 'kimi-coding')
+    assert.deepEqual(
+      [(await handle.model())?.provider, (await handle.model())?.id],
+      ['kimi-coding', 'k3'],
+    )
   })
 
   /**
