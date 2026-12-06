@@ -67,10 +67,6 @@ export const show = (state) => {
     now: Date.now(),
   })
   const atBottom = isPinnedToBottom(refs.transcript)
-  refs.chatPane.style.setProperty(
-    '--composer-h',
-    `${refs.composer.getBoundingClientRect().height}px`,
-  )
   if (atBottom) refs.transcript.scrollTop = refs.transcript.scrollHeight
   // the chat fixtures are pinned mid-transcript, so the header is raised
   refs.header.classList.toggle('raised', isScrolledUnder(refs.transcript))

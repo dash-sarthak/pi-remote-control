@@ -29,7 +29,7 @@ const GLM = {
   thinkingLevels: ['low', 'high', 'max'],
 }
 
-/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], trashed: string[], restored: string[], searched: Array<[string, number]>, storedNames: Array<[string, string]>, live: Map<string, import('../src/server.mjs').SessionHandle>, usage: import('../src/server.mjs').TitleUsage, namedToo: boolean, recentLimit: number | null, listedProvider: string | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null, thinkingSet: string | null } | null }} */
+/** @type {import('../src/server.mjs').SessionsPort & { listed: string[], created: string[], opened: string[], trashed: string[], restored: string[], searched: Array<[string, number]>, storedNames: Array<[string, string]>, live: Map<string, import('../src/server.mjs').SessionHandle>, usage: import('../src/server.mjs').TitleUsage, namedToo: boolean, recentLimit: number | null, listedProvider: string | null, lastHandle: import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null, thinkingSet: string | null, applied: Array<[string, string]> } | null }} */
 const fakeSessions = {
   listed: /** @type {string[]} */ ([]),
   created: /** @type {string[]} */ ([]),
@@ -42,7 +42,7 @@ const fakeSessions = {
   namedToo: false,
   recentLimit: /** @type {number | null} */ (null),
   listedProvider: /** @type {string | null} */ (null),
-  /** @type {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null, thinkingSet: string | null } | null} */
+  /** @type {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null, thinkingSet: string | null, applied: Array<[string, string]> } | null} */
   lastHandle: null,
   async list(/** @type {string} */ cwd) {
     this.listed.push(cwd)
@@ -128,6 +128,17 @@ const fakeSessions = {
         input: ['text', 'image'],
         thinkingLevels: ['low', 'high', 'max'],
       },
+      ...(provider === ''
+        ? [
+            {
+              provider: 'kimi-coding',
+              id: 'kimi-for-coding',
+              name: 'Kimi K3.1 Pro',
+              input: ['text', 'image'],
+              thinkingLevels: ['low', 'high', 'max'],
+            },
+          ]
+        : []),
     ]
   },
 }
@@ -137,7 +148,7 @@ const fakeSessions = {
  * or, with `settles: false`, stays in flight forever.
  * @param {string} id
  * @param {{ settles?: boolean }} [options]
- * @returns {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null, thinkingSet: string | null }}
+ * @returns {import('../src/server.mjs').SessionHandle & { aborted: boolean, promptImages: unknown[], modelSet: string | null, thinkingSet: string | null, applied: Array<[string, string]> }}
  */
 const fakeHandle = (id, { settles = true } = {}) => {
   /** @type {import('../src/server.mjs').SessionListener | null} */
@@ -148,6 +159,7 @@ const fakeHandle = (id, { settles = true } = {}) => {
     promptImages: /** @type {unknown[]} */ ([]),
     modelSet: /** @type {string | null} */ (null),
     thinkingSet: /** @type {string | null} */ (null),
+    applied: /** @type {Array<[string, string]>} */ ([]),
     subscribe(/** @type {import('../src/server.mjs').SessionListener} */ fn) {
       listener = fn
       return () => {
@@ -169,6 +181,7 @@ const fakeHandle = (id, { settles = true } = {}) => {
     async setModel(/** @type {string} */ modelId) {
       if (modelId === 'glm-nope') throw new Error('no such model')
       handle.modelSet = modelId
+      handle.applied.push(['model', modelId])
     },
     thinkingLevelValue: 'off',
     async thinkingLevel() {
@@ -176,6 +189,7 @@ const fakeHandle = (id, { settles = true } = {}) => {
     },
     async setThinkingLevel(/** @type {string} */ level) {
       handle.thinkingSet = level
+      handle.applied.push(['thinking', level])
       handle.thinkingLevelValue = level
       return handle.thinkingLevelValue
     },
@@ -265,6 +279,29 @@ describe('the pi-serve HTTP API', () => {
     })
     assert.equal(res.status, 201)
     assert.equal(fakeSessions.lastHandle?.modelSet, 'glm-5.4')
+  })
+
+  it('creates a session at the effort picked with the model, after the model', async () => {
+    const res = await fetch(`${base}/api/sessions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cwd: '/tmp/demo', model: 'glm-5.4', thinking: 'max' }),
+    })
+    assert.equal(res.status, 201)
+    assert.deepEqual(fakeSessions.lastHandle?.applied, [
+      ['model', 'glm-5.4'],
+      ['thinking', 'max'],
+    ])
+  })
+
+  it('passes a provider-prefixed model id through to the new session', async () => {
+    const res = await fetch(`${base}/api/sessions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cwd: '/tmp/demo', model: 'kimi-coding/kimi-for-coding' }),
+    })
+    assert.equal(res.status, 201)
+    assert.equal(fakeSessions.lastHandle?.modelSet, 'kimi-coding/kimi-for-coding')
   })
 
   it('still creates the session on its default model when the picked one is unknown', async () => {
@@ -621,9 +658,14 @@ describe('the pi-serve HTTP API', () => {
     assert.deepEqual(await res.json(), { model: GLM })
   })
 
-  it('rejects a model list without a provider', async () => {
+  it('lists chat models across every provider when the request names none', async () => {
     const res = await fetch(`${base}/api/models`)
-    assert.equal(res.status, 400)
+    assert.equal(res.status, 200)
+    assert.deepEqual(
+      (await res.json()).models.map((/** @type {any} */ model) => model.id),
+      ['glm-5.3', 'glm-5.4', 'kimi-for-coding'],
+    )
+    assert.equal(fakeSessions.listedProvider, '')
   })
 
   it('switches the model of a session and reports it back', async () => {

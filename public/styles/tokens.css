@@ -24,6 +24,26 @@
   --inset-top: max(env(safe-area-inset-top, 0px), var(--shell-inset-top, 0px));
   --inset-bottom: max(env(safe-area-inset-bottom, 0px), var(--shell-inset-bottom, 0px));
   --header-h: calc(4.5rem + var(--inset-top));
+  /* the top of a chat: air above the headline (0.5rem), the cropped display
+     headline (4.335rem), the pivot row (0.25rem + 2.1rem) and the black
+     gutter under it (1.315rem) */
+  --chat-top-h: calc(var(--inset-top) + 8.5rem);
+
+  /* the chat in the panorama look (lab board: panorama, chat): pure black,
+     a 24px gutter, light airy reading type, code and tools in dim mono, a
+     bare hairline chat box */
+  --canvas: #000;
+  --chat-gutter: 1.5rem;
+  --text-reading: 1.0625rem; /* 17px */
+  --font-reading: 300;
+  --leading-reading: 1.55;
+  --reading-foreground: #ececec;
+  --speaker-dim: #626262;
+  --rule: #2b2b2b;
+  --tool-dim: #5d5d5d;
+  --hairline: #262626;
+  --hint: #565656;
+  --chat-photo: 5rem; /* 80px: every photo in the chat, a cropped square */
 
   /* surface: the one material for chrome that floats over the chat (header,
      composer). Invisible at rest; .raised paints the tint, a line on the edge
@@ -45,9 +65,6 @@
   --flyout-alpha-bottom: 100%;
   --flyout-alpha-top: var(--surface-alpha); /* never more see-through than the chat box */
 
-  /* the chat running on under the chat box dims toward the bottom edge */
-  --composer-dim: 50%;
-
   color-scheme: dark;
 
   /* type */
@@ -60,10 +77,15 @@
   --text-sm: 0.875rem; /* 14px — UI + messages */
   --text-base: 1rem; /* 16px — emphasized body */
   --text-lg: 1.125rem; /* 18px — titles */
+  --text-display: 4.5rem; /* 72px — panorama-scale headlines: the home greeting */
+  --text-headline: 4.25rem; /* 68px — the chat's name opening its transcript */
+  --text-pivot: 1.75rem; /* 28px — the pivot names under the chat's headline */
 
   --leading-tight: 1.3;
   --leading-normal: 1.5;
 
+  --font-display: 100; /* the display tier: giant, airy headlines */
+  --font-pivot: 200; /* pivot names: thin, a step heavier than the headline */
   --font-normal: 400;
   --font-medium: 500;
   --font-semibold: 600;
@@ -83,6 +105,7 @@
 
   --muted: #18181b; /* zinc-900 */
   --muted-foreground: #a1a1aa; /* zinc-400 */
+  --pivot-off: #52525b; /* zinc-600: the pivots not shown */
 
   --accent: #26262b; /* hover surface */
   --accent-foreground: #fafafa;
@@ -99,22 +122,14 @@
   --ring: rgb(228 228 231 / 0.35);
 
   /* chat semantics */
-  --chat-user-bubble: #26262b;
-  --chat-user-foreground: #fafafa;
   --chat-assistant-surface: transparent;
   --chat-tool: #18181b;
   --chat-tool-border: rgb(255 255 255 / 0.1);
   --chat-tool-running: #e4e4e7;
   --chat-tool-done: #71717a; /* zinc-500 */
 
-  /* code: GitHub dark token colors, as in Basecoat's code block */
-  --code-background: #0d0d10;
-  --code-foreground: #e1e4e8;
-  --code-keyword: #f97583;
-  --code-function: #b392f0;
-  --code-string: #9ecbff;
-  --code-number: #79b8ff;
-  --code-comment: #6a737d;
+  /* code: monochrome, as on the panorama board */
+  --code-foreground: #b9b9b9;
 
   /* radii */
   --radius-xs: 0.375rem; /* 6px */
@@ -144,6 +159,12 @@
   --ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15); /* emphasized accelerate */
   --dur-enter: 320ms; /* render.js ENTER_MS */
   --dur-exit: 200ms; /* render.js EXIT_MS */
+  /* the home→chat canvas scroll: a full page of travel, so it needs a
+     longer, evenly-paced clock than an entrance — a front-loaded curve
+     over this distance reads as a cut (render.js LEAVE_MS) */
+  --dur-canvas: 450ms;
+  /* a pivot page sliding in (Windows Phone's pivot turn) */
+  --dur-pivot: 420ms;
 
   /* hit areas + rhythm */
   --tap: 2.5rem; /* 40px minimum interactive height */

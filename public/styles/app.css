@@ -270,12 +270,13 @@ ol {
   margin-top: var(--header-h);
 }
 
-.banner:not(.hidden) ~ .home {
-  padding-top: 0;
+/* in a chat the bar is gone, so the banner only clears the status bar */
+.app-header[hidden] + .banner:not(.hidden) {
+  margin-top: var(--inset-top);
 }
 
-.banner:not(.hidden) ~ .chat .transcript {
-  padding-top: var(--space-4);
+.banner:not(.hidden) ~ .home {
+  padding-top: 0;
 }
 
 .home,
@@ -290,17 +291,208 @@ ol {
   padding-top: var(--header-h);
 }
 
-.chat {
-  position: relative;
+/* the home pane's exit: it stays mounted, out of flow, and scrolls a full
+   page up while the chat rises from below — two pages of one canvas on the
+   same clock, so they stay exactly adjacent */
+.home.leaving {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: canvas-out var(--dur-canvas) var(--ease-standard) both;
 }
 
-.chat > .composer {
+@keyframes canvas-out {
+  to {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+}
+
+@keyframes canvas-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+.chat {
+  --background: var(--canvas);
+  position: relative;
+  overflow: hidden;
+  background: var(--background);
+}
+
+/* the top of a chat, a Windows Phone pivot header: the chat's name as a
+   fixed cropped display headline over the row of pivots. Solid black down
+   to a hard edge — no fade, line or shadow; the gutter of black under the
+   pivots is the separation. Touches outside the pivot names pass through to
+   the page below. */
+.chat-top {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  inset: 0 0 auto;
   z-index: 4;
-  background: linear-gradient(rgb(0 0 0 / 0%), rgb(0 0 0 / var(--composer-dim)));
+  box-sizing: border-box;
+  height: var(--chat-top-h);
+  padding: calc(var(--inset-top) + var(--space-2)) var(--chat-gutter) 0;
+  background: var(--background);
+  pointer-events: none;
+}
+
+/* the pivot names, a Windows Phone carousel: the current name rests at the
+   left edge, the rest follow in order and wrap round. The row spans the
+   screen, so names slide out at its edges. */
+.pivot-row {
+  margin: 0 calc(-1 * var(--chat-gutter));
+  padding: var(--space-1) var(--chat-gutter) 0;
+  overflow: hidden;
+  font-size: var(--text-pivot);
+  font-weight: var(--font-pivot);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.pivot-strip {
+  position: relative;
+  display: flex;
+  gap: var(--space-6);
+  width: max-content;
+  transition: translate var(--dur-pivot) var(--ease-slide);
+  will-change: translate;
+}
+
+.pivot-name {
+  flex: none;
+  padding: 0;
+  color: var(--pivot-off);
+  pointer-events: auto;
+  transition: color var(--dur-pivot) var(--ease-slide);
+}
+
+.pivot-name.on {
+  color: var(--foreground);
+}
+
+/* the pages side by side, slid to the current pivot; the composer lives in
+   the chat page and slides with it. A held swipe adds the finger's offset
+   with the transition off. */
+.pivot-pages {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  translate: calc(var(--pivot-index) * -100% + var(--pivot-drag, 0px));
+  transition: translate var(--dur-pivot) var(--ease-slide);
+  will-change: translate;
+}
+
+.pivot-pages > .chat-page,
+.pivot-pages > .pivot-page {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+
+.pivot-page {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: calc(var(--chat-top-h) + var(--space-2)) var(--chat-gutter)
+    calc(var(--inset-bottom) + var(--space-6));
+}
+
+/* the conversation over the chat box: the transcript scrolls in what the
+   box leaves, so the box's hairline is a hard edge like the top's */
+.chat-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pivot-held .pivot-pages {
+  transition: none;
+}
+
+.pivot-section {
+  margin: var(--space-4) 0 var(--space-3);
+  color: var(--muted-foreground);
+  font-size: var(--text-lg);
+  font-weight: 300;
+}
+
+.pivot-section:first-child {
+  margin-top: 0;
+}
+
+.pivot-empty {
+  margin: var(--space-2) 0 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-lg);
+  font-weight: 300;
+}
+
+.media-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-1);
+}
+
+.media-grid .photo {
+  display: block;
+  width: 100%;
+  height: auto;
+  align-self: start;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+}
+
+.artifact-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.125rem;
+  width: 100%;
+  padding: var(--space-2) 0;
+  text-align: left;
+}
+
+.artifact-name {
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+
+.artifact-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+}
+
+.artifact-dir {
+  overflow-wrap: anywhere;
+}
+
+.artifact > .diff {
+  margin-bottom: var(--space-2);
+}
+
+.usage-page .usage-top,
+.usage-page .usage-rows,
+.usage-page .action-note {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.chat-head {
+  margin: 0 calc(-1 * var(--chat-gutter)) 0 -2px;
+  font-size: var(--text-headline);
+  font-weight: var(--font-display);
+  letter-spacing: -0.035em;
+  line-height: 1.02;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.visual-mode .chat-top {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .round.jump {
@@ -328,9 +520,8 @@ ol {
   flex: 1;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  gap: var(--space-3);
   padding: var(--space-6);
 }
 
@@ -347,10 +538,12 @@ ol {
 }
 
 .greeting {
-  font-size: 1.5rem;
-  font-weight: var(--font-medium);
-  letter-spacing: -0.02em;
-  text-align: center;
+  font-size: var(--text-display);
+  font-weight: var(--font-display);
+  letter-spacing: -0.04em;
+  line-height: 1.02;
+  text-align: left;
+  margin-top: var(--space-6);
 }
 
 .transcript > * {
@@ -363,72 +556,72 @@ ol {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: calc(var(--header-h) + var(--space-4)) var(--space-4)
-    calc(var(--composer-h, 0px) + var(--space-6));
+  padding: calc(var(--chat-top-h) + var(--space-2)) var(--chat-gutter) var(--space-6);
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: 1.375rem;
+  font-size: var(--text-reading);
+  font-weight: var(--font-reading);
+  line-height: var(--leading-reading);
+  color: var(--reading-foreground);
+}
+
+/* each speaker named in small uppercase type; CSS-only, so visual-mode
+   picking and copy never see the label */
+.message.user:not(.queued)::before,
+.message.assistant::before {
+  display: block;
+  font-size: var(--text-2xs);
+  font-weight: var(--font-normal);
+  letter-spacing: 0.22em;
+  line-height: var(--leading-normal);
+  text-transform: uppercase;
+}
+
+.message.user:not(.queued)::before {
+  content: 'you';
+  color: var(--speaker-dim);
+}
+
+.message.assistant::before {
+  content: 'pi';
+  margin-bottom: var(--space-1);
+  color: var(--foreground);
 }
 
 .message.user {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: var(--space-2);
-  margin: var(--space-2) 0;
 }
 
 .message.user .bubble {
-  max-width: 85%;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-xl);
-  background: var(--chat-user-bubble);
-  color: var(--chat-user-foreground);
+  padding: 0;
+  background: transparent;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-.message.user .photo-gallery {
+/* every photo in the chat, sent or handed back by a tool, is a small
+   cropped square; a tap opens it full screen. A fixed size also keeps the
+   chat still while photos decode. */
+.photo-gallery {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: flex-start;
-  gap: var(--space-2);
-  width: 85%;
+  gap: var(--space-1);
 }
 
-.message.user .photo {
+.photo-gallery .photo {
   display: block;
-  flex-shrink: 0;
-  max-width: calc(50% - var(--space-2) / 2);
-  max-height: 16rem;
-  border-radius: var(--radius-lg);
-}
-
-.message.user .photo-gallery .photo:only-child {
-  max-width: 100%;
+  flex: none;
+  width: var(--chat-photo);
+  height: var(--chat-photo);
+  object-fit: cover;
 }
 
 .activity-wrap > .photo-gallery {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-2);
-  width: 85%;
   margin-top: var(--space-2);
-}
-
-.activity-wrap > .photo-gallery .photo {
-  display: block;
-  flex-shrink: 0;
-  max-width: calc(50% - var(--space-2) / 2);
-  max-height: 16rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-
-.activity-wrap > .photo-gallery .photo.wide {
-  max-width: 100%;
 }
 
 .install-card {
@@ -530,12 +723,6 @@ ol {
   pointer-events: none;
 }
 
-/* A landscape photo takes its own full row, the way Claude's collage does. */
-.message.user .photo-gallery .photo.wide {
-  flex-basis: 100%;
-  max-width: 100%;
-}
-
 .message.assistant {
   overflow-wrap: anywhere;
 }
@@ -573,10 +760,7 @@ ol {
 }
 
 .message.assistant code {
-  padding: 0.1em 0.35em;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
-  background: var(--muted);
+  color: var(--code-foreground);
   font-family: var(--font-mono);
   font-size: 0.85em;
 }
@@ -595,34 +779,33 @@ ol {
 .table-scroll th,
 .table-scroll td {
   padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--hairline);
   text-align: left;
   vertical-align: top;
   white-space: nowrap;
 }
 
 .table-scroll th {
-  background: var(--muted);
   font-weight: var(--font-semibold);
 }
 
+/* code on a thin rule, as on the panorama board: no box, no language
+   header; only the copy button stays, at the block's top right */
 .code-block {
-  margin: 0 0 var(--space-3);
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--code-background);
+  position: relative;
+  margin: var(--space-3) 0;
+  padding: 2px 2.25rem 2px var(--space-4);
+  border-left: 1px solid var(--rule);
 }
 
 .code-block header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 2.25rem;
-  padding: 0 var(--space-1) 0 var(--space-3);
-  border-bottom: 1px solid var(--border);
-  color: var(--muted-foreground);
-  font-size: var(--text-xs);
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+.code-lang {
+  display: none;
 }
 
 .code-copy {
@@ -656,12 +839,11 @@ ol {
 
 .message.assistant .code-block pre {
   margin: 0;
-  padding: var(--space-3);
   overflow-x: auto;
   color: var(--code-foreground);
   font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  line-height: 1.6;
+  font-size: 0.8125rem;
+  line-height: 1.55;
   tab-size: 4;
 }
 
@@ -670,27 +852,6 @@ ol {
   border: none;
   background: none;
   font-size: inherit;
-}
-
-.tok-keyword {
-  color: var(--code-keyword);
-}
-
-.tok-function {
-  color: var(--code-function);
-}
-
-.tok-string {
-  color: var(--code-string);
-}
-
-.tok-number {
-  color: var(--code-number);
-}
-
-.tok-comment {
-  color: var(--code-comment);
-  font-style: italic;
 }
 
 .md-link {
@@ -712,13 +873,16 @@ ol {
   height: 1rem;
 }
 
+/* tool activity as one dim mono line, as on the panorama board */
 .activity {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
   max-width: 100%;
   min-height: 2rem;
-  color: var(--muted-foreground);
+  color: var(--tool-dim);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
   text-align: left;
 }
 
@@ -730,13 +894,12 @@ ol {
 }
 
 .activity.live .activity-label {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
+  color: var(--muted-foreground);
 }
 
 .activity .icon {
-  width: 1rem;
-  height: 1rem;
+  width: 0.875rem;
+  height: 0.875rem;
   transition: transform var(--duration) var(--ease);
 }
 
@@ -745,11 +908,9 @@ ol {
 }
 
 .steps {
-  margin: var(--space-2) 0 var(--space-1);
-  padding: var(--space-1) 0;
-  border-radius: var(--radius-lg);
-  background: var(--card);
-  border: 1px solid var(--border);
+  margin: var(--space-1) 0;
+  padding: 0;
+  border-left: 1px solid var(--rule);
 }
 
 .step-head {
@@ -1016,46 +1177,47 @@ ol {
   }
 }
 
+/* the chat box, bare as on the panorama board: a hairline across the
+   gutter, then + | text | send on one line — one layout, no box, no mode.
+   The text grows with what is typed, up to its max height. */
 .composer {
   position: relative;
-  padding: var(--space-2) var(--space-3);
-  padding-bottom: calc(var(--space-2) + var(--inset-bottom));
+  flex: none;
+  padding-bottom: var(--inset-bottom);
+  background: var(--background);
 }
 
 .composer-shell {
-  --surface-tint: 15 15 18;
-  --surface-shadow: 0%;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-3) var(--space-2) var(--space-2);
-  border-radius: 1.75rem;
+  padding: var(--space-2) var(--chat-gutter);
+  border-top: 1px solid var(--hairline);
 }
 
 .composer textarea {
   display: block;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   max-height: 10rem;
-  padding: 0 var(--space-2);
+  padding: 0.6875rem 0;
   border: none;
   background: transparent;
   resize: none;
   outline: none;
+  font-size: var(--text-base);
+  font-weight: var(--font-reading);
   line-height: var(--leading-normal);
+  color: var(--reading-foreground);
 }
 
 .composer textarea::placeholder {
-  color: var(--muted-foreground);
+  color: var(--hint);
 }
 
 .composer-bar {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: var(--space-2);
-}
-
-.composer-bar .spacer {
-  flex: 1;
 }
 
 /* The + menu and the folder picker fly out on the flyout surface. Menu text
@@ -1192,6 +1354,26 @@ ol {
   color: var(--muted-foreground);
 }
 
+/* the + menu's model row: the current model, opening the model sheet */
+.model-row {
+  width: 100%;
+  margin-top: var(--space-2);
+  background: var(--secondary);
+  text-align: left;
+}
+
+.model-row-title {
+  color: var(--muted-foreground);
+}
+
+.model-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .tray-row .name {
   flex: 1;
   min-width: 0;
@@ -1277,36 +1459,6 @@ ol {
   color: var(--primary-foreground);
 }
 
-.composer.compact .composer-shell {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  column-gap: var(--space-2);
-  padding: var(--space-2);
-}
-
-.composer.compact .composer-bar {
-  display: contents;
-}
-
-.composer.compact .composer-bar > :not(.round),
-.composer.compact .photo-row {
-  display: none;
-}
-
-.composer.compact .round.ghost {
-  grid-area: 1 / 1;
-}
-
-.composer.compact textarea {
-  grid-area: 1 / 2;
-  padding: 0;
-}
-
-.composer.compact .round.send {
-  grid-area: 1 / 3;
-}
-
 .round {
   display: inline-flex;
   flex: none;
@@ -1336,30 +1488,15 @@ ol {
   opacity: 0.8;
 }
 
-.model-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  max-width: 9rem;
-  height: 2rem;
-  padding: 0 var(--space-2) 0 var(--space-3);
-  border-radius: var(--radius-full);
-  background: var(--secondary);
-  color: var(--muted-foreground);
-  font-size: var(--text-xs);
+/* the chat box's controls are plain glyphs, no circles */
+.composer-bar .round {
+  margin: 0 -0.625rem;
+  background: none;
+  color: var(--hint);
 }
 
-.model-chip .icon {
-  width: 0.875rem;
-  height: 0.875rem;
-}
-
-.model-label {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.composer-bar .round.send {
+  color: var(--foreground);
 }
 
 .menu-item {
@@ -1386,19 +1523,22 @@ ol {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  padding: 0 var(--space-2) var(--space-2);
+  padding: var(--space-1) 0 var(--space-2);
+}
+
+.photo-row:empty {
+  display: none;
 }
 
 .photo-chip {
   position: relative;
 }
 
+/* a photo waiting in the chat box: a cropped square, like the chat's */
 .photo-chip .photo {
   display: block;
   width: 3.5rem;
   height: 3.5rem;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
   object-fit: cover;
 }
 
@@ -1480,7 +1620,7 @@ ol {
 .message.user .document-list {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: var(--space-2);
   max-width: 85%;
 }
@@ -1788,6 +1928,27 @@ ol {
   text-overflow: ellipsis;
 }
 
+.picker-item > span.model-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.picker-item > span.model-text > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.picker-item .model-meta {
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+}
+
+.picker-item.model {
+  padding-block: 0.375rem;
+}
+
 .picker-item .icon {
   width: 1rem;
   height: 1rem;
@@ -1869,7 +2030,6 @@ ol {
 
 .icon-button,
 .round,
-.model-chip,
 .secondary,
 .primary,
 .danger,
@@ -1885,7 +2045,6 @@ ol {
 
 .icon-button:active,
 .round:active,
-.model-chip:active,
 .secondary:active,
 .primary:active,
 .danger:active,
@@ -1963,9 +2122,12 @@ ol {
   }
 }
 
-.home-center,
-.transcript {
+.home-center {
   animation: fade-in 240ms var(--ease-standard) both;
+}
+
+.transcript {
+  animation: canvas-in var(--dur-canvas) var(--ease-standard) both;
 }
 
 .entering {
@@ -2518,7 +2680,7 @@ ol {
 }
 
 .composer .round.send.stop {
-  background: var(--accent);
+  background: none;
 }
 
 .capture-frame {

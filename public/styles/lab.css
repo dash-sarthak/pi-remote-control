@@ -1,0 +1,714 @@
+/* The design lab: artboard stage, review bar, and the three redesign
+   candidates (pivot, panorama, ten-foot). Scoped under .lab; loaded only
+   when the lab boots, so the chat app's surface stays untouched. */
+
+.lab {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: #000;
+  color: #fff;
+  overflow: hidden;
+}
+
+.lab-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.board {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: lab-in 220ms var(--ease-enter, cubic-bezier(0.05, 0.7, 0.1, 1));
+}
+
+.board.lab-from-left {
+  animation-name: lab-in-left;
+}
+
+@keyframes lab-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+
+@keyframes lab-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+}
+
+/* the review bar */
+
+.lab-bar {
+  padding: 10px 14px calc(10px + var(--inset-bottom));
+  background: #0c0c0e;
+  border-top: 1px solid #1f1f23;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lab-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lab-meta {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+
+.lab-name {
+  font-size: var(--text-sm);
+  font-weight: var(--font-semibold);
+  color: var(--lab-accent, #fff);
+}
+
+.lab-tagline {
+  font-size: var(--text-2xs);
+  color: #8b8b93;
+  margin-top: 2px;
+}
+
+.lab-nav,
+.lab-exit,
+.lab-screen {
+  appearance: none;
+  border: 1px solid #26262b;
+  background: #141417;
+  color: #e4e4e7;
+  border-radius: var(--radius-sm);
+  min-width: var(--tap);
+  min-height: var(--tap);
+  font-size: 1.125rem;
+  font-family: inherit;
+}
+
+.lab-nav:active,
+.lab-exit:active,
+.lab-screen:active {
+  background: #1f1f24;
+}
+
+.lab-screens {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+}
+
+.lab-screen {
+  flex: 1;
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: #8b8b93;
+}
+
+.lab-screen.on {
+  color: #fff;
+  border-color: var(--lab-accent, #fff);
+}
+
+.lab-exit {
+  font-size: 0.9375rem;
+}
+
+/* pivot — pure windows phone */
+
+.pivot {
+  background: #000;
+  font-family: var(--font-sans);
+}
+
+.pv-head {
+  padding: calc(var(--inset-top) + 18px) 24px 0;
+}
+
+.pv-app {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--text-xs);
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: #5f5f5f;
+}
+
+.pv-title {
+  font-size: 4rem;
+  font-weight: 200;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  margin: 6px 0 0 -2px;
+}
+
+.pv-pivots {
+  display: flex;
+  gap: 26px;
+  padding: 18px 24px 2px;
+  font-size: 1.25rem;
+  font-weight: 300;
+  color: #585858;
+}
+
+.pv-pivots .on {
+  color: #fff;
+}
+
+.pv-list {
+  margin-top: 14px;
+}
+
+.pv-row {
+  padding: 13px 24px;
+}
+
+.pv-row-title {
+  font-size: 1.3125rem;
+  font-weight: 400;
+  line-height: 1.25;
+}
+
+.pv-row-meta {
+  font-size: 0.8125rem;
+  color: #7d7d7d;
+  margin-top: 3px;
+}
+
+.pv-row-meta.live {
+  color: var(--lab-accent);
+}
+
+.pv-chat-head {
+  font-size: 3.75rem;
+  font-weight: 100;
+  letter-spacing: -0.035em;
+  line-height: 1.02;
+  white-space: nowrap;
+  margin: calc(var(--inset-top) + 16px) 0 0 22px;
+}
+
+.pv-thread {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 14px 24px 0;
+}
+
+.pv-msg {
+  margin: 22px 0;
+}
+
+.pv-speaker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.6875rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #6f6f6f;
+}
+
+.pv-speaker.pi {
+  color: var(--lab-accent);
+}
+
+/* the assistant's presence mark, after cortana's halo: two concentric
+   accent rings; .live breathes and spins while pi thinks or streams */
+.pv-halo {
+  position: relative;
+  width: 13px;
+  height: 13px;
+  flex: none;
+  border: 2px solid var(--lab-accent);
+  border-radius: var(--radius-full);
+}
+
+.pv-halo i {
+  position: absolute;
+  inset: 2px;
+  background: var(--lab-accent);
+  border-radius: var(--radius-full);
+}
+
+.pv-halo.live {
+  border-top-color: transparent;
+  animation: pv-halo-spin 1.1s linear infinite;
+}
+
+.pv-halo.live i {
+  animation: pv-halo-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes pv-halo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pv-halo-breathe {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.pv-text {
+  font-size: 1.0625rem;
+  font-weight: 300;
+  line-height: 1.55;
+  color: #ececec;
+  margin-top: 7px;
+}
+
+.pv-code {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  color: #b9b9b9;
+  border-left: 1px solid #2b2b2b;
+  padding: 2px 0 2px 16px;
+  margin-top: 12px;
+  overflow: hidden;
+}
+
+.pv-tool {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: #6d6d6d;
+  margin-top: 12px;
+}
+
+.pv-tri {
+  color: var(--lab-accent);
+}
+
+/* the pivot home: cortana's greeting staged at zune scale */
+.pv-hero {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-top: calc(var(--inset-top) + 72px);
+  padding: 0 0 var(--inset-top) 24px;
+}
+
+.pv-hello {
+  font-size: 7.5rem;
+  font-weight: 100;
+  letter-spacing: -0.045em;
+  line-height: 1;
+  white-space: nowrap;
+  color: #fff;
+  margin: 30px 0 0 -6px;
+}
+
+.pv-halo.hero {
+  width: 34px;
+  height: 34px;
+  border-width: 3px;
+  box-shadow: 0 0 24px rgb(0 180 224 / 0.45);
+}
+
+.pv-halo.hero i {
+  inset: 4px;
+}
+
+.pv-ask {
+  margin-top: 22px;
+  font-size: 1.375rem;
+  font-weight: 300;
+  letter-spacing: -0.01em;
+  color: var(--lab-accent);
+}
+
+.pv-try {
+  margin-top: 20px;
+  font-size: 0.9375rem;
+  font-weight: 300;
+  color: #8a8a8a;
+}
+
+.pv-more {
+  margin-top: 6px;
+  font-size: 0.9375rem;
+  font-weight: 300;
+  color: var(--lab-accent);
+}
+
+/* the pivot composer, faithful to windows phone: a light input box on
+   the dark ui, with a dark square action button beside it */
+.pv-composer {
+  display: flex;
+  gap: 10px;
+  padding: 14px 16px calc(14px + var(--inset-bottom));
+}
+
+.pv-field {
+  flex: 1;
+  background: #e9e9e9;
+  color: #8a8a8a;
+  font-size: 1rem;
+  font-weight: 300;
+  padding: 13px 14px;
+}
+
+.pv-sendbox {
+  width: 50px;
+  display: grid;
+  place-items: center;
+  background: #2b2b2b;
+  color: var(--lab-accent);
+  font-size: 1.375rem;
+  line-height: 1;
+}
+
+/* the conversation's composer: bare, a hairline and an accent arrow */
+.pv-composer.bare {
+  margin: 0 24px;
+  padding: 16px 0 calc(16px + var(--inset-bottom));
+  border-top: 1px solid #262626;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.pv-hint {
+  font-size: 1rem;
+  font-weight: 300;
+  color: #565656;
+}
+
+.pv-send {
+  font-size: 1.25rem;
+  color: var(--lab-accent);
+  line-height: 1;
+}
+
+/* panorama — metro × zune */
+
+.pano {
+  background: #000;
+  font-family: var(--font-sans);
+}
+
+.pa-head {
+  font-size: 9.5rem;
+  font-weight: 100;
+  letter-spacing: -0.045em;
+  line-height: 1;
+  white-space: nowrap;
+  margin: calc(var(--inset-top) + 20px) 0 0 20px;
+  color: #fff;
+}
+
+.pa-home-line {
+  margin: 26px 24px 0;
+  font-size: 1.125rem;
+  font-weight: 300;
+  color: #6e6e6e;
+}
+
+.pa-list {
+  margin-top: 34px;
+}
+
+.pa-row {
+  display: flex;
+  gap: 18px;
+  padding: 15px 24px;
+  align-items: baseline;
+}
+
+.pa-index {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--lab-accent);
+}
+
+.pa-row-body {
+  min-width: 0;
+}
+
+.pa-title {
+  font-size: 1.625rem;
+  font-weight: 200;
+  line-height: 1.2;
+}
+
+.pa-meta {
+  font-size: 0.6875rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #6e6e6e;
+  margin-top: 5px;
+}
+
+.pa-chat-head {
+  font-size: 4.25rem;
+  font-weight: 100;
+  letter-spacing: -0.035em;
+  line-height: 1.02;
+  white-space: nowrap;
+  margin: calc(var(--inset-top) + 18px) 0 0 22px;
+}
+
+.pa-thread {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 14px 24px 0;
+}
+
+.pa-msg {
+  margin: 22px 0;
+}
+
+.pa-speaker {
+  font-size: 0.6875rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #626262;
+}
+
+.pa-speaker.pi {
+  color: var(--lab-accent);
+}
+
+.pa-text {
+  font-size: 1.0625rem;
+  font-weight: 300;
+  line-height: 1.55;
+  color: #ececec;
+  margin-top: 7px;
+}
+
+.pa-code {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  color: #b9b9b9;
+  border-left: 1px solid #2b2b2b;
+  padding: 2px 0 2px 16px;
+  margin-top: 12px;
+  overflow: hidden;
+}
+
+.pa-tool {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: #5d5d5d;
+  margin-top: 12px;
+}
+
+.pa-composer {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 24px;
+  border-top: 1px solid #262626;
+  padding: 16px 0 calc(16px + var(--inset-bottom));
+}
+
+.pa-hint {
+  font-size: 1rem;
+  font-weight: 300;
+  color: #565656;
+}
+
+.pa-send {
+  font-size: 1.25rem;
+  color: var(--lab-accent);
+}
+
+/* ten-foot — metro × media center */
+
+.wmc {
+  background: radial-gradient(130% 90% at 28% -10%, #16537f 0%, #0b2c4c 45%, #051526 100%);
+  font-family: var(--font-sans);
+  font-weight: 300;
+}
+
+.wmc-clock {
+  position: absolute;
+  top: calc(var(--inset-top) + 14px);
+  right: 22px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9375rem;
+  font-weight: 300;
+  color: rgb(255 255 255 / 0.85);
+}
+
+.wmc-orb {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: radial-gradient(circle at 35% 30%, #b9e388, var(--lab-accent) 70%);
+}
+
+.wmc-hero {
+  flex: 1;
+  margin-top: calc(var(--inset-top) + 150px);
+  padding: 0 24px 0 44px;
+}
+
+.wmc-ask {
+  font-size: 2rem;
+  font-weight: 200;
+  color: #fff;
+}
+
+.wmc-try {
+  margin-top: 14px;
+  font-size: 0.9375rem;
+  color: rgb(255 255 255 / 0.55);
+}
+
+.wmc-cats {
+  margin-top: calc(var(--inset-top) + 84px);
+  padding-left: 44px;
+  padding-right: 24px;
+}
+
+.wmc-cat {
+  font-size: 1.25rem;
+  color: rgb(255 255 255 / 0.48);
+  margin: 12px 0;
+}
+
+.wmc-cat.on {
+  font-size: 1.875rem;
+  color: #fff;
+  margin: 0 0 4px;
+}
+
+.wmc-tiles {
+  display: flex;
+  gap: 14px;
+  margin: 12px 0 22px;
+}
+
+.wmc-tile {
+  width: 9.5rem;
+  height: 5.75rem;
+  background: rgb(255 255 255 / 0.07);
+  border-radius: var(--radius-xs);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+}
+
+.wmc-tile.on {
+  background: rgb(255 255 255 / 0.15);
+  box-shadow: inset 0 -3px 0 var(--lab-accent);
+}
+
+.wmc-tile-title {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.3;
+  color: #fff;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.wmc-tile-meta {
+  font-size: 0.6875rem;
+  color: rgb(255 255 255 / 0.55);
+}
+
+.wmc-crumbs {
+  padding: calc(var(--inset-top) + 16px) 24px 0;
+  font-size: 0.8125rem;
+  color: rgb(255 255 255 / 0.6);
+}
+
+.wmc-thread {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 16px 24px 0;
+}
+
+.wmc-msg {
+  margin: 18px 0;
+}
+
+.wmc-speaker {
+  font-size: 0.6875rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 0.45);
+}
+
+.wmc-speaker.pi {
+  color: #b9e388;
+}
+
+.wmc-text {
+  font-size: 1rem;
+  font-weight: 300;
+  line-height: 1.5;
+  color: rgb(255 255 255 / 0.94);
+  margin-top: 6px;
+}
+
+.wmc-code {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: #dce8f2;
+  background: rgb(2 10 20 / 0.45);
+  border-radius: var(--radius-xs);
+  padding: 12px 14px;
+  margin-top: 10px;
+  overflow: hidden;
+}
+
+.wmc-tool {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: rgb(255 255 255 / 0.5);
+  margin-top: 10px;
+}
+
+.wmc-composer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: rgb(3 12 22 / 0.55);
+  border-top: 1px solid rgb(255 255 255 / 0.12);
+  padding: 16px 24px calc(16px + var(--inset-bottom));
+}
+
+.wmc-hint {
+  font-size: 1rem;
+  color: rgb(255 255 255 / 0.45);
+}
+
+.wmc-send {
+  font-size: 1.25rem;
+  color: var(--lab-accent);
+}

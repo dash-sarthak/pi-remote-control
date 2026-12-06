@@ -53,7 +53,7 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   recent(limit: number): Promise<SessionSummary[]>,
  *   create(cwd: string): Promise<SessionHandle>,
  *   open(id: string): Promise<SessionHandle>,
- *   listModels(provider: string): Promise<ModelInfo[]>,
+ *   listModels(provider?: string): Promise<ModelInfo[]>,
  *   defaultModel(): Promise<ModelInfo | null>,
  *   trash(id: string): Promise<boolean>,
  *   listTrash(): Promise<TrashedChat[]>,
@@ -63,7 +63,8 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   namingCandidates(options?: { includeNamed?: boolean }): Promise<Array<{ id: string, firstMessage: string }>>,
  *   renameStored(id: string, name: string): Promise<boolean>,
  *   titleUsage(): TitleUsage,
- * }} SessionsPort
+ * }} SessionsPort the chats the server drives; `listModels` offers only the
+ *   chat models whose provider has credentials, narrowed to `provider` when given
  * @typedef {{ id: string, title: string, modified: number, cwd: string, trashedAt: number }} TrashedChat
  *   a deleted chat: `trashedAt` is when it moved to the trash (ms epoch)
  * @typedef {{ calls: number, input: number, output: number, total: number, cost: number }} TitleUsage
@@ -422,10 +423,17 @@ export const createServer = ({
           return sendJson(res, 201, { id, model: await run.handle.model() })
         }
         const handle = typeof id === 'string' ? await sessions.open(id) : await sessions.create(cwd)
-        const model =
-          typeof body === 'object' && body !== null && 'model' in body ? body.model : null
-        if (typeof id !== 'string' && typeof model === 'string') {
-          await handle.setModel(model).catch(() => {})
+        const picked = (/** @type {string} */ key) => {
+          if (body === null || typeof body !== 'object' || !(key in body)) return null
+          const value = /** @type {Record<string, unknown>} */ (body)[key]
+          return typeof value === 'string' ? value : null
+        }
+        if (typeof id !== 'string') {
+          // The model goes first: the effort must be one the new model has.
+          const model = picked('model')
+          const thinking = picked('thinking')
+          if (model !== null) await handle.setModel(model).catch(() => {})
+          if (thinking !== null) await handle.setThinkingLevel(thinking).catch(() => {})
         }
         active.set(handle.id, runFor(handle))
         return sendJson(res, 201, { id: handle.id, model: await handle.model() })
@@ -436,9 +444,7 @@ export const createServer = ({
       }
 
       if (url.pathname === '/api/models' && req.method === 'GET') {
-        const provider = url.searchParams.get('provider')
-        if (provider === null)
-          return sendJson(res, 400, { error: 'provider query parameter is required' })
+        const provider = url.searchParams.get('provider') ?? ''
         return sendJson(res, 200, { models: await sessions.listModels(provider) })
       }
 

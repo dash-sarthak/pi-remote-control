@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>artifacts pivot fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, HOME } from './fixture.js'
+      const edit = (id, path, diff) => [
+        { role: 'assistant', content: [{ type: 'toolCall', id, name: 'edit', args: { path } }] },
+        { role: 'toolResult', toolCallId: id, text: 'Successfully replaced 1 block(s).', isError: false, diff },
+      ]
+      let state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, [
+        { role: 'user', text: 'add the pivot row' },
+        ...edit('t1', 'public/pivots.js', '+  1 export const PIVOTS = [\n+  2   \'chat\',\n+  3 ]'),
+        ...edit('t2', 'public/styles/app.css', '   40 .chat {\n-  41   overflow: visible;\n+  41   overflow: hidden;\n   42 }'),
+        ...edit('t3', 'public/pivots.js', '-  2   \'chat\',\n+  2   \'chat\', \'media\','),
+        ...edit('t4', 'STATE.md', '+  9 **Pivots.** The chat top is a pivot row.'),
+      ])
+      state = s.showPivot(state, 'artifacts')
+      state = s.toggleExpanded(state, 'artifact:public/pivots.js')
+      show(state)
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

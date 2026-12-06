@@ -14,14 +14,14 @@
         {
           role: 'user',
           text: `layout check\n\n${NOTE}`,
-          images: [TALL],
+          images: [{ ...TALL }],
         },
         {
           role: 'assistant',
-          content: [{ type: 'text', text: 'One photo, height-capped — the size note stays invisible.' }],
+          content: [{ type: 'text', text: 'One photo, a cropped square — the size note stays invisible.' }],
         },
-        { role: 'user', text: 'three more', images: [WIDE, TALL, TALL] },
-        { role: 'user', text: '', images: [WIDE] },
+        { role: 'user', text: 'three more', images: [{ ...WIDE }, { ...TALL }, { ...TALL }] },
+        { role: 'user', text: '', images: [{ ...WIDE }] },
       ])
       state = s.chooseModel(state, MODEL)
       state = s.addAttachment(state, PHOTO)

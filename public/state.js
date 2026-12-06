@@ -9,6 +9,7 @@ import { MAX_PHOTOS } from './photo-size.js'
  *
  * @typedef {{ id: string, title: string, modified: number, cwd?: string }} Recent
  * @typedef {{ provider: string, id: string, name: string, input: string[], thinkingLevels: string[] }} ModelInfo
+ * @typedef {{ model: ModelInfo, level: string }} ModelChoice
  * @typedef {{ id: string, title: string, modified: number, cwd: string, snippet: string }} SearchHit
  * @typedef {import('../src/server.mjs').ChatUsage} ChatUsage
  * @typedef {import('../src/server.mjs').TrashedChat} TrashedChat
@@ -41,7 +42,7 @@ import { MAX_PHOTOS } from './photo-size.js'
  *   model: ModelInfo | null,
  *   defaultModel: ModelInfo | null,
  *   thinking: string | null,
- *   modelSheet: { open: boolean, list: ModelInfo[] },
+ *   modelSheet: { open: boolean, list: ModelChoice[] },
  *   contextMenu: ContextMenu | null,
  *   textPick: import('./textpick.js').Pick | null,
  *   search: {
@@ -53,9 +54,10 @@ import { MAX_PHOTOS } from './photo-size.js'
  *   },
  *   trash: { open: boolean, chats: TrashedChat[] | null, picked: string[] | null },
  *   usage: ChatUsage | null,
- *   usageOpen: boolean,
+ *   pivot: import('./pivots.js').Pivot,
+ *   pivotWay: import('./pivots.js').PivotWay,
  *   preview: PhotoPreview | null,
- *   composer: { focused: boolean, empty: boolean },
+ *   composer: { empty: boolean },
  * }} ChatState
  * @typedef {{ photos: import('./conversation.js').WireImage[], index: number }} PhotoPreview
  * @typedef {{ key: string, url: string }} PhotoJob a picked photo still being shrunk; `url` shows the original meanwhile
@@ -116,9 +118,10 @@ export const initialState = () => ({
   search: { open: false, query: '', results: [], answered: null, picked: null },
   trash: { open: false, chats: null, picked: null },
   usage: null,
-  usageOpen: false,
+  pivot: 'chat',
+  pivotWay: 'next',
   preview: null,
-  composer: { focused: false, empty: true },
+  composer: { empty: true },
 })
 
 /**
@@ -274,7 +277,6 @@ export const pickerBackPath = (state) => {
     state.contextMenu !== null ||
     state.search.open ||
     state.trash.open ||
-    state.usageOpen ||
     state.modelSheet.open
   ) {
     return null
@@ -392,16 +394,6 @@ export const recentsToLoad = (state) => Math.max(40, state.drawerRecents + DRAWE
 
 /**
  * @param {ChatState} state
- * @param {boolean} focused whether the composer's text field has focus
- * @returns {ChatState}
- */
-export const setComposerFocus = (state, focused) => ({
-  ...state,
-  composer: { ...state.composer, focused },
-})
-
-/**
- * @param {ChatState} state
  * @param {string} text the composer's current draft
  * @returns {ChatState}
  */
@@ -409,23 +401,6 @@ export const setDraft = (state, text) => ({
   ...state,
   composer: { ...state.composer, empty: text.trim() === '' },
 })
-
-/**
- * How the composer lays out: one compact row at rest, two rows (text over
- * the + / model / send bar) while the user is engaged — focused, or
- * holding a draft or photos.
- *
- * @param {ChatState} state
- * @returns {'compact' | 'expanded'}
- */
-export const composerMode = (state) =>
-  !state.composer.focused &&
-  state.composer.empty &&
-  state.attachments.length === 0 &&
-  state.photoJobs.length === 0 &&
-  state.documents.length === 0
-    ? 'compact'
-    : 'expanded'
 
 /**
  * Attach a photo to the composer draft; at most MAX_PHOTOS.
@@ -615,7 +590,8 @@ export const newSession = (state, sessionId, cwd, model) => ({
   sessionTitle: null,
   queued: [],
   usage: sessionId === state.sessionId ? state.usage : null,
-  usageOpen: false,
+  pivot: 'chat',
+  pivotWay: 'next',
   preview: null,
   textPick: null,
   turns: [],
@@ -797,6 +773,56 @@ const modelFrom = (value) => {
 }
 
 /**
+ * This phone's models, best first for long, heavy sessions: Kimi Coding as
+ * the daily driver (1M-context agentic loops on a flat quota), GLM Lite as
+ * the off-peak overflow lane. Each entry pairs a model with the effort it is
+ * best at there: the default tier at high, the same model pushed to max for
+ * hard problems, and the highspeed tier after both, since it burns Code
+ * quota about twice as fast. Derived once from the December 2026
+ * subscription analysis of this device's measured sessions; models missing
+ * from the list follow at their top effort, in registry order.
+ * @type {Array<[string, string]>} `[provider/id, effort]`
+ */
+const MODEL_PREFERENCE = [
+  ['kimi-coding/kimi-for-coding', 'high'],
+  ['kimi-coding/k3.1-pro', 'max'],
+  ['kimi-coding/k3.1-pro-highspeed', 'high'],
+  ['kimi-coding/k3', 'high'],
+  ['kimi-coding/k3-256k', 'high'],
+  ['kimi-coding/kimi-for-coding-highspeed', 'high'],
+  ['zai-coding-cn/glm-5.3-flash', 'high'],
+  ['zai-coding-cn/glm-5.4', 'high'],
+  ['zai-coding-cn/glm-5.3-highspeed', 'high'],
+  ['zai-coding-cn/glm-5.3', 'max'],
+  ['zai-coding-cn/glm-4.6v', 'high'],
+]
+
+/**
+ * Pair every model with the effort it is best at for long sessions and order
+ * the pairs best-first for this phone's usage.
+ *
+ * @param {ModelInfo[]} list models in registry order
+ * @returns {ModelChoice[]} known models in preference order, each at its
+ *   preferred effort (its top one when that is unavailable); unknown models
+ *   after them, at their top effort, in registry order
+ */
+export const rankModels = (list) => {
+  const keyOf = (/** @type {ModelInfo} */ model) => `${model.provider}/${model.id}`
+  const rank = (/** @type {ModelInfo} */ model) => {
+    const at = MODEL_PREFERENCE.findIndex(([key]) => key === keyOf(model))
+    return at === -1 ? MODEL_PREFERENCE.length : at
+  }
+  const levelFor = (/** @type {ModelInfo} */ model) => {
+    const preferred = MODEL_PREFERENCE.find(([key]) => key === keyOf(model))?.[1]
+    const top = model.thinkingLevels[model.thinkingLevels.length - 1] ?? ''
+    return preferred !== undefined && model.thinkingLevels.includes(preferred) ? preferred : top
+  }
+  return [...list]
+    .sort((a, b) => rank(a) - rank(b))
+    .map((model) => ({ model, level: levelFor(model) }))
+}
+
+/**
  * Open the model sheet, empty until the list arrives.
  *
  * @param {ChatState} state
@@ -812,7 +838,7 @@ export const openModels = (state) => ({
  * Fill the model sheet's list.
  *
  * @param {ChatState} state
- * @param {ModelInfo[]} list
+ * @param {ModelChoice[]} list
  * @returns {ChatState}
  */
 export const setModelList = (state, list) => ({
@@ -821,15 +847,19 @@ export const setModelList = (state, list) => ({
 })
 
 /**
- * Adopt a chosen model and close the sheet.
+ * Adopt a chosen model, with the effort picking it applies, and close the
+ * sheet. A chat without a session yet is created at that effort; an open
+ * chat's effort is the server's to confirm (see chooseThinking).
  *
  * @param {ChatState} state
  * @param {ModelInfo} model
+ * @param {string} [level] the effort the choice applies, '' for none
  * @returns {ChatState}
  */
-export const chooseModel = (state, model) => ({
+export const chooseModel = (state, model, level = '') => ({
   ...state,
   model,
+  thinking: state.sessionId === null && level !== '' ? level : state.thinking,
   modelSheet: closedModelSheet(),
 })
 
@@ -1172,16 +1202,20 @@ export const setUsage = (state, sessionId, usage) =>
   sessionId === state.sessionId ? { ...state, usage } : state
 
 /**
+ * Turn the chat to one of its pivot pages, forward (a tap on its name, a
+ * swipe to the next page) or back; the pivot headers slide that way.
+ *
  * @param {ChatState} state
+ * @param {import('./pivots.js').Pivot} pivot
+ * @param {import('./pivots.js').PivotWay} [way]
  * @returns {ChatState}
  */
-export const openUsage = (state) => ({ ...state, usageOpen: true, menuOpen: false })
-
-/**
- * @param {ChatState} state
- * @returns {ChatState}
- */
-export const closeUsage = (state) => ({ ...state, usageOpen: false })
+export const showPivot = (state, pivot, way = 'next') => ({
+  ...state,
+  pivot,
+  pivotWay: way,
+  menuOpen: false,
+})
 
 /**
  * Show a set of photos full screen, starting at one of them.
@@ -1230,8 +1264,8 @@ export const closePreview = (state) => ({ ...state, preview: null })
 
 /**
  * Close the topmost open overlay, as Android's Back does: photo preview, text being picked,
- * context menu, picking in search, search, picking in the trash, trash, usage, model sheet, directory picker, + menu,
- * then the drawer. The directory picker first closes its new-folder field, then leaves its folder
+ * context menu, picking in search, search, picking in the trash, trash, model sheet, directory picker, + menu,
+ * the drawer, then a chat pivot other than the conversation, which turns back to it. The directory picker first closes its new-folder field, then leaves its folder
  * browser for the recent folders, when
  * it has any (going up through folders happens before this, via `pickerBackPath`).
  * Returns the same state object when nothing is open.
@@ -1247,7 +1281,6 @@ export const dismissTop = (state) => {
   if (state.search.open) return closeSearch(state)
   if (state.trash.picked !== null) return endTrashPicking(state)
   if (state.trash.open) return closeTrash(state)
-  if (state.usageOpen) return closeUsage(state)
   if (state.modelSheet.open) return closeModels(state)
   if (state.picker.open && state.picker.naming) return setNaming(state, false)
   if (state.picker.open && state.picker.exploring && recentFolders(state).length > 0) {
@@ -1256,12 +1289,13 @@ export const dismissTop = (state) => {
   if (state.picker.open) return closePicker(state)
   if (state.menuOpen) return closeMenu(state)
   if (state.drawerOpen) return closeDrawer(state)
+  if (state.pivot !== 'chat') return showPivot(state, 'chat', 'back')
   return state
 }
 
 /**
  * Whether any overlay sits above the drawer in the stack: the photo preview, text being picked,
- * context menu, picking in search, search, picking in the trash, trash, usage, model sheet,
+ * context menu, picking in search, search, picking in the trash, trash, model sheet,
  * directory picker or the + menu. The drawer swipe defers to all of them.
  *
  * @param {ChatState} state
@@ -1275,7 +1309,6 @@ export const overlayAboveDrawer = (state) =>
   state.search.open ||
   state.trash.picked !== null ||
   state.trash.open ||
-  state.usageOpen ||
   state.modelSheet.open ||
   state.picker.open ||
   state.menuOpen
@@ -1365,7 +1398,8 @@ export const backToHome = (state) => ({
   sessionTitle: null,
   thinking: null,
   usage: null,
-  usageOpen: false,
+  pivot: 'chat',
+  pivotWay: 'next',
   preview: null,
   textPick: null,
   turns: [],

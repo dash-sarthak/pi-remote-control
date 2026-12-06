@@ -1,11 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import {
-  composerMorphsHeight,
-  createDisclosures,
-  createEntrances,
-  titleLands,
-} from '../public/motion.js'
+import { createDisclosures, createEntrances, titleLands } from '../public/motion.js'
 
 describe('entrance tracking', () => {
   it('starts a key that first appears at the beginning of its entrance', () => {
@@ -116,15 +111,5 @@ describe('a chat name landing', () => {
     const named = { session: 's1', title: 'Pong', named: true }
     assert.equal(titleLands(named, named), false)
     assert.equal(titleLands(null, named), false)
-  })
-})
-
-describe('the composer morph', () => {
-  it('does not animate its height while the keyboard is opening or closing', () => {
-    assert.equal(composerMorphsHeight(true), false)
-  })
-
-  it('animates its height for keyboard-free layout changes', () => {
-    assert.equal(composerMorphsHeight(false), true)
   })
 })

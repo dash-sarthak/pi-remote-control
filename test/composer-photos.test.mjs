@@ -3,7 +3,6 @@ import { describe, it } from 'node:test'
 import {
   addAttachment,
   cancelPhoto,
-  composerMode,
   finishPhoto,
   initialState,
   photosPending,
@@ -54,9 +53,8 @@ describe('photos while they are processed', () => {
     assert.equal(state.attachments.length + state.photoJobs.length, 10)
   })
 
-  it('keeps the composer open and the button on send while photos process', () => {
+  it('keeps the button on send while photos process', () => {
     const state = startPhoto(initialState(), picked('a'))
-    assert.equal(composerMode(state), 'expanded')
     assert.equal(sendButtonMode({ ...state, status: 'streaming' }), 'send')
   })
 

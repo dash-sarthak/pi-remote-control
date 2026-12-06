@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>chat headline fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { buildSkeleton, renderApp } from '../../public/render.js'
+      import { booted, s, transcript, HOME } from './fixture.js'
+
+      const refs = buildSkeleton(document.querySelector('#app'))
+      const state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, transcript)
+      renderApp(refs, state, { pinned: false, greeting: 'Good afternoon', now: Date.now() })
+      refs.transcript.scrollTop = 0
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

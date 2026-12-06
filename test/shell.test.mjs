@@ -88,10 +88,6 @@ describe('following the keyboard', () => {
     assert.match(await source('app.js'), /new ResizeObserver\(/)
   })
 
-  it('measures the chat box after every render, since moving it into a chat may not resize it', async () => {
-    assert.match(await source('app.js'), /renderApp\([\s\S]*?\)\s*\n\s*fitComposerClearance\(\)/)
-  })
-
   it('keeps a pinned transcript at the bottom as its rows grow after a render (photos, fonts, openings)', async () => {
     assert.match(await source('app.js'), /rowsObserver\.observe\(/)
   })
@@ -122,14 +118,6 @@ describe('the drawer swipe', () => {
 })
 
 describe('the plain chat layout', () => {
-  it('morphs the composer without animating its height while the keyboard comes or goes', async () => {
-    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
-    assert.match(
-      render,
-      /if \(composerMorphsHeight\(focusChanged\)[^)]*\) \{\s*shell\.style\.overflow/,
-    )
-  })
-
   it('draws home and chat flat under the header, not as a rounded card', async () => {
     const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
     const panes = /** @type {RegExpMatchArray} */ (css.match(/\.home,\s*\.chat \{([^}]*)\}/))
@@ -283,40 +271,20 @@ describe('the floating header', () => {
     )
   })
 
-  it('is worn by the header as a bar and by the chat box as itself', async () => {
+  it('is worn by the header as a bar; the chat box is bare (panorama)', async () => {
     const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
     assert.match(render, /'app-header surface bar'/)
-    assert.match(render, /'composer-shell surface'/)
-    const app = await css('app.css')
-    const shell = block(app, /\.composer-shell \{([^}]*)\}/)
-    assert.doesNotMatch(shell, /border:|background/, 'the surface owns the box paint')
+    assert.doesNotMatch(render, /'composer-shell surface'/)
   })
 
-  it('floats the chat box over the chat: no bottom band, the chat runs on behind it', async () => {
+  it('sets the chat box under the transcript, in the chat page: nothing floats or is measured', async () => {
     const app = await css('app.css')
     assert.match(block(app, /\} \.chat \{([^}]*)\}/), /position: relative/)
-    const composer = block(app, /\.chat > \.composer \{([^}]*)\}/)
-    for (const part of ['position: absolute', 'left: 0', 'right: 0', 'bottom: 0', 'z-index: 4']) {
-      assert.ok(composer.includes(part), `the floating composer must declare ${part}`)
-    }
-    assert.match(
-      block(app, /\.composer-shell \{([^}]*)\}/),
-      /--surface-tint: 15 15 18;/,
-      'lighter than the page',
-    )
-    assert.match(
-      block(app, /\.composer-shell \{([^}]*)\}/),
-      /--surface-shadow: 0%;/,
-      'no halo: the glow around the box read as a thicker outline',
-    )
-  })
-
-  it('dims the chat running on under the chat box toward the bottom edge', async () => {
-    assert.match(await css('tokens.css'), /--composer-dim: 50%;/)
-    assert.match(
-      block(await css('app.css'), /\.chat > \.composer \{([^}]*)\}/),
-      /background: linear-gradient\(rgb\(0 0 0 \/ 0%\), rgb\(0 0 0 \/ var\(--composer-dim\)\)\)/,
-    )
+    assert.doesNotMatch(app, /\.chat > \.composer|--composer-h/)
+    assert.match(block(app, /\.chat-page \{([^}]*)\}/), /flex-direction: column/)
+    assert.doesNotMatch(await css('tokens.css'), /--composer-dim/)
+    const appJs = await readFile(new URL('../public/app.js', import.meta.url), 'utf8')
+    assert.doesNotMatch(appJs, /fitComposerClearance/)
   })
 
   it('keeps a surface outline constant: no state ever changes the line', async () => {
@@ -336,14 +304,14 @@ describe('the floating header', () => {
     )
   })
 
-  it('gives the transcript room to scroll under it', async () => {
+  it('gives the transcript room to scroll under the floating row', async () => {
     const transcript = block(
       await css('app.css'),
       /\.transcript \{ flex: 1; min-height: 0; overflow-y: auto;([^}]*)\}/,
     )
     assert.match(
       transcript,
-      /padding: calc\(var\(--header-h\) \+ var\(--space-4\)\) var\(--space-4\) calc\(var\(--composer-h, 0px\) \+ var\(--space-6\)\)/,
+      /padding: calc\(var\(--chat-top-h\) \+ var\(--space-2\)\) var\(--chat-gutter\) var\(--space-6\)/,
     )
   })
 
@@ -359,9 +327,9 @@ describe('the floating header', () => {
     )
     assert.match(block(app, /\.banner:not\(\.hidden\) ~ \.home \{([^}]*)\}/), /padding-top: 0/)
     assert.match(
-      block(app, /\.banner:not\(\.hidden\) ~ \.chat \.transcript \{([^}]*)\}/),
-      /padding-top: var\(--space-4\)/,
-      'the banner already occupies the space under the header',
+      block(app, /\.app-header\[hidden\] \+ \.banner:not\(\.hidden\) \{([^}]*)\}/),
+      /margin-top: var\(--inset-top\)/,
+      'in a chat the bar is gone, so the banner only clears the status bar',
     )
   })
 })
@@ -458,14 +426,12 @@ describe('the flyout surface', () => {
     )
   })
 
-  it('is what the menus fly out on: long-press menus, the model switcher and usage', async () => {
+  it('is what the menus fly out on: long-press menus and the model switcher', async () => {
     const render = await read('../public/render.js')
-    for (const panel of [
-      "'sheet-panel action-sheet flyout'",
-      "'sheet-panel action-sheet usage-panel flyout'",
-    ]) {
-      assert.ok(render.includes(panel), `${panel} must be a flyout`)
-    }
+    assert.ok(
+      render.includes("'sheet-panel action-sheet flyout'"),
+      'long-press menus must be flyouts',
+    )
     assert.match(
       render,
       /const modelSheet = el\( 'div', 'sheet', el\( 'div', 'sheet-panel flyout',/,
@@ -493,7 +459,7 @@ describe('menus', () => {
     assert.doesNotMatch(render, /composer-tray/, 'nothing grows out of the composer')
     assert.match(
       render,
-      /const menuSheet = el\('div', 'sheet', el\('div', 'sheet-panel tray-sheet flyout'/,
+      /const menuSheet = el\( ?'div', 'sheet', el\( ?'div', 'sheet-panel tray-sheet flyout'/,
     )
     assert.match(
       render,
@@ -502,17 +468,11 @@ describe('menus', () => {
   })
 })
 
-describe('the compact composer', () => {
-  it('centres its one row: no empty grid row above it adds a row gap', async () => {
-    const app = (
-      await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
-    ).replace(/\s+/g, ' ')
-    for (const part of ['.round.ghost', 'textarea', '.round.send']) {
-      const rule =
-        app.match(
-          new RegExp(`\\.composer\\.compact ${part.replace('.', '\\.')} \\{([^}]*)\\}`),
-        )?.[1] ?? ''
-      assert.match(rule, /grid-area: 1 \//, `${part} must sit on grid row 1`)
-    }
+describe('the one-line composer', () => {
+  it('keeps one layout: no compact mode, no morph between layouts', async () => {
+    const app = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
+    assert.doesNotMatch(app, /\.composer\.compact/)
+    assert.doesNotMatch(render, /setComposerLayout|composerMode|composerLayout|MORPH_MS/)
   })
 })

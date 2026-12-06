@@ -43,19 +43,25 @@ export const openSession = async (cwd, id = null) => {
 }
 
 /**
- * Create a new session, on `model` when given (an unknown model leaves the
- * session on its default).
+ * Create a new session, on `model` at `thinking` when given (an unknown
+ * model or effort leaves the session on its defaults).
  *
  * @param {string} cwd
  * @param {string | null} model the id of the model picked before the session existed
+ * @param {string | null} [thinking] the effort picked with it
  * @returns {Promise<{ id: string, model: import('./state.js').ModelInfo | null }>}
  */
-export const createSession = async (cwd, model) => {
+export const createSession = async (cwd, model, thinking = null) => {
   refuseInBench('creating a chat')
+  const request = {
+    cwd,
+    ...(model === null ? {} : { model }),
+    ...(thinking === null ? {} : { thinking }),
+  }
   const res = await fetch('/api/sessions', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(model === null ? { cwd } : { cwd, model }),
+    body: JSON.stringify(request),
   })
   if (!res.ok) throw new Error(`create session: status ${res.status}`)
   const body = /** @type {{ id: string, model?: import('./state.js').ModelInfo | null }} */ (
@@ -232,13 +238,15 @@ export const uploadDocument = async (file, name, onProgress, signal) => {
 }
 
 /**
- * List the chat models a provider offers.
+ * List the chat models a provider offers, or every provider's when no
+ * provider is named.
  *
- * @param {string} provider
+ * @param {string} [provider]
  * @returns {Promise<import('./state.js').ModelInfo[]>}
  */
-export const fetchModels = async (provider) => {
-  const res = await fetch(`/api/models?provider=${encodeURIComponent(provider)}`)
+export const fetchModels = async (provider = '') => {
+  const suffix = provider === '' ? '' : `?provider=${encodeURIComponent(provider)}`
+  const res = await fetch(`/api/models${suffix}`)
   if (!res.ok) throw new Error(`models: status ${res.status}`)
   return /** @type {{ models: import('./state.js').ModelInfo[] }} */ (await res.json()).models
 }
@@ -247,7 +255,8 @@ export const fetchModels = async (provider) => {
  * Switch the model a session runs with.
  *
  * @param {string} sessionId
- * @param {string} modelId
+ * @param {string} modelId `provider/model-id` — a bare id resolves only in
+ *   the session's current provider
  * @returns {Promise<import('./state.js').ModelInfo>} the adopted model
  * @throws {Error} when the session or model is unknown
  */

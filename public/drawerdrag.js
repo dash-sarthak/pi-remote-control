@@ -1,11 +1,11 @@
 /** Pixels a finger may wander before a touch picks an axis. */
-const SLOP = 8
+export const SLOP = 8
 
 /** Speed, in px/ms, past which releasing goes the way the finger was moving, however far. */
-const FLICK_SPEED = 0.4
+export const FLICK_SPEED = 0.4
 
 /** The last stretch of a touch, in ms, whose travel gives its speed at release. */
-const FLICK_WINDOW_MS = 100
+export const FLICK_WINDOW_MS = 100
 
 /**
  * The drawer's drag as a small state machine; the caller feeds it touch

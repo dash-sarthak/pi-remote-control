@@ -23,6 +23,7 @@ import {
 } from './api.js'
 import { greetingHolder } from './greeting.js'
 import { createDrawerDrag } from './drawerdrag.js'
+import { chatMedia, createPivotDrag, pivotAfter, swipeWays } from './pivots.js'
 import { createFrameBatch } from './frame.js'
 import { createClipboard } from './clipboard.js'
 import { createHaptics } from './haptics.js'
@@ -58,6 +59,7 @@ import {
   backToHome,
   beginTurn,
   queueTurn,
+  rankModels,
   restoredDraft,
   sendButtonMode,
   chooseModel,
@@ -105,12 +107,11 @@ import {
   overlayAboveDrawer,
   openTrashedMenu,
   setTrash,
-  openUsage,
+  showPivot,
   photosBlocked,
   pickDirectory,
   removeAttachment,
   resumeSession,
-  setComposerFocus,
   setDefaultModel,
   setDraft,
   setModelList,
@@ -143,7 +144,7 @@ import { shrinkPhoto } from './photo-shrink.js'
 /**
  * @typedef {import('./state.js').ChatState} ChatState
  * @typedef {{ kind: 'segment', index: number } | { kind: 'photo', index: number, photo: number }
- *   | { kind: 'recent', id: string } | { kind: 'trashed', id: string }} PressTarget
+ *   | { kind: 'recent', id: string } | { kind: 'trashed', id: string } | { kind: 'brand' }} PressTarget
  */
 
 /**
@@ -175,6 +176,11 @@ const PICK_LINE_PX = 22
 const boot = async () => {
   const root = /** @type {HTMLElement | null} */ (document.querySelector('#app'))
   if (root === null) return
+  if (new URLSearchParams(location.search).has('lab')) {
+    const { bootLab } = await import('./lab.js')
+    bootLab(root)
+    return
+  }
   const inBench = new URLSearchParams(location.search).has('bench')
   if (inBench) enterBench()
 
@@ -268,7 +274,6 @@ const boot = async () => {
         greeting: nextGreeting(next.view === 'home', new Date()),
         now: Date.now(),
       })
-      fitComposerClearance()
       sizeHeader(next)
       observeRows()
       pinned = pinnedAfterRender(refs.transcript, pinned, holding)
@@ -412,7 +417,11 @@ const boot = async () => {
       if (state.sessionId === null) {
         const cwd = state.cwd ?? state.defaultWorkspace
         if (cwd === null) return
-        const created = await createSession(cwd, state.model?.id ?? null)
+        const created = await createSession(
+          cwd,
+          state.model === null ? null : `${state.model.provider}/${state.model.id}`,
+          state.thinking,
+        )
         apply((current) => newSession(current, created.id, cwd, created.model ?? undefined))
       }
       const id = /** @type {string} */ (state.sessionId)
@@ -584,10 +593,30 @@ const boot = async () => {
       openStored(item.getAttribute('data-id') ?? '', item.getAttribute('data-cwd') ?? '')
   })
 
-  refs.usageButton.addEventListener('click', () => {
-    if (state.sessionId === null) return
-    apply(openUsage(state))
-    refreshUsage(state.sessionId)
+  /**
+   * @param {import('./pivots.js').Pivot} pivot
+   * @param {import('./pivots.js').PivotWay} [way]
+   */
+  const turnTo = (pivot, way = 'next') => {
+    if (pivot === state.pivot) return
+    apply(showPivot(state, pivot, way))
+    if (pivot === 'usage' && state.sessionId !== null) refreshUsage(state.sessionId)
+  }
+  refs.pivotRow.addEventListener('click', (event) => {
+    const name = /** @type {HTMLElement} */ (event.target).closest('[data-pivot]')
+    if (name === null) return
+    turnTo(/** @type {import('./pivots.js').Pivot} */ (name.getAttribute('data-pivot')))
+  })
+  refs.mediaPage.addEventListener('click', (event) => {
+    const photo = /** @type {HTMLElement} */ (event.target).closest('[data-media-photo]')
+    if (photo === null) return
+    const index = Number(photo.getAttribute('data-media-photo'))
+    apply(openPreview(state, chatMedia(state.turns).photos, index))
+  })
+  refs.artifactsPage.addEventListener('click', (event) => {
+    const row = /** @type {HTMLElement} */ (event.target).closest('[data-artifact]')
+    if (row === null) return
+    apply(toggleExpanded(state, `artifact:${row.getAttribute('data-artifact') ?? ''}`))
   })
 
   /** @type {AbortController | null} */
@@ -672,8 +701,6 @@ const boot = async () => {
     fitTextarea()
     apply(setDraft(state, refs.textarea.value))
   })
-  refs.textarea.addEventListener('focus', () => apply(setComposerFocus(state, true)))
-  refs.textarea.addEventListener('blur', () => apply(setComposerFocus(state, false)))
   let pageHeight = window.innerHeight
   window.addEventListener('resize', () => {
     const before = pageHeight
@@ -751,12 +778,12 @@ const boot = async () => {
     const image = state.attachments[index]
     if (image !== undefined) apply(removeAttachment(state, image))
   })
-  refs.modelChip.addEventListener('click', async () => {
+  refs.menuModel.addEventListener('click', async () => {
     if (state.model === null) return
     apply(openModels(state))
     try {
-      const models = await fetchModels(state.model.provider)
-      apply((current) => setModelList(current, models))
+      const models = await fetchModels()
+      apply((current) => setModelList(current, rankModels(models)))
     } catch (error) {
       apply((current) => fail(closeModels(current), `models: ${String(error)}`))
     }
@@ -765,16 +792,31 @@ const boot = async () => {
     const item = /** @type {HTMLElement} */ (event.target).closest('[data-model-id]')
     if (item === null) return
     const id = item.getAttribute('data-model-id') ?? ''
+    const picked = state.modelSheet.list.find((choice) => choice.model.id === id)
+    if (picked === undefined) return
     if (state.sessionId === null) {
-      const picked = state.modelSheet.list.find((model) => model.id === id)
-      if (picked !== undefined) apply(chooseModel(state, picked))
+      apply(chooseModel(state, picked.model, picked.level))
       return
     }
     try {
-      const model = await setSessionModel(state.sessionId, id)
-      apply((current) => chooseModel(current, model))
+      const model = await setSessionModel(
+        state.sessionId,
+        `${picked.model.provider}/${picked.model.id}`,
+      )
+      apply((current) => chooseModel(current, model, picked.level))
     } catch (error) {
       apply((current) => fail(closeModels(current), `model: ${String(error)}`))
+      return
+    }
+    if (picked.level === '') return
+    try {
+      const applied = await setSessionThinking(
+        /** @type {string} */ (state.sessionId),
+        picked.level,
+      )
+      apply((current) => chooseThinking(current, applied))
+    } catch (error) {
+      apply((current) => fail(current, `effort: ${String(error)}`))
     }
   })
   refs.effortList.addEventListener('click', async (event) => {
@@ -981,8 +1023,9 @@ const boot = async () => {
   }
 
   /**
-   * The long-press target under a touch: a sent photo, a message row in the transcript or
-   * a chat in the drawer or the search sheet; null elsewhere.
+   * The long-press target under a touch: a sent photo, a message row in the transcript,
+   * a chat in the drawer or the search sheet, or the drawer's brand (the design lab);
+   * null elsewhere.
    *
    * @param {EventTarget | null} target
    * @returns {PressTarget | null}
@@ -1000,6 +1043,7 @@ const boot = async () => {
     if (trashed !== null) return { kind: 'trashed', id: trashed.getAttribute('data-id') ?? '' }
     const recent = target.closest('.recents [data-id], .search-results [data-id]')
     if (recent !== null) return { kind: 'recent', id: recent.getAttribute('data-id') ?? '' }
+    if (target.closest('.drawer-brand') !== null) return { kind: 'brand' }
     return null
   }
 
@@ -1263,6 +1307,11 @@ const boot = async () => {
     cancel: (id) => window.clearTimeout(id),
     onPress: (/** @type {PressTarget} */ target) => {
       pressedThisTouch = true
+      if (target.kind === 'brand') {
+        haptic('press')
+        location.assign('?lab')
+        return
+      }
       if (target.kind === 'trashed') {
         const next =
           state.trash.picked !== null
@@ -1328,6 +1377,7 @@ const boot = async () => {
   const drawerDragOn = (target) => {
     if (overlayAboveDrawer(state)) return null
     if (state.drawerOpen) return 'open'
+    if (state.view === 'chat' && state.pivot !== 'chat') return null
     if (!(target instanceof Element)) return 'closed'
     if (target === document.activeElement && target.matches('textarea, input')) return null
     for (
@@ -1386,7 +1436,63 @@ const boot = async () => {
     handler(event)
   }
 
+  const pivotDrag = createPivotDrag()
+  let pivotHeld = false
+
+  /**
+   * Which ways a touch on `target` may swipe the chat's pivots: none while
+   * an overlay or the drawer is up, or in the text field being typed in;
+   * on content that scrolls sideways, not the way it can still scroll.
+   *
+   * @param {EventTarget | null} target
+   * @returns {{ back: boolean, next: boolean } | null}
+   */
+  const pivotWaysOn = (target) => {
+    if (state.view !== 'chat' || state.drawerOpen || overlayAboveDrawer(state)) return null
+    let { back, next } = swipeWays(state.pivot)
+    if (target instanceof Element) {
+      if (target === document.activeElement && target.matches('textarea, input')) return null
+      for (
+        let node = /** @type {Element | null} */ (target);
+        node !== null;
+        node = node.parentElement
+      ) {
+        if (node.scrollWidth <= node.clientWidth) continue
+        if (!['auto', 'scroll'].includes(getComputedStyle(node).overflowX)) continue
+        if (node.scrollLeft > 0) back = false
+        if (node.scrollLeft + node.clientWidth < node.scrollWidth - 1) next = false
+      }
+    }
+    return { back, next }
+  }
+
+  /** @param {TouchEvent} event */
+  const slidePivots = (event) => {
+    const touch = event.touches[0]
+    if (touch === undefined) return false
+    const offset = pivotDrag.move(touch.clientX, touch.clientY, event.timeStamp)
+    if (offset === null) return false
+    if (!pivotHeld && (pressedThisTouch || state.textPick !== null)) return false
+    if (event.cancelable) event.preventDefault()
+    pivotHeld = true
+    refs.chatPane.classList.add('pivot-held')
+    refs.chatPane.style.setProperty('--pivot-drag', `${offset}px`)
+    return true
+  }
+
+  /** @param {TouchEvent} event */
+  const settlePivots = (event) => {
+    const way = pivotDrag.end(refs.chatPane.offsetWidth, event.timeStamp)
+    if (!pivotHeld) return
+    pivotHeld = false
+    refs.chatPane.classList.remove('pivot-held')
+    refs.chatPane.style.setProperty('--pivot-drag', '0px')
+    const next = way === 'none' ? null : pivotAfter(state.pivot, way)
+    if (next !== null && way !== 'none') turnTo(next, way)
+  }
+
   const moveDrawer = oncePerEvent((event) => {
+    if (slidePivots(event)) return
     const touch = event.touches[0]
     if (touch === undefined) return
     const travel = drawerDrag.move(touch.clientX, touch.clientY, event.timeStamp)
@@ -1401,6 +1507,7 @@ const boot = async () => {
 
   const releaseDrawer = oncePerEvent((event) => {
     if (event.touches.length > 0) return
+    settlePivots(event)
     const held = drawerHeld
     drawerHeld = null
     const outcome = drawerDrag.end(held?.width ?? 0, event.timeStamp)
@@ -1446,6 +1553,12 @@ const boot = async () => {
       }
       drawerDragFrom = event.touches.length === 1 ? drawerDragOn(event.target) : null
       drawerDrag.begin(touch.clientX, touch.clientY, event.timeStamp, drawerDragFrom)
+      pivotDrag.begin(
+        touch.clientX,
+        touch.clientY,
+        event.timeStamp,
+        event.touches.length === 1 ? pivotWaysOn(event.target) : null,
+      )
     },
     { passive: true, capture: true },
   )
@@ -1564,7 +1677,6 @@ const boot = async () => {
     refs.pickerSheet,
     refs.searchSheet,
     refs.trashSheet,
-    refs.usageSheet,
     refs.contextSheet,
   ]) {
     const panel = /** @type {HTMLElement} */ (sheet.querySelector('.sheet-panel'))
@@ -1770,23 +1882,6 @@ const boot = async () => {
     refs.transcript.scrollTop = keepPinned(refs.transcript, followsBottom(), holding)
     syncJump()
   }).observe(refs.transcript)
-
-  /**
-   * The composer floats over the chat, so the transcript keeps its last
-   * message clear of it through `--composer-h`. Observed, not settled: the
-   * height varies without bound (typed lines, attached photos, layout morphs).
-   * Renders call it too: moving the composer from home into a chat may leave
-   * its size, and so the observer, unchanged.
-   */
-  function fitComposerClearance() {
-    if (refs.composer.parentElement !== refs.chatPane) return
-    const height = `${refs.composer.getBoundingClientRect().height}px`
-    if (refs.chatPane.style.getPropertyValue('--composer-h') === height) return
-    refs.chatPane.style.setProperty('--composer-h', height)
-    refs.transcript.scrollTop = keepPinned(refs.transcript, followsBottom(), holding)
-    syncJump()
-  }
-  new ResizeObserver(fitComposerClearance).observe(refs.composer)
 
   /**
    * A transcript's rows keep growing after the render that built them:
