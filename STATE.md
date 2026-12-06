@@ -28,16 +28,24 @@ frame-rate category (API 35+, reflective) and its own long-press haptic
 is off (the user felt two buzzes per long press). **Needs
 `~/shared/outbox/pichat-120hz-2.apk`**, then re-run the touch bench.
 
-**Next up — text selection redesign (user, 2026-12-06):** today's
-Select-text sheet with native handles is imprecise. Decided: (1) anything
-selected is copied automatically, like the pi / Claude Code terminals
-(copy on finger lift, not per word — Android 13+ shows its own clipboard
-popup on each copy); (2) select **in place in the chat** (can span
-messages); (3) **long press starts selecting** the word under the finger
-(no menu first; Copy message moves into the strip). Builds the
-2026-12-04 thumb-trackpad pick (Next → 8b). Round 1 renders:
-`~/shared/renders/pichat-select/round1/{panel,row}.png` (mock
-`build/concepts/select.html`) — awaiting the user's pick.
+**Text picking — BUILT 2026-12-06 (cfbb510), not yet tried on device.**
+User asks: picks copy themselves (terminal style); select in place in the
+chat; long press starts; layout `pichat-select/round1/panel.png`; haptics
+firm up with the boundary passed. Pure: `textpick.js` (word/sentence/
+paragraph stops via Intl.Segmenter, moveBy reports the strongest boundary
+crossed, grow, swapEnds, jumpTo), `trackpad.js` (14 px per word),
+`textmap.js` `flatten` (blocks joined by \n, table cells by \t). DOM:
+`buildTextMap`/`rangeOf`/`offsetFromPoint` (per-character rects, only in
+the touched message). State `textPick: { pick, copied }`; Back ends it.
+Painted with the CSS Highlight API (`text-pick`, moving-end word
+underlined via `text-pick-end`) — headless Firefox lacks it, so fixture
+shots show no highlight; check on device. Haptic kinds word/sentence/
+paragraph → TEXT_HANDLE_MOVE / CONTEXT_CLICK / VIRTUAL_KEY (**needs
+`~/shared/outbox/pichat-select.apk`**). Copy on pad lift, chip, tap, start;
+Message copies the whole message (`messageText`). Removed: message menu
+(Copy / Select text), select-text sheet, markdown `select` mode,
+`.selectable`. Device checks: long-press start, slide feel (step width),
+haptic strengths, highlight colours, auto-scroll of the moving end.
 
 **Menus, decided 2026-12-06:** no menus grow out of the composer (the user
 rejected round 6, and a × in the composer read as "stop the reply"). Every
