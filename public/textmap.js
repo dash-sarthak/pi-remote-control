@@ -10,8 +10,8 @@
 
 import { isRich, toMarkdown } from './pickmarkdown.js'
 
-/** Where picking may land: a user's message text, pi's replies and open thought text. */
-export const PICKABLE = '.message.user .msg-text, .message.assistant.md, .thinking-text'
+/** Where picking may land: a user's message text and pi's replies; thoughts copy whole, by long press. */
+export const PICKABLE = '.message.user .msg-text, .message.assistant.md'
 
 /** Text inside these is chrome, not message: code headers and buttons. */
 const CHROME = 'button, .code-block > header, .reply-actions'

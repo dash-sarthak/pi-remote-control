@@ -37,6 +37,7 @@ import {
 } from './textmap.js'
 import { asQuote, boundaryOf, jumpTo, moveBy, pickedText, swapEnds, wordAt } from './textpick.js'
 import { createTrackpad } from './trackpad.js'
+import { segments } from './conversation.js'
 import { startCaptures } from './capture.js'
 import { buildSkeleton, renderApp } from './render.js'
 import {
@@ -136,7 +137,8 @@ import { shrinkPhoto } from './photo-shrink.js'
 /**
  * @typedef {import('./state.js').ChatState} ChatState
  * @typedef {{ kind: 'segment', index: number } | { kind: 'photo', index: number, photo: number }
- *   | { kind: 'recent', id: string } | { kind: 'trashed', id: string }} PressTarget
+ *   | { kind: 'recent', id: string } | { kind: 'trashed', id: string }
+ *   | { kind: 'thought', segment: number, step: number }} PressTarget
  */
 
 /**
@@ -153,8 +155,8 @@ const PICK_TIERS = [
   { size: 'paragraph', px: 30, below: Infinity },
 ]
 
-/** How long a hold takes to start Visual mode: a little longer than other long presses, so it reads as meant. */
-const PICK_PRESS_MS = 550
+/** How long a hold takes to arm Visual mode: a little longer than other long presses, so it reads as meant. */
+const PICK_PRESS_MS = 400
 
 /** How long a hold takes on photos, chats and trashed chats. */
 const PRESS_MS = 450
@@ -204,6 +206,11 @@ const boot = async () => {
     refs.header.classList.toggle('raised', isScrolledUnder(refs.transcript))
   }
   const nextGreeting = greetingHolder()
+  /**
+   * A finger is on the transcript: while one is down, or a pick is in
+   * progress, the transcript must not rebuild under it.
+   */
+  let transcriptHeld = false
 
   const batch = createFrameBatch(
     (next) => {
@@ -212,6 +219,7 @@ const boot = async () => {
         holding,
         greeting: nextGreeting(next.view === 'home', new Date()),
         now: Date.now(),
+        frozen: transcriptHeld || next.textPick !== null,
       })
       fitComposerClearance()
       observeRows()
@@ -855,18 +863,30 @@ const boot = async () => {
       clearInterval(settleTimer)
       settleTimer = 0
       holding = true
+      transcriptHeld = true
     },
     { passive: true },
   )
   refs.transcript.addEventListener(
     'touchend',
     (event) => {
-      if (event.touches.length > 0) return
+      transcriptHeld = event.touches.length > 0
+      if (transcriptHeld) return
       releaseHold()
+      // flush what the freeze held back
+      apply(state)
     },
     { passive: true },
   )
-  refs.transcript.addEventListener('touchcancel', releaseHold, { passive: true })
+  refs.transcript.addEventListener(
+    'touchcancel',
+    (event) => {
+      transcriptHeld = event.touches.length > 0
+      releaseHold()
+      apply(state)
+    },
+    { passive: true },
+  )
   refs.jumpButton.addEventListener('click', () => {
     haptic('press')
     glideToBottom()
@@ -900,11 +920,17 @@ const boot = async () => {
     if (!(target instanceof Element)) return null
     const photo = photoTargetOf(target)
     if (photo !== null) return photo
+    const thought = target.closest('.transcript .thinking-text')
+    if (thought !== null) {
+      const key = thought.closest('[data-toggle]')?.getAttribute('data-toggle') ?? ''
+      const match = /^a(\d+):(\d+)$/.exec(key)
+      if (match === null) return null
+      return { kind: 'thought', segment: Number(match[1]), step: Number(match[2]) }
+    }
     const message = target.closest('.transcript [data-segment]')
     if (message !== null) {
       return { kind: 'segment', index: Number(message.getAttribute('data-segment')) }
     }
-    if (target.closest('.transcript .thinking-text') !== null) return { kind: 'segment', index: -1 }
     const trashed = target.closest('.trash-results [data-id]')
     if (trashed !== null) return { kind: 'trashed', id: trashed.getAttribute('data-id') ?? '' }
     const recent = target.closest('.recents [data-id], .search-results [data-id]')
@@ -914,6 +940,10 @@ const boot = async () => {
 
   /** Where the finger went down for the current long press. */
   let pressPoint = { x: 0, y: 0 }
+
+  /** A long press fired on message text, waiting for its drag to start picking. */
+  /** @type {{ x: number, y: number } | null} */
+  let armedPick = null
 
   /**
    * Start picking on the word under a point of the chat.
@@ -1029,6 +1059,36 @@ const boot = async () => {
     const to = earlier.moving === 'end' ? earlier.to : earlier.from
     return { pick: earlier, crossed: from === to ? null : boundaryOf(map.text, from, to) }
   }
+  /**
+   * Move the pick along with a sliding touch, on the transcript or on
+   * the pick strip.
+   *
+   * @param {Touch} touch
+   * @param {number} at the event's timestamp
+   * @returns {boolean} whether the touch moved the pick (a drag, not a tap)
+   */
+  const slideMove = (touch, at) => {
+    if (slideMap === null) beginSlide(touch, at)
+    const map = /** @type {import('./textmap.js').TextMap} */ (slideMap)
+    const picking = state.textPick
+    if (picking === null) return false
+    const motion = trackpad.move(touch.clientX, touch.clientY, at)
+    let { pick, crossed } = retrace(map, picking, motion.back)
+    for (let line = 0; line < Math.abs(motion.lines); line++) {
+      slidePicks.push(pick)
+      const next = moveLines(map, pick, Math.sign(motion.lines))
+      pick = next.pick
+      crossed = firmer(crossed, next.crossed)
+    }
+    for (let step = 0; step < Math.abs(motion.steps); step++) {
+      slidePicks.push(pick)
+      const next = moveBy(map.text, pick, Math.sign(motion.steps), motion.size)
+      pick = next.pick
+      crossed = firmer(crossed, next.crossed)
+    }
+    showSlide(map, pick, crossed)
+    return motion.back > 0 || motion.steps !== 0 || motion.lines !== 0
+  }
   refs.transcript.addEventListener(
     'touchstart',
     (event) => {
@@ -1042,26 +1102,16 @@ const boot = async () => {
     'touchmove',
     (event) => {
       const touch = event.touches[0]
-      const picking = state.textPick
-      if (touch === undefined || picking === null) return
+      if (touch === undefined || event.touches.length > 1) return
+      if (state.textPick === null) {
+        // a pick armed by a long press starts as the finger moves
+        const armed = armedPick
+        if (armed === null) return
+        armedPick = null
+        if (!startPickAt(armed.x, armed.y)) return
+      }
       event.preventDefault()
-      if (slideMap === null) return beginSlide(touch, event.timeStamp)
-      const map = slideMap
-      const motion = trackpad.move(touch.clientX, touch.clientY, event.timeStamp)
-      let { pick, crossed } = retrace(map, picking, motion.back)
-      for (let line = 0; line < Math.abs(motion.lines); line++) {
-        slidePicks.push(pick)
-        const next = moveLines(map, pick, Math.sign(motion.lines))
-        pick = next.pick
-        crossed = firmer(crossed, next.crossed)
-      }
-      for (let step = 0; step < Math.abs(motion.steps); step++) {
-        slidePicks.push(pick)
-        const next = moveBy(map.text, pick, Math.sign(motion.steps), motion.size)
-        pick = next.pick
-        crossed = firmer(crossed, next.crossed)
-      }
-      showSlide(map, pick, crossed)
+      slideMove(touch, event.timeStamp)
     },
     { passive: false },
   )
@@ -1090,6 +1140,43 @@ const boot = async () => {
   }
   refs.transcript.addEventListener('touchend', endSlide)
   refs.transcript.addEventListener('touchcancel', endSlide)
+
+  /** Whether the strip touch in progress has dragged: its lift is no tap. */
+  let stripMoved = false
+  // The pick strip is a trackpad too: a drag on it moves the pick's moving
+  // end, exactly like a drag on the transcript; taps still hit the buttons.
+  refs.pickStrip.addEventListener(
+    'touchstart',
+    (event) => {
+      const touch = event.touches[0]
+      if (touch === undefined || state.textPick === null || event.touches.length > 1) return
+      stripMoved = false
+      beginSlide(touch, event.timeStamp)
+    },
+    { passive: true },
+  )
+  refs.pickStrip.addEventListener(
+    'touchmove',
+    (event) => {
+      const touch = event.touches[0]
+      if (touch === undefined || state.textPick === null) return
+      event.preventDefault()
+      if (slideMove(touch, event.timeStamp)) stripMoved = true
+    },
+    { passive: false },
+  )
+  refs.pickStrip.addEventListener('touchend', endSlide)
+  refs.pickStrip.addEventListener('touchcancel', endSlide)
+  refs.pickStrip.addEventListener(
+    'click',
+    (event) => {
+      if (!stripMoved) return
+      stripMoved = false
+      event.preventDefault()
+      event.stopPropagation()
+    },
+    true,
+  )
 
   refs.pickSwap.addEventListener('click', () => {
     if (state.textPick === null) return
@@ -1181,8 +1268,23 @@ const boot = async () => {
         haptic('press')
         return apply(next)
       }
+      if (target.kind === 'thought') {
+        const segment = segments(state.turns)[target.segment]
+        const step = segment?.kind === 'activity' ? segment.steps[target.step] : undefined
+        if (step === undefined || step.type !== 'thinking') return
+        haptic('confirm')
+        copyText(step.text).then(
+          () => {},
+          () => apply(fail(state, 'copy failed: clipboard unavailable')),
+        )
+        return
+      }
       if (target.kind === 'segment') {
-        if (state.textPick === null && startPickAt(pressPoint.x, pressPoint.y)) haptic('press')
+        // a static hold only arms picking; the drag that follows starts it
+        if (state.textPick === null) {
+          armedPick = { ...pressPoint }
+          haptic('press')
+        }
         return
       }
       const recent = target.kind === 'recent' ? findChat(state, target.id) : undefined
@@ -1212,8 +1314,14 @@ const boot = async () => {
   document.addEventListener('pointermove', (event) => press.move(event.clientX, event.clientY), {
     passive: true,
   })
-  document.addEventListener('pointerup', () => press.up())
-  document.addEventListener('pointercancel', () => press.up())
+  document.addEventListener('pointerup', () => {
+    press.up()
+    armedPick = null
+  })
+  document.addEventListener('pointercancel', () => {
+    press.up()
+    armedPick = null
+  })
   document.addEventListener('contextmenu', (event) => {
     if (pressTargetOf(event.target) !== null) event.preventDefault()
   })
