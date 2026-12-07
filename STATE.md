@@ -4,6 +4,35 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
+## Status snapshot (2026-12-07)
+
+**Kimi halt + burst — fixed: paced streaming + keyed row reuse (2026-12-07).**
+The previous session's diagnosis stood: answer/thinking deltas dirtied the
+whole transcript, so every release re-parsed all markdown and the main
+thread fell behind — frames coalesced into one giant paint (the burst), and
+nothing painted in between (the halt). Two slices, both spec-first:
+
+- `public/pacing.js` — `createPacer`: deltas queue and release on a 16 ms
+  cadence, `releaseChars` = max(4, ⌈remaining/6⌉) characters per tick, so an
+  upstream burst paints as even progress. Non-delta events flush first
+  (order never rearranged); `drop()` on detach/re-attach — the server
+  replays the buffered run on reconnect, so stale pending deltas must not
+  apply twice. Wired in `app.js`'s attach loop.
+- Keyed row reuse — `reusedRows(previous, next)` in `conversation.js`
+  (pure, specced): a row whose print is unchanged at its position keeps its
+  DOM; another session or a status change keeps nothing. `render.js` builds
+  per-row groups (`transcriptRows`), retags `data-segment`/`data-enter` on
+  kept rows (indices shift), rebuilds only the rest, and `applyEntrances`
+  now clears a kept row's finished entrance. A streaming delta remakes one
+  row instead of the whole transcript.
+- `tools/visual/stream.html` — drives the real render path with lumpy
+  bursts through the real pacer; `window.__stream` counts kept/built nodes
+  per paint. `?fast` finishes inside ff-shot's quiet window for `just
+visual`. On-device run pending (app must be foreground).
+- Deliberate: the live row still re-parses its own markdown per release —
+  now the only per-delta cost, bounded to one row. DeepSeek-style thought
+  structure and the "Thought for Ns" label remain filed below (item 10).
+
 ## Status snapshot (2026-12-06)
 
 **Model choices + quota fallback — server BUILT (6a4cf4e), UI next
@@ -1562,37 +1591,35 @@ id>`. The card's state is read from the tool output's first line
 10. **Filed 2026-12-07 (user: not priority, agent picks when)**:
 
 - **Sent photos missing from the transcript.** A user message sent
-     with photos shows only its text bubble; the gallery above it never
-     renders, though pi receives the images fine. Reproduced on device
-     with the `photos` fixture: "layout check" should show TALL above
-     it, nothing shows. Composer chips and activity-row galleries are
-     fine — only user-message galleries in the transcript. Check
-     `galleryOf(segment.images)` in `segmentView`, the `.message.user
-     .photo-gallery` CSS, and whether a recent change (data-segment on
-     activity rows? freeze?) is involved — fixture pins it either way.
-   - **Long-press feel differs between blocks** (user, 2026-12-07;
-     parked, not reproducible after): in one reply, the text block above
-     a "Ran 1 command" activity row felt smooth to press-hold-drag, the
-     block below jerky. Measured on device: no reveal-scroll jump on
-     pick start (scrollTop steady), strip/composer heights equal; one
-     52 ms longtask seen during the below-drag once. Also seen once: a
-     drag targeted at 50%,50% of a narrow user-bubble row armed but
-     never started a pick (press point landed on the row, off the
-     bubble's text — `startPickAt` found no word and the arm silently
-     died). Revisit with a reproducible case; check paintTextPick's
-     per-move `buildTextMap` cost over the whole transcript.
+  with photos shows only its text bubble; the gallery above it never
+  renders, though pi receives the images fine. Reproduced on device
+  with the `photos` fixture: "layout check" should show TALL above
+  it, nothing shows. Composer chips and activity-row galleries are
+  fine — only user-message galleries in the transcript. Check
+  `galleryOf(segment.images)` in `segmentView`, the `.message.user
+ .photo-gallery` CSS, and whether a recent change (data-segment on
+  activity rows? freeze?) is involved — fixture pins it either way.
+  - **Long-press feel differs between blocks** (user, 2026-12-07;
+    parked, not reproducible after): in one reply, the text block above
+    a "Ran 1 command" activity row felt smooth to press-hold-drag, the
+    block below jerky. Measured on device: no reveal-scroll jump on
+    pick start (scrollTop steady), strip/composer heights equal; one
+    52 ms longtask seen during the below-drag once. Also seen once: a
+    drag targeted at 50%,50% of a narrow user-bubble row armed but
+    never started a pick (press point landed on the row, off the
+    bubble's text — `startPickAt` found no word and the arm silently
+    died). Revisit with a reproducible case; check paintTextPick's
+    per-move `buildTextMap` cost over the whole transcript.
 - **DeepSeek-style structured thinking** (screenshot in chat): the
   thought shows as readable bullet summaries interleaved with tool
   chips ("Found 17 web pages", "Read 3 pages"), not one collapsed
   block. User likes the structure; keep our thinking style (dimmed
   thinking-text in a disclosure) — restructure the expanded view,
   don't retheme.
-- **RikkaHub-smooth streaming** (screenshots in chat): they pace
-  tokens through a queue drained on a ~16 ms interval, so bursts
-  arrive as a steady flow. Ours renders whatever lands per frame.
-  Consider a small pacing buffer between SSE deltas and state, and
-  their "Thought for 2.1 seconds" elapsed-time label on finished
-  thinking. Related: keyed row reuse (planned) caps per-frame cost.
+- **RikkaHub-smooth streaming** — pacing buffer + keyed row reuse BUILT
+  (2026-12-07, see the snapshot above). Remaining from the note: their
+  "Thought for 2.1 seconds" elapsed-time label on finished thinking, and
+  DeepSeek-style structured thought display (next bullet).
 
 **Model notes (asked 2026-12-02)**: GLM-5.3-Flash (default; 1M context,
 131K output, images, low/high/max thinking) beats GLM-4.6V (Dec 2025 vision
