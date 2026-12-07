@@ -53,6 +53,52 @@ export const captureRequestOf = (data) => {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
+ * Where a gesture's target sits on the test screen: a named surface, a
+ * point inside one, a labelled control inside one, or a transcript row.
+ * Null when it is not on screen (absent, or hidden at zero size).
+ *
+ * @param {any} page the test screen's window
+ * @param {import('./bench.js').BenchTarget} target
+ * @returns {{ x: number, y: number, w: number, h: number } | null}
+ */
+const locateIn = (page, target) => {
+  const doc = /** @type {Document} */ (page.document)
+  /** @type {Element | null} */
+  let node = null
+  if (typeof target === 'string') {
+    node = doc.querySelector(`[data-component="${target}"]`)
+  } else if ('segment' in target) {
+    node = doc.querySelector(`.transcript [data-segment="${target.segment}"]`)
+  } else {
+    const surface = doc.querySelector(`[data-component="${target.surface}"]`)
+    node =
+      target.label !== undefined && surface !== null
+        ? surface.querySelector(`[aria-label="${CSS.escape(target.label)}"]`)
+        : surface
+  }
+  if (node === null) return null
+  const rect = node.getBoundingClientRect()
+  if (rect.width === 0 && rect.height === 0) return null
+  return { x: rect.left, y: rect.top, w: rect.width, h: rect.height }
+}
+
+/**
+ * A setup action on the test screen, through the app's bench hook: open a
+ * chat, go home, set the drawer. Fixtures take no actions.
+ *
+ * @param {any} page the test screen's window
+ * @param {import('./bench.js').BenchAct['act']} what
+ * @returns {Promise<unknown>} what the hook says it did
+ */
+const actIn = async (page, what) => {
+  const bench = page.__bench
+  if (bench === undefined) throw new Error('this page takes no actions')
+  if ('chat' in what) return bench.openChat(what.chat)
+  if ('home' in what) return bench.home()
+  return bench.drawer(what.drawer === 'open')
+}
+
+/**
  * Take pi-serve's screenshot requests while the page is visible. The shell
  * captures its own window and posts the PNG to pi-serve itself, then calls
  * `window.piChatCaptured(id)`. A fixture request first covers the app with
@@ -167,6 +213,9 @@ export const startCaptures = (shell) => {
         frame: (label) => keepFrame.call(shell, label),
         sleep,
         evaluate: (source) => new page.Function(`return (async () => {\n${source}\n})()`)(),
+        locate: async (target) => locateIn(page, target),
+        viewport: () => ({ w: page.innerWidth, h: page.innerHeight }),
+        act: (what) => actIn(page, what),
       })
       const shown = screen
       benchShown.set(request.id, () => shown.remove())

@@ -26,12 +26,11 @@ const logLine = (entry) => {
 const DESCRIPTION = [
   "Test the PiChat app on the user's phone by driving its REAL WebView: real touches through Android's input path (scrolling, touch-action, pointercancel all behave as under a finger), scripts in the page, and filmed frames. Use it to check gestures, scrolling and behaviour over time; headless browsers and dispatchEvent skip the WebView's touch handling and can pass while the phone fails.",
   'The run happens on a test screen laid over the app, then removed. `page` is "app" — the real app, read-only (it can open and scroll real chats; sending, deleting, renaming and model changes are refused) — or the name of a UI fixture in tools/visual (without .html).',
-  'Each step is one of:',
-  '- {"touch": [[x, y, ms], ...], "film": true?} — one finger: down at the first point, moving to each later point ms after the previous one, lifting at the last. x, y in css px from the top-left of the screen (the viewport is the phone screen). At least 2 points. film takes a frame every 100 ms from touch down until 400 ms after lift.',
-  '- {"wait": ms} — let animations and fetches settle.',
-  '- {"frame": "label"} — one frame of the screen as it is.',
-  '- {"run": "<body of an async function>"} — runs in the page; what it returns is logged as JSON, e.g. "return document.querySelector(\'.drawer\').hidden". Use it to read state before and after touches.',
-  'Frames come back as one contact sheet image, in order. Fails when the app is not open in the foreground.',
+  'Set the stage with actions, not touches: {"act": {"chat": "<id or exact title>"}} opens a chat, {"act": {"home": true}} goes home, {"act": {"drawer": "open"|"closed"}} sets the drawer.',
+  'Gestures go on named surfaces, never guessed coordinates: {"tap": "composer"}, {"hold": <target>, "ms": 600?}, {"drag": {"on": <target>, "dx": 120, "dy": 0, "ms": 300?, "holdMs": 450?}, "film": true?}, {"swipe": {"on": <target>, "dir": "up"|"down"|"left"|"right"}}. A <target> is "surface-name", {"surface": "name", "at": [rx, ry] ratios inside it, "label": "aria-label of a control inside it"} , or {"segment": <transcript row number>}. Surfaces: header, menu, home, chat, transcript, jump, composer, composer-field, plus, send, drawer, recents, model-sheet, menu-sheet, picker-sheet, search-sheet, trash-sheet, context-sheet, pick-strip, preview.',
+  'Raw steps when a gesture needs exact points: {"touch": [[x, y, ms], ...], "film": true?} — one finger: down at the first point, moving to each later point ms after the previous one, lifting at the last. x, y in css px from the top-left of the screen. At least 2 points.',
+  'Plus {"wait": ms}, {"frame": "label"} (one frame of the screen), and {"run": "<body of an async function>"} — runs in the page; what it returns is logged as JSON, e.g. "return document.querySelector(\'.drawer\').hidden". Use it to read state before and after gestures.',
+  'film takes a frame every 100 ms from touch down until 400 ms after lift. Frames come back as one contact sheet image, in order. Fails when the app is not open in the foreground.',
 ].join('\n')
 
 /**

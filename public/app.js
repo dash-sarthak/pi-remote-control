@@ -526,6 +526,40 @@ const boot = async () => {
       openStored(item.getAttribute('data-id') ?? '', item.getAttribute('data-cwd') ?? '')
   })
 
+  // the bench drives setup through here, not through touches; navigation
+  // only — a bench page stays read-only
+  if (inBench) {
+    ;/** @type {any} */ (window).__bench = {
+      /**
+       * @param {string} idOrTitle a recent chat's id or exact title
+       * @returns {string}
+       */
+      openChat: (idOrTitle) => {
+        const recent = state.recents.find(
+          (each) => each.id === idOrTitle || each.title === idOrTitle,
+        )
+        if (recent === undefined) throw new Error(`no chat "${idOrTitle}" among the recents`)
+        openStored(recent.id, recent.cwd ?? '')
+        return `opening "${recent.title}"`
+      },
+      /**
+       * @returns {string}
+       */
+      home: () => {
+        apply(backToHome(state))
+        return 'home'
+      },
+      /**
+       * @param {boolean} open
+       * @returns {string}
+       */
+      drawer: (open) => {
+        apply(open ? openDrawer(state) : closeDrawer(state))
+        return open ? 'drawer open' : 'drawer closed'
+      },
+    }
+  }
+
   /** @type {AbortController | null} */
   let searching = null
   const openSearchSheet = () => {

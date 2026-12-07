@@ -1305,6 +1305,32 @@ export const buildSkeleton = (root) => {
     preview,
   )
   homePane.append(composer)
+  /** The bench's named surfaces: every place a test can point a gesture at. */
+  const components = {
+    header,
+    menu,
+    home: homePane,
+    chat: chatPane,
+    transcript,
+    jump: jumpButton,
+    composer,
+    'composer-field': textarea,
+    plus,
+    send: sendButton,
+    drawer: drawerPane,
+    recents: recentsList,
+    'model-sheet': modelSheet,
+    'menu-sheet': menuSheet,
+    'picker-sheet': pickerSheet,
+    'search-sheet': searchSheet,
+    'trash-sheet': trashSheet,
+    'context-sheet': contextSheet,
+    'pick-strip': pickStrip,
+    preview,
+  }
+  for (const [name, node] of Object.entries(components)) {
+    node.setAttribute('data-component', name)
+  }
   return {
     preview,
     previewTrack,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { benchRequestOf, runBench, touchEvents } from '../public/bench.js'
+import { benchRequestOf, gesturePoints, runBench, touchEvents } from '../public/bench.js'
 
 const ID = '3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f'
 
@@ -189,5 +189,151 @@ describe('playing a bench plan', () => {
     const { deps } = fakeHands(async () => node)
     const [entry] = await runBench([{ run: 'return el' }], deps)
     assert.equal(typeof entry?.value, 'string')
+  })
+})
+
+describe('gesture and action steps in a bench request', () => {
+  const plan = (/** @type {unknown[]} */ steps) => benchRequestOf({ id: ID, page: 'app', steps })
+
+  it('takes taps, holds, drags and swipes on named surfaces, segments and labelled controls', () => {
+    const steps = [
+      { tap: 'composer' },
+      { tap: { surface: 'pick-strip', label: 'Copy' } },
+      { hold: { surface: 'transcript', at: [0.5, 0.4] }, ms: 600 },
+      { drag: { on: { segment: 3 }, dx: 120, dy: 0, ms: 300, holdMs: 450 }, film: true },
+      { swipe: { on: 'drawer', dir: 'left' } },
+    ]
+    assert.deepEqual(plan(steps), { id: ID, page: 'app', steps })
+  })
+
+  it('takes setup actions: open a chat, go home, set the drawer', () => {
+    const steps = [{ act: { chat: 'r1' } }, { act: { home: true } }, { act: { drawer: 'open' } }]
+    assert.deepEqual(plan(steps), { id: ID, page: 'app', steps })
+  })
+
+  it('refuses gestures and actions it cannot play', () => {
+    assert.equal(plan([{ tap: 'bad name!' }]), null, 'surface names stay url- and selector-safe')
+    assert.equal(plan([{ tap: { surface: 'x', at: [2, 0.5] } }]), null, 'at stays inside 0–1')
+    assert.equal(plan([{ hold: 'transcript', ms: 60_000 }]), null)
+    assert.equal(plan([{ drag: { on: 'transcript', dx: 1e9, dy: 0 } }]), null)
+    assert.equal(plan([{ swipe: { on: 'drawer', dir: 'sideways' } }]), null)
+    assert.equal(plan([{ act: { send: 'hello' } }]), null, 'no sending from the bench')
+    assert.equal(plan([{ act: { drawer: 'ajar' } }]), null)
+  })
+})
+
+describe('compiling a gesture to a touch path', () => {
+  const rect = { x: 100, y: 200, w: 200, h: 80 }
+  const viewport = { w: 400, h: 800 }
+
+  it('a tap goes down and up at the surface’s centre', () => {
+    assert.deepEqual(gesturePoints({ tap: 'composer' }, rect, viewport), [
+      [200, 240, 0],
+      [200, 240, 50],
+    ])
+  })
+
+  it('a target may name a point inside its surface, as ratios', () => {
+    assert.deepEqual(gesturePoints({ tap: { surface: 'x', at: [0, 0.5] } }, rect, viewport), [
+      [100, 240, 0],
+      [100, 240, 50],
+    ])
+  })
+
+  it('a hold holds still for its milliseconds, 500 by default', () => {
+    assert.deepEqual(gesturePoints({ hold: 'transcript' }, rect, viewport), [
+      [200, 240, 0],
+      [200, 240, 500],
+    ])
+    assert.deepEqual(gesturePoints({ hold: 'transcript', ms: 700 }, rect, viewport), [
+      [200, 240, 0],
+      [200, 240, 700],
+    ])
+  })
+
+  it('a drag holds, then moves in even steps over its milliseconds', () => {
+    assert.deepEqual(
+      gesturePoints(
+        { drag: { on: 'transcript', dx: 80, dy: 0, ms: 240, holdMs: 400 } },
+        rect,
+        viewport,
+      ),
+      [
+        [200, 240, 0],
+        [200, 240, 400],
+        [210, 240, 30],
+        [220, 240, 30],
+        [230, 240, 30],
+        [240, 240, 30],
+        [250, 240, 30],
+        [260, 240, 30],
+        [270, 240, 30],
+        [280, 240, 30],
+      ],
+    )
+  })
+
+  it('a swipe flings fast in its direction, staying on screen', () => {
+    assert.deepEqual(gesturePoints({ swipe: { on: 'transcript', dir: 'up' } }, rect, viewport), [
+      [200, 240, 0],
+      [200, 194, 40],
+      [200, 148, 40],
+      [200, 102, 40],
+      [200, 56, 40],
+      [200, 10, 40],
+    ])
+  })
+})
+
+describe('playing gestures and actions', () => {
+  /**
+   * Fake hands that know one surface and one viewport.
+   * @param {boolean} found whether the surface is on screen
+   */
+  const gestureHands = (found = true) => {
+    const { calls, deps } = fakeHands()
+    return {
+      calls,
+      deps: {
+        ...deps,
+        locate: async (/** @type {unknown} */ target) => {
+          calls.push(`locate ${JSON.stringify(target)}`)
+          return found ? { x: 100, y: 200, w: 200, h: 80 } : null
+        },
+        viewport: () => ({ w: 400, h: 800 }),
+        act: async (/** @type {unknown} */ what) => {
+          calls.push(`act ${JSON.stringify(what)}`)
+          return 'done'
+        },
+      },
+    }
+  }
+
+  it('locates a tap’s surface and plays the touch there', async () => {
+    const { calls, deps } = gestureHands()
+    const log = await runBench([{ tap: 'composer' }], deps)
+    assert.deepEqual(calls, [
+      'locate "composer"',
+      '0 touch down 200,240',
+      '50 touch move 200,240',
+      '50 touch up 200,240',
+    ])
+    assert.equal(log[0]?.did, 'tap composer (2 points over 50ms)')
+  })
+
+  it('logs a gesture whose surface is not on screen and plays on', async () => {
+    const { deps } = gestureHands(false)
+    const log = await runBench([{ tap: 'pick-strip' }, { wait: 1 }], deps)
+    assert.deepEqual(log, [
+      { step: 1, did: 'tap pick-strip', error: 'no such surface on screen' },
+      { step: 2, did: 'wait 1ms' },
+    ])
+  })
+
+  it('plays an action through the page and logs what it did', async () => {
+    const { calls, deps } = gestureHands()
+    const log = await runBench([{ act: { chat: 'r1' } }], deps)
+    assert.deepEqual(calls, ['act {"chat":"r1"}'])
+    assert.deepEqual(log, [{ step: 1, did: 'act {"chat":"r1"}', value: 'done' }])
   })
 })

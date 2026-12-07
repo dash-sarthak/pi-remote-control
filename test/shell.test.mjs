@@ -441,6 +441,23 @@ describe('the flyout surface', () => {
   const read = async (/** @type {string} */ path) =>
     (await readFile(new URL(path, import.meta.url), 'utf8')).replace(/\s+/g, ' ')
 
+  it('marks the app’s surfaces so bench gestures name them instead of guessing coordinates', async () => {
+    const render = await read('../public/render.js')
+    assert.ok(render.includes("setAttribute('data-component', name)"), 'surfaces are marked')
+    for (const name of [
+      'composer-field',
+      'pick-strip',
+      'model-sheet',
+      'menu-sheet',
+      'picker-sheet',
+      'search-sheet',
+      'trash-sheet',
+      'context-sheet',
+    ]) {
+      assert.ok(render.includes(`'${name}':`), `surface ${name}`)
+    }
+  })
+
   it('is nearly opaque at the bottom and fades toward the top', async () => {
     const tokens = await read('../public/styles/tokens.css')
     assert.match(tokens, /--flyout-alpha-bottom: 100%;/)
