@@ -4,6 +4,7 @@ import {
   activityLabel,
   editDiff,
   replyCopies,
+  reusedRows,
   segmentPhotos,
   segments,
   toolSummary,
@@ -81,6 +82,7 @@ import {
  *   recentTitles: ReturnType<typeof createEntrances>,
  *   shownTitle: { value: import('./motion.js').ShownTitle | null },
  *   transcriptBuilt: { value: import('./state.js').TranscriptInputs | null },
+ *   transcriptRows: { value: Array<{ print: string, nodes: HTMLElement[] }> },
  * }} Refs
  */
 
@@ -609,25 +611,57 @@ const galleryOf = (images) =>
  * @param {Disclose} disclose
  * @returns {HTMLElement[]}
  */
-const transcriptNodes = (state, disclose) => {
-  const laid = segments(state.turns)
+/**
+ * One transcript row's nodes and what they show. `print` is the row's
+ * visible content (`transcriptPrint`): the rebuild keeps a row whose
+ * print is unchanged and remakes only the rest, so a streaming delta
+ * remakes one row instead of the whole transcript.
+ *
+ * @typedef {{ print: string, nodes: HTMLElement[] }} TranscriptRow
+ */
+
+/**
+ * @param {ChatState} state
+ * @param {Disclose} disclose
+ * @param {TranscriptRow[]} previousRows the last build's rows, to keep from
+ * @param {import('./conversation.js').Segment[]} laid the rows from `segments`
+ * @param {string[]} prints the rows' prints from `transcriptPrint`
+ * @param {boolean[]} reuse from `reusedRows`, aligned with `prints`
+ * @returns {TranscriptRow[]}
+ */
+const transcriptRows = (state, disclose, previousRows, laid, prints, reuse) => {
   const streaming = state.status === 'streaming'
   const session = state.sessionId ?? ''
   const copies = new Map(replyCopies(laid).map((copy) => [copy.after, copy.text]))
-  const nodes = laid.flatMap((segment, i) => {
-    const node = segmentView(segment, i, streaming && i === laid.length - 1, disclose)
+  return laid.map((segment, i) => {
+    const kept = reuse[i] === true ? previousRows[i] : undefined
+    if (kept !== undefined) return kept
+    const live = streaming && i === laid.length - 1
+    const node = entering(segmentView(segment, i, live, disclose), `seg:${session}:${i}`)
     const copy = copies.get(i)
-    const answering = streaming && i === laid.length - 1
-    if (copy === undefined || answering) return [entering(node, `seg:${session}:${i}`)]
+    if (copy === undefined || live) return { print: prints[i] ?? '', nodes: [node] }
     const copyButton = button('code-copy reply-copy', 'Copy reply', icon('copy'), icon('check'))
     copyButton.setAttribute('data-copy', copy)
-    return [
-      entering(node, `seg:${session}:${i}`),
-      entering(el('div', 'reply-actions', copyButton), `seg:${session}:${i}:copy`),
-    ]
+    return {
+      print: prints[i] ?? '',
+      nodes: [node, entering(el('div', 'reply-actions', copyButton), `seg:${session}:${i}:copy`)],
+    }
   })
+}
+
+/**
+ * The live "Thinking…" row while a reply is streaming, and the messages
+ * queued behind it.
+ *
+ * @param {ChatState} state
+ * @param {import('./conversation.js').Segment[]} laid the rows from `segments`
+ * @param {string} session
+ * @returns {HTMLElement[]}
+ */
+const trailingNodes = (state, laid, session) => {
+  const nodes = []
   const last = laid.at(-1)
-  if (streaming && (last === undefined || last.kind !== 'activity')) {
+  if (state.status === 'streaming' && (last === undefined || last.kind !== 'activity')) {
     const live = el(
       'div',
       'activity-wrap',
@@ -823,7 +857,13 @@ const applyEntrances = (rows, tracker, now) => {
   const entering = tracker.frame(rows.map(keyOf), now)
   for (const row of rows) {
     const delay = entering.get(keyOf(row))
-    if (delay === undefined) continue
+    if (delay === undefined) {
+      // kept rows outlive their entrance window: clear what the last
+      // build tagged, a full rebuild never had to
+      row.classList.remove('entering')
+      row.style.animationDelay = ''
+      continue
+    }
     row.classList.add('entering')
     row.style.animationDelay = `${delay}ms`
   }
@@ -1414,6 +1454,7 @@ export const buildSkeleton = (root) => {
     shownTitle: { value: null },
     composerLayout: { value: null },
     transcriptBuilt: { value: null },
+    transcriptRows: { value: [] },
     composerFocus: { value: null },
   }
 }
@@ -1904,11 +1945,29 @@ export const renderApp = (
   const inputs = transcriptInputs(state, closing)
   if (!frozen && !sameTranscript(refs.transcriptBuilt.value, inputs)) {
     captureAcross(refs.transcript, state.sessionId)
-    const nodes = transcriptNodes(state, disclose)
-    applyEntrances(nodes, refs.entrances, now)
-    refs.transcript.replaceChildren(...nodes)
+    const laid = segments(state.turns)
+    const reuse = reusedRows(refs.transcriptBuilt.value, inputs)
+    const rows = transcriptRows(
+      state,
+      disclose,
+      refs.transcriptRows.value,
+      laid,
+      inputs.print,
+      reuse,
+    )
+    const session = state.sessionId ?? ''
+    rows.forEach((row, i) => {
+      // kept rows may have shifted: the tags carry the row's place
+      row.nodes[0]?.setAttribute('data-segment', String(i))
+      row.nodes[0]?.setAttribute('data-enter', `seg:${session}:${i}`)
+      row.nodes[1]?.setAttribute('data-enter', `seg:${session}:${i}:copy`)
+    })
+    const trailing = trailingNodes(state, laid, session)
+    applyEntrances([...rows.flatMap((row) => row.nodes), ...trailing], refs.entrances, now)
+    refs.transcript.replaceChildren(...rows.flatMap((row) => row.nodes), ...trailing)
     restoreAcross(refs.transcript)
     refs.transcriptBuilt.value = inputs
+    refs.transcriptRows.value = rows
   }
   // after the transcript: a rebuilt transcript drops the old text nodes the
   // highlight's ranges pointed at

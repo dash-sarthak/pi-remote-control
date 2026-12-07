@@ -7,6 +7,7 @@ import {
   editDiff,
   fromWire,
   replyCopies,
+  reusedRows,
   segments,
   toolSummary,
   transcriptPrint,
@@ -374,6 +375,41 @@ describe('what a transcript visibly shows', () => {
       closed,
     )
     assert.notDeepEqual(done, before)
+  })
+})
+
+describe('which rows a rebuild keeps', () => {
+  /** @param {string[]} print */
+  const build = (print) => ({ sessionId: 's1', status: /** @type {const} */ ('streaming'), print })
+
+  it('keeps a row whose print is unchanged', () => {
+    const kept = reusedRows(build(['a', 'b', 'c']), build(['a', 'b, longer', 'c']))
+    assert.deepEqual(kept, [true, false, true])
+  })
+
+  it('keeps nothing from another session', () => {
+    const before = { ...build(['a']), sessionId: 's0' }
+    assert.deepEqual(reusedRows(before, build(['a'])), [false])
+  })
+
+  it('keeps nothing when the streaming status changed, even with equal prints', () => {
+    const before = { ...build(['a']), status: /** @type {const} */ ('idle') }
+    assert.deepEqual(reusedRows(before, build(['a'])), [false])
+  })
+
+  it('keeps nothing before the first build', () => {
+    assert.deepEqual(reusedRows(null, build(['a', 'b'])), [false, false])
+  })
+
+  it('handles rows arriving and leaving', () => {
+    const before = build(['a', 'b', 'c'])
+    assert.deepEqual(reusedRows(before, build(['a', 'b'])), [true, true])
+    assert.deepEqual(reusedRows(before, build(['a', 'b', 'c', 'd'])), [true, true, true, false])
+  })
+
+  it('rebuilds a row that shifted, since keeping is by position', () => {
+    const before = build(['a', 'b'])
+    assert.deepEqual(reusedRows(before, build(['x', 'a', 'b'])), [false, false, false])
   })
 })
 

@@ -407,6 +407,27 @@ export const transcriptPrint = (laid, shown) =>
   laid.map((segment, i) => segmentPrint(segment, i, shown))
 
 /**
+ * Which of the next transcript rows a rebuild keeps as DOM: a row whose
+ * print is unchanged at its position is the same visible content, so its
+ * node carries over instead of being remade — a streaming delta then
+ * remakes one row instead of the whole transcript. Nothing carries over
+ * across sessions (nodes of another chat must not survive) or across a
+ * streaming-status change (the live row renders differently while
+ * streaming). Rows arriving or leaving shift by position, which this
+ * reads row by row.
+ *
+ * @param {{ sessionId: unknown, status: unknown, print: string[] } | null} previous
+ *   the last build, or null before the first
+ * @param {{ sessionId: unknown, status: unknown, print: string[] }} next
+ * @returns {boolean[]} per row of `next`, whether the last build's node stays
+ */
+export const reusedRows = (previous, next) => {
+  if (previous === null || previous.sessionId !== next.sessionId || previous.status !== next.status)
+    return next.print.map(() => false)
+  return next.print.map((row, i) => previous.print[i] === row)
+}
+
+/**
  * @param {Segment} segment
  * @param {number} index the row's position, for its disclosure keys
  * @param {(key: string) => boolean} shown
