@@ -529,6 +529,20 @@ export const liveLabel = (steps) => {
 }
 
 /**
+ * "Thought for 2.1 seconds", the way a thought's head and a thought-only
+ * activity row both say it: tenths only when they exist, plural unless
+ * the rounded count is exactly one.
+ *
+ * @param {number} ms the measured elapsed time
+ * @returns {string}
+ */
+const thoughtFor = (ms) => {
+  const seconds = Math.round((ms / 1000) * 10) / 10
+  const spoken = Number.isInteger(seconds) ? String(seconds) : seconds.toFixed(1)
+  return `Thought for ${spoken} ${seconds === 1 ? 'second' : 'seconds'}`
+}
+
+/**
  * What an expanded thought's head says: "Thought", or "Thought for 2.1
  * seconds" once its elapsed time is known. A thought still streaming and
  * one from an old transcript have no measured time.
@@ -536,12 +550,8 @@ export const liveLabel = (steps) => {
  * @param {ThinkingBlock} step
  * @returns {string}
  */
-export const thoughtLabel = (step) => {
-  if (typeof step.durationMs !== 'number') return 'Thought'
-  const seconds = Math.round((step.durationMs / 1000) * 10) / 10
-  const spoken = Number.isInteger(seconds) ? String(seconds) : seconds.toFixed(1)
-  return `Thought for ${spoken} ${seconds === 1 ? 'second' : 'seconds'}`
-}
+export const thoughtLabel = (step) =>
+  typeof step.durationMs === 'number' ? thoughtFor(step.durationMs) : 'Thought'
 
 /**
  * Summarize an activity row: "Ran 3 commands (1 failed), read 2 files".
@@ -560,7 +570,13 @@ export const activityLabel = (steps) => {
     if (step.status === 'error') entry.failed += 1
     tally.set(key, entry)
   }
-  if (tally.size === 0) return 'Thought'
+  if (tally.size === 0) {
+    const total = steps.reduce(
+      (sum, step) => (typeof step.durationMs === 'number' ? sum + step.durationMs : sum),
+      0,
+    )
+    return total > 0 ? thoughtFor(total) : 'Thought'
+  }
   const parts = [...tally].map(([name, { total, failed }]) => {
     const phrase =
       name === 'bash'

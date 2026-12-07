@@ -633,6 +633,28 @@ describe('activity labels', () => {
     assert.equal(activityLabel([{ type: 'thinking', text: 'x' }]), 'Thought')
   })
 
+  it('says Thought for Ns on the closed row once the thoughts carry time', () => {
+    assert.equal(
+      activityLabel([{ type: 'thinking', text: 'x', durationMs: 2100 }]),
+      'Thought for 2.1 seconds',
+    )
+    assert.equal(
+      activityLabel([{ type: 'thinking', text: 'x', durationMs: 1000 }]),
+      'Thought for 1 second',
+    )
+  })
+
+  it('sums a row of thoughts, never mixing in unmeasured ones', () => {
+    assert.equal(
+      activityLabel([
+        { type: 'thinking', text: 'a', durationMs: 1000 },
+        { type: 'thinking', text: 'b', durationMs: 500 },
+        { type: 'thinking', text: 'c' },
+      ]),
+      'Thought for 1.5 seconds',
+    )
+  })
+
   it('uses singular nouns for one of a kind', () => {
     assert.equal(activityLabel([tool('bash'), tool('read')]), 'Ran 1 command, read 1 file')
   })

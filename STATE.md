@@ -23,7 +23,12 @@ block/message boundary and on settle, so an abort cannot leave a timer
 open; the fold lands it on the thinking block (`durationMs`), surviving
 finalize; `thoughtLabel` says "Thought for 2.1 seconds" (tenths when
 needed; old transcripts stay "Thought"); the step head shows it open or
-shut and the print carries it. Second blank-shot cause found in the edit
+shut, the collapsed thought-only row says it too (summed across the
+row's thoughts), and the print carries it. Live proof: a disposable
+session prompted over the API mid-capture streamed exactly one
+`thinking_end` — note durations exist only on live streamed replies; a
+reply replayed from the stored transcript (a restart mid-reply, a chat
+reopened later) has no per-block times to show. Second blank-shot cause found in the edit
 fixture itself: a top-level `return` in the inline module script
 (?live branch) — a parse error that blanks the page; rewritten as
 if/else, `edit` joined the `just visual` loop, and the thought fixture
