@@ -665,7 +665,7 @@ const trailingNodes = (state, laid, session) => {
     const live = el(
       'div',
       'activity-wrap',
-      el('div', 'activity live', dots(), el('span', 'activity-label', 'Thinking…')),
+      el('div', 'activity live', dots(), el('span', 'activity-label', 'Streaming…')),
     )
     nodes.push(entering(live, `seg:${session}:live`))
   }
