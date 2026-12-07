@@ -1562,14 +1562,25 @@ id>`. The card's state is read from the tool output's first line
 10. **Filed 2026-12-07 (user: not priority, agent picks when)**:
 
 - **Sent photos missing from the transcript.** A user message sent
-  with photos shows only its text bubble; the gallery above it never
-  renders, though pi receives the images fine. Reproduced on device
-  with the `photos` fixture: "layout check" should show TALL above
-  it, nothing shows. Composer chips and activity-row galleries are
-  fine — only user-message galleries in the transcript. Check
-  `galleryOf(segment.images)` in `segmentView`, the `.message.user
-.photo-gallery` CSS, and whether a recent change (data-segment on
-  activity rows? freeze?) is involved — fixture pins it either way.
+     with photos shows only its text bubble; the gallery above it never
+     renders, though pi receives the images fine. Reproduced on device
+     with the `photos` fixture: "layout check" should show TALL above
+     it, nothing shows. Composer chips and activity-row galleries are
+     fine — only user-message galleries in the transcript. Check
+     `galleryOf(segment.images)` in `segmentView`, the `.message.user
+     .photo-gallery` CSS, and whether a recent change (data-segment on
+     activity rows? freeze?) is involved — fixture pins it either way.
+   - **Long-press feel differs between blocks** (user, 2026-12-07;
+     parked, not reproducible after): in one reply, the text block above
+     a "Ran 1 command" activity row felt smooth to press-hold-drag, the
+     block below jerky. Measured on device: no reveal-scroll jump on
+     pick start (scrollTop steady), strip/composer heights equal; one
+     52 ms longtask seen during the below-drag once. Also seen once: a
+     drag targeted at 50%,50% of a narrow user-bubble row armed but
+     never started a pick (press point landed on the row, off the
+     bubble's text — `startPickAt` found no word and the arm silently
+     died). Revisit with a reproducible case; check paintTextPick's
+     per-move `buildTextMap` cost over the whole transcript.
 - **DeepSeek-style structured thinking** (screenshot in chat): the
   thought shows as readable bullet summaries interleaved with tool
   chips ("Found 17 web pages", "Read 3 pages"), not one collapsed
