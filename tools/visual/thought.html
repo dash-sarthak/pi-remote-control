@@ -26,12 +26,22 @@
       ].join('\n')
       let state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, [
         { role: 'user', text: 'why is the build red?' },
-        { role: 'assistant', content: [{ type: 'thinking', text: thinking }, { type: 'text', text: 'The typecheck fails in `server.mjs`: the **res** parameter lost its annotation.\n\n- add the `@param` back\n- run `just check`' }] },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', text: thinking },
+            { type: 'toolCall', id: 't1', name: 'bash', args: { command: 'just check 2>&1 | tail -20' } },
+            { type: 'thinking', text: 'The `@param` was dropped in the refactor. Restore it, then re-run `just check` before claiming done.' },
+            { type: 'text', text: 'The typecheck fails in `server.mjs`: the **res** parameter lost its annotation.\n\n- add the `@param` back\n- run `just check`' },
+          ],
+        },
+        { role: 'toolResult', toolCallId: 't1', text: "src/server.mjs(24,3): error TS7006: Parameter 'res' implicitly has an 'any' type.\nsrc/server.mjs(31,5): error TS7006: Parameter 'body' implicitly has an 'any' type.", isError: true, durationMs: 4100 },
         { role: 'user', text: 'thanks' },
         { role: 'assistant', content: [{ type: 'text', text: 'Anytime.' }] },
       ])
       state = s.toggleExpanded(state, 'a1')
       state = s.toggleExpanded(state, 'a1:0')
+      state = s.toggleExpanded(state, 'a1:1')
       show(state)
     </script>
   </head>

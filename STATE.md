@@ -6,6 +6,27 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-07)
 
+**Stale live row fixed + steps lose their card (2026-12-07, afternoon).**
+Reviewing the paced-streaming work surfaced a regression from keyed row
+reuse: the print did not capture live-ness, so when answer text started
+streaming after an activity row, the row was kept with its live DOM —
+spinning dots and "Thinking…" for the whole answer. Fixed spec-first:
+`transcriptPrint(laid, shown, liveIndex)` marks the live row's print
+(`state.js` passes the last row's index while streaming), so the row it
+leaves behind is rebuilt. Also fixed the stale docstring above
+`trailingNodes` (still said "Thinking…").
+
+**DeepSeek-style steps (user, 2026-12-07):** the expanded steps list is
+no longer a card — `.steps` lost its background/border/radius, and a
+1px timeline rail (`.step:not(:last-child)::before`, masked behind each
+icon) connects the steps, spanning expanded bodies exactly. Thought text
+expands bare onto the chat surface (dimmed `.thinking-text`, unchanged);
+tool output and diffs keep a card, now `var(--card)` since the old
+`var(--background)` vanished on the bare transcript. Pinned by three
+shell specs; `thought` fixture now interleaves thought → tool → thought
+with the thought and the tool expanded. Still open from item 10: the
+"Thought for Ns" elapsed label.
+
 **Kimi halt + burst — fixed: paced streaming + keyed row reuse (2026-12-07).**
 The previous session's diagnosis stood: answer/thinking deltas dirtied the
 whole transcript, so every release re-parsed all markdown and the main
@@ -1610,16 +1631,16 @@ id>`. The card's state is read from the tool output's first line
     bubble's text — `startPickAt` found no word and the arm silently
     died). Revisit with a reproducible case; check paintTextPick's
     per-move `buildTextMap` cost over the whole transcript.
-- **DeepSeek-style structured thinking** (screenshot in chat): the
-  thought shows as readable bullet summaries interleaved with tool
-  chips ("Found 17 web pages", "Read 3 pages"), not one collapsed
-  block. User likes the structure; keep our thinking style (dimmed
-  thinking-text in a disclosure) — restructure the expanded view,
-  don't retheme.
+- **DeepSeek-style structured thinking** (screenshot in chat): DONE as
+  the visual restructure (2026-12-07, snapshot above) — the steps card
+  is gone, a timeline rail groups the compacted steps, thought text
+  expands bare on the chat surface, tool output keeps its card. Not
+  done: DeepSeek's readable bullet summaries in place of raw thought
+  text (needs a summarizer; not asked).
 - **RikkaHub-smooth streaming** — pacing buffer + keyed row reuse BUILT
-  (2026-12-07, see the snapshot above). Remaining from the note: their
-  "Thought for 2.1 seconds" elapsed-time label on finished thinking, and
-  DeepSeek-style structured thought display (next bullet).
+  (2026-12-07, see the snapshot above; the stale live row the reuse
+  introduced is fixed the same day). Remaining from the note: their
+  "Thought for 2.1 seconds" elapsed-time label on finished thinking.
 
 **Model notes (asked 2026-12-02)**: GLM-5.3-Flash (default; 1M context,
 131K output, images, low/high/max thinking) beats GLM-4.6V (Dec 2025 vision

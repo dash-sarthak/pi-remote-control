@@ -121,6 +121,41 @@ describe('the drawer swipe', () => {
   })
 })
 
+describe('the steps of an activity row', () => {
+  const css = (/** @type {string} */ name) =>
+    readFile(new URL(`../public/styles/${name}`, import.meta.url), 'utf8')
+  const block = (/** @type {string} */ text, /** @type {RegExp} */ selector) => {
+    const found = selector.exec(text)
+    return found?.[1] ?? ''
+  }
+
+  it('groups steps on the bare chat surface, never in a card of their own', async () => {
+    const steps = block(await css('app.css'), /\.steps \{([^}]*)\}/)
+    for (const card of ['background', 'border', 'border-radius']) {
+      assert.ok(!steps.includes(card), `the steps list must not draw a card: no ${card}`)
+    }
+  })
+
+  it('connects the steps with a timeline rail that expanded bodies span exactly', async () => {
+    const rail = block(await css('app.css'), /\.step:not\(:last-child\)::before \{([^}]*)\}/)
+    for (const part of ['width: 1px', 'bottom: 0', 'background: var(--border)']) {
+      assert.ok(rail.includes(part), `the rail must declare ${part}`)
+    }
+    const icon = block(await css('app.css'), /\.step-head \.icon \{([^}]*)\}/)
+    assert.match(icon, /background: var\(--background\)/, 'each icon masks the rail')
+  })
+
+  it('lays thought text bare like a message, keeping tool output a card', async () => {
+    const app = await css('app.css')
+    const thought = block(app, /\.thinking-text \{([^}]*)\}/)
+    for (const card of ['background', 'border']) {
+      assert.ok(!thought.includes(card), `thought text must not draw a card: no ${card}`)
+    }
+    assert.match(block(app, /\.tool-output \{([^}]*)\}/), /background: var\(--card\)/)
+    assert.match(block(app, /\.diff \{([^}]*)\}/), /background: var\(--card\)/)
+  })
+})
+
 describe('the plain chat layout', () => {
   it('morphs the composer without animating its height while the keyboard comes or goes', async () => {
     const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')

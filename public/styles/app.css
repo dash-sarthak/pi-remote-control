@@ -747,9 +747,23 @@ ol {
 .steps {
   margin: var(--space-2) 0 var(--space-1);
   padding: var(--space-1) 0;
-  border-radius: var(--radius-lg);
-  background: var(--card);
-  border: 1px solid var(--border);
+}
+
+/* The timeline rail grouping a row's steps: each step draws the segment
+   from its own icon to the next step's icon, so the line spans expanded
+   bodies exactly and never overshoots the last icon. Icons mask it. */
+.step {
+  position: relative;
+}
+
+.step:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: calc(var(--tap) / 2);
+  bottom: 0;
+  left: calc(var(--space-3) + 0.5rem);
+  width: 1px;
+  background: var(--border);
 }
 
 .step-head {
@@ -767,6 +781,7 @@ ol {
   width: 1rem;
   height: 1rem;
   color: var(--muted-foreground);
+  background: var(--background);
 }
 
 .step-head.error .icon,
@@ -874,7 +889,7 @@ ol {
   padding: var(--space-2) var(--space-3);
   overflow: auto;
   border-radius: var(--radius-sm);
-  background: var(--background);
+  background: var(--card);
   color: var(--muted-foreground);
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
@@ -908,7 +923,7 @@ ol {
   overflow-y: auto;
   padding: var(--space-1) 0;
   border-radius: var(--radius-sm);
-  background: var(--background);
+  background: var(--card);
   color: var(--muted-foreground);
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
