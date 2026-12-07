@@ -458,14 +458,9 @@ describe('the flyout surface', () => {
     )
   })
 
-  it('is what the menus fly out on: long-press menus, the model switcher and usage', async () => {
+  it('is what the menus fly out on: long-press menus and the model switcher', async () => {
     const render = await read('../public/render.js')
-    for (const panel of [
-      "'sheet-panel action-sheet flyout'",
-      "'sheet-panel action-sheet usage-panel flyout'",
-    ]) {
-      assert.ok(render.includes(panel), `${panel} must be a flyout`)
-    }
+    assert.ok(render.includes("'sheet-panel action-sheet flyout'"), 'panels must be flyouts')
     assert.match(
       render,
       /const modelSheet = el\( 'div', 'sheet', el\( 'div', 'sheet-panel flyout',/,

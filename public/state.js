@@ -11,7 +11,6 @@ import { MAX_PHOTOS } from './photo-size.js'
  * @typedef {{ id: string, title: string, modified: number, cwd?: string }} Recent
  * @typedef {{ provider: string, id: string, name: string, input: string[], thinkingLevels: string[] }} ModelInfo
  * @typedef {{ id: string, title: string, modified: number, cwd: string, snippet: string }} SearchHit
- * @typedef {import('../src/server.mjs').ChatUsage} ChatUsage
  * @typedef {import('../src/server.mjs').TrashedChat} TrashedChat
  * @typedef {{ kind: 'recent', id: string, title: string, confirming: boolean }
  *   | { kind: 'chats', ids: string[] }
@@ -54,8 +53,6 @@ import { MAX_PHOTOS } from './photo-size.js'
  *     picked: string[] | null,
  *   },
  *   trash: { open: boolean, chats: TrashedChat[] | null, picked: string[] | null },
- *   usage: ChatUsage | null,
- *   usageOpen: boolean,
  *   preview: PhotoPreview | null,
  *   composer: { focused: boolean, empty: boolean },
  * }} ChatState
@@ -118,8 +115,6 @@ export const initialState = () => ({
   textPick: null,
   search: { open: false, query: '', results: [], answered: null, picked: null },
   trash: { open: false, chats: null, picked: null },
-  usage: null,
-  usageOpen: false,
   preview: null,
   composer: { focused: false, empty: true },
 })
@@ -277,7 +272,6 @@ export const pickerBackPath = (state) => {
     state.contextMenu !== null ||
     state.search.open ||
     state.trash.open ||
-    state.usageOpen ||
     state.modelSheet.open
   ) {
     return null
@@ -617,8 +611,6 @@ export const newSession = (state, sessionId, cwd, model) => ({
   sessionCwd: cwd,
   sessionTitle: null,
   queued: [],
-  usage: sessionId === state.sessionId ? state.usage : null,
-  usageOpen: false,
   preview: null,
   textPick: null,
   turns: [],
@@ -1213,29 +1205,6 @@ export const toggleTrashedPick = (state, id) => {
 export const endTrashPicking = (state) => ({ ...state, trash: { ...state.trash, picked: null } })
 
 /**
- * Adopt a chat's usage, unless another chat opened while it was fetched.
- *
- * @param {ChatState} state
- * @param {string} sessionId the chat the usage belongs to
- * @param {ChatUsage} usage
- * @returns {ChatState}
- */
-export const setUsage = (state, sessionId, usage) =>
-  sessionId === state.sessionId ? { ...state, usage } : state
-
-/**
- * @param {ChatState} state
- * @returns {ChatState}
- */
-export const openUsage = (state) => ({ ...state, usageOpen: true, menuOpen: false })
-
-/**
- * @param {ChatState} state
- * @returns {ChatState}
- */
-export const closeUsage = (state) => ({ ...state, usageOpen: false })
-
-/**
  * Show a set of photos full screen, starting at one of them.
  *
  * @param {ChatState} state
@@ -1282,7 +1251,7 @@ export const closePreview = (state) => ({ ...state, preview: null })
 
 /**
  * Close the topmost open overlay, as Android's Back does: photo preview, text being picked,
- * context menu, picking in search, search, picking in the trash, trash, usage, model sheet, directory picker, + menu,
+ * context menu, picking in search, search, picking in the trash, trash, model sheet, directory picker, + menu,
  * then the drawer. The directory picker first closes its new-folder field, then leaves its folder
  * browser for the recent folders, when
  * it has any (going up through folders happens before this, via `pickerBackPath`).
@@ -1299,7 +1268,6 @@ export const dismissTop = (state) => {
   if (state.search.open) return closeSearch(state)
   if (state.trash.picked !== null) return endTrashPicking(state)
   if (state.trash.open) return closeTrash(state)
-  if (state.usageOpen) return closeUsage(state)
   if (state.modelSheet.open) return closeModels(state)
   if (state.picker.open && state.picker.naming) return setNaming(state, false)
   if (state.picker.open && state.picker.exploring && recentFolders(state).length > 0) {
@@ -1313,7 +1281,7 @@ export const dismissTop = (state) => {
 
 /**
  * Whether any overlay sits above the drawer in the stack: the photo preview, text being picked,
- * context menu, picking in search, search, picking in the trash, trash, usage, model sheet,
+ * context menu, picking in search, search, picking in the trash, trash, model sheet,
  * directory picker or the + menu. The drawer swipe defers to all of them.
  *
  * @param {ChatState} state
@@ -1327,7 +1295,6 @@ export const overlayAboveDrawer = (state) =>
   state.search.open ||
   state.trash.picked !== null ||
   state.trash.open ||
-  state.usageOpen ||
   state.modelSheet.open ||
   state.picker.open ||
   state.menuOpen
@@ -1416,8 +1383,6 @@ export const backToHome = (state) => ({
   sessionCwd: null,
   sessionTitle: null,
   thinking: null,
-  usage: null,
-  usageOpen: false,
   preview: null,
   textPick: null,
   turns: [],

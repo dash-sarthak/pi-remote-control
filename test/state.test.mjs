@@ -24,7 +24,6 @@ import {
   closeContextMenu,
   closePicker,
   closeSearch,
-  closeUsage,
   composerMode,
   confirmDelete,
   dismissTop,
@@ -66,7 +65,6 @@ import {
   confirmDeletePicked,
   endPicking,
   togglePicked,
-  openUsage,
   photosBlocked,
   pickDirectory,
   removeAttachment,
@@ -77,7 +75,6 @@ import {
   setRecents,
   setSearchQuery,
   setSearchResults,
-  setUsage,
   setWorkspaces,
   tildePath,
   toggleExpanded,
@@ -736,7 +733,6 @@ describe('the drawer swipe', () => {
     )
     assert.equal(overlayAboveDrawer(openSearch(booted())), true)
     assert.equal(overlayAboveDrawer(openTrash(booted())), true)
-    assert.equal(overlayAboveDrawer(openUsage(booted())), true)
     assert.equal(overlayAboveDrawer(openModels(booted())), true)
     assert.equal(overlayAboveDrawer(openPicker(booted())), true)
     assert.equal(overlayAboveDrawer(toggleMenu(booted())), true)
@@ -899,40 +895,6 @@ describe('chat names', () => {
   })
 })
 
-describe('chat usage', () => {
-  const usage = {
-    context: { tokens: 34000, window: 200000, percent: 17 },
-    tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, total: 10 },
-    cost: 0.5,
-    messages: { user: 1, assistant: 1 },
-    toolCalls: 0,
-  }
-
-  it("holds the open chat's usage, and forgets it with the chat", () => {
-    let state = setUsage(newSession(booted(), 's1', SCRATCH), 's1', usage)
-    assert.deepEqual(state.usage, usage)
-    assert.equal(newSession(state, 's2', SCRATCH).usage, null)
-    assert.equal(backToHome(state).usage, null)
-  })
-
-  it('keeps the usage when the chat already open is opened again', () => {
-    const state = setUsage(newSession(booted(), 's1', SCRATCH), 's1', usage)
-    assert.deepEqual(resumeSession(state, 's1', SCRATCH, []).usage, usage)
-  })
-
-  it('ignores usage that arrives for a chat no longer open', () => {
-    const state = newSession(booted(), 's2', SCRATCH)
-    assert.equal(setUsage(state, 's1', usage), state)
-  })
-
-  it('opens and closes the usage sheet; Back closes it', () => {
-    let state = openUsage(newSession(booted(), 's1', SCRATCH))
-    assert.equal(state.usageOpen, true)
-    assert.equal(closeUsage(state).usageOpen, false)
-    assert.equal(dismissTop(state).usageOpen, false)
-  })
-})
-
 describe('the photo preview', () => {
   /** @param {string} data */
   const photo = (data) => ({ data, mimeType: 'image/png' })
@@ -952,10 +914,10 @@ describe('the photo preview', () => {
   })
 
   it('closes on Back before anything underneath it', () => {
-    const state = openPreview(openUsage(newSession(booted(), 's1', SCRATCH)), photos, 0)
+    const state = openPreview(openTrash(newSession(booted(), 's1', SCRATCH)), photos, 0)
     const closed = dismissTop(state)
     assert.equal(closed.preview, null)
-    assert.equal(closed.usageOpen, true)
+    assert.equal(closed.trash.open, true)
     assert.equal(closePreview(state).preview, null)
   })
 

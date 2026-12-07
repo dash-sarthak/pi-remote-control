@@ -10,7 +10,6 @@ import {
   restoreSession,
   fetchOutOfQuota,
   fetchDirs,
-  fetchUsage,
   fetchRecent,
   fetchWorkspaces,
   openSession,
@@ -41,9 +40,6 @@ import { createTrackpad } from './trackpad.js'
 import { startCaptures } from './capture.js'
 import { buildSkeleton, renderApp } from './render.js'
 import {
-  HEADER_HOLD_MS,
-  headerAfterScroll,
-  headerShown,
   isPinnedToBottom,
   isScrolledUnder,
   keepPinned,
@@ -105,7 +101,6 @@ import {
   overlayAboveDrawer,
   openTrashedMenu,
   setTrash,
-  openUsage,
   photosBlocked,
   pickDirectory,
   removeAttachment,
@@ -119,7 +114,6 @@ import {
   recentsToLoad,
   setSearchQuery,
   setSearchResults,
-  setUsage,
   showPreviewPhoto,
   setWorkspaces,
   toggleExpanded,
@@ -210,54 +204,6 @@ const boot = async () => {
     refs.header.classList.toggle('raised', isScrolledUnder(refs.transcript))
   }
   const nextGreeting = greetingHolder()
-  /** @type {import('./scroll.js').HeaderSize} */
-  let headerSize = { size: 'large', run: 0 }
-  let lastScrollTop = 0
-  let wasStreaming = false
-  /** @type {string | null} */
-  let headerSession = null
-  /** @type {import('./scroll.js').HeaderShown} */
-  let headerOnScreen = { shown: 'large', target: 'large', since: 0 }
-  let headerTimer = 0
-  /** @param {'large' | 'compact'} size */
-  const paintHeaderSize = (size) =>
-    refs.header.classList.toggle('compact', state.view === 'chat' && size === 'compact')
-  /**
-   * Show the size the scrolling asks for once it has held or the scroll
-   * has come to rest; until then, check back when the hold is up.
-   *
-   * @param {boolean} settled
-   */
-  const showHeaderSize = (settled) => {
-    headerOnScreen = headerShown(headerOnScreen, headerSize.size, Date.now(), settled)
-    paintHeaderSize(headerOnScreen.shown)
-    clearTimeout(headerTimer)
-    if (headerOnScreen.shown === headerOnScreen.target) return
-    const waited = Date.now() - headerOnScreen.since
-    headerTimer = window.setTimeout(() => showHeaderSize(false), HEADER_HOLD_MS - waited)
-  }
-  /**
-   * The header's size for a render: large on opening a chat, compact when
-   * a reply starts streaming, both at once; the reader's scrolling turns
-   * it in between, once it settles.
-   *
-   * @param {import('./state.js').ChatState} next
-   */
-  const sizeHeader = (next) => {
-    const streaming = next.status === 'streaming'
-    /** @type {'large' | 'compact' | null} */
-    let now = null
-    if (next.sessionId !== headerSession) now = 'large'
-    if (streaming && !wasStreaming) now = 'compact'
-    headerSession = next.sessionId
-    wasStreaming = streaming
-    if (now !== null) {
-      clearTimeout(headerTimer)
-      headerSize = { size: now, run: 0 }
-      headerOnScreen = { shown: now, target: now, since: Date.now() }
-    }
-    paintHeaderSize(headerOnScreen.shown)
-  }
 
   const batch = createFrameBatch(
     (next) => {
@@ -268,7 +214,6 @@ const boot = async () => {
         now: Date.now(),
       })
       fitComposerClearance()
-      sizeHeader(next)
       observeRows()
       pinned = pinnedAfterRender(refs.transcript, pinned, holding)
       if (next.preview === null) leavePhoto()
@@ -283,8 +228,7 @@ const boot = async () => {
    * Fold a new state — or a function of the current one — into the app.
    * Updaters keep late responses from rolling the state back: the fold
    * sees the state as it is at apply time, not as it was when the fetch
-   * began, and guards like `setUsage`'s session check evaluate against
-   * the live session.
+   * began, so a late response cannot roll the state back.
    *
    * @param {ChatState | ((state: ChatState) => ChatState)} next
    */
@@ -319,16 +263,6 @@ const boot = async () => {
     writeText: (text) => navigator.clipboard.writeText(text),
   })
 
-  /** @param {string} id */
-  const refreshUsage = async (id) => {
-    try {
-      const usage = await fetchUsage(id)
-      apply((current) => setUsage(current, id, usage))
-    } catch {
-      return
-    }
-  }
-
   /** @type {AbortController | null} */
   let attachment = null
 
@@ -347,7 +281,6 @@ const boot = async () => {
     detach()
     const controller = new AbortController()
     attachment = controller
-    refreshUsage(id)
     while (attachment === controller && state.sessionId === id) {
       try {
         const settled = await attachStream(
@@ -374,7 +307,6 @@ const boot = async () => {
     if (attachment === controller) {
       attachment = null
       refreshRecents()
-      refreshUsage(id)
     }
   }
 
@@ -584,12 +516,6 @@ const boot = async () => {
     const item = /** @type {HTMLElement} */ (event.target).closest('[data-id]')
     if (item !== null)
       openStored(item.getAttribute('data-id') ?? '', item.getAttribute('data-cwd') ?? '')
-  })
-
-  refs.usageButton.addEventListener('click', () => {
-    if (state.sessionId === null) return
-    apply(openUsage(state))
-    refreshUsage(state.sessionId)
   })
 
   /** @type {AbortController | null} */
@@ -880,12 +806,6 @@ const boot = async () => {
     if (toggle !== null) apply(toggleExpanded(state, toggle.getAttribute('data-toggle') ?? ''))
   })
   refs.transcript.addEventListener('scroll', () => {
-    const top = refs.transcript.scrollTop
-    if (holding || top <= 0) {
-      headerSize = headerAfterScroll(headerSize, top - lastScrollTop, top)
-      showHeaderSize(false)
-    }
-    lastScrollTop = top
     lastScrollAt = Date.now()
     pinned = Date.now() < glidingUntil || isPinnedToBottom(refs.transcript)
     syncJump()
@@ -924,7 +844,6 @@ const boot = async () => {
       clearInterval(settleTimer)
       settleTimer = 0
       holding = false
-      showHeaderSize(true)
       if (!pinned && state.textPick === null && streamingInView()) glideToBottom()
       else refs.transcript.scrollTop = keepPinned(refs.transcript, followsBottom(), holding)
       syncJump()
@@ -1554,7 +1473,6 @@ const boot = async () => {
     refs.pickerSheet,
     refs.searchSheet,
     refs.trashSheet,
-    refs.usageSheet,
     refs.contextSheet,
   ]) {
     const panel = /** @type {HTMLElement} */ (sheet.querySelector('.sheet-panel'))
