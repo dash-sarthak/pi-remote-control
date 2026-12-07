@@ -9,6 +9,7 @@ import {
   replyCopies,
   segments,
   toolSummary,
+  transcriptPrint,
 } from '../public/conversation.js'
 
 /** @typedef {import('../public/conversation.js').Turn} Turn */
@@ -245,6 +246,135 @@ const tool = (name, status = 'done') => ({
   status,
   output: '',
   durationMs: null,
+})
+
+describe('what a transcript visibly shows', () => {
+  /** @type {(key: string) => boolean} */
+  const closed = () => false
+  /**
+   * @param {...string} keys disclosures whose content is on screen
+   * @returns {(key: string) => boolean}
+   */
+  const open =
+    (...keys) =>
+    (key) =>
+      keys.includes(key)
+
+  it('does not change while thinking streams into a closed activity row', () => {
+    const before = transcriptPrint(
+      segments([
+        { role: 'user', text: 'go' },
+        { role: 'assistant', error: null, blocks: [{ type: 'thinking', text: 'hm' }] },
+      ]),
+      closed,
+    )
+    const after = transcriptPrint(
+      segments([
+        { role: 'user', text: 'go' },
+        {
+          role: 'assistant',
+          error: null,
+          blocks: [{ type: 'thinking', text: 'hm, much longer now' }],
+        },
+      ]),
+      closed,
+    )
+    assert.deepEqual(after, before)
+  })
+
+  it('does not change while tool output streams into a closed activity row', () => {
+    const before = transcriptPrint(
+      segments([{ role: 'assistant', error: null, blocks: [tool('bash', 'running')] }]),
+      closed,
+    )
+    const after = transcriptPrint(
+      segments([
+        {
+          role: 'assistant',
+          error: null,
+          blocks: [{ ...tool('bash', 'running'), output: 'pages of output' }],
+        },
+      ]),
+      closed,
+    )
+    assert.deepEqual(after, before)
+  })
+
+  it('changes when a step joins the activity or a tool fails', () => {
+    const before = transcriptPrint(
+      segments([{ role: 'assistant', error: null, blocks: [tool('bash')] }]),
+      closed,
+    )
+    const joined = transcriptPrint(
+      segments([
+        {
+          role: 'assistant',
+          error: null,
+          blocks: [tool('bash'), { type: 'thinking', text: 'x' }],
+        },
+      ]),
+      closed,
+    )
+    const failed = transcriptPrint(
+      segments([{ role: 'assistant', error: null, blocks: [tool('bash', 'error')] }]),
+      closed,
+    )
+    assert.notDeepEqual(joined, before)
+    assert.notDeepEqual(failed, before)
+  })
+
+  it('changes as reply text streams, and when a user message arrives', () => {
+    const before = transcriptPrint(
+      segments([{ role: 'assistant', error: null, blocks: [{ type: 'text', text: 'hel' }] }]),
+      closed,
+    )
+    const grown = transcriptPrint(
+      segments([{ role: 'assistant', error: null, blocks: [{ type: 'text', text: 'hello' }] }]),
+      closed,
+    )
+    const user = transcriptPrint(segments([{ role: 'user', text: 'hi' }]), closed)
+    assert.notDeepEqual(grown, before)
+    assert.notDeepEqual(user, before)
+  })
+
+  it('shows an open row’s steps, and an open thought’s text', () => {
+    const laid = segments([
+      {
+        role: 'assistant',
+        error: null,
+        blocks: [{ type: 'thinking', text: 'hm' }, tool('bash', 'running')],
+      },
+    ])
+    const shut = transcriptPrint(laid, closed)
+    const rowOpen = transcriptPrint(laid, open('a0'))
+    const thoughtOpen = transcriptPrint(laid, open('a0', 'a0:0'))
+    assert.notDeepEqual(rowOpen, shut)
+    assert.notDeepEqual(thoughtOpen, rowOpen)
+    const thoughtGrown = transcriptPrint(
+      segments([
+        {
+          role: 'assistant',
+          error: null,
+          blocks: [{ type: 'thinking', text: 'hm, more' }, tool('bash', 'running')],
+        },
+      ]),
+      open('a0', 'a0:0'),
+    )
+    assert.notDeepEqual(thoughtGrown, thoughtOpen)
+  })
+
+  it('shows an install card’s progress even while the row is closed', () => {
+    const install = { ...tool('install', 'running'), output: 'poppler' }
+    const before = transcriptPrint(
+      segments([{ role: 'assistant', error: null, blocks: [install] }]),
+      closed,
+    )
+    const done = transcriptPrint(
+      segments([{ role: 'assistant', error: null, blocks: [{ ...install, status: 'done' }] }]),
+      closed,
+    )
+    assert.notDeepEqual(done, before)
+  })
 })
 
 describe('conversation segments', () => {

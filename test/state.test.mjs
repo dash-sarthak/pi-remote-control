@@ -1189,7 +1189,13 @@ describe('rebuilding the transcript', () => {
   const chat = () =>
     resumeSession(booted(), 's1', '/home/u/p/x', [
       { role: 'user', text: 'hi' },
-      { role: 'assistant', content: [{ type: 'text', text: 'hello' }] },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'toolCall', id: 't1', name: 'bash', args: { command: 'ls' } },
+          { type: 'text', text: 'hello' },
+        ],
+      },
     ])
 
   it('keeps the transcript when only the rest of the app changed, like the drawer opening', () => {
@@ -1200,18 +1206,33 @@ describe('rebuilding the transcript', () => {
     )
   })
 
-  it('rebuilds it once the chat, its turns, the reply, the queue or what is expanded change', () => {
+  it('rebuilds it once the chat, what the rows show, the reply or the queue change', () => {
     const state = chat()
     const before = transcriptInputs(state, '')
     for (const next of [
       { ...state, sessionId: 's2' },
-      { ...state, turns: [...state.turns] },
+      applyWire(
+        applyWire(applyWire(state, { type: 'message_start' }), {
+          type: 'block_start',
+          index: 0,
+          kind: 'text',
+        }),
+        { type: 'block_delta', index: 0, delta: 'he' },
+      ),
       { ...state, status: /** @type {const} */ ('streaming') },
       { ...state, queued: ['and also'] },
       toggleExpanded(state, 'a1'),
     ]) {
       assert.equal(sameTranscript(before, transcriptInputs(next, '')), false)
     }
+  })
+
+  it('keeps it while thinking streams into a closed activity row', () => {
+    let state = applyWire(chat(), { type: 'message_start' })
+    state = applyWire(state, { type: 'block_start', index: 0, kind: 'thinking' })
+    const before = transcriptInputs(state, '')
+    const next = applyWire(state, { type: 'block_delta', index: 0, delta: 'more thought' })
+    assert.equal(sameTranscript(before, transcriptInputs(next, '')), true)
   })
 
   it('rebuilds it when a block starts or finishes closing, and on the first render', () => {

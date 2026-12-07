@@ -1,4 +1,4 @@
-import { applyEvent, fromWire, segmentPhotos, segments } from './conversation.js'
+import { applyEvent, fromWire, segmentPhotos, segments, transcriptPrint } from './conversation.js'
 import { MAX_DOCUMENTS } from './documents.js'
 import { CHOICES, choiceOf, defaultChoice } from './model-plan.js'
 import { MAX_PHOTOS } from './photo-size.js'
@@ -1301,23 +1301,28 @@ export const overlayAboveDrawer = (state) =>
 
 /**
  * What the transcript's nodes are built from, to tell whether a render
- * must rebuild them. State changes are immutable, so identity says enough.
+ * must rebuild them: what the rows visibly show (`transcriptPrint`), not
+ * the turns themselves — thinking and tool output streaming into a closed
+ * activity row change nothing on screen and must not rebuild it.
  *
- * @typedef {{ turns: ChatState['turns'], status: ChatState['status'], sessionId: ChatState['sessionId'],
- *   queued: ChatState['queued'], expanded: ChatState['expanded'], closing: string }} TranscriptInputs
+ * @typedef {{ print: string[], status: ChatState['status'], sessionId: ChatState['sessionId'],
+ *   queued: ChatState['queued'], closing: string }} TranscriptInputs
  * @param {ChatState} state
  * @param {string} closing the blocks still animating closed, joined, since their
  *   content stays shown until the animation ends
  * @returns {TranscriptInputs}
  */
-export const transcriptInputs = (state, closing) => ({
-  turns: state.turns,
-  status: state.status,
-  sessionId: state.sessionId,
-  queued: state.queued,
-  expanded: state.expanded,
-  closing,
-})
+export const transcriptInputs = (state, closing) => {
+  const shownClosing = new Set(closing.split(','))
+  const shown = (/** @type {string} */ key) => state.expanded.includes(key) || shownClosing.has(key)
+  return {
+    print: transcriptPrint(segments(state.turns), shown),
+    status: state.status,
+    sessionId: state.sessionId,
+    queued: state.queued,
+    closing,
+  }
+}
 
 /**
  * Whether the transcript built from `previous` still shows `next`. Rebuilding
@@ -1331,12 +1336,12 @@ export const transcriptInputs = (state, closing) => ({
  */
 export const sameTranscript = (previous, next) =>
   previous !== null &&
-  previous.turns === next.turns &&
   previous.status === next.status &&
   previous.sessionId === next.sessionId &&
   previous.queued === next.queued &&
-  previous.expanded === next.expanded &&
-  previous.closing === next.closing
+  previous.closing === next.closing &&
+  previous.print.length === next.print.length &&
+  previous.print.every((row, i) => row === next.print[i])
 
 /**
  * Open or close one expandable row.

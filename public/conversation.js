@@ -95,8 +95,8 @@ const dropImageNote = (text) =>
 
 /**
  * A user turn from a message as the model received it: leading document
- * blocks become cards, pi's image size note is dropped, and photos and
- * documents are keyed only when there are any.
+ * blocks become cards, photos and documents are keyed only when there are
+ * any.
  *
  * @param {string} text
  * @param {unknown} images
@@ -390,6 +390,79 @@ export const replyCopies = (laid) => {
     if (ends || segment.kind === 'user') texts = []
   })
   return out
+}
+
+/**
+ * What a transcript's rows visibly show, one string per row: the dirty
+ * check for rebuilds. A closed activity row shows only its label and
+ * change counts, so thinking text and tool output streaming into it
+ * change nothing; an open row shows its step heads, an open step its
+ * text or output. Install cards show their progress open or shut.
+ *
+ * @param {Segment[]} laid the rows from `segments`
+ * @param {(key: string) => boolean} shown whether a disclosure's content is on screen
+ * @returns {string[]}
+ */
+export const transcriptPrint = (laid, shown) =>
+  laid.map((segment, i) => segmentPrint(segment, i, shown))
+
+/**
+ * @param {Segment} segment
+ * @param {number} index the row's position, for its disclosure keys
+ * @param {(key: string) => boolean} shown
+ * @returns {string}
+ */
+const segmentPrint = (segment, index, shown) => {
+  if (segment.kind === 'user') {
+    return JSON.stringify([
+      'user',
+      segment.text,
+      ...(segment.images ?? []).map((image) => image.data.length),
+      ...(segment.documents ?? []).map((doc) => `${doc.name}:${doc.size}`),
+    ])
+  }
+  if (segment.kind === 'text') return JSON.stringify(['text', segment.text])
+  if (segment.kind === 'error') return JSON.stringify(['error', segment.text])
+  return activityPrint(segment.steps, `a${index}`, shown)
+}
+
+/**
+ * @param {Array<ThinkingBlock | ToolBlock>} steps
+ * @param {string} key the row's disclosure key
+ * @param {(key: string) => boolean} shown
+ * @returns {string}
+ */
+const activityPrint = (steps, key, shown) => {
+  const last = steps.at(-1)
+  const parts = [
+    'activity',
+    activityLabel(steps),
+    last === undefined ? '' : last.type === 'tool' ? toolSummary(last.name, last.args) : 'thinking',
+    JSON.stringify(activityChanges(steps)),
+    ...steps.flatMap((step) =>
+      step.type === 'tool' ? (step.images ?? []).map((image) => image.data.length) : [],
+    ),
+    ...steps.flatMap((step) =>
+      step.type === 'tool' && step.name === 'install' ? [step.status, step.output] : [],
+    ),
+  ]
+  if (shown(key)) {
+    parts.push(...steps.map((step, j) => stepPrint(step, shown(`${key}:${j}`))))
+  }
+  return JSON.stringify(parts)
+}
+
+/**
+ * @param {ThinkingBlock | ToolBlock} step
+ * @param {boolean} open whether the step's own disclosure is on screen
+ * @returns {string}
+ */
+const stepPrint = (step, open) => {
+  if (step.type === 'thinking') {
+    return JSON.stringify(open ? ['thinking', step.text] : ['thinking'])
+  }
+  const head = [step.name, step.status, toolSummary(step.name, step.args), step.diff ?? '']
+  return JSON.stringify(open ? [...head, step.output, step.durationMs ?? ''] : head)
 }
 
 /**
