@@ -1559,6 +1559,30 @@ id>`. The card's state is read from the tool output's first line
    a force-stopped app gets no broadcasts until opened once; OnePlus may
    need PiChat exempted from battery optimisation. Proof is on device.
 
+10. **Filed 2026-12-07 (user: not priority, agent picks when)**:
+
+- **Sent photos missing from the transcript.** A user message sent
+  with photos shows only its text bubble; the gallery above it never
+  renders, though pi receives the images fine. Reproduced on device
+  with the `photos` fixture: "layout check" should show TALL above
+  it, nothing shows. Composer chips and activity-row galleries are
+  fine — only user-message galleries in the transcript. Check
+  `galleryOf(segment.images)` in `segmentView`, the `.message.user
+.photo-gallery` CSS, and whether a recent change (data-segment on
+  activity rows? freeze?) is involved — fixture pins it either way.
+- **DeepSeek-style structured thinking** (screenshot in chat): the
+  thought shows as readable bullet summaries interleaved with tool
+  chips ("Found 17 web pages", "Read 3 pages"), not one collapsed
+  block. User likes the structure; keep our thinking style (dimmed
+  thinking-text in a disclosure) — restructure the expanded view,
+  don't retheme.
+- **RikkaHub-smooth streaming** (screenshots in chat): they pace
+  tokens through a queue drained on a ~16 ms interval, so bursts
+  arrive as a steady flow. Ours renders whatever lands per frame.
+  Consider a small pacing buffer between SSE deltas and state, and
+  their "Thought for 2.1 seconds" elapsed-time label on finished
+  thinking. Related: keyed row reuse (planned) caps per-frame cost.
+
 **Model notes (asked 2026-12-02)**: GLM-5.3-Flash (default; 1M context,
 131K output, images, low/high/max thinking) beats GLM-4.6V (Dec 2025 vision
 specialist, 128K context) for normal use; 4.6V only as a fallback for
