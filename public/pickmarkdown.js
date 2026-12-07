@@ -3,15 +3,16 @@
  * plain tree of the page's elements, written back as the markdown that
  * shows it, so code blocks, photos, tables and lists keep their shape
  * when it is pasted. Only message text counts: pi's replies, the user's
- * words, open thought text, and the user's photos and documents as
- * placeholders. Buttons, code headers and tool activity are left out.
+ * words, and the user's photos and documents as placeholders. Buttons,
+ * code headers, thoughts and tool activity are left out — thoughts copy
+ * whole, by long press.
  *
  * @typedef {{ tag: string, classes: string[], attrs: Record<string, string>, children: PickNode[] }} PickElement
  * @typedef {PickElement | { text: string }} PickNode
  */
 
 /** Elements whose contents are message text. */
-const TEXT_ROOTS = [['message', 'assistant', 'md'], ['msg-text'], ['thinking-text']]
+const TEXT_ROOTS = [['message', 'assistant', 'md'], ['msg-text']]
 
 /**
  * @param {PickElement} node

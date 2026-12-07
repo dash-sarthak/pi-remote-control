@@ -106,7 +106,7 @@ describe('a pick copied as markdown', () => {
     assert.equal(md, 'Here you go.\n\n[notes.pdf]()\n\n![photo]()\n\nwhat is this?\nsee above')
   })
 
-  it('leaves out chat chrome and tool activity, but keeps open thought text', () => {
+  it('leaves out chat chrome, tool activity and thoughts', () => {
     const md = toMarkdown([
       reply(h('p', ['Before.'])),
       h('div.activity', [
@@ -122,7 +122,7 @@ describe('a pick copied as markdown', () => {
       h('div.reply-actions', [h('button', ['Copy reply'])]),
       reply(h('p', ['After.'])),
     ])
-    assert.equal(md, 'Before.\n\nI should check.\n\nAfter.')
+    assert.equal(md, 'Before.\n\nAfter.')
   })
 
   it('fences code with a longer fence when the code holds one', () => {
