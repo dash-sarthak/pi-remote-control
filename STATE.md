@@ -6,6 +6,29 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-07)
 
+**Live labels + "Thought for Ns" — finished the dead session's work (2026-12-07,
+evening).** The previous session died with the tree broken: it added
+`liveLabel` to conversation.js and imported it into render.js without
+deleting the local there — duplicate declaration, the render module did
+not parse, every page blank; it chased the blank fixture shot as a state
+bug and never ran `node --check`/tsc. Finished spec-first from its
+transcript's design: `liveLabel` (conversation.js, pure, four labels
+only — every halt is Thinking…, a running tool names its work: Running a
+command / Reading a file / Editing a file, never the command text),
+render.js imports it. The live row keeps its edits' diff counts
+(`activityChanges` was already in the print). "Thought for Ns":
+`createThinkingTimer` (pi-sessions.mjs, clock injected) wraps the wire
+stream and emits `thinking_end {index, durationMs}` at the next
+block/message boundary and on settle, so an abort cannot leave a timer
+open; the fold lands it on the thinking block (`durationMs`), surviving
+finalize; `thoughtLabel` says "Thought for 2.1 seconds" (tenths when
+needed; old transcripts stay "Thought"); the step head shows it open or
+shut and the print carries it. Second blank-shot cause found in the edit
+fixture itself: a top-level `return` in the inline module script
+(?live branch) — a parse error that blanks the page; rewritten as
+if/else, `edit` joined the `just visual` loop, and the thought fixture
+streams a timed turn. Both shots verified on-device headless.
+
 **Stale live row fixed + steps lose their card (2026-12-07, afternoon).**
 Reviewing the paced-streaming work surfaced a regression from keyed row
 reuse: the print did not capture live-ness, so when answer text started
@@ -24,8 +47,8 @@ expands bare onto the chat surface (dimmed `.thinking-text`, unchanged);
 tool output and diffs keep a card, now `var(--card)` since the old
 `var(--background)` vanished on the bare transcript. Pinned by three
 shell specs; `thought` fixture now interleaves thought → tool → thought
-with the thought and the tool expanded. Still open from item 10: the
-"Thought for Ns" elapsed label.
+with the thought and the tool expanded. The "Thought for Ns" elapsed
+label landed the same evening (snapshot above).
 
 **Kimi halt + burst — fixed: paced streaming + keyed row reuse (2026-12-07).**
 The previous session's diagnosis stood: answer/thinking deltas dirtied the
@@ -1639,8 +1662,9 @@ id>`. The card's state is read from the tool output's first line
   text (needs a summarizer; not asked).
 - **RikkaHub-smooth streaming** — pacing buffer + keyed row reuse BUILT
   (2026-12-07, see the snapshot above; the stale live row the reuse
-  introduced is fixed the same day). Remaining from the note: their
-  "Thought for 2.1 seconds" elapsed-time label on finished thinking.
+  introduced is fixed the same day). Their "Thought for 2.1 seconds"
+  elapsed-time label on finished thinking landed the same evening
+  (snapshot above).
 
 **Model notes (asked 2026-12-02)**: GLM-5.3-Flash (default; 1M context,
 131K output, images, low/high/max thinking) beats GLM-4.6V (Dec 2025 vision

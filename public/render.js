@@ -3,10 +3,12 @@ import {
   activityChanges,
   activityLabel,
   editDiff,
+  liveLabel,
   replyCopies,
   reusedRows,
   segmentPhotos,
   segments,
+  thoughtLabel,
   toolSummary,
 } from './conversation.js'
 import { relativeTime } from './format.js'
@@ -366,12 +368,12 @@ const stepView = (step, key, disclose) => {
   const { open, shown, motion } = disclose(key)
   const head = button(
     `step-head${isTool ? ` ${step.status}` : ''}`,
-    isTool ? step.name : 'Thinking',
+    isTool ? step.name : thoughtLabel(step),
     icon(isTool ? toolIcon(step.name) : 'thought'),
     el(
       'span',
       `step-title${isTool ? ' mono' : ''}`,
-      isTool ? toolSummary(step.name, step.args) : 'Thought',
+      isTool ? toolSummary(step.name, step.args) : thoughtLabel(step),
     ),
     ...(diff === null ? [] : [changeCounts(diff)]),
   )
@@ -416,18 +418,6 @@ const disclosure = (content, key, motion) => {
   box.setAttribute('data-toggle', key)
   if (motion !== undefined) box.style.animationDelay = `${motion.delay}ms`
   return box
-}
-
-/**
- * What a live activity row says while the agent works.
- *
- * @param {Array<ThinkingBlock | ToolBlock>} steps
- * @returns {string}
- */
-const liveLabel = (steps) => {
-  const last = steps.at(-1)
-  if (last === undefined || last.type === 'thinking') return 'Thinking…'
-  return toolSummary(last.name, last.args)
 }
 
 /**
@@ -650,8 +640,8 @@ const transcriptRows = (state, disclose, previousRows, laid, prints, reuse) => {
 }
 
 /**
- * The live "Streaming…" row shown under a streaming answer, and the
- * messages queued behind it.
+ * The live "Thinking…" row while a reply streams, and the messages
+ * queued behind it.
  *
  * @param {ChatState} state
  * @param {import('./conversation.js').Segment[]} laid the rows from `segments`
@@ -665,7 +655,7 @@ const trailingNodes = (state, laid, session) => {
     const live = el(
       'div',
       'activity-wrap',
-      el('div', 'activity live', dots(), el('span', 'activity-label', 'Streaming…')),
+      el('div', 'activity live', dots(), el('span', 'activity-label', 'Thinking…')),
     )
     nodes.push(entering(live, `seg:${session}:live`))
   }

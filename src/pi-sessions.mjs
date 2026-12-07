@@ -141,6 +141,45 @@ const withoutRole = ({ role: _role, ...rest }) => rest
 const blockStarts = { text_start: 'text', thinking_start: 'thinking', toolcall_start: 'toolCall' }
 
 /**
+ * Add an elapsed-time event when each streamed thinking block ends. A
+ * thought ends at the next block or message boundary; settling also closes
+ * it so an interrupted response cannot leave a timer open. Other events
+ * pass through in their original order.
+ *
+ * @param {() => number} now monotonic-enough clock, injectable for specs
+ * @returns {(event: WireEvent) => WireEvent[]} the event, preceded by a
+ *   `thinking_end` when it closes an active thought
+ */
+export const createThinkingTimer = (now = Date.now) => {
+  /** @type {{ index: number, started: number } | null} */
+  let active = null
+  return (event) => {
+    const boundary = ['block_start', 'message_start', 'message_end', 'settled'].includes(event.type)
+    if (!boundary) return [event]
+    /** @type {WireEvent[]} */
+    const ended =
+      active === null
+        ? []
+        : [
+            {
+              type: 'thinking_end',
+              index: active.index,
+              durationMs: Math.max(0, now() - active.started),
+            },
+          ]
+    active = null
+    if (
+      event.type === 'block_start' &&
+      event.kind === 'thinking' &&
+      typeof event.index === 'number'
+    ) {
+      active = { index: event.index, started: now() }
+    }
+    return [...ended, event]
+  }
+}
+
+/**
  * Map one pi event to the pichat wire protocol, dropping everything the UI
  * does not render.
  *
@@ -297,6 +336,7 @@ const wrapHandle = (session, registryOf, visionTools) => {
 const wrapSession = (session, registryOf, visionTools) => ({
   id: session.sessionId,
   subscribe(/** @type {import('./server.mjs').SessionListener} */ listener) {
+    const timeThinking = createThinkingTimer()
     /** @param {unknown} model */
     const keyOf = (model) => {
       const info = modelInfo(model)
@@ -305,7 +345,9 @@ const wrapSession = (session, registryOf, visionTools) => ({
     let heardModel = keyOf(session.model)
     return session.subscribe((event) => {
       const wired = wireEvent(event)
-      if (wired !== null) listener(wired)
+      if (wired !== null) {
+        for (const timed of timeThinking(wired)) listener(timed)
+      }
       const model = keyOf(session.model)
       if (model === heardModel) return
       heardModel = model

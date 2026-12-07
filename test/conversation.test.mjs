@@ -6,9 +6,11 @@ import {
   applyEvent,
   editDiff,
   fromWire,
+  liveLabel,
   replyCopies,
   reusedRows,
   segments,
+  thoughtLabel,
   toolSummary,
   transcriptPrint,
 } from '../public/conversation.js'
@@ -301,6 +303,23 @@ describe('what a transcript visibly shows', () => {
     assert.deepEqual(after, before)
   })
 
+  it('changes when a visible thought gains its elapsed time', () => {
+    const thought = (/** @type {number | undefined} */ durationMs) =>
+      segments([
+        {
+          role: 'assistant',
+          error: null,
+          blocks: [
+            { type: 'thinking', text: 'hm', ...(durationMs === undefined ? {} : { durationMs }) },
+          ],
+        },
+      ])
+    assert.notDeepEqual(
+      transcriptPrint(thought(undefined), open('a0')),
+      transcriptPrint(thought(2100), open('a0')),
+    )
+  })
+
   it('changes when a step joins the activity or a tool fails', () => {
     const before = transcriptPrint(
       segments([{ role: 'assistant', error: null, blocks: [tool('bash')] }]),
@@ -426,6 +445,92 @@ describe('which rows a rebuild keeps', () => {
     const before = streaming([activity])
     const after = streaming([activity, { kind: 'text', text: 'Hi' }])
     assert.deepEqual(reusedRows(before, after), [false, false])
+  })
+})
+
+describe('the live activity label', () => {
+  it('says Thinking while the model thinks, and before anything has streamed', () => {
+    assert.equal(liveLabel([]), 'Thinking…')
+    assert.equal(liveLabel([{ type: 'thinking', text: 'hm' }]), 'Thinking…')
+  })
+
+  it('says Thinking while the model is still writing a tool call', () => {
+    assert.equal(liveLabel([tool('bash', 'pending')]), 'Thinking…')
+  })
+
+  it('says Thinking in the halt after a command finished, while the model moves next', () => {
+    assert.equal(liveLabel([tool('bash', 'done')]), 'Thinking…')
+    assert.equal(liveLabel([tool('bash', 'error')]), 'Thinking…')
+  })
+
+  it('says what kind of work is running, never the command itself', () => {
+    assert.equal(liveLabel([tool('bash', 'running')]), 'Running a command…')
+    assert.equal(liveLabel([tool('read', 'running')]), 'Reading a file…')
+    assert.equal(liveLabel([tool('edit', 'running')]), 'Editing a file…')
+    assert.equal(liveLabel([tool('write', 'running')]), 'Editing a file…')
+    assert.equal(liveLabel([tool('web_search', 'running')]), 'Running a command…')
+  })
+})
+
+describe('elapsed thinking time', () => {
+  it('lands on the thinking block that ended', () => {
+    const turns = play(
+      [],
+      [
+        { type: 'message_start' },
+        { type: 'block_start', index: 0, kind: 'thinking' },
+        { type: 'block_delta', index: 0, delta: 'plan' },
+        { type: 'thinking_end', index: 0, durationMs: 2100 },
+      ],
+    )
+    assert.deepEqual(/** @type {any} */ (turns[0]).blocks, [
+      { type: 'thinking', text: 'plan', durationMs: 2100 },
+    ])
+  })
+
+  it('survives the final assistant message replacing the streamed blocks', () => {
+    const turns = play(
+      [],
+      [
+        { type: 'message_start' },
+        { type: 'block_start', index: 0, kind: 'thinking' },
+        { type: 'block_delta', index: 0, delta: 'plan' },
+        { type: 'thinking_end', index: 0, durationMs: 2100 },
+        {
+          type: 'message_end',
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'thinking', text: 'plan' },
+              { type: 'text', text: 'done' },
+            ],
+          },
+        },
+      ],
+    )
+    assert.deepEqual(/** @type {any} */ (turns[0]).blocks, [
+      { type: 'thinking', text: 'plan', durationMs: 2100 },
+      { type: 'text', text: 'done' },
+    ])
+  })
+
+  it('labels an unfinished or old thought without inventing a duration', () => {
+    assert.equal(thoughtLabel({ type: 'thinking', text: 'plan' }), 'Thought')
+  })
+
+  it('labels a finished thought in seconds with tenths when needed', () => {
+    assert.equal(
+      thoughtLabel({ type: 'thinking', text: 'plan', durationMs: 2100 }),
+      'Thought for 2.1 seconds',
+    )
+    assert.equal(
+      thoughtLabel({ type: 'thinking', text: 'plan', durationMs: 2000 }),
+      'Thought for 2 seconds',
+    )
+    assert.equal(
+      thoughtLabel({ type: 'thinking', text: 'plan', durationMs: 1000 }),
+      'Thought for 1 second',
+    )
   })
 })
 

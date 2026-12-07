@@ -147,7 +147,7 @@ visual:
     }
     wait_for 8899
     wait_for 7777
-    for view in chat queued jump home drawer browser menu photos documents preview screenshot models delete-confirm select search search-recents search-held search-picking search-pick-confirm thought usage drawer-more drawer-expanded drawer-expanded-end trash trash-restore trash-picking stream; do
+    for view in chat queued jump home drawer browser menu photos documents preview screenshot models delete-confirm select search search-recents search-held search-picking search-pick-confirm thought edit usage drawer-more drawer-expanded drawer-expanded-end trash trash-restore trash-picking stream; do
         node tools/visual/ff-shot.mjs "http://127.0.0.1:8899/tools/visual/${view}.html?fast" \
             "$PWD/build/shots/${view}-fixture.png" 2>/dev/null
     done

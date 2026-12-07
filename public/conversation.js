@@ -5,7 +5,8 @@ import { splitDocuments } from './documents.js'
  * blocks. One model serves both a reopened transcript (`fromWire`) and a
  * live stream (`applyEvent`), so what streams is what reloads. Pure.
  *
- * @typedef {{ type: 'thinking', text: string }} ThinkingBlock
+ * @typedef {{ type: 'thinking', text: string, durationMs?: number }} ThinkingBlock
+ *   `durationMs` is measured while the thought streams; old transcripts do not have it
  * @typedef {{ type: 'text', text: string }} TextBlock
  * @typedef {{
  *   type: 'tool', id: string, name: string, args: Record<string, unknown>,
@@ -166,8 +167,13 @@ const finalize = (streamed, message) => {
   return {
     role: 'assistant',
     error: errorOf(message),
-    blocks: message.content.map((wire) => {
+    blocks: message.content.map((wire, i) => {
       const block = blockFromWire(wire)
+      if (block.type === 'thinking') {
+        const prior = streamed.blocks[i]
+        const durationMs = prior?.type === 'thinking' ? prior.durationMs : undefined
+        return typeof durationMs === 'number' ? { ...block, durationMs } : block
+      }
       const prior = block.type === 'tool' ? known.get(block.id) : undefined
       return prior === undefined
         ? block
@@ -213,6 +219,15 @@ export const applyEvent = (turns, event) => {
         if (block === undefined || block.type === 'tool') return turn
         const blocks = turn.blocks.slice()
         blocks[index] = { ...block, text: block.text + str(event.delta) }
+        return { ...turn, blocks }
+      })
+    case 'thinking_end':
+      return updateOpen(turns, (turn) => {
+        const block = turn.blocks[index]
+        if (block === undefined || block.type !== 'thinking') return turn
+        const blocks = turn.blocks.slice()
+        blocks[index] =
+          typeof event.durationMs === 'number' ? { ...block, durationMs: event.durationMs } : block
         return { ...turn, blocks }
       })
     case 'message_end':
@@ -487,10 +502,45 @@ const activityPrint = (steps, key, shown, live) => {
  */
 const stepPrint = (step, open) => {
   if (step.type === 'thinking') {
-    return JSON.stringify(open ? ['thinking', step.text] : ['thinking'])
+    return JSON.stringify(
+      open ? ['thinking', step.text, step.durationMs ?? ''] : ['thinking', step.durationMs ?? ''],
+    )
   }
   const head = [step.name, step.status, toolSummary(step.name, step.args), step.diff ?? '']
   return JSON.stringify(open ? [...head, step.output, step.durationMs ?? ''] : head)
+}
+
+/**
+ * What a live activity row says while the agent works — one of four
+ * labels, never a command's text. Every halt (the model thinking, still
+ * writing a tool call, or deciding its next move after one finished) is
+ * Thinking; a running tool names its kind of work.
+ *
+ * @param {Array<ThinkingBlock | ToolBlock>} steps
+ * @returns {string}
+ */
+export const liveLabel = (steps) => {
+  const last = steps.at(-1)
+  if (last === undefined || last.type !== 'tool' || last.status !== 'running') return 'Thinking…'
+  if (last.name === 'bash') return 'Running a command…'
+  if (last.name === 'read') return 'Reading a file…'
+  if (last.name === 'edit' || last.name === 'write') return 'Editing a file…'
+  return 'Running a command…'
+}
+
+/**
+ * What an expanded thought's head says: "Thought", or "Thought for 2.1
+ * seconds" once its elapsed time is known. A thought still streaming and
+ * one from an old transcript have no measured time.
+ *
+ * @param {ThinkingBlock} step
+ * @returns {string}
+ */
+export const thoughtLabel = (step) => {
+  if (typeof step.durationMs !== 'number') return 'Thought'
+  const seconds = Math.round((step.durationMs / 1000) * 10) / 10
+  const spoken = Number.isInteger(seconds) ? String(seconds) : seconds.toFixed(1)
+  return `Thought for ${spoken} ${seconds === 1 ? 'second' : 'seconds'}`
 }
 
 /**

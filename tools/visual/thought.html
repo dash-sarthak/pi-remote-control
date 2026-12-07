@@ -42,6 +42,29 @@
       state = s.toggleExpanded(state, 'a1')
       state = s.toggleExpanded(state, 'a1:0')
       state = s.toggleExpanded(state, 'a1:1')
+      // a streamed turn whose thought carries its measured time — the head
+      // reads "Thought for 2.1 seconds" once the thought ends.
+      state = s.beginTurn(state, 'and the flash one?')
+      state = s.applyWire(state, { type: 'message_start' })
+      state = s.applyWire(state, { type: 'block_start', index: 0, kind: 'thinking' })
+      state = s.applyWire(state, { type: 'block_delta', index: 0, delta: 'Just the annotation.' })
+      state = s.applyWire(state, { type: 'thinking_end', index: 0, durationMs: 2100 })
+      state = s.applyWire(state, { type: 'block_start', index: 1, kind: 'text' })
+      state = s.applyWire(state, { type: 'block_delta', index: 1, delta: 'Fixed in one edit.' })
+      state = s.applyWire(state, {
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', text: 'Just the annotation.' },
+            { type: 'text', text: 'Fixed in one edit.' },
+          ],
+        },
+      })
+      state = s.applyWire(state, { type: 'settled' })
+      // the streamed activity is the transcript's seventh row: a6
+      state = s.toggleExpanded(state, 'a6')
+      state = s.toggleExpanded(state, 'a6:0')
       show(state)
     </script>
   </head>

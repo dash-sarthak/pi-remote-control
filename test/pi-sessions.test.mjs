@@ -13,6 +13,7 @@ import { basename, join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import {
   createPiSessions,
+  createThinkingTimer,
   thinkingLevelsOf,
   usageOf,
   wireEvent,
@@ -252,27 +253,105 @@ describe('the pi sessions adapter', () => {
       message: { role: 'toolResult', toolCallId: 't1', content: [] },
     })
     raw.listener({ type: 'agent_settled', aborted: false })
-    assert.deepEqual(seen, [
-      { type: 'message_start' },
-      { type: 'block_start', index: 0, kind: 'thinking' },
-      { type: 'block_delta', index: 0, delta: 'hm' },
-      { type: 'block_start', index: 1, kind: 'toolCall' },
-      {
-        type: 'message_end',
-        message: {
-          role: 'assistant',
-          content: [
-            { type: 'thinking', text: 'hm' },
-            { type: 'toolCall', id: 't1', name: 'bash', args: { command: 'ls' } },
-          ],
-          stopReason: 'toolUse',
+    const thoughtEnd = seen.find((event) => event.type === 'thinking_end')
+    assert.equal(thoughtEnd.index, 0)
+    assert.ok(Number.isFinite(thoughtEnd.durationMs) && thoughtEnd.durationMs >= 0)
+    assert.equal(seen.indexOf(thoughtEnd), 3)
+    assert.deepEqual(
+      seen.filter((event) => event.type !== 'thinking_end'),
+      [
+        { type: 'message_start' },
+        { type: 'block_start', index: 0, kind: 'thinking' },
+        { type: 'block_delta', index: 0, delta: 'hm' },
+        { type: 'block_start', index: 1, kind: 'toolCall' },
+        {
+          type: 'message_end',
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'thinking', text: 'hm' },
+              { type: 'toolCall', id: 't1', name: 'bash', args: { command: 'ls' } },
+            ],
+            stopReason: 'toolUse',
+          },
         },
-      },
-      { type: 'tool_start', id: 't1', name: 'bash', args: {} },
-      { type: 'tool_update', id: 't1', output: 'a' },
-      { type: 'tool_end', id: 't1', output: 'a\nb', isError: false, durationMs: 9 },
-      { type: 'settled' },
-    ])
+        { type: 'tool_start', id: 't1', name: 'bash', args: {} },
+        { type: 'tool_update', id: 't1', output: 'a' },
+        { type: 'tool_end', id: 't1', output: 'a\nb', isError: false, durationMs: 9 },
+        { type: 'settled' },
+      ],
+    )
+  })
+
+  describe('timing a thinking block', () => {
+    it('measures a thought from its start to the next block starting', () => {
+      let at = 1000
+      const timer = createThinkingTimer(() => at)
+      assert.deepEqual(timer({ type: 'block_start', index: 0, kind: 'thinking' }), [
+        { type: 'block_start', index: 0, kind: 'thinking' },
+      ])
+      at = 3100
+      assert.deepEqual(timer({ type: 'block_start', index: 1, kind: 'text' }), [
+        { type: 'thinking_end', index: 0, durationMs: 2100 },
+        { type: 'block_start', index: 1, kind: 'text' },
+      ])
+    })
+
+    it('closes a trailing thought when its message ends', () => {
+      let at = 0
+      const timer = createThinkingTimer(() => at)
+      timer({ type: 'block_start', index: 0, kind: 'thinking' })
+      timer({ type: 'block_delta', index: 0, delta: 'hm' })
+      at = 4200
+      const out = timer({ type: 'message_end', message: { role: 'assistant', content: [] } })
+      assert.deepEqual(out, [
+        { type: 'thinking_end', index: 0, durationMs: 4200 },
+        { type: 'message_end', message: { role: 'assistant', content: [] } },
+      ])
+    })
+
+    it('closes a thought when a new message starts, so an abort cannot leave it open', () => {
+      let at = 0
+      const timer = createThinkingTimer(() => at)
+      timer({ type: 'block_start', index: 0, kind: 'thinking' })
+      at = 800
+      assert.deepEqual(timer({ type: 'message_start' }), [
+        { type: 'thinking_end', index: 0, durationMs: 800 },
+        { type: 'message_start' },
+      ])
+    })
+
+    it('times each thought in turn, never the gaps the tools take', () => {
+      let at = 0
+      const timer = createThinkingTimer(() => at)
+      timer({ type: 'block_start', index: 0, kind: 'thinking' })
+      at = 1000
+      timer({ type: 'block_start', index: 1, kind: 'toolCall' })
+      at = 1500
+      timer({ type: 'block_start', index: 2, kind: 'thinking' })
+      at = 4000
+      const out = timer({ type: 'message_end', message: {} })
+      assert.deepEqual(out[0], { type: 'thinking_end', index: 2, durationMs: 2500 })
+    })
+
+    it('closes a trailing thought when the agent settles without a message end', () => {
+      let at = 0
+      const timer = createThinkingTimer(() => at)
+      timer({ type: 'block_start', index: 0, kind: 'thinking' })
+      at = 600
+      assert.deepEqual(timer({ type: 'settled' }), [
+        { type: 'thinking_end', index: 0, durationMs: 600 },
+        { type: 'settled' },
+      ])
+    })
+
+    it('passes events through untouched while nothing is thinking', () => {
+      const timer = createThinkingTimer(() => 0)
+      assert.deepEqual(timer({ type: 'block_delta', index: 0, delta: 'x' }), [
+        { type: 'block_delta', index: 0, delta: 'x' },
+      ])
+      assert.deepEqual(timer({ type: 'settled' }), [{ type: 'settled' }])
+    })
   })
 
   it('lists recent sessions across workspaces, newest first', async () => {
