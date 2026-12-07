@@ -21,6 +21,7 @@ import {
 import { greetingHolder } from './greeting.js'
 import { createDrawerDrag } from './drawerdrag.js'
 import { createFrameBatch } from './frame.js'
+import { createPacer } from './pacing.js'
 import { createClipboard } from './clipboard.js'
 import { createHaptics } from './haptics.js'
 import { keyboardDismissed } from './keyboard.js'
@@ -274,7 +275,24 @@ const boot = async () => {
   /** @type {AbortController | null} */
   let attachment = null
 
+  /**
+   * Fold one streamed event into the state. An error becomes the chat's
+   * failure banner; everything else is pi's wire vocabulary.
+   *
+   * @param {import('./conversation.js').WireEvent} event
+   */
+  const deliverStreamEvent = (event) => {
+    apply(event.type === 'error' ? fail(state, String(event.message)) : applyWire(state, event))
+  }
+
+  /**
+   * Deltas wait their turn in the pacer — a burst from upstream releases
+   * as a steady flow — while structural events flush the queue first.
+   */
+  const pacer = createPacer({ deliver: deliverStreamEvent })
+
   const detach = () => {
+    pacer.drop()
     attachment?.abort()
     attachment = null
   }
@@ -290,14 +308,13 @@ const boot = async () => {
     const controller = new AbortController()
     attachment = controller
     while (attachment === controller && state.sessionId === id) {
+      pacer.drop()
       try {
         const settled = await attachStream(
           id,
           (event) => {
             if (attachment !== controller) return
-            apply(
-              event.type === 'error' ? fail(state, String(event.message)) : applyWire(state, event),
-            )
+            pacer.push(event)
           },
           controller.signal,
         )
