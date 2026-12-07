@@ -22,9 +22,10 @@ stream and emits `thinking_end {index, durationMs}` at the next
 block/message boundary and on settle, so an abort cannot leave a timer
 open; the fold lands it on the thinking block (`durationMs`), surviving
 finalize; `thoughtLabel` says "Thought for 2.1 seconds" (tenths when
-needed; old transcripts stay "Thought"); the step head shows it open or
-shut, the collapsed thought-only row says it too (summed across the
-row's thoughts), and the print carries it. Live proof: a disposable
+needed; old transcripts stay "Thought"); the closed row says it, summed
+across the row's thoughts, while the inner step head stays plain
+"Thought" — the time lives on the row only; the print carries it at the
+row level. Live proof: a disposable
 session prompted over the API mid-capture streamed exactly one
 `thinking_end` — note durations exist only on live streamed replies; a
 reply replayed from the stored transcript (a restart mid-reply, a chat

@@ -10,7 +10,6 @@ import {
   replyCopies,
   reusedRows,
   segments,
-  thoughtLabel,
   toolSummary,
   transcriptPrint,
 } from '../public/conversation.js'
@@ -320,6 +319,24 @@ describe('what a transcript visibly shows', () => {
     )
   })
 
+  it('does not change when a thought inside a busy row gains its time', () => {
+    const busy = (/** @type {number | undefined} */ durationMs) =>
+      segments([
+        {
+          role: 'assistant',
+          error: null,
+          blocks: [
+            { type: 'thinking', text: 'hm', ...(durationMs === undefined ? {} : { durationMs }) },
+            tool('bash'),
+          ],
+        },
+      ])
+    assert.deepEqual(
+      transcriptPrint(busy(2100), open('a0')),
+      transcriptPrint(busy(undefined), open('a0')),
+    )
+  })
+
   it('changes when a step joins the activity or a tool fails', () => {
     const before = transcriptPrint(
       segments([{ role: 'assistant', error: null, blocks: [tool('bash')] }]),
@@ -512,25 +529,6 @@ describe('elapsed thinking time', () => {
       { type: 'thinking', text: 'plan', durationMs: 2100 },
       { type: 'text', text: 'done' },
     ])
-  })
-
-  it('labels an unfinished or old thought without inventing a duration', () => {
-    assert.equal(thoughtLabel({ type: 'thinking', text: 'plan' }), 'Thought')
-  })
-
-  it('labels a finished thought in seconds with tenths when needed', () => {
-    assert.equal(
-      thoughtLabel({ type: 'thinking', text: 'plan', durationMs: 2100 }),
-      'Thought for 2.1 seconds',
-    )
-    assert.equal(
-      thoughtLabel({ type: 'thinking', text: 'plan', durationMs: 2000 }),
-      'Thought for 2 seconds',
-    )
-    assert.equal(
-      thoughtLabel({ type: 'thinking', text: 'plan', durationMs: 1000 }),
-      'Thought for 1 second',
-    )
   })
 })
 

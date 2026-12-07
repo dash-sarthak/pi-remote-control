@@ -502,9 +502,7 @@ const activityPrint = (steps, key, shown, live) => {
  */
 const stepPrint = (step, open) => {
   if (step.type === 'thinking') {
-    return JSON.stringify(
-      open ? ['thinking', step.text, step.durationMs ?? ''] : ['thinking', step.durationMs ?? ''],
-    )
+    return JSON.stringify(open ? ['thinking', step.text] : ['thinking'])
   }
   const head = [step.name, step.status, toolSummary(step.name, step.args), step.diff ?? '']
   return JSON.stringify(open ? [...head, step.output, step.durationMs ?? ''] : head)
@@ -529,9 +527,9 @@ export const liveLabel = (steps) => {
 }
 
 /**
- * "Thought for 2.1 seconds", the way a thought's head and a thought-only
- * activity row both say it: tenths only when they exist, plural unless
- * the rounded count is exactly one.
+ * "Thought for 2.1 seconds", the way a thought-only activity row says it:
+ * tenths only when they exist, plural unless the rounded count is exactly
+ * one.
  *
  * @param {number} ms the measured elapsed time
  * @returns {string}
@@ -541,17 +539,6 @@ const thoughtFor = (ms) => {
   const spoken = Number.isInteger(seconds) ? String(seconds) : seconds.toFixed(1)
   return `Thought for ${spoken} ${seconds === 1 ? 'second' : 'seconds'}`
 }
-
-/**
- * What an expanded thought's head says: "Thought", or "Thought for 2.1
- * seconds" once its elapsed time is known. A thought still streaming and
- * one from an old transcript have no measured time.
- *
- * @param {ThinkingBlock} step
- * @returns {string}
- */
-export const thoughtLabel = (step) =>
-  typeof step.durationMs === 'number' ? thoughtFor(step.durationMs) : 'Thought'
 
 /**
  * Summarize an activity row: "Ran 3 commands (1 failed), read 2 files".

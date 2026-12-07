@@ -8,7 +8,6 @@ import {
   reusedRows,
   segmentPhotos,
   segments,
-  thoughtLabel,
   toolSummary,
 } from './conversation.js'
 import { relativeTime } from './format.js'
@@ -368,12 +367,12 @@ const stepView = (step, key, disclose) => {
   const { open, shown, motion } = disclose(key)
   const head = button(
     `step-head${isTool ? ` ${step.status}` : ''}`,
-    isTool ? step.name : thoughtLabel(step),
+    isTool ? step.name : 'Thinking',
     icon(isTool ? toolIcon(step.name) : 'thought'),
     el(
       'span',
       `step-title${isTool ? ' mono' : ''}`,
-      isTool ? toolSummary(step.name, step.args) : thoughtLabel(step),
+      isTool ? toolSummary(step.name, step.args) : 'Thought',
     ),
     ...(diff === null ? [] : [changeCounts(diff)]),
   )
