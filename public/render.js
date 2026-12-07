@@ -672,7 +672,11 @@ const queuedNodes = (queued, session) =>
  */
 const segmentView = (segment, index, live, disclose) => {
   if (segment.kind === 'error') return el('div', 'message error', icon('alert'), segment.text)
-  if (segment.kind === 'activity') return activityView(segment.steps, index, live, disclose)
+  if (segment.kind === 'activity') {
+    const node = activityView(segment.steps, index, live, disclose)
+    node.setAttribute('data-segment', String(index))
+    return node
+  }
   const node =
     segment.kind === 'user'
       ? el(
@@ -1689,14 +1693,82 @@ const choiceRows = (state, now) => {
 }
 
 /**
+ * Scroll positions of the transcript's scrollable blocks — tables, code
+ * listings, tool outputs — keyed by row and order within it, per session.
+ * A rebuild creates fresh elements scrolled to zero; the reader's place
+ * is captured before one and handed back after.
+ *
+ * @type {{ session: string | null, positions: Map<string, [number, number]> }}
+ */
+const across = { session: null, positions: new Map() }
+
+/** The transcript's scrollable blocks. */
+const ACROSS = '.table-scroll, pre'
+
+/**
+ * Remember where each scrollable block of the built transcript is
+ * scrolled, keyed by its row's `data-segment` and its order in the row.
+ *
+ * @param {HTMLElement} transcript
+ * @param {string | null} session
+ * @returns {void}
+ */
+const captureAcross = (transcript, session) => {
+  if (across.session !== session) {
+    across.session = session
+    across.positions.clear()
+  }
+  /** @type {Map<string, number>} */
+  const ordinals = new Map()
+  for (const node of transcript.querySelectorAll(ACROSS)) {
+    const row = node.closest('[data-segment]')
+    if (row === null || (node.scrollLeft === 0 && node.scrollTop === 0)) continue
+    const seg = row.getAttribute('data-segment') ?? ''
+    const ordinal = ordinals.get(seg) ?? 0
+    ordinals.set(seg, ordinal + 1)
+    across.positions.set(`${seg}:${ordinal}`, [node.scrollLeft, node.scrollTop])
+  }
+}
+
+/**
+ * Hand the remembered scroll positions back to the freshly built blocks.
+ *
+ * @param {HTMLElement} transcript
+ * @returns {void}
+ */
+const restoreAcross = (transcript) => {
+  if (across.positions.size === 0) return
+  /** @type {Map<string, number>} */
+  const ordinals = new Map()
+  for (const node of transcript.querySelectorAll(ACROSS)) {
+    const row = node.closest('[data-segment]')
+    if (row === null) continue
+    const seg = row.getAttribute('data-segment') ?? ''
+    const ordinal = ordinals.get(seg) ?? 0
+    ordinals.set(seg, ordinal + 1)
+    const position = across.positions.get(`${seg}:${ordinal}`)
+    if (position === undefined) continue
+    node.scrollLeft = position[0]
+    node.scrollTop = position[1]
+  }
+}
+
+/**
  * Render the state into the persistent skeleton.
  *
  * @param {Refs} refs
  * @param {ChatState} state
- * @param {{ pinned: boolean, holding?: boolean, greeting: string, now: number }} opts
+ * @param {{ pinned: boolean, holding?: boolean, greeting: string, now: number, frozen?: boolean }} opts
+ *   `frozen`: a finger is on the transcript or a pick is in progress —
+ *   rebuilding it would drop the touch's target or the pick's text, so
+ *   the transcript waits for the gesture to end; everything else renders
  * @returns {void}
  */
-export const renderApp = (refs, state, { pinned, holding = false, greeting, now }) => {
+export const renderApp = (
+  refs,
+  state,
+  { pinned, holding = false, greeting, now, frozen = false },
+) => {
   const inChat = state.view === 'chat'
   refs.homePane.hidden = inChat
   refs.chatPane.hidden = !inChat
@@ -1804,10 +1876,12 @@ export const renderApp = (refs, state, { pinned, holding = false, greeting, now 
     .map(([key]) => key)
     .join()
   const inputs = transcriptInputs(state, closing)
-  if (!sameTranscript(refs.transcriptBuilt.value, inputs)) {
+  if (!frozen && !sameTranscript(refs.transcriptBuilt.value, inputs)) {
+    captureAcross(refs.transcript, state.sessionId)
     const nodes = transcriptNodes(state, disclose)
     applyEntrances(nodes, refs.entrances, now)
     refs.transcript.replaceChildren(...nodes)
+    restoreAcross(refs.transcript)
     refs.transcriptBuilt.value = inputs
   }
   // after the transcript: a rebuilt transcript drops the old text nodes the
