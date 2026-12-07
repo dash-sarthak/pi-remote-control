@@ -1315,8 +1315,10 @@ export const overlayAboveDrawer = (state) =>
 export const transcriptInputs = (state, closing) => {
   const shownClosing = new Set(closing.split(','))
   const shown = (/** @type {string} */ key) => state.expanded.includes(key) || shownClosing.has(key)
+  const laid = segments(state.turns)
+  const liveIndex = state.status === 'streaming' ? laid.length - 1 : -1
   return {
-    print: transcriptPrint(segments(state.turns), shown),
+    print: transcriptPrint(laid, shown, liveIndex),
     status: state.status,
     sessionId: state.sessionId,
     queued: state.queued,

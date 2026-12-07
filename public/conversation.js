@@ -397,14 +397,18 @@ export const replyCopies = (laid) => {
  * check for rebuilds. A closed activity row shows only its label and
  * change counts, so thinking text and tool output streaming into it
  * change nothing; an open row shows its step heads, an open step its
- * text or output. Install cards show their progress open or shut.
+ * text or output. Install cards show their progress open or shut. The
+ * live row renders differently (dots, a live label), so its print carries
+ * a live marker: when streaming moves on to the answer text, the row it
+ * leaves behind is rebuilt instead of kept showing the live state.
  *
  * @param {Segment[]} laid the rows from `segments`
  * @param {(key: string) => boolean} shown whether a disclosure's content is on screen
+ * @param {number} [liveIndex] the row rendered live, -1 when none
  * @returns {string[]}
  */
-export const transcriptPrint = (laid, shown) =>
-  laid.map((segment, i) => segmentPrint(segment, i, shown))
+export const transcriptPrint = (laid, shown, liveIndex = -1) =>
+  laid.map((segment, i) => segmentPrint(segment, i, shown, i === liveIndex))
 
 /**
  * Which of the next transcript rows a rebuild keeps as DOM: a row whose
@@ -431,9 +435,10 @@ export const reusedRows = (previous, next) => {
  * @param {Segment} segment
  * @param {number} index the row's position, for its disclosure keys
  * @param {(key: string) => boolean} shown
+ * @param {boolean} live whether this row renders as the live row
  * @returns {string}
  */
-const segmentPrint = (segment, index, shown) => {
+const segmentPrint = (segment, index, shown, live) => {
   if (segment.kind === 'user') {
     return JSON.stringify([
       'user',
@@ -444,19 +449,21 @@ const segmentPrint = (segment, index, shown) => {
   }
   if (segment.kind === 'text') return JSON.stringify(['text', segment.text])
   if (segment.kind === 'error') return JSON.stringify(['error', segment.text])
-  return activityPrint(segment.steps, `a${index}`, shown)
+  return activityPrint(segment.steps, `a${index}`, shown, live)
 }
 
 /**
  * @param {Array<ThinkingBlock | ToolBlock>} steps
  * @param {string} key the row's disclosure key
  * @param {(key: string) => boolean} shown
+ * @param {boolean} live whether this row renders as the live row
  * @returns {string}
  */
-const activityPrint = (steps, key, shown) => {
+const activityPrint = (steps, key, shown, live) => {
   const last = steps.at(-1)
   const parts = [
     'activity',
+    ...(live ? ['live'] : []),
     activityLabel(steps),
     last === undefined ? '' : last.type === 'tool' ? toolSummary(last.name, last.args) : 'thinking',
     JSON.stringify(activityChanges(steps)),

@@ -650,8 +650,8 @@ const transcriptRows = (state, disclose, previousRows, laid, prints, reuse) => {
 }
 
 /**
- * The live "Thinking…" row while a reply is streaming, and the messages
- * queued behind it.
+ * The live "Streaming…" row shown under a streaming answer, and the
+ * messages queued behind it.
  *
  * @param {ChatState} state
  * @param {import('./conversation.js').Segment[]} laid the rows from `segments`

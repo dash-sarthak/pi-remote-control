@@ -411,6 +411,22 @@ describe('which rows a rebuild keeps', () => {
     const before = build(['a', 'b'])
     assert.deepEqual(reusedRows(before, build(['x', 'a', 'b'])), [false, false, false])
   })
+
+  it('rebuilds the live activity row when answer text starts streaming after it', () => {
+    const activity = {
+      kind: /** @type {const} */ ('activity'),
+      steps: [{ type: /** @type {const} */ ('thinking'), text: 'hmm' }],
+    }
+    /** A streaming build whose last row is the live one. */
+    const streaming = (/** @type {import('../public/conversation.js').Segment[]} */ laid) => ({
+      sessionId: 's1',
+      status: /** @type {const} */ ('streaming'),
+      print: transcriptPrint(laid, () => false, laid.length - 1),
+    })
+    const before = streaming([activity])
+    const after = streaming([activity, { kind: 'text', text: 'Hi' }])
+    assert.deepEqual(reusedRows(before, after), [false, false])
+  })
 })
 
 describe('conversation segments', () => {
