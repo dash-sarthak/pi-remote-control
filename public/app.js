@@ -20,7 +20,7 @@ import {
   runBash,
   setSessionChoice,
   startVoiceSetup,
-  transcribeRecording,
+  transcribeVoice,
   uploadDocument,
 } from './api.js'
 import { greetingHolder } from './greeting.js'
@@ -777,8 +777,12 @@ const boot = async () => {
     })
   })
 
-  /** The one recording in flight, if any. */
-  let recorder = /** @type {MediaRecorder | null} */ (null)
+  /**
+   * When the current recording began, in wall-clock milliseconds: the
+   * recording's length the window planner needs, without reading the
+   * audio itself.
+   */
+  let recordingStartedMs = 0
 
   /** Fold the server's whisper status into the state; a failed fetch changes nothing. */
   const refreshVoice = async () => {
@@ -820,15 +824,13 @@ const boot = async () => {
    * before committing. Stale passes (after stop), passes that settled
    * nothing, and failures leave the draft alone.
    *
-   * @param {Blob[]} chunks the recording, newest last
-   * @param {string} mime the recorder's output type
    * @param {number} pass the tick's pass number, voided by stop
    */
-  const passTranscribe = (chunks, mime, pass) => {
-    if (dictationBusy || chunks.length === 0) return
+  const passTranscribe = (pass) => {
+    if (dictationBusy) return
     dictationBusy = true
-    const windowStartMs = windowFromMs(committedEndMs, chunks.length * 2000)
-    transcribeRecording(new Blob(chunks, { type: mime }), windowStartMs / 1000).then(
+    const windowStartMs = windowFromMs(committedEndMs, Date.now() - recordingStartedMs)
+    transcribeVoice(windowStartMs).then(
       (reply) => {
         dictationBusy = false
         if (pass !== dictationPass || 'error' in reply) return
@@ -860,60 +862,56 @@ const boot = async () => {
     )
   }
 
-  /** Record, typing the words into the draft as they are heard. */
-  const startRecording = async () => {
-    /** @type {MediaStream} */
-    let stream
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-    } catch (error) {
-      apply((current) => finishVoice(current, voiceError(error)))
+  /** Record through the shell's mic, typing the words into the draft as they are heard. */
+  const startRecording = () => {
+    const refused = shellMic?.micStart === undefined ? 'missing' : shellMic.micStart()
+    if (refused !== null && refused !== undefined && refused !== '') {
+      apply((current) => finishVoice(current, voiceError(refused)))
       return
     }
-    const active = new MediaRecorder(stream)
-    const chunks = /** @type {Blob[]} */ ([])
-    active.addEventListener('dataavailable', (event) => chunks.push(event.data))
-    active.addEventListener('stop', () => {
-      for (const track of stream.getTracks()) track.stop()
-      if (dictationTicker !== null) clearInterval(dictationTicker)
-      dictationTicker = null
-      dictationPass += 1
-      recorder = null
-      apply((current) => beginTranscribing(current))
-      transcribeRecording(new Blob(chunks, { type: active.mimeType })).then(
-        (reply) => {
-          apply((current) => finishVoice(current, null))
-          const text = tidyTranscript(reply.text)
-          if (text === '') return
-          const next = withTranscript(
-            refs.textarea.value,
-            dictatedAt,
-            dictatedAt + dictatedLen,
-            text,
-          )
-          refs.textarea.value = next.draft
-          refs.textarea.selectionStart = refs.textarea.selectionEnd = next.cursor
-          fitTextarea()
-          apply((current) => setDraft(current, next.draft))
-        },
-        (error) =>
-          apply((current) =>
-            finishVoice(current, error instanceof Error ? error.message : String(error)),
-          ),
-      )
-    })
-    recorder = active
     dictatedAt = refs.textarea.selectionStart
     dictatedLen = 0
     committed = ''
     committedEndMs = 0
-    active.start(2000)
+    recordingStartedMs = Date.now()
     apply((current) => beginRecording(current))
-    dictationTicker = setInterval(
-      () => passTranscribe(chunks, active.mimeType, dictationPass),
-      DICTATION_TICK_MS,
+    dictationTicker = setInterval(() => passTranscribe(dictationPass), DICTATION_TICK_MS)
+  }
+
+  /** Stop the shell's mic, then settle the draft with the full transcript. */
+  const stopRecording = () => {
+    if (dictationTicker !== null) clearInterval(dictationTicker)
+    dictationTicker = null
+    dictationPass += 1
+    shellMicStop()
+    apply((current) => beginTranscribing(current))
+    transcribeVoice(0).then(
+      (reply) => {
+        apply((current) => finishVoice(current, null))
+        const text = tidyTranscript(reply.text)
+        if (text === '') return
+        const next = withTranscript(refs.textarea.value, dictatedAt, dictatedAt + dictatedLen, text)
+        refs.textarea.value = next.draft
+        refs.textarea.selectionStart = refs.textarea.selectionEnd = next.cursor
+        fitTextarea()
+        apply((current) => setDraft(current, next.draft))
+      },
+      (error) =>
+        apply((current) =>
+          finishVoice(current, error instanceof Error ? error.message : String(error)),
+        ),
     )
   }
+
+  /** The shell's mic bridge: null when the installed shell predates dictation. */
+  const shellWindow =
+    /** @type {{ PiChatShell?: { micStart?: () => string | null, micStop?: () => void } } | undefined} */ (
+      /** @type {unknown} */ (window)
+    )
+  const shellMic = shellWindow?.PiChatShell
+
+  /** Stop the shell's mic, swallowing an old shell's missing bridge. */
+  const shellMicStop = () => shellMic?.micStop?.()
 
   refs.mic.addEventListener('click', () => {
     const action = micTap(state.voice)
@@ -922,8 +920,8 @@ const boot = async () => {
       void refreshVoice()
       return
     }
-    if (action === 'start') void startRecording()
-    if (action === 'stop') recorder?.stop()
+    if (action === 'start') startRecording()
+    if (action === 'stop') stopRecording()
   })
 
   refs.voiceSetup.addEventListener('click', async () => {

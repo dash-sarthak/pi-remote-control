@@ -83,18 +83,15 @@ export const withTranscript = (draft, start, end, transcript) => {
  * not open is held or blocked — the permission is fine there, and saying
  * "check its permission" sends the user chasing it in circles.
  *
- * @param {unknown} error the rejection from getUserMedia
+ * @param {unknown} failure why the shell's mic refused: the code Java
+ *   answers {@code micStart} with, or anything else for generic
  * @returns {string} one line for the composer's voice note
  */
-export const voiceError = (error) => {
-  const name = /** @type {{name?: unknown}} */ (error)?.name
-  if (name === 'NotAllowedError') {
+export const voiceError = (failure) => {
+  if (failure === 'denied') {
     return 'the microphone is denied — allow PiChat in Android settings'
   }
-  if (name === 'NotFoundError') {
-    return 'the phone reports no microphone'
-  }
-  if (name === 'NotReadableError') {
+  if (failure === 'busy') {
     return 'the microphone is busy or blocked — close apps that may hold it, or restart the phone'
   }
   return 'the microphone is unavailable'

@@ -99,21 +99,17 @@ describe('inserting a transcript into the draft', () => {
 
 describe('what a failed mic access says', () => {
   it('a denial points at Android settings, not at nothing', () => {
-    assert.match(voiceError({ name: 'NotAllowedError' }), /allow pichat/i)
-  })
-
-  it('a missing device says the phone reports no microphone', () => {
-    assert.match(voiceError({ name: 'NotFoundError' }), /no microphone/i)
+    assert.match(voiceError('denied'), /allow pichat/i)
   })
 
   it('a busy or blocked device says so — the permission is not at fault', () => {
-    const note = voiceError({ name: 'NotReadableError' })
+    const note = voiceError('busy')
     assert.match(note, /busy or blocked/i)
     assert.doesNotMatch(note, /permission/i)
   })
 
   it('anything unknown stays generic', () => {
-    assert.equal(voiceError({ name: 'SomeFutureError' }), 'the microphone is unavailable')
+    assert.equal(voiceError('anything'), 'the microphone is unavailable')
     assert.equal(voiceError(undefined), 'the microphone is unavailable')
   })
 })

@@ -1120,7 +1120,9 @@ describe('install cards over HTTP', () => {
 describe('voice input over HTTP', () => {
   const voice = {
     ready: false,
-    heard: /** @type {Buffer | null} */ (null),
+    heard: /** @type {string} */ (''),
+    started: false,
+    askedFrom: /** @type {number | null} */ (null),
     setupStarts: 0,
     status() {
       return { cli: this.ready, model: this.ready, ready: this.ready }
@@ -1135,11 +1137,21 @@ describe('voice input over HTTP', () => {
       },
     },
     /**
-     * @param {Buffer} audio
+     * @param {Buffer} chunk
+     * @param {boolean} start
      */
-    transcribe(audio) {
-      this.heard = audio
-      return Promise.resolve({ text: 'send this message' })
+    appendAudio(chunk, start) {
+      if (start) voice.heard = ''
+      voice.started = start
+      voice.heard += chunk.toString('binary')
+      return Promise.resolve()
+    },
+    /**
+     * @param {number} from
+     */
+    transcribe(from = 0) {
+      voice.askedFrom = from
+      return Promise.resolve({ text: 'send this message', words: [] })
     },
   }
   const voiceServer = createServer({
@@ -1179,28 +1191,29 @@ describe('voice input over HTTP', () => {
     assert.equal(voice.setupStarts, before + 1)
   })
 
-  it('turns a posted recording into text', async () => {
-    const res = await fetch(`${at}/api/voice/transcribe`, {
+  it('keeps the pcm chunks the shell streams in, in order', async () => {
+    const first = await fetch(`${at}/api/voice/audio`, {
       method: 'POST',
-      headers: { 'content-type': 'audio/webm' },
-      body: 'a fake opus blob',
+      headers: { 'x-voice-start': '1' },
+      body: 'one ',
     })
-    assert.equal(res.status, 200)
-    assert.deepEqual(await res.json(), { text: 'send this message' })
-    assert.equal(voice.heard?.toString(), 'a fake opus blob')
+    const second = await fetch(`${at}/api/voice/audio`, { method: 'POST', body: 'two' })
+    assert.equal(first.status, 204)
+    assert.equal(second.status, 204)
+    assert.equal(voice.started, false, 'only the first chunk is a start')
+    assert.equal(voice.heard, 'one two')
   })
 
-  it('refuses an empty recording', async () => {
-    const res = await fetch(`${at}/api/voice/transcribe`, { method: 'POST' })
-    assert.equal(res.status, 400)
+  it('transcribes a window of the kept recording, without a body', async () => {
+    const res = await fetch(`${at}/api/voice/transcribe?from=2500`, { method: 'POST' })
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), { text: 'send this message', words: [] })
+    assert.equal(voice.askedFrom, 2500)
   })
 
   it('refuses to transcribe before whisper is ready', async () => {
     voice.ready = false
-    const res = await fetch(`${at}/api/voice/transcribe`, {
-      method: 'POST',
-      body: 'a fake opus blob',
-    })
+    const res = await fetch(`${at}/api/voice/transcribe`, { method: 'POST' })
     assert.equal(res.status, 409)
     voice.ready = true
   })

@@ -4,14 +4,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import {
-  convertCommand,
   createVoicePort,
   createVoiceSetup,
   parakeetWords,
   setupSteps,
-  transcribeBuffer,
-  transcriptText,
   transcribeCommand,
+  transcribeFile,
+  transcriptText,
+  wavWindow,
   whisperPaths,
   whisperStatus,
 } from '../src/whisper.mjs'
@@ -127,28 +127,23 @@ describe('the setup plan', () => {
 })
 
 describe('a transcription', () => {
-  it('converts any recording to the 16 kHz mono wav the transcriber wants', () => {
-    const step = convertCommand('/tmp/in.webm', '/tmp/out.wav')
-    assert.equal(step.command, 'ffmpeg')
-    assert.deepEqual(step.args, [
-      '-y',
-      '-loglevel',
-      'error',
-      '-i',
-      '/tmp/in.webm',
-      '-ar',
-      '16000',
-      '-ac',
-      '1',
-      '-c:a',
-      'pcm_s16le',
-      '/tmp/out.wav',
-    ])
+  it('wraps raw pcm into a wav the transcriber reads', () => {
+    const pcm = Buffer.alloc(32000, 7) // one second, mono 16-bit at 16 kHz
+    const wav = wavWindow(pcm, 0)
+    assert.equal(wav.slice(0, 4).toString('ascii'), 'RIFF')
+    assert.equal(wav.slice(8, 12).toString('ascii'), 'WAVE')
+    assert.equal(wav.readUInt32LE(24), 16000, 'sample rate')
+    assert.equal(wav.readUInt16LE(22), 1, 'mono')
+    assert.equal(wav.readUInt16LE(34), 16, 'sixteen-bit samples')
+    assert.equal(wav.length, 44 + pcm.length)
+    assert.equal(wav.readUInt32LE(40), pcm.length, 'the data chunk size')
   })
 
-  it('starts the conversion at the window when asked, so passes stay cheap', () => {
-    const step = convertCommand('/tmp/in.webm', '/tmp/out.wav', 12.5)
-    assert.deepEqual(step.args.slice(0, 6), ['-y', '-loglevel', 'error', '-ss', '12.500', '-i'])
+  it('windows the pcm from where the pass asked, in milliseconds', () => {
+    const pcm = Buffer.alloc(64000, 7) // two seconds
+    const wav = wavWindow(pcm, 1000)
+    assert.equal(wav.length, 44 + 32000, 'the window drops the first second')
+    assert.equal(wav.readUInt32LE(40), 32000, 'the data chunk size follows')
   })
 
   it('asks parakeet-cli for the model, timings, and the recording', () => {
@@ -261,11 +256,14 @@ describe('transcribing a recording', () => {
     '  [ 1] id=  547 frame=  7 dur_idx= 4 dur_val= 4 p=1.0000 plog=-0.0 t0=  60 t1= 110 word_start=true "▁there"',
   ].join('\n')
 
-  it('converts, transcribes, and cleans up its temp files', async () => {
+  it('transcribes the held recording, cleaning up its temp files', async () => {
+    const pcmPath = join(dir, 'recording.pcm')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(pcmPath, Buffer.alloc(32000, 7))
     const { ran, run } = fakeRunner({
       [paths.cli]: { code: 0, output: '', stdout: '\n hello there\n', stderr: tokens },
     })
-    const found = await transcribeBuffer({ paths, runner: run, dir }, Buffer.from('RIFF….webm'))
+    const found = await transcribeFile({ paths, runner: run, dir, pcm: pcmPath, serve: null }, 0)
     assert.deepEqual(found, {
       text: 'hello there',
       words: [
@@ -275,38 +273,53 @@ describe('transcribing a recording', () => {
     })
     assert.deepEqual(
       ran.map((step) => step.command),
-      ['ffmpeg', paths.cli],
+      [paths.cli],
+      'no ffmpeg — the pcm is already the wav the transcriber wants',
     )
-    assert.deepEqual(readdirSync(dir), [], 'nothing left behind')
+    assert.deepEqual(readdirSync(dir), ['recording.pcm'], 'nothing left behind')
   })
 
   it("transcribes from stdout alone: the transcriber's logs stay out of the text", async () => {
-    const logs = [
-      'parakeet_init_from_file_with_params_no_state: loading model',
-      'parakeet_decode: starting decode with n_frames=138',
-    ].join('\n')
+    const pcmPath = join(dir, 'recording.pcm')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(pcmPath, Buffer.alloc(3200, 7))
+    const logs = ['parakeet_decode: starting decode with n_frames=138'].join('\n')
     const { run } = fakeRunner({
       [paths.cli]: { code: 0, output: logs, stdout: ' just the words ' },
     })
-    const found = await transcribeBuffer({ paths, runner: run, dir }, Buffer.from('audio'))
+    const found = await transcribeFile({ paths, runner: run, dir, pcm: pcmPath, serve: null }, 0)
     assert.equal('error' in found ? found.error : found.text, 'just the words')
   })
 
-  it('converts only the requested window, named in seconds', async () => {
+  it('hands the window to the persistent transcriber when it is up', async () => {
+    const pcmPath = join(dir, 'recording.pcm')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(pcmPath, Buffer.alloc(32000, 7))
+    /** @type {string[]} */
+    const asked = []
+    const serve = (/** @type {string} */ wav) => {
+      asked.push(wav)
+      return Promise.resolve('{"text":"warm words","words":[]}')
+    }
     const { ran, run } = fakeRunner({
-      [paths.cli]: { code: 0, output: '', stdout: 'more words', stderr: tokens },
+      [paths.cli]: { code: 0, output: '', stdout: 'cli words' },
     })
-    await transcribeBuffer({ paths, runner: run, dir }, Buffer.from('audio'), 12.5)
-    const ffmpeg = ran.find((step) => step.command === 'ffmpeg')
-    assert.ok(ffmpeg !== undefined)
-    assert.match(ffmpeg.args.join(' '), /-ss 12\.500 -i/)
+    const found = await transcribeFile({ paths, runner: run, dir, pcm: pcmPath, serve }, 500)
+    assert.deepEqual(found, { text: 'warm words', words: [] })
+    assert.equal(asked.length, 1)
+    assert.equal(ran.length, 0, 'the cli never spawns while the service is up')
+    const asked0 = asked[0]
+    if (asked0 !== undefined) {
+      rmSync(join(dir, /** @type {string} */ (asked0.split('/').at(-1))), { force: true })
+    }
   })
 
-  it('answers with the error when the conversion fails', async () => {
-    const { run } = fakeRunner({ ffmpeg: { code: 1, output: 'Invalid data' } })
-    const found = await transcribeBuffer({ paths, runner: run, dir }, Buffer.from('junk'))
-    assert.match('error' in found ? found.error : '', /could not read the recording/i)
-    assert.deepEqual(readdirSync(dir), [], 'nothing left behind')
+  it('answers with the error when no recording was kept', async () => {
+    const found = await transcribeFile(
+      { paths, runner: fakeRunner().run, dir, pcm: join(dir, 'missing.pcm'), serve: null },
+      0,
+    )
+    assert.match('error' in found ? found.error : '', /no recording/i)
   })
 })
 
@@ -322,20 +335,24 @@ describe('the persistent transcriber', () => {
       { mode: 0o755 },
     )
     const { ran, run } = fakeRunner({
-      ffmpeg: { code: 0, output: '' },
-      [paths.cli]: { code: 0, output: '', stdout: 'cli words' },
+      [join(home, 'whisper.cpp', 'build', 'bin', 'parakeet-cli')]: {
+        code: 0,
+        output: '',
+        stdout: 'cli words',
+      },
     })
-    const port = createVoicePort({ home, runner: run })
-    const first = await port.transcribe(Buffer.from('a'))
-    const second = await port.transcribe(Buffer.from('b'))
+    const port = createVoicePort({ home, runner: run, tmp: home })
+    await port.appendAudio(Buffer.alloc(32000, 7), true)
+    const first = await port.transcribe(0)
+    const second = await port.transcribe(1000)
     port.stop()
     assert.equal('error' in first ? first.error : first.text, 'warm words')
     assert.deepEqual('error' in second ? [] : second.words, [{ word: 'warm', endMs: 400 }])
     assert.equal(readFileSync(marker, 'utf8'), 'boot\n', 'one process, two answers')
     assert.deepEqual(
       ran.map((step) => step.command),
-      ['ffmpeg', 'ffmpeg'],
-      'no per-pass cli spawn',
+      [],
+      'no cli spawn while the service is up',
     )
     rmSync(home, { recursive: true, force: true })
   })
@@ -344,16 +361,16 @@ describe('the persistent transcriber', () => {
     const home = mkdtempSync(join(tmpdir(), 'pichat-noserve-spec'))
     const cli = join(home, 'whisper.cpp', 'build', 'bin', 'parakeet-cli')
     const { ran, run } = fakeRunner({
-      ffmpeg: { code: 0, output: '' },
       [cli]: { code: 0, output: '', stdout: 'cli words' },
     })
-    const port = createVoicePort({ home, runner: run })
-    const found = await port.transcribe(Buffer.from('a'))
+    const port = createVoicePort({ home, runner: run, tmp: home })
+    await port.appendAudio(Buffer.alloc(32000, 7), true)
+    const found = await port.transcribe(0)
     port.stop()
     assert.equal('error' in found ? found.error : found.text, 'cli words')
     assert.deepEqual(
       ran.map((step) => step.command),
-      ['ffmpeg', cli],
+      [cli],
     )
     rmSync(home, { recursive: true, force: true })
   })
@@ -371,6 +388,17 @@ describe('the voice port', () => {
     writeFileSync(real.cli, '')
     writeFileSync(real.model, '')
     assert.deepEqual(port.status(), { cli: true, model: true, ready: true })
+    rmSync(real.dir, { recursive: true, force: true })
+  })
+
+  it('keeps the recording the shell streams in, appending until a new one starts', async () => {
+    const port = createVoicePort({ home, tmp: real.dir })
+    await port.appendAudio(Buffer.from([1, 2, 3]), true)
+    await port.appendAudio(Buffer.from([4, 5]), false)
+    const pcm = join(real.dir, 'pichat-voice', 'recording.pcm')
+    assert.deepEqual(readFileSync(pcm), Buffer.from([1, 2, 3, 4, 5]))
+    await port.appendAudio(Buffer.from([9]), true)
+    assert.deepEqual(readFileSync(pcm), Buffer.from([9]), 'a start truncates')
     rmSync(real.dir, { recursive: true, force: true })
   })
 })

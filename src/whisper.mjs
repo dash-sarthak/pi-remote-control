@@ -7,7 +7,7 @@
 
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 
@@ -163,25 +163,33 @@ export const setupSteps = (paths, { tools, cloned, serveSrc }) => {
  * @param {string} wav the wav to write
  * @returns {WhisperStep}
  */
-export const convertCommand = (input, wav, from = 0) => ({
-  label: 'Converting the recording',
-  command: 'ffmpeg',
-  args: [
-    '-y',
-    '-loglevel',
-    'error',
-    ...(from > 0 ? ['-ss', from.toFixed(3)] : []),
-    '-i',
-    input,
-    '-ar',
-    '16000',
-    '-ac',
-    '1',
-    '-c:a',
-    'pcm_s16le',
-    wav,
-  ],
-})
+/**
+ * The raw pcm the shell streams in — mono, 16-bit, 16 kHz — wrapped into
+ * a canonical 44-byte-header wav, starting at `fromMs`. 16-bit mono at
+ * 16 kHz is exactly 32 bytes of pcm per millisecond.
+ *
+ * @param {Buffer} pcm the recording the shell streamed in
+ * @param {number} fromMs window start in milliseconds
+ * @returns {Buffer} the wav, window included
+ */
+export const wavWindow = (pcm, fromMs) => {
+  const body = pcm.subarray(Math.max(0, Math.floor(fromMs)) * 32)
+  const header = Buffer.alloc(44)
+  header.write('RIFF', 0, 'ascii')
+  header.writeUInt32LE(36 + body.length, 4)
+  header.write('WAVE', 8, 'ascii')
+  header.write('fmt ', 12, 'ascii')
+  header.writeUInt32LE(16, 16)
+  header.writeUInt16LE(1, 20)
+  header.writeUInt16LE(1, 22)
+  header.writeUInt32LE(16000, 24)
+  header.writeUInt32LE(32000, 28)
+  header.writeUInt16LE(2, 32)
+  header.writeUInt16LE(16, 34)
+  header.write('data', 36, 'ascii')
+  header.writeUInt32LE(body.length, 40)
+  return Buffer.concat([header, body])
+}
 
 /**
  * The parakeet-cli command transcribing a wav to plain text. `-ps` prints
@@ -351,34 +359,35 @@ export const createVoiceSetup = ({ paths, runner = runWhisperStep, probe, serveS
  * @returns {Promise<{ text: string } | { error: string }>}
  */
 /**
- * Transcribe a recording, or one window of it: `from` names where the
- * window starts, in seconds, so a live pass decodes only what is not
- * committed yet and stays cheap however long the dictation runs. The
- * words come back timed from the window's start.
+ * Transcribe one window of the recording the shell streamed in: `from`
+ * names where the window starts, in milliseconds, so a live pass decodes
+ * only what is not committed yet and stays cheap however long the
+ * dictation runs. The words come back timed from the window's start.
  *
- * @param {{ paths: WhisperPaths, runner?: StepRunner, dir: string, serve?: (wav: string) => Promise<string> }} deps
- *   `serve`, when given, transcribes through the persistent transcriber
- *   — a failing serve falls back to one cli spawn
- * @param {Buffer} audio the recording as posted
- * @param {number} from window start in seconds; 0 transcribes it all
+ * @param {{ paths: WhisperPaths, runner?: StepRunner, dir: string, pcm: string, serve?: ((wav: string) => Promise<string>) | null }} deps
+ *   `pcm` the recording file the shell's chunks landed in; `serve`, when
+ *   given, transcribes through the persistent transcriber — a failing
+ *   serve falls back to one cli spawn
+ * @param {number} from window start in milliseconds; 0 transcribes it all
  * @returns {Promise<{ text: string, words: WordTiming[] } | { error: string }>}
  */
-export const transcribeBuffer = async (
-  { paths, runner = runWhisperStep, dir, serve },
-  audio,
+export const transcribeFile = async (
+  { paths, runner = runWhisperStep, dir, pcm, serve },
   from = 0,
 ) => {
+  let audio
+  try {
+    audio = await readFile(pcm)
+  } catch {
+    return { error: 'no recording was kept' }
+  }
+  if (audio.length === 0) return { error: 'no recording was kept' }
   await mkdir(dir, { recursive: true })
   const work = await mkdtemp(join(dir, 'voice-'))
   try {
-    const input = join(work, 'recording')
-    const wav = join(work, 'recording.wav')
-    await writeFile(input, audio)
-    const converted = await runner(convertCommand(input, wav, from))
-    if (converted.code !== 0) {
-      return { error: `ffmpeg could not read the recording: ${converted.output.trim()}` }
-    }
-    if (serve !== undefined) {
+    const wav = join(work, 'window.wav')
+    await writeFile(wav, wavWindow(audio, from))
+    if (serve !== undefined && serve !== null) {
       try {
         const reply = /** @type {{ error?: string, text?: string, words?: WordTiming[] }} */ (
           JSON.parse(await serve(wav))
@@ -510,11 +519,12 @@ const createServeSession = ({ serve, model }) => {
  * }} deps
  *   `home` the Termux home; `serveSrc` this repo's transcriber service
  *   source, so the setup builds it; `runner` stands in for processes in
- *   tests; `tmp` the parent of the transcription scratch directory
+ *   tests; `tmp` the parent of the recording and transcription scratch
  * @returns {{ paths: WhisperPaths, setup: ReturnType<typeof createVoiceSetup>,
  *   status(): { cli: boolean, model: boolean, ready: boolean },
  *   stop(): void,
- *   transcribe(audio: Buffer, from?: number): Promise<{ text: string, words: WordTiming[] } | { error: string }>,
+ *   appendAudio(chunk: Buffer, start: boolean): Promise<void>,
+ *   transcribe(from?: number): Promise<{ text: string, words: WordTiming[] } | { error: string }>,
  * }}
  */
 export const createVoicePort = ({
@@ -525,6 +535,8 @@ export const createVoicePort = ({
   tmp = tmpdir(),
 }) => {
   const paths = whisperPaths(home)
+  const voiceDir = join(tmp, 'pichat-voice')
+  const pcmPath = join(voiceDir, 'recording.pcm')
   const setup = createVoiceSetup({
     paths,
     serveSrc,
@@ -546,14 +558,22 @@ export const createVoicePort = ({
      */
     stop: () => serve.stop(),
     /**
-     * @param {Buffer} audio
+     * Keep one chunk of the recording the shell streams in; a start
+     * truncates whatever an earlier dictation left.
+     *
+     * @param {Buffer} chunk the raw pcm the shell just sent
+     * @param {boolean} start whether this chunk begins a new recording
+     * @returns {Promise<void>}
+     */
+    appendAudio: async (chunk, start) => {
+      await mkdir(voiceDir, { recursive: true })
+      if (start) await writeFile(pcmPath, chunk)
+      else await appendFile(pcmPath, chunk)
+    },
+    /**
      * @param {number} from
      */
-    transcribe: (audio, from = 0) =>
-      transcribeBuffer(
-        { paths, runner, dir: join(tmp, 'pichat-voice'), serve: serve.request },
-        audio,
-        from,
-      ),
+    transcribe: (from = 0) =>
+      transcribeFile({ paths, runner, dir: voiceDir, pcm: pcmPath, serve: serve.request }, from),
   }
 }

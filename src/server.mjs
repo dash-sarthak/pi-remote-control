@@ -79,7 +79,8 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  * @typedef {{
  *   status(): { cli: boolean, model: boolean, ready: boolean },
  *   setup: { start(): Promise<{ ok: boolean, error?: string }>, log(): string[], running(): boolean },
- *   transcribe(audio: Buffer, from?: number): Promise<{ text: string, words?: import('./whisper.mjs').WordTiming[] } | { error: string }>,
+ *   appendAudio(chunk: Buffer, start: boolean): Promise<void>,
+ *   transcribe(from?: number): Promise<{ text: string, words?: import('./whisper.mjs').WordTiming[] } | { error: string }>,
  * }} VoicePort the whisper.cpp install: its status, its setup, transcription
  */
 
@@ -381,6 +382,13 @@ export const createServer = ({
         return sendJson(res, 202, { settingUp: true })
       }
 
+      if (url.pathname === '/api/voice/audio' && req.method === 'POST' && voice !== undefined) {
+        const chunk = await readBody(req)
+        await voice.appendAudio(chunk, req.headers['x-voice-start'] === '1')
+        res.writeHead(204)
+        return res.end()
+      }
+
       if (
         url.pathname === '/api/voice/transcribe' &&
         req.method === 'POST' &&
@@ -389,10 +397,8 @@ export const createServer = ({
         if (!voice.status().ready) {
           return sendJson(res, 409, { error: 'voice input is not set up yet' })
         }
-        const audio = await readBody(req)
-        if (audio.length === 0) return sendJson(res, 400, { error: 'the recording is empty' })
         const from = Number(url.searchParams.get('from') ?? 0) || 0
-        const found = await voice.transcribe(audio, from)
+        const found = await voice.transcribe(from)
         if ('error' in found) return sendJson(res, 422, found)
         return sendJson(res, 200, found)
       }

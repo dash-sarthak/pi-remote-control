@@ -63,6 +63,7 @@ public final class ShellActivity extends Activity {
   private final KeyboardHeight keyboardHeight = new KeyboardHeight();
   private String insetScript = ShellInsets.script(new int[] {0, 0});
   private final ExecutorService uploads = Executors.newSingleThreadExecutor();
+  private final Mic mic = new Mic();
 
   /** When the test run's current finger went down; MotionEvents of one touch share it. */
   private long benchDownTime;
@@ -282,6 +283,7 @@ public final class ShellActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    mic.shutdown();
     uploads.shutdown();
     web.destroy();
     super.onDestroy();
@@ -463,6 +465,27 @@ public final class ShellActivity extends Activity {
       if (ScreenCapture.isCaptureId(id)) {
         web.post(() -> copyWindow(id));
       }
+    }
+
+    /**
+     * Starts dictation: the microphone records raw pcm and streams it to pi-serve; called from the
+     * WebView's binder thread.
+     *
+     * @return why the mic refused ({@code "denied"} without the runtime permission, {@code "busy"}
+     *     when the device would not open), or {@code null} when it is recording
+     */
+    @JavascriptInterface
+    public String micStart() {
+      return mic.start(ShellPolicy.HOME + "api/voice/audio");
+    }
+
+    /**
+     * Stops dictation and blocks until the recording's tail has reached pi-serve; called from the
+     * WebView's binder thread.
+     */
+    @JavascriptInterface
+    public void micStop() {
+      mic.stop();
     }
 
     /**
