@@ -147,7 +147,7 @@ import {
   uploadsPending,
   waitForWork,
 } from './state.js'
-import { micTap, voiceError, voiceFromStatus, withTranscript } from './voice.js'
+import { micTap, tidyTranscript, voiceError, voiceFromStatus, withTranscript } from './voice.js'
 import { checkDocument, formatSize } from './documents.js'
 import { shrinkPhoto } from './photo-shrink.js'
 
@@ -787,7 +787,56 @@ const boot = async () => {
     if (state.voice.settingUp) setTimeout(() => void followSetup(), 1000)
   }
 
-  /** Record until stopped, then transcribe and insert the text at the cursor. */
+  /** How often the recording so far is transcribed into the draft. */
+  const DICTATION_TICK_MS = 3000
+
+  /**
+   * The dictated region of the draft: where the first pass landed, how long
+   * it now is, which passes may still write, and whether one is in flight.
+   * A pass replaces exactly this region, so each tick rewrites only what
+   * dictation has said so far.
+   */
+  let dictatedAt = 0
+  let dictatedLen = 0
+  let dictationPass = 0
+  let dictationTicker = /** @type {ReturnType<typeof setInterval> | null} */ (null)
+  let dictationBusy = false
+
+  /**
+   * Transcribe the audio so far and grow the dictated region. Stale passes
+   * (after stop) and passes that heard nothing leave the draft alone.
+   *
+   * @param {Blob[]} chunks the recording, newest last
+   * @param {string} mime the recorder's output type
+   * @param {number} pass the tick's pass number, voided by stop
+   */
+  const passTranscribe = (chunks, mime, pass) => {
+    if (dictationBusy || chunks.length === 0) return
+    dictationBusy = true
+    transcribeRecording(new Blob(chunks, { type: mime })).then(
+      (text) => {
+        dictationBusy = false
+        const heard = tidyTranscript(text)
+        if (pass !== dictationPass || heard === '') return
+        const next = withTranscript(
+          refs.textarea.value,
+          dictatedAt,
+          dictatedAt + dictatedLen,
+          heard,
+        )
+        dictatedLen = next.cursor - dictatedAt
+        refs.textarea.value = next.draft
+        refs.textarea.selectionStart = refs.textarea.selectionEnd = next.cursor
+        fitTextarea()
+        apply((current) => setDraft(current, next.draft))
+      },
+      () => {
+        dictationBusy = false
+      },
+    )
+  }
+
+  /** Record, typing the words into the draft as they are heard. */
   const startRecording = async () => {
     /** @type {MediaStream} */
     let stream
@@ -802,16 +851,20 @@ const boot = async () => {
     active.addEventListener('dataavailable', (event) => chunks.push(event.data))
     active.addEventListener('stop', () => {
       for (const track of stream.getTracks()) track.stop()
+      if (dictationTicker !== null) clearInterval(dictationTicker)
+      dictationTicker = null
+      dictationPass += 1
       recorder = null
       apply((current) => beginTranscribing(current))
       transcribeRecording(new Blob(chunks, { type: active.mimeType })).then(
-        (text) => {
+        (raw) => {
           apply((current) => finishVoice(current, null))
+          const text = tidyTranscript(raw)
           if (text === '') return
           const next = withTranscript(
             refs.textarea.value,
-            refs.textarea.selectionStart,
-            refs.textarea.selectionEnd,
+            dictatedAt,
+            dictatedAt + dictatedLen,
             text,
           )
           refs.textarea.value = next.draft
@@ -826,8 +879,14 @@ const boot = async () => {
       )
     })
     recorder = active
-    active.start()
+    dictatedAt = refs.textarea.selectionStart
+    dictatedLen = 0
+    active.start(2000)
     apply((current) => beginRecording(current))
+    dictationTicker = setInterval(
+      () => passTranscribe(chunks, active.mimeType, dictationPass),
+      DICTATION_TICK_MS,
+    )
   }
 
   refs.mic.addEventListener('click', () => {

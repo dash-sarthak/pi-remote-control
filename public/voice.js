@@ -99,3 +99,43 @@ export const voiceError = (error) => {
   }
   return 'the microphone is unavailable'
 }
+
+/**
+ * What a filler looks like when dictation picks it up: standalone uh, um,
+ * er, ah, mm/hm variants, and the spoken okay. Punctuation rides on the
+ * token, so it is stripped for the test — and dropped with the word.
+ *
+ * @param {string} word a token from the transcript
+ */
+const isFiller = (word) =>
+  /^(u+h+|um+|er+|erm+|a+h+|hm+|hmm+|mhm+|mm-hmm|uh-huh|okay)$/.test(bare(word))
+
+/**
+ * The same word, lowercased and stripped of trailing punctuation, so two
+ * tokens compare equal whether or not they carry punctuation.
+ *
+ * @param {string} word a token from the transcript
+ * @returns {string}
+ */
+const bare = (word) => word.replace(/[.,!?;:'"»…]+$/, '').toLowerCase()
+
+/**
+ * Tidy what whisper heard: spoken fillers go, a stuttered word becomes one,
+ * real speech passes untouched. whisper is verbatim by design — pauses and
+ * hesitations come through as words — so dictation cleans up after it here.
+ *
+ * @param {string} text a transcript from whisper
+ * @returns {string} the same words, without the hesitation
+ */
+export const tidyTranscript = (text) => {
+  /** @type {string[]} */
+  const kept = []
+  const tokens = /** @type {string[]} */ (text.split(/\s+/))
+  for (const word of tokens) {
+    const last = kept[kept.length - 1]
+    if (isFiller(bare(word))) continue
+    if (last !== undefined && bare(word) === bare(last)) continue
+    kept.push(word)
+  }
+  return kept.join(' ').trim()
+}

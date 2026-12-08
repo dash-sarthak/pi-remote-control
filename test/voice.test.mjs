@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { idleVoice, micTap, voiceError, voiceFromStatus, withTranscript } from '../public/voice.js'
+import {
+  idleVoice,
+  micTap,
+  tidyTranscript,
+  voiceError,
+  voiceFromStatus,
+  withTranscript,
+} from '../public/voice.js'
 
 describe('the voice status from the server', () => {
   it('starts unknown, with nothing on the screen', () => {
@@ -105,5 +112,28 @@ describe('what a failed mic access says', () => {
   it('anything unknown stays generic', () => {
     assert.equal(voiceError({ name: 'SomeFutureError' }), 'the microphone is unavailable')
     assert.equal(voiceError(undefined), 'the microphone is unavailable')
+  })
+})
+
+describe('tidying what whisper heard', () => {
+  it('drops the filler words dictation picks up, punctuation and all', () => {
+    assert.equal(tidyTranscript('uh okay and um we ship it'), 'and we ship it')
+    assert.equal(tidyTranscript('hello — um, world'), 'hello — world')
+    assert.equal(tidyTranscript('I had edited it, okay, already'), 'I had edited it, already')
+  })
+
+  it('collapses a stuttered word into one', () => {
+    assert.equal(tidyTranscript('like like a lot of pausing'), 'like a lot of pausing')
+    assert.equal(tidyTranscript('the the The test'), 'the test')
+  })
+
+  it('leaves real speech alone', () => {
+    assert.equal(tidyTranscript('say hello to my little friend'), 'say hello to my little friend')
+    assert.equal(tidyTranscript('hello — world!'), 'hello — world!')
+  })
+
+  it('keeps an empty transcript empty', () => {
+    assert.equal(tidyTranscript(''), '')
+    assert.equal(tidyTranscript('uh'), '')
   })
 })
