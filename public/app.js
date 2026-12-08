@@ -122,7 +122,6 @@ import {
   setVoice,
   openVoiceSheet,
   beginRecording,
-  beginTranscribing,
   finishVoice,
   setOut,
   setPicker,
@@ -820,47 +819,49 @@ const boot = async () => {
   let committedEndMs = 0
   /** The previous pass's words, for the cross-pass confirmation. */
   let previousHeard = /** @type {import('./voice.js').WordTiming[]} */ ([])
-  /** How many of the committed words have typed themselves into the draft. */
-  let revealShown = 0
-  let revealTimer = /** @type {ReturnType<typeof setInterval> | null} */ (null)
+  /** True while the final window is in flight and the words are landing. */
+  let finalizing = false
   let waveLevels = /** @type {number[]} */ ([])
   let waveTimer = /** @type {ReturnType<typeof setInterval> | null} */ (null)
 
-  /** Paint the dictated region with the committed words revealed so far. */
-  const paintRegion = (/** @type {string} */ text) => {
-    const nextRegion = withTranscript(
+  /**
+   * Float the committed words that are not on the page yet into the
+   * transcript layer, a batch at most a few hundred milliseconds apart.
+   */
+  const appendDictatedWords = () => {
+    if (committed === '') return
+    const words = committed.split(' ')
+    const base = refs.dictationText.childElementCount
+    for (let at = base; at < words.length; at++) {
+      const word = document.createElement('span')
+      word.className = 'dictation-word'
+      word.textContent = words[at] ?? ''
+      word.style.animationDelay = `${Math.min(at - base, 8) * 60}ms`
+      refs.dictationText.append(word)
+    }
+    refs.dictationText.scrollTop = refs.dictationText.scrollHeight
+  }
+
+  /** Fold the dictated words into the draft at the dictation point. */
+  const mergeDictation = () => {
+    finalizing = false
+    refs.dictationText.replaceChildren()
+    if (committed === '') return
+    const next = withTranscript(
       refs.textarea.value,
       dictatedAt,
       dictatedAt + dictatedLen,
-      text,
+      committed,
     )
-    dictatedLen = nextRegion.cursor - dictatedAt
-    refs.textarea.value = nextRegion.draft
-    refs.textarea.selectionStart = refs.textarea.selectionEnd = nextRegion.cursor
+    refs.textarea.value = next.draft
     fitTextarea()
-    apply((current) => setDraft(current, nextRegion.draft))
-  }
-
-  /** Type the committed words into the region, word by word. */
-  const reveal = () => {
-    if (revealTimer !== null) return
-    revealTimer = setInterval(() => {
-      const words = committed === '' ? [] : committed.split(' ')
-      if (revealShown >= words.length) {
-        const done = revealTimer
-        if (done !== null) clearInterval(done)
-        revealTimer = null
-        return
-      }
-      revealShown += 1
-      paintRegion(words.slice(0, revealShown).join(' '))
-    }, 55)
+    apply((current) => setDraft(current, next.draft))
   }
 
   /**
    * Transcribe the window after the commit point and grow the committed
    * text with the words that settled — heard the same way twice, or
-   * vouched for by a later word. The reveal types them into the draft.
+   * vouched for by a later word. They float into the transcript layer.
    *
    * @param {number} pass the tick's pass number, voided by stop
    */
@@ -871,7 +872,7 @@ const boot = async () => {
     transcribeVoice(windowStartMs).then(
       (reply) => {
         dictationBusy = false
-        if (pass !== dictationPass || 'error' in reply) return
+        if (pass !== dictationPass) return
         const heard = tidyWords(
           (reply.words ?? []).map((timed) => ({
             word: timed.word,
@@ -883,7 +884,7 @@ const boot = async () => {
         if (next.text === committed) return
         committed = next.text
         committedEndMs = next.endMs
-        reveal()
+        appendDictatedWords()
       },
       () => {
         dictationBusy = false
@@ -901,7 +902,7 @@ const boot = async () => {
     }
   }
 
-  /** Record through the shell's mic, typing the words into the draft as they are heard. */
+  /** Record through the shell's mic while the words float into the transcript. */
   const startRecording = () => {
     const refused = shellMic?.micStart === undefined ? 'missing' : shellMic.micStart()
     if (refused !== null && refused !== undefined && refused !== '') {
@@ -912,7 +913,6 @@ const boot = async () => {
     dictatedLen = 0
     committed = ''
     committedEndMs = 0
-    revealShown = 0
     previousHeard = []
     recordingStartedMs = Date.now()
     apply((current) => beginRecording(current))
@@ -922,18 +922,20 @@ const boot = async () => {
   }
 
   /**
-   * Stop the shell's mic, then settle the draft with one short window —
-   * the committed words are already on screen, so stopping never pays a
-   * whole re-listen.
+   * Stop the shell's mic, then settle with one short window — the
+   * committed words are already floating on the page, so stopping never
+   * pays a whole re-listen. The transcript folds into the draft once its
+   * last words have landed.
    */
   const stopRecording = () => {
+    if (finalizing) return
+    finalizing = true
     if (dictationTicker !== null) clearInterval(dictationTicker)
     dictationTicker = null
     if (waveTimer !== null) clearInterval(waveTimer)
     waveTimer = null
     dictationPass += 1
     shellMicStop()
-    apply((current) => beginTranscribing(current))
     const from = windowFromMs(committedEndMs, Date.now() - recordingStartedMs)
     transcribeVoice(from).then(
       (reply) => {
@@ -944,16 +946,24 @@ const boot = async () => {
           })),
         )
         const next = finalCommit(committed, committedEndMs, heard)
-        apply((current) => finishVoice(current, null))
-        if (next.text === committed) return
         committed = next.text
         committedEndMs = next.endMs
-        reveal()
+        appendDictatedWords()
+        const landing = committed.split(' ').length - refs.dictationText.childElementCount
+        setTimeout(
+          () => {
+            mergeDictation()
+            apply((current) => finishVoice(current, null))
+          },
+          240 + Math.max(0, landing - 1) * 60,
+        )
       },
-      (error) =>
+      (error) => {
+        mergeDictation()
         apply((current) =>
           finishVoice(current, error instanceof Error ? error.message : String(error)),
-        ),
+        )
+      },
     )
   }
 

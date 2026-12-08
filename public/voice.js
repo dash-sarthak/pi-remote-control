@@ -181,6 +181,8 @@ export const commitWords = (committed, committedEndMs, heard, previous = []) => 
   // the same word's time wobbles a little from pass to pass; anything that
   // ends inside this band of the commit point is the committed text again
   const OVERLAP_BAND_MS = 120
+  const committedWords = committed.split(' ').filter(Boolean)
+  const committedTail = /** @type {string | undefined} */ (committedWords.at(-1))
   const vouches = (/** @type {WordTiming} */ timed) =>
     previous.some(
       (was) => bare(was.word) === bare(timed.word) && Math.abs(was.endMs - timed.endMs) <= 80,
@@ -191,6 +193,16 @@ export const commitWords = (committed, committedEndMs, heard, previous = []) => 
     const timed = /** @type {WordTiming} */ (heard[at])
     if (timed.endMs <= committedEndMs + OVERLAP_BAND_MS) continue
     if (vouches(timed) || at + 1 < heard.length) fresh.push(timed)
+  }
+  // a window's overlap can re-decode the committed tail just past the band;
+  // that word is already on screen
+  const head = fresh[0]
+  if (
+    committedTail !== undefined &&
+    head !== undefined &&
+    bare(head.word) === bare(committedTail)
+  ) {
+    fresh.shift()
   }
   const last = fresh[fresh.length - 1]
   if (last === undefined) return { text: committed, endMs: committedEndMs }

@@ -247,6 +247,13 @@ describe('settling the live transcript', () => {
     })
   })
 
+  it('never appends a word the committed text already ends with', () => {
+    assert.deepEqual(
+      commitWords('the is', 900, [w('is', 1150), w('fine', 1600), w('now', 2100)], [w('is', 1150)]),
+      { text: 'the is fine', endMs: 1600 },
+    )
+  })
+
   it('commits nothing when everything new is still in the tail', () => {
     assert.deepEqual(commitWords('the test', 900, [w('one', 1200)]), {
       text: 'the test',

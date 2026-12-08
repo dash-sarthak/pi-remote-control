@@ -70,7 +70,7 @@ import {
  *   composerShell: HTMLElement, shellWhere: HTMLElement,
  *   modelSheet: HTMLElement, modelList: HTMLElement,
  *   mic: HTMLButtonElement, voiceNote: HTMLElement,
- *   waveform: HTMLElement,
+ *   waveform: HTMLElement, dictationText: HTMLElement,
  *   voiceSheet: HTMLElement, voiceBody: HTMLElement, voiceSetup: HTMLButtonElement,
  *   voiceLog: HTMLElement,
  *   sendButton: HTMLButtonElement, attachMenu: HTMLElement, menuDirectory: HTMLButtonElement,
@@ -1226,6 +1226,8 @@ export const buildSkeleton = (root) => {
   mic.type = 'button'
   const waveform = el('div', 'waveform', ...Array.from({ length: WAVE_BARS }, () => el('i', '')))
   waveform.hidden = true
+  const dictationText = el('div', 'dictation-text')
+  dictationText.hidden = true
   const voiceNote = el('div', 'voice-note', '')
   voiceNote.hidden = true
   const voiceBody = el('p', 'voice-about', '')
@@ -1259,6 +1261,7 @@ export const buildSkeleton = (root) => {
     shellBanner,
     photoRow,
     textarea,
+    dictationText,
     waveform,
     voiceNote,
     el('div', 'composer-bar', plus, modelChip, el('span', 'spacer'), mic, sendButton),
@@ -1510,6 +1513,7 @@ export const buildSkeleton = (root) => {
     modelList,
     mic,
     waveform,
+    dictationText,
     voiceNote,
     voiceSheet,
     voiceBody,
@@ -2157,6 +2161,8 @@ export const renderApp = (
   refs.mic.classList.toggle('recording', recording)
   refs.mic.classList.toggle('busy', state.voice.phase === 'transcribing')
   refs.waveform.hidden = !recording
+  refs.dictationText.hidden = !recording
+  refs.textarea.hidden = recording
   refs.voiceNote.hidden = state.voice.error === null
   refs.voiceNote.textContent = state.voice.error ?? ''
   setPresence(refs.voiceSheet, state.voice.open)
