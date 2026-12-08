@@ -147,7 +147,7 @@ import {
   uploadsPending,
   waitForWork,
 } from './state.js'
-import { micTap, voiceFromStatus, withTranscript } from './voice.js'
+import { micTap, voiceError, voiceFromStatus, withTranscript } from './voice.js'
 import { checkDocument, formatSize } from './documents.js'
 import { shrinkPhoto } from './photo-shrink.js'
 
@@ -793,10 +793,8 @@ const boot = async () => {
     let stream
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-    } catch {
-      apply((current) =>
-        finishVoice(current, 'the microphone is unavailable — check its permission'),
-      )
+    } catch (error) {
+      apply((current) => finishVoice(current, voiceError(error)))
       return
     }
     const active = new MediaRecorder(stream)

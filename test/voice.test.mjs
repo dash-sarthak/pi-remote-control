@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { idleVoice, micTap, voiceFromStatus, withTranscript } from '../public/voice.js'
+import { idleVoice, micTap, voiceError, voiceFromStatus, withTranscript } from '../public/voice.js'
 
 describe('the voice status from the server', () => {
   it('starts unknown, with nothing on the screen', () => {
@@ -84,5 +84,26 @@ describe('inserting a transcript into the draft', () => {
   it('adds no double spaces', () => {
     const next = withTranscript('fix the bug ', 12, 12, 'now')
     assert.equal(next.draft, 'fix the bug now ')
+  })
+})
+
+describe('what a failed mic access says', () => {
+  it('a denial points at Android settings, not at nothing', () => {
+    assert.match(voiceError({ name: 'NotAllowedError' }), /allow pichat/i)
+  })
+
+  it('a missing device says the phone reports no microphone', () => {
+    assert.match(voiceError({ name: 'NotFoundError' }), /no microphone/i)
+  })
+
+  it('a busy or blocked device says so — the permission is not at fault', () => {
+    const note = voiceError({ name: 'NotReadableError' })
+    assert.match(note, /busy or blocked/i)
+    assert.doesNotMatch(note, /permission/i)
+  })
+
+  it('anything unknown stays generic', () => {
+    assert.equal(voiceError({ name: 'SomeFutureError' }), 'the microphone is unavailable')
+    assert.equal(voiceError(undefined), 'the microphone is unavailable')
   })
 })

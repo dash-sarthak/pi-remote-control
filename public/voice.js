@@ -75,3 +75,27 @@ export const withTranscript = (draft, start, end, transcript) => {
   const inserted = `${joint}${transcript.trim()} `
   return { draft: inserted + after, cursor: inserted.length }
 }
+
+/**
+ * What a failed mic access says on the note. The DOMException's name
+ * decides, because the causes need different help: a denial is Android
+ * settings' to fix, a missing device is hardware, and a device that would
+ * not open is held or blocked — the permission is fine there, and saying
+ * "check its permission" sends the user chasing it in circles.
+ *
+ * @param {unknown} error the rejection from getUserMedia
+ * @returns {string} one line for the composer's voice note
+ */
+export const voiceError = (error) => {
+  const name = /** @type {{name?: unknown}} */ (error)?.name
+  if (name === 'NotAllowedError') {
+    return 'the microphone is denied — allow PiChat in Android settings'
+  }
+  if (name === 'NotFoundError') {
+    return 'the phone reports no microphone'
+  }
+  if (name === 'NotReadableError') {
+    return 'the microphone is busy or blocked — close apps that may hold it, or restart the phone'
+  }
+  return 'the microphone is unavailable'
+}
