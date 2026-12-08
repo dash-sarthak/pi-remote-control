@@ -12,12 +12,15 @@ import {
   fetchDirs,
   fetchRecent,
   fetchUsage,
+  fetchVoice,
   fetchWorkspaces,
   openSession,
   searchSessions,
   sendPrompt,
   runBash,
   setSessionChoice,
+  startVoiceSetup,
+  transcribeRecording,
   uploadDocument,
 } from './api.js'
 import { greetingHolder } from './greeting.js'
@@ -116,6 +119,11 @@ import {
   resumeSession,
   setComposerFocus,
   setDraft,
+  setVoice,
+  openVoiceSheet,
+  beginRecording,
+  beginTranscribing,
+  finishVoice,
   setOut,
   setPicker,
   setRecents,
@@ -139,6 +147,7 @@ import {
   uploadsPending,
   waitForWork,
 } from './state.js'
+import { micTap, voiceFromStatus, withTranscript } from './voice.js'
 import { checkDocument, formatSize } from './documents.js'
 import { shrinkPhoto } from './photo-shrink.js'
 
@@ -757,6 +766,90 @@ const boot = async () => {
       fitTextarea()
       apply(setDraft(state, refs.textarea.value))
     })
+  })
+
+  /** The one recording in flight, if any. */
+  let recorder = /** @type {MediaRecorder | null} */ (null)
+
+  /** Fold the server's whisper status into the state; a failed fetch changes nothing. */
+  const refreshVoice = async () => {
+    try {
+      const reply = await fetchVoice()
+      apply((current) => setVoice(current, voiceFromStatus(current.voice, reply)))
+    } catch {
+      return
+    }
+  }
+
+  /** Poll the setup's progress until the server says it stopped. */
+  const followSetup = async () => {
+    await refreshVoice()
+    if (state.voice.settingUp) setTimeout(() => void followSetup(), 1000)
+  }
+
+  /** Record until stopped, then transcribe and insert the text at the cursor. */
+  const startRecording = async () => {
+    /** @type {MediaStream} */
+    let stream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    } catch {
+      apply((current) =>
+        finishVoice(current, 'the microphone is unavailable — check its permission'),
+      )
+      return
+    }
+    const active = new MediaRecorder(stream)
+    const chunks = /** @type {Blob[]} */ ([])
+    active.addEventListener('dataavailable', (event) => chunks.push(event.data))
+    active.addEventListener('stop', () => {
+      for (const track of stream.getTracks()) track.stop()
+      recorder = null
+      apply((current) => beginTranscribing(current))
+      transcribeRecording(new Blob(chunks, { type: active.mimeType })).then(
+        (text) => {
+          apply((current) => finishVoice(current, null))
+          if (text === '') return
+          const next = withTranscript(
+            refs.textarea.value,
+            refs.textarea.selectionStart,
+            refs.textarea.selectionEnd,
+            text,
+          )
+          refs.textarea.value = next.draft
+          refs.textarea.selectionStart = refs.textarea.selectionEnd = next.cursor
+          fitTextarea()
+          apply((current) => setDraft(current, next.draft))
+        },
+        (error) =>
+          apply((current) =>
+            finishVoice(current, error instanceof Error ? error.message : String(error)),
+          ),
+      )
+    })
+    recorder = active
+    active.start()
+    apply((current) => beginRecording(current))
+  }
+
+  refs.mic.addEventListener('click', () => {
+    const action = micTap(state.voice)
+    if (action === 'open-setup') {
+      apply(openVoiceSheet(state))
+      void refreshVoice()
+      return
+    }
+    if (action === 'start') void startRecording()
+    if (action === 'stop') recorder?.stop()
+  })
+
+  refs.voiceSetup.addEventListener('click', async () => {
+    try {
+      await startVoiceSetup()
+      void followSetup()
+    } catch (error) {
+      apply((current) => fail(current, `voice setup: ${String(error)}`))
+    }
   })
 
   refs.plus.addEventListener('click', () => apply(toggleMenu(state)))
@@ -1762,6 +1855,7 @@ const boot = async () => {
     refs.pickerSheet,
     refs.usageSheet,
     refs.contextSheet,
+    refs.voiceSheet,
   ]) {
     const panel = /** @type {HTMLElement} */ (sheet.querySelector('.sheet-panel'))
     sheet.addEventListener(
@@ -2011,6 +2105,9 @@ const boot = async () => {
     (out) => apply((current) => setOut(current, out)),
     (error) => console.warn('plan quota unavailable', error),
   )
+  refreshVoice().then(() => {
+    if (state.voice.settingUp) void followSetup()
+  })
 }
 
 boot().catch((error) => {

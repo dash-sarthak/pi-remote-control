@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { idleVoice, micTap, voiceFromStatus, withTranscript } from '../public/voice.js'
+
+describe('the voice status from the server', () => {
+  it('starts unknown, with nothing on the screen', () => {
+    const voice = idleVoice()
+    assert.equal(voice.status, 'unknown')
+    assert.equal(voice.settingUp, false)
+    assert.equal(voice.phase, 'idle')
+    assert.equal(voice.open, false)
+  })
+
+  it('is ready when whisper is, missing otherwise', () => {
+    const ready = voiceFromStatus(idleVoice(), {
+      cli: true,
+      model: true,
+      ready: true,
+      settingUp: false,
+      log: [],
+    })
+    assert.equal(ready.status, 'ready')
+    const missing = voiceFromStatus(idleVoice(), {
+      cli: false,
+      model: false,
+      ready: false,
+      settingUp: false,
+      log: [],
+    })
+    assert.equal(missing.status, 'missing')
+  })
+
+  it('keeps the setup progress the poll brought', () => {
+    const voice = voiceFromStatus(idleVoice(), {
+      cli: false,
+      model: false,
+      ready: false,
+      settingUp: true,
+      log: ['Downloading whisper.cpp'],
+    })
+    assert.equal(voice.settingUp, true)
+    assert.deepEqual(voice.log, ['Downloading whisper.cpp'])
+  })
+})
+
+describe('what a mic tap does', () => {
+  const ready = { ...idleVoice(), status: /** @type {const} */ ('ready') }
+
+  it('opens the setup sheet until whisper is ready', () => {
+    assert.equal(micTap(idleVoice()), 'open-setup')
+    assert.equal(micTap({ ...idleVoice(), status: 'missing' }), 'open-setup')
+  })
+
+  it('starts recording when ready and idle', () => {
+    assert.equal(micTap(ready), 'start')
+  })
+
+  it('stops a recording in flight', () => {
+    assert.equal(micTap({ ...ready, phase: 'recording' }), 'stop')
+  })
+
+  it('does nothing while a transcript is on its way', () => {
+    assert.equal(micTap({ ...ready, phase: 'transcribing' }), null)
+  })
+})
+
+describe('inserting a transcript into the draft', () => {
+  it('writes into an empty draft and lands the cursor after it', () => {
+    const next = withTranscript('', 0, 0, 'hello world')
+    assert.deepEqual(next, { draft: 'hello world ', cursor: 12 })
+  })
+
+  it('appends at the end of a draft with a space between', () => {
+    const next = withTranscript('fix the bug', 11, 11, 'in the login form')
+    assert.equal(next.draft, 'fix the bug in the login form ')
+    assert.equal(next.cursor, next.draft.length)
+  })
+
+  it('inserts at the cursor, replacing a selection, spaced from both sides', () => {
+    const next = withTranscript('please the tests', 7, 10, 'run')
+    assert.equal(next.draft, 'please run tests')
+  })
+
+  it('adds no double spaces', () => {
+    const next = withTranscript('fix the bug ', 12, 12, 'now')
+    assert.equal(next.draft, 'fix the bug now ')
+  })
+})

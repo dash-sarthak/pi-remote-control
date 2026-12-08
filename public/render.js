@@ -68,6 +68,9 @@ import {
  *   modelChip: HTMLButtonElement, modelLabel: HTMLElement,
  *   composerShell: HTMLElement, shellWhere: HTMLElement,
  *   modelSheet: HTMLElement, modelList: HTMLElement,
+ *   mic: HTMLButtonElement, voiceNote: HTMLElement,
+ *   voiceSheet: HTMLElement, voiceBody: HTMLElement, voiceSetup: HTMLButtonElement,
+ *   voiceLog: HTMLElement,
  *   sendButton: HTMLButtonElement, attachMenu: HTMLElement, menuDirectory: HTMLButtonElement,
  *   menuSheet: HTMLElement, pickerSheet: HTMLElement,
  *   drawerPane: HTMLElement, drawerNew: HTMLButtonElement, recentsList: HTMLElement, scrim: HTMLElement,
@@ -1217,6 +1220,26 @@ export const buildSkeleton = (root) => {
   )
   const sendButton = button('round send', 'Send', icon('arrowUp'))
   sendButton.type = 'submit'
+  const mic = button('round ghost mic', 'Dictate', icon('mic'))
+  mic.type = 'button'
+  const voiceNote = el('div', 'voice-note', '')
+  voiceNote.hidden = true
+  const voiceBody = el('p', 'voice-about', '')
+  const voiceSetup = button('voice-setup', 'Set up voice input')
+  const voiceLog = el('ol', 'voice-log')
+  const voiceSheet = el(
+    'div',
+    'sheet',
+    el(
+      'div',
+      'sheet-panel flyout',
+      el('div', 'sheet-head', el('span', 'sheet-title', 'Voice input')),
+      voiceBody,
+      voiceSetup,
+      voiceLog,
+    ),
+  )
+  voiceSheet.hidden = true
   const tile = (/** @type {string} */ label, /** @type {Parameters<typeof icon>[0]} */ name) =>
     button('tray-tile', label, icon(name), el('span', '', label))
   const menuPhoto = tile('Photo', 'image')
@@ -1232,7 +1255,8 @@ export const buildSkeleton = (root) => {
     shellBanner,
     photoRow,
     textarea,
-    el('div', 'composer-bar', plus, modelChip, el('span', 'spacer'), sendButton),
+    voiceNote,
+    el('div', 'composer-bar', plus, modelChip, el('span', 'spacer'), mic, sendButton),
   )
   composer.append(jumpButton, composerShell)
 
@@ -1414,6 +1438,7 @@ export const buildSkeleton = (root) => {
     trashSheet,
     usageSheet,
     contextSheet,
+    voiceSheet,
     preview,
   )
   homePane.append(composer)
@@ -1441,6 +1466,7 @@ export const buildSkeleton = (root) => {
     usage: usageButton,
     'context-sheet': contextSheet,
     'pick-strip': pickStrip,
+    'voice-sheet': voiceSheet,
     preview,
   }
   for (const [name, node] of Object.entries(components)) {
@@ -1477,6 +1503,12 @@ export const buildSkeleton = (root) => {
     modelLabel,
     modelSheet,
     modelList,
+    mic,
+    voiceNote,
+    voiceSheet,
+    voiceBody,
+    voiceSetup,
+    voiceLog,
     sendButton,
     attachMenu,
     menuSheet,
@@ -2113,6 +2145,24 @@ export const renderApp = (
   showUploadProgress(refs.photoRow, state)
   setPresence(refs.modelSheet, state.modelSheet.open)
   if (state.modelSheet.open) refs.modelList.replaceChildren(...choiceRows(state, now))
+  const recording = state.voice.phase === 'recording'
+  refs.mic.replaceChildren(icon(recording ? 'stop' : 'mic'))
+  refs.mic.setAttribute('aria-label', recording ? 'Stop dictation' : 'Dictate')
+  refs.mic.classList.toggle('recording', recording)
+  refs.mic.classList.toggle('busy', state.voice.phase === 'transcribing')
+  refs.voiceNote.hidden = state.voice.error === null
+  refs.voiceNote.textContent = state.voice.error ?? ''
+  setPresence(refs.voiceSheet, state.voice.open)
+  if (state.voice.open) {
+    refs.voiceBody.textContent =
+      state.voice.status === 'ready'
+        ? 'Voice input is ready. Tap the mic, talk, tap stop — the words land in the composer.'
+        : 'PiChat hears you through whisper.cpp, built and run on this phone — nothing leaves it. Setting it up downloads the source, builds it and fetches the English model (about 150 MB); it takes a few minutes.'
+    refs.voiceSetup.hidden = state.voice.status === 'ready'
+    refs.voiceSetup.disabled = state.voice.settingUp
+    refs.voiceSetup.textContent = state.voice.settingUp ? 'Setting up…' : 'Set up voice input'
+    refs.voiceLog.replaceChildren(...state.voice.log.map((line) => el('li', '', line)))
+  }
   setPresence(refs.menuSheet, state.menuOpen)
   // A closed picker keeps what it last showed while its sheet slides away.
   if (state.picker.open) renderPicker(refs, state)

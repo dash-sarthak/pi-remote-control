@@ -52,6 +52,11 @@ import {
   startTextPick,
   setTextPick,
   endTextPick,
+  setVoice,
+  openVoiceSheet,
+  beginRecording,
+  beginTranscribing,
+  finishVoice,
   openModels,
   openPicker,
   setNaming,
@@ -1405,5 +1410,46 @@ describe('picking text in the chat', () => {
   it('ignores moves when nothing is being picked', () => {
     const state = booted()
     assert.equal(setTextPick(state, pick), state)
+  })
+})
+
+describe('voice input', () => {
+  it('starts idle and unknown, outside the overlay stack', () => {
+    const state = booted()
+    assert.equal(state.voice.status, 'unknown')
+    assert.equal(state.voice.phase, 'idle')
+    assert.equal(overlayAboveDrawer(state), false)
+  })
+
+  it('folds the server status in', () => {
+    const state = setVoice(booted(), {
+      status: 'ready',
+      settingUp: false,
+      log: ['Voice input is ready.'],
+    })
+    assert.equal(state.voice.status, 'ready')
+    assert.deepEqual(state.voice.log, ['Voice input is ready.'])
+  })
+
+  it('opens and closes its setup sheet, dismissing from the top', () => {
+    const open = openVoiceSheet(booted())
+    assert.equal(open.voice.open, true)
+    assert.equal(overlayAboveDrawer(open), true)
+    const closed = dismissTop(open)
+    assert.equal(closed.voice.open, false)
+  })
+
+  it('walks the recording phases and clears a stale error on the next tap', () => {
+    const ready = setVoice(booted(), { status: 'ready', settingUp: false, log: [] })
+    const failed = finishVoice(ready, 'whisper-cli failed')
+    assert.equal(failed.voice.error, 'whisper-cli failed')
+    const recording = beginRecording(failed)
+    assert.equal(recording.voice.phase, 'recording')
+    assert.equal(recording.voice.error, null)
+    const transcribing = beginTranscribing(recording)
+    assert.equal(transcribing.voice.phase, 'transcribing')
+    const done = finishVoice(transcribing, null)
+    assert.equal(done.voice.phase, 'idle')
+    assert.equal(done.voice.error, null)
   })
 })

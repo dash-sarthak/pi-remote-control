@@ -1504,6 +1504,51 @@ ol {
   color: var(--foreground);
 }
 
+/* The mic while it records: the stop it turns into reads as the live one. */
+.round.mic.recording {
+  background: var(--destructive);
+  color: var(--background);
+}
+
+.round.mic.busy {
+  opacity: 0.5;
+}
+
+/* A transcription failure, said once under the field until the next tap. */
+.voice-note {
+  padding: var(--space-1) var(--space-2) 0;
+  color: var(--destructive);
+  font-size: var(--text-sm);
+}
+
+.voice-about {
+  margin: 0;
+  padding: var(--space-2) var(--space-2) 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.voice-setup {
+  align-self: flex-start;
+  margin: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.voice-setup:disabled {
+  opacity: 0.6;
+}
+
+.voice-log {
+  margin: 0;
+  padding: 0 var(--space-2) var(--space-2) var(--space-5);
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+}
+
 .round:active {
   opacity: 0.8;
 }

@@ -1,10 +1,12 @@
 package pichat;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -30,6 +32,7 @@ import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -52,9 +55,11 @@ import java.util.concurrent.Executors;
 /** Full-screen WebView onto pi-serve; all product behavior lives in the web layer. */
 public final class ShellActivity extends Activity {
   private static final int PICK_FILES = 1;
+  private static final int ASK_MIC = 2;
 
   private WebView web;
   private ValueCallback<Uri[]> pendingFiles;
+  private PermissionRequest pendingMic;
   private final KeyboardHeight keyboardHeight = new KeyboardHeight();
   private String insetScript = ShellInsets.script(new int[] {0, 0});
   private final ExecutorService uploads = Executors.newSingleThreadExecutor();
@@ -299,6 +304,24 @@ public final class ShellActivity extends Activity {
           }
         });
     return true;
+  }
+
+  @Override
+  public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+    super.onRequestPermissionsResult(code, permissions, results);
+    if (code != ASK_MIC) {
+      return;
+    }
+    PermissionRequest request = pendingMic;
+    pendingMic = null;
+    if (request == null) {
+      return;
+    }
+    if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+      request.grant(request.getResources());
+    } else {
+      request.deny();
+    }
   }
 
   @Override
@@ -687,6 +710,32 @@ public final class ShellActivity extends Activity {
   }
 
   private final class ShellChrome extends WebChromeClient {
+    @Override
+    public void onPermissionRequest(PermissionRequest request) {
+      boolean granted =
+          checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+              == PackageManager.PERMISSION_GRANTED;
+      switch (MicPermission.decide(request.getResources(), granted)) {
+        case GRANT -> request.grant(request.getResources());
+        case DENY -> request.deny();
+        case ASK -> {
+          if (pendingMic != null) {
+            pendingMic.deny();
+          }
+          pendingMic = request;
+          requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, ASK_MIC);
+        }
+      }
+    }
+
+    @Override
+    public void onPermissionRequestCanceled(PermissionRequest request) {
+      if (pendingMic == request) {
+        pendingMic = null;
+      }
+      request.deny();
+    }
+
     @Override
     public boolean onShowFileChooser(
         WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {

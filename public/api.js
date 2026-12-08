@@ -454,3 +454,45 @@ export const fetchUsage = async (sessionId) => {
   if (!res.ok) throw new Error(`usage: status ${res.status}`)
   return /** @type {import('./state.js').ChatUsage} */ (await res.json())
 }
+
+/**
+ * The whisper install's status and any setup progress.
+ *
+ * @returns {Promise<{ cli: boolean, model: boolean, ready: boolean, settingUp: boolean, log: string[] }>}
+ */
+export const fetchVoice = async () => {
+  const res = await fetch('/api/voice')
+  if (!res.ok) throw new Error(`voice: status ${res.status}`)
+  return /** @type {{ cli: boolean, model: boolean, ready: boolean, settingUp: boolean, log: string[] }} */ (
+    await res.json()
+  )
+}
+
+/**
+ * Start the whisper.cpp setup; the server answers at once and the
+ * progress comes from polling `fetchVoice`.
+ */
+export const startVoiceSetup = async () => {
+  const res = await fetch('/api/voice/setup', { method: 'POST' })
+  if (!res.ok) throw new Error(`voice setup: status ${res.status}`)
+}
+
+/**
+ * Turn a recording into text.
+ *
+ * @param {Blob} audio what the MediaRecorder produced
+ * @returns {Promise<string>} the transcript
+ * @throws the server's reason when it could not transcribe
+ */
+export const transcribeRecording = async (audio) => {
+  const res = await fetch('/api/voice/transcribe', {
+    method: 'POST',
+    headers: { 'content-type': audio.type || 'application/octet-stream' },
+    body: audio,
+  })
+  if (!res.ok)
+    throw new Error(
+      /** @type {{ error?: string }} */ (await res.json()).error ?? `status ${res.status}`,
+    )
+  return /** @type {{ text: string }} */ (await res.json()).text
+}

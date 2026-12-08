@@ -2,6 +2,7 @@ import { applyEvent, fromWire, segmentPhotos, segments, transcriptPrint } from '
 import { MAX_DOCUMENTS } from './documents.js'
 import { CHOICES, choiceOf, defaultChoice } from './model-plan.js'
 import { MAX_PHOTOS } from './photo-size.js'
+import { idleVoice } from './voice.js'
 
 /**
  * The app state machine: conversation, streaming status, drawer, composer
@@ -58,6 +59,7 @@ import { MAX_PHOTOS } from './photo-size.js'
  *   usageOpen: boolean,
  *   preview: PhotoPreview | null,
  *   composer: { focused: boolean, empty: boolean, shell: 'shared' | 'private' | null },
+ *   voice: import('./voice.js').VoiceState,
  * }} ChatState
  * @typedef {{ photos: import('./conversation.js').WireImage[], index: number }} PhotoPreview
  * @typedef {{ key: string, url: string }} PhotoJob a picked photo still being shrunk; `url` shows the original meanwhile
@@ -122,6 +124,7 @@ export const initialState = () => ({
   usageOpen: false,
   preview: null,
   composer: { focused: false, empty: true, shell: null },
+  voice: idleVoice(),
 })
 
 /**
@@ -1357,6 +1360,49 @@ export const closePreview = (state) => ({ ...state, preview: null })
  * it has any (going up through folders happens before this, via `pickerBackPath`).
  * Returns the same state object when nothing is open.
  *
+/**
+ * Merge what the server said about whisper into the voice state.
+ *
+ * @param {ChatState} state
+ * @param {Partial<import('./voice.js').VoiceState>} patch
+ * @returns {ChatState}
+ */
+export const setVoice = (state, patch) => ({ ...state, voice: { ...state.voice, ...patch } })
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const openVoiceSheet = (state) => setVoice(state, { open: true })
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const closeVoiceSheet = (state) => setVoice(state, { open: false })
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const beginRecording = (state) => setVoice(state, { phase: 'recording', error: null })
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const beginTranscribing = (state) => setVoice(state, { phase: 'transcribing' })
+
+/**
+ * Back to idle; a non-null error stays on screen until the next tap.
+ *
+ * @param {ChatState} state
+ * @param {string | null} error
+ * @returns {ChatState}
+ */
+export const finishVoice = (state, error) => setVoice(state, { phase: 'idle', error })
+
+/**
  * @param {ChatState} state
  * @returns {ChatState}
  */
@@ -1370,6 +1416,7 @@ export const dismissTop = (state) => {
   if (state.trash.open) return closeTrash(state)
   if (state.usageOpen) return closeUsage(state)
   if (state.modelSheet.open) return closeModels(state)
+  if (state.voice.open) return closeVoiceSheet(state)
   if (state.picker.open && state.picker.naming) return setNaming(state, false)
   if (state.picker.open && state.picker.exploring && recentFolders(state).length > 0) {
     return { ...state, picker: { ...closedPicker(), open: true } }
@@ -1398,6 +1445,7 @@ export const overlayAboveDrawer = (state) =>
   state.trash.open ||
   state.usageOpen ||
   state.modelSheet.open ||
+  state.voice.open ||
   state.picker.open ||
   state.menuOpen
 
