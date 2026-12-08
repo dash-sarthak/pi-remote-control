@@ -489,6 +489,17 @@ public final class ShellActivity extends Activity {
     }
 
     /**
+     * The mic's current loudness, 0..1, for the composer's waveform; called from the WebView's
+     * binder thread.
+     *
+     * @return the last chunk's loudness, or 0 when not recording
+     */
+    @JavascriptInterface
+    public double micLevel() {
+      return mic.level();
+    }
+
+    /**
      * Puts a finger on, moves it across, or lifts it from the WebView for a test run: a real
      * MotionEvent through Android's input path to the page; called from the WebView's binder
      * thread.

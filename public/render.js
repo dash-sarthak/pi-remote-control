@@ -16,6 +16,7 @@ import { highlightRanges } from './fuzzy.js'
 import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
 import { installCard } from './installs.js'
+import { WAVE_BARS } from './voice.js'
 import { sameChoice } from './model-plan.js'
 import { buildTextMap, pickedMarkdown, rangeOf } from './textmap.js'
 import { wordAt } from './textpick.js'
@@ -69,6 +70,7 @@ import {
  *   composerShell: HTMLElement, shellWhere: HTMLElement,
  *   modelSheet: HTMLElement, modelList: HTMLElement,
  *   mic: HTMLButtonElement, voiceNote: HTMLElement,
+ *   waveform: HTMLElement,
  *   voiceSheet: HTMLElement, voiceBody: HTMLElement, voiceSetup: HTMLButtonElement,
  *   voiceLog: HTMLElement,
  *   sendButton: HTMLButtonElement, attachMenu: HTMLElement, menuDirectory: HTMLButtonElement,
@@ -1222,6 +1224,8 @@ export const buildSkeleton = (root) => {
   sendButton.type = 'submit'
   const mic = button('round ghost mic', 'Dictate', icon('mic'))
   mic.type = 'button'
+  const waveform = el('div', 'waveform', ...Array.from({ length: WAVE_BARS }, () => el('i', '')))
+  waveform.hidden = true
   const voiceNote = el('div', 'voice-note', '')
   voiceNote.hidden = true
   const voiceBody = el('p', 'voice-about', '')
@@ -1255,6 +1259,7 @@ export const buildSkeleton = (root) => {
     shellBanner,
     photoRow,
     textarea,
+    waveform,
     voiceNote,
     el('div', 'composer-bar', plus, modelChip, el('span', 'spacer'), mic, sendButton),
   )
@@ -1504,6 +1509,7 @@ export const buildSkeleton = (root) => {
     modelSheet,
     modelList,
     mic,
+    waveform,
     voiceNote,
     voiceSheet,
     voiceBody,
@@ -2150,6 +2156,7 @@ export const renderApp = (
   refs.mic.setAttribute('aria-label', recording ? 'Stop dictation' : 'Dictate')
   refs.mic.classList.toggle('recording', recording)
   refs.mic.classList.toggle('busy', state.voice.phase === 'transcribing')
+  refs.waveform.hidden = !recording
   refs.voiceNote.hidden = state.voice.error === null
   refs.voiceNote.textContent = state.voice.error ?? ''
   setPresence(refs.voiceSheet, state.voice.open)

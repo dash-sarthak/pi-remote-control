@@ -4,6 +4,7 @@ import {
   commitWords,
   idleVoice,
   micTap,
+  pushLevel,
   tidyTranscript,
   tidyWords,
   voiceError,
@@ -180,5 +181,21 @@ describe('settling the live transcript', () => {
   it('keeps a long recordings window bounded, whatever the commit point', () => {
     assert.equal(windowFromMs(400000, 410000), 395000)
     assert.equal(windowFromMs(400000, 403000), 388000)
+  })
+})
+
+describe('the composer waveform', () => {
+  it('appends the newest level and keeps the window at the bar count', () => {
+    let levels = pushLevel([], 0.5, 4)
+    levels = pushLevel(levels, 0.2, 4)
+    levels = pushLevel(levels, 0.8, 4)
+    levels = pushLevel(levels, 0.1, 4)
+    assert.deepEqual(levels, [0.5, 0.2, 0.8, 0.1])
+    assert.deepEqual(pushLevel(levels, 0.9, 4), [0.2, 0.8, 0.1, 0.9])
+  })
+
+  it('clamps levels into 0..1 so a loud spike cannot overshoot the bars', () => {
+    assert.deepEqual(pushLevel([], 7, 3), [1])
+    assert.deepEqual(pushLevel([], -3, 3), [0])
   })
 })

@@ -204,3 +204,22 @@ const WINDOW_MS = 15000
  */
 export const windowFromMs = (committedEndMs, durationMs) =>
   Math.max(0, Math.min(committedEndMs - OVERLAP_MS, durationMs - WINDOW_MS))
+
+/** How many bars the composer's waveform draws, and how much audio each holds. */
+export const WAVE_BARS = 26
+
+/**
+ * One mic sample into the waveform's rolling window, clamped to 0..1 —
+ * the shell's loudness reports arrive as doubles and a spike must not
+ * overshoot the bars.
+ *
+ * @param {number[]} levels the bars so far, oldest first
+ * @param {number} level the mic's latest 0..1 loudness
+ * @param {number} max how many bars the waveform draws
+ * @returns {number[]} the window, oldest first
+ */
+export const pushLevel = (levels, level, max) => {
+  const clamped = Math.min(1, Math.max(0, level))
+  const next = [...levels, clamped]
+  return next.length > max ? next.slice(next.length - max) : next
+}

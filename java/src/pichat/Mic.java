@@ -33,6 +33,34 @@ final class Mic {
 
   private AudioRecord record;
 
+  private volatile double level = 0;
+
+  /** The last chunk's loudness, 0..1; zero while not recording. */
+  double level() {
+    return level;
+  }
+
+  /**
+   * The loudness of one pcm chunk, as 0..1: the root mean square of its sixteen-bit samples against
+   * full scale. Pure; the read loop calls it per chunk so the page can draw a waveform.
+   *
+   * @param buffer the pcm bytes
+   * @param length how many bytes of the buffer are audio
+   * @return 0 for silence up to 1 for full scale
+   */
+  static double levelFor(byte[] buffer, int length) {
+    int samples = length / 2;
+    if (samples == 0) {
+      return 0.0;
+    }
+    double sum = 0;
+    for (int i = 0; i + 1 < length; i += 2) {
+      int sample = (short) ((buffer[i] & 0xff) | (buffer[i + 1] << 8));
+      sum += (double) sample * sample;
+    }
+    return Math.min(1.0, Math.sqrt(sum / samples) / 32768);
+  }
+
   /**
    * Starts recording and streaming to pi-serve; the first chunk truncates whatever an earlier
    * dictation left there.
@@ -74,6 +102,7 @@ final class Mic {
                 while (recording.get()) {
                   int read = record.read(buffer, 0, buffer.length);
                   if (read > 0) {
+                    level = levelFor(buffer, read);
                     post(url, buffer, read, first[0], false);
                   }
                   first[0] = false;
@@ -82,6 +111,7 @@ final class Mic {
               } catch (IOException ignored) {
                 // pi-serve is down; the pass answers nothing and the page shows why
               } finally {
+                level = 0;
                 record.stop();
                 record.release();
               }

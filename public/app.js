@@ -150,10 +150,12 @@ import {
 import {
   commitWords,
   micTap,
+  pushLevel,
   tidyTranscript,
   tidyWords,
   voiceError,
   voiceFromStatus,
+  WAVE_BARS,
   windowFromMs,
   withTranscript,
 } from './voice.js'
@@ -816,6 +818,8 @@ const boot = async () => {
   let dictationBusy = false
   let committed = ''
   let committedEndMs = 0
+  let waveLevels = /** @type {number[]} */ ([])
+  let waveTimer = /** @type {ReturnType<typeof setInterval> | null} */ (null)
 
   /**
    * Transcribe the window after the commit point and grow the dictated
@@ -862,6 +866,16 @@ const boot = async () => {
     )
   }
 
+  /** Push the mic's latest loudness into the bars and size them to it. */
+  const drawWave = () => {
+    waveLevels = pushLevel(waveLevels, shellMic?.micLevel?.() ?? 0, WAVE_BARS)
+    const bars = refs.waveform.children
+    for (let at = 0; at < bars.length; at++) {
+      const bar = /** @type {HTMLElement} */ (bars[at])
+      bar.style.height = `${4 + Math.sqrt(waveLevels[at] ?? 0) * 20}px`
+    }
+  }
+
   /** Record through the shell's mic, typing the words into the draft as they are heard. */
   const startRecording = () => {
     const refused = shellMic?.micStart === undefined ? 'missing' : shellMic.micStart()
@@ -875,6 +889,8 @@ const boot = async () => {
     committedEndMs = 0
     recordingStartedMs = Date.now()
     apply((current) => beginRecording(current))
+    waveLevels = []
+    waveTimer = setInterval(drawWave, 90)
     dictationTicker = setInterval(() => passTranscribe(dictationPass), DICTATION_TICK_MS)
   }
 
@@ -882,6 +898,8 @@ const boot = async () => {
   const stopRecording = () => {
     if (dictationTicker !== null) clearInterval(dictationTicker)
     dictationTicker = null
+    if (waveTimer !== null) clearInterval(waveTimer)
+    waveTimer = null
     dictationPass += 1
     shellMicStop()
     apply((current) => beginTranscribing(current))
@@ -905,7 +923,7 @@ const boot = async () => {
 
   /** The shell's mic bridge: null when the installed shell predates dictation. */
   const shellWindow =
-    /** @type {{ PiChatShell?: { micStart?: () => string | null, micStop?: () => void } } | undefined} */ (
+    /** @type {{ PiChatShell?: { micStart?: () => string | null, micStop?: () => void, micLevel?: () => number } } | undefined} */ (
       /** @type {unknown} */ (window)
     )
   const shellMic = shellWindow?.PiChatShell

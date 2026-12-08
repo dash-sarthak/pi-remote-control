@@ -12,6 +12,16 @@
     <script type="module">
       import { booted, show, s } from './fixture.js'
       show(s.beginRecording(s.setVoice(booted(), { status: 'ready' })))
+      // the app draws these from the shell's live loudness; a still needs
+      // some invented levels to show the shape
+      const levels = [
+        0.9, 0.4, 0.7, 1, 0.3, 0.6, 0.85, 0.2, 0.5, 0.95, 0.35, 0.75, 0.15, 0.6, 0.9, 0.45,
+        0.25, 0.8, 0.55, 0.1, 0.7, 0.4, 0.95, 0.3, 0.65, 0.85,
+      ]
+      const bars = document.querySelectorAll('.waveform i')
+      bars.forEach((bar, at) => {
+        bar.style.height = `${4 + Math.sqrt(levels[at] ?? 0) * 20}px`
+      })
     </script>
   </head>
   <body>
