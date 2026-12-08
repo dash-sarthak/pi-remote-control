@@ -119,7 +119,10 @@ const main = async () => {
     fixturesDir: FIXTURES_DIR,
     files: createFileStore(join(PICHAT_DIR, 'files')),
     installs,
-    voice: createVoicePort({ home: HOME }),
+    voice: createVoicePort({
+      home: HOME,
+      serveSrc: join(import.meta.dirname, '..', 'tools', 'parakeet-serve.cpp'),
+    }),
     quotaBook,
   })
   server.listen(PORT, HOST, () => {

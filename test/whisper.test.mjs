@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -39,6 +39,7 @@ describe('the whisper install', () => {
   it('lives in whisper.cpp under the home directory', () => {
     assert.equal(paths.dir, '/home/user/whisper.cpp')
     assert.equal(paths.cli, '/home/user/whisper.cpp/build/bin/parakeet-cli')
+    assert.equal(paths.serve, '/home/user/whisper.cpp/build/bin/parakeet-serve')
     assert.equal(paths.model, '/home/user/whisper.cpp/models/ggml-parakeet-tdt-0.6b-v3-q8_0.bin')
   })
 
@@ -93,6 +94,29 @@ describe('the setup plan', () => {
       paths.model,
       'https://huggingface.co/ggml-org/parakeet-GGUF/resolve/main/ggml-parakeet-tdt-0.6b-v3-q8_0.bin',
     ])
+  })
+
+  it('compiles the persistent transcriber from this repo, after the build', () => {
+    const steps = setupSteps(paths, {
+      tools: ['git', 'clang', 'cmake', 'make'],
+      cloned: true,
+      serveSrc: '/home/user/projects/pichat/tools/parakeet-serve.cpp',
+    })
+    const compile = steps.find((step) => step.command === 'clang++')
+    assert.match(compile?.args.join(' ') ?? '', /parakeet-serve\.cpp/)
+    assert.match(compile?.args.join(' ') ?? '', /-o build\/bin\/parakeet-serve/)
+    const build = steps.findIndex((step) => step.args.includes('--target'))
+    const compileAt = steps.findIndex((step) => step.command === 'clang++')
+    const model = steps.findIndex((step) => step.command === 'curl')
+    assert.ok(build < compileAt && compileAt < model, 'compile sits between build and model')
+  })
+
+  it('skips the transcriber service when no source is offered', () => {
+    const steps = setupSteps(paths, { tools: ['git', 'clang', 'cmake', 'make'], cloned: true })
+    assert.equal(
+      steps.some((step) => step.command === 'clang++'),
+      false,
+    )
   })
 
   it('names every step for the progress log', () => {
@@ -283,6 +307,55 @@ describe('transcribing a recording', () => {
     const found = await transcribeBuffer({ paths, runner: run, dir }, Buffer.from('junk'))
     assert.match('error' in found ? found.error : '', /could not read the recording/i)
     assert.deepEqual(readdirSync(dir), [], 'nothing left behind')
+  })
+})
+
+describe('the persistent transcriber', () => {
+  it('answers a transcription, and one process serves pass after pass', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'pichat-serve-spec'))
+    const bin = join(home, 'whisper.cpp', 'build', 'bin')
+    mkdirSync(bin, { recursive: true })
+    const marker = join(home, 'boots')
+    writeFileSync(
+      join(bin, 'parakeet-serve'),
+      `#!/bin/sh\necho boot >> ${marker}\nwhile read line; do echo '{"text":"warm words","words":[{"word":"warm","endMs":400}]}'; done\n`,
+      { mode: 0o755 },
+    )
+    const { ran, run } = fakeRunner({
+      ffmpeg: { code: 0, output: '' },
+      [paths.cli]: { code: 0, output: '', stdout: 'cli words' },
+    })
+    const port = createVoicePort({ home, runner: run })
+    const first = await port.transcribe(Buffer.from('a'))
+    const second = await port.transcribe(Buffer.from('b'))
+    port.stop()
+    assert.equal('error' in first ? first.error : first.text, 'warm words')
+    assert.deepEqual('error' in second ? [] : second.words, [{ word: 'warm', endMs: 400 }])
+    assert.equal(readFileSync(marker, 'utf8'), 'boot\n', 'one process, two answers')
+    assert.deepEqual(
+      ran.map((step) => step.command),
+      ['ffmpeg', 'ffmpeg'],
+      'no per-pass cli spawn',
+    )
+    rmSync(home, { recursive: true, force: true })
+  })
+
+  it('falls back to one transcriber spawn per pass when no service is built', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'pichat-noserve-spec'))
+    const cli = join(home, 'whisper.cpp', 'build', 'bin', 'parakeet-cli')
+    const { ran, run } = fakeRunner({
+      ffmpeg: { code: 0, output: '' },
+      [cli]: { code: 0, output: '', stdout: 'cli words' },
+    })
+    const port = createVoicePort({ home, runner: run })
+    const found = await port.transcribe(Buffer.from('a'))
+    port.stop()
+    assert.equal('error' in found ? found.error : found.text, 'cli words')
+    assert.deepEqual(
+      ran.map((step) => step.command),
+      ['ffmpeg', cli],
+    )
+    rmSync(home, { recursive: true, force: true })
   })
 })
 

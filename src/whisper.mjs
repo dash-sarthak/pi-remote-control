@@ -12,7 +12,8 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 
 /**
- * @typedef {{ dir: string, cli: string, model: string }} WhisperPaths
+ * @typedef {{ dir: string, cli: string, serve: string, model: string }} WhisperPaths
+ *   `serve` the persistent transcriber binary this repo's setup builds
  * @typedef {{ label: string, command: string, args: string[], cwd?: string }} WhisperStep
  *   one setup or transcription command, named for the progress log
  * @typedef {{ code: number, output: string, stdout: string, stderr: string }} StepResult
@@ -47,6 +48,7 @@ export const whisperPaths = (home) => {
   return {
     dir,
     cli: join(dir, 'build', 'bin', 'parakeet-cli'),
+    serve: join(dir, 'build', 'bin', 'parakeet-serve'),
     model: join(dir, 'models', WHISPER_MODEL),
   }
 }
@@ -71,10 +73,11 @@ export const whisperStatus = (paths, exists) => {
  * pick up where they left off).
  *
  * @param {WhisperPaths} paths
- * @param {{ tools: string[], cloned: boolean }} found tools on PATH, repo on disk
+ * @param {{ tools: string[], cloned: boolean, serveSrc?: string }} found
+ *   tools on PATH, repo on disk, and this repo's transcriber service source
  * @returns {WhisperStep[]}
  */
-export const setupSteps = (paths, { tools, cloned }) => {
+export const setupSteps = (paths, { tools, cloned, serveSrc }) => {
   /** @type {WhisperStep[]} */
   const steps = []
   const missing = BUILD_TOOLS.filter((tool) => !tools.includes(tool))
@@ -92,6 +95,42 @@ export const setupSteps = (paths, { tools, cloned }) => {
       args: ['clone', '--depth', '1', WHISPER_REPO, paths.dir],
     })
   }
+  const compileServe =
+    serveSrc === undefined
+      ? []
+      : [
+          {
+            label: 'Building the transcriber service',
+            command: 'clang++',
+            args: [
+              '-O2',
+              '-std=c++17',
+              '-I',
+              'include',
+              '-I',
+              'examples',
+              '-I',
+              'ggml/include',
+              serveSrc,
+              'build/examples/libcommon.a',
+              '-L',
+              'build/bin',
+              '-lparakeet',
+              '-lwhisper',
+              '-lggml',
+              '-lggml-base',
+              '-lggml-cpu',
+              '-Wl,-rpath,$ORIGIN',
+              '-lavformat',
+              '-lavcodec',
+              '-lswresample',
+              '-lavutil',
+              '-o',
+              'build/bin/parakeet-serve',
+            ],
+            cwd: paths.dir,
+          },
+        ]
   steps.push(
     {
       label: 'Configuring the build',
@@ -105,6 +144,7 @@ export const setupSteps = (paths, { tools, cloned }) => {
       args: ['--build', 'build', '--target', 'parakeet-cli', '-j', '8'],
       cwd: paths.dir,
     },
+    ...compileServe,
     {
       label: 'Downloading the Parakeet model',
       command: 'curl',
@@ -254,16 +294,21 @@ export const runWhisperStep = (step) =>
  * time; a start while running joins it. After a failure the next start
  * replans from what is on disk then.
  *
- * @param {{ paths: WhisperPaths, runner?: StepRunner, probe: WhisperProbe }} deps
+ * @param {{ paths: WhisperPaths, runner?: StepRunner, probe: WhisperProbe, serveSrc?: string }} deps
+ *   `serveSrc` compiles this repo's persistent transcriber into the build
  */
-export const createVoiceSetup = ({ paths, runner = runWhisperStep, probe }) => {
+export const createVoiceSetup = ({ paths, runner = runWhisperStep, probe, serveSrc }) => {
   /** @type {string[]} */
   let lines = []
   /** @type {Promise<{ ok: boolean, error?: string }> | null} */
   let current = null
   const begin = async () => {
     lines = []
-    const steps = setupSteps(paths, { tools: await probe.tools(), cloned: probe.cloned() })
+    const steps = setupSteps(paths, {
+      tools: await probe.tools(),
+      cloned: probe.cloned(),
+      serveSrc,
+    })
     for (const step of steps) {
       lines.push(step.label)
       const done = await runner(step)
@@ -311,13 +356,15 @@ export const createVoiceSetup = ({ paths, runner = runWhisperStep, probe }) => {
  * committed yet and stays cheap however long the dictation runs. The
  * words come back timed from the window's start.
  *
- * @param {{ paths: WhisperPaths, runner?: StepRunner, dir: string }} deps
+ * @param {{ paths: WhisperPaths, runner?: StepRunner, dir: string, serve?: (wav: string) => Promise<string> }} deps
+ *   `serve`, when given, transcribes through the persistent transcriber
+ *   — a failing serve falls back to one cli spawn
  * @param {Buffer} audio the recording as posted
  * @param {number} from window start in seconds; 0 transcribes it all
  * @returns {Promise<{ text: string, words: WordTiming[] } | { error: string }>}
  */
 export const transcribeBuffer = async (
-  { paths, runner = runWhisperStep, dir },
+  { paths, runner = runWhisperStep, dir, serve },
   audio,
   from = 0,
 ) => {
@@ -330,6 +377,17 @@ export const transcribeBuffer = async (
     const converted = await runner(convertCommand(input, wav, from))
     if (converted.code !== 0) {
       return { error: `ffmpeg could not read the recording: ${converted.output.trim()}` }
+    }
+    if (serve !== undefined) {
+      try {
+        const reply = /** @type {{ error?: string, text?: string, words?: WordTiming[] }} */ (
+          JSON.parse(await serve(wav))
+        )
+        if (typeof reply.error === 'string') return { error: reply.error }
+        return { text: reply.text ?? '', words: reply.words ?? [] }
+      } catch {
+        // the persistent transcriber failed — one per-pass spawn answers instead
+      }
     }
     const heard = await runner(transcribeCommand(paths, wav))
     if (heard.code !== 0) {
@@ -358,15 +416,124 @@ const toolsOnPath = (env) =>
  *
  * @param {{ home: string, env?: NodeJS.ProcessEnv, tmp?: string }} deps
  */
-export const createVoicePort = ({ home, env = process.env, tmp = tmpdir() }) => {
+/**
+ * The persistent transcriber session: the serve binary loads the model
+ * once and answers one wav path per line, one JSON reply per line. A
+ * request queues behind the previous one — the model context is single —
+ * and a stuck child is killed so a later pass can start a fresh one.
+ *
+ * @param {{ serve: string, model: string }} paths the serve binary and model
+ * @returns {{ request(path: string): Promise<string>, stop(): void }}
+ */
+const createServeSession = ({ serve, model }) => {
+  let child = /** @type {import('node:child_process').ChildProcess | null} */ (null)
+  let queue = Promise.resolve()
+  /** @type {((line: string) => void) | null} */
+  let onLine = null
+  let buffer = ''
+
+  const start = () => {
+    if (!existsSync(serve)) return false
+    const spawned = spawn(serve, ['-m', model], { stdio: ['pipe', 'pipe', 'ignore'] })
+    spawned.stdout.setEncoding('utf8')
+    spawned.stdout.on('data', (chunk) => {
+      buffer += /** @type {string} */ (chunk)
+      for (;;) {
+        const at = buffer.indexOf('\n')
+        if (at === -1) break
+        const replyLine = buffer.slice(0, at)
+        buffer = buffer.slice(at + 1)
+        const settle = onLine
+        onLine = null
+        settle?.(replyLine)
+      }
+    })
+    spawned.on('exit', () => {
+      child = null
+      const settle = onLine
+      onLine = null
+      settle?.('{"error":"the transcriber stopped"}')
+    })
+    child = spawned
+    return true
+  }
+
+  return {
+    /**
+     * @param {string} wav the decoded window to transcribe
+     * @returns {Promise<string>} one JSON reply line
+     */
+    request: (wav) =>
+      new Promise((resolve, reject) => {
+        queue = queue.then(async () => {
+          if (child === null && !start()) {
+            reject(new Error('the persistent transcriber is not built'))
+            return
+          }
+          const active = child
+          if (active === null || active.stdin === null) {
+            reject(new Error('the persistent transcriber stopped'))
+            return
+          }
+          const timer = setTimeout(() => {
+            active.kill()
+            reject(new Error('the transcriber did not answer'))
+          }, 15000)
+          onLine = (line) => {
+            clearTimeout(timer)
+            resolve(line)
+          }
+          active.stdin.write(`${wav}\n`, (error) => {
+            if (error !== undefined && error !== null) {
+              clearTimeout(timer)
+              reject(error)
+            }
+          })
+        })
+      }),
+
+    /** Close the child, if one is up. */
+    stop: () => child?.kill(),
+  }
+}
+
+/**
+ * The voice port on this phone: whisper.cpp's install, its setup flow,
+ * its persistent transcriber, and transcription over them.
+ *
+ * @param {{
+ *   home: string,
+ *   serveSrc?: string,
+ *   runner?: StepRunner,
+ *   env?: NodeJS.ProcessEnv,
+ *   tmp?: string,
+ * }} deps
+ *   `home` the Termux home; `serveSrc` this repo's transcriber service
+ *   source, so the setup builds it; `runner` stands in for processes in
+ *   tests; `tmp` the parent of the transcription scratch directory
+ * @returns {{ paths: WhisperPaths, setup: ReturnType<typeof createVoiceSetup>,
+ *   status(): { cli: boolean, model: boolean, ready: boolean },
+ *   stop(): void,
+ *   transcribe(audio: Buffer, from?: number): Promise<{ text: string, words: WordTiming[] } | { error: string }>,
+ * }}
+ */
+export const createVoicePort = ({
+  home,
+  serveSrc,
+  runner = runWhisperStep,
+  env = process.env,
+  tmp = tmpdir(),
+}) => {
   const paths = whisperPaths(home)
   const setup = createVoiceSetup({
     paths,
+    serveSrc,
     probe: {
       tools: () => Promise.resolve(toolsOnPath(env)),
       cloned: () => existsSync(paths.dir),
     },
   })
+  const serve = createServeSession({ serve: paths.serve, model: paths.model })
   return {
     paths,
     setup,
@@ -375,9 +542,18 @@ export const createVoicePort = ({ home, env = process.env, tmp = tmpdir() }) => 
      */
     status: () => whisperStatus(paths, existsSync),
     /**
+     * Close the persistent transcriber, if one is up.
+     */
+    stop: () => serve.stop(),
+    /**
      * @param {Buffer} audio
+     * @param {number} from
      */
     transcribe: (audio, from = 0) =>
-      transcribeBuffer({ paths, dir: join(tmp, 'pichat-voice') }, audio, from),
+      transcribeBuffer(
+        { paths, runner, dir: join(tmp, 'pichat-voice'), serve: serve.request },
+        audio,
+        from,
+      ),
   }
 }
