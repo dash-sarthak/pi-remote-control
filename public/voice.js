@@ -188,3 +188,22 @@ export const commitWords = (committed, committedEndMs, heard) => {
   const added = fresh.map((timed) => timed.word).join(' ')
   return { text: committed === '' ? added : `${committed} ${added}`, endMs: last.endMs }
 }
+
+/** Context each pass re-hears before the commit point, so windows start between words. */
+const OVERLAP_MS = 2500
+
+/** The longest window a pass decodes, bounding its cost on long dictations. */
+const WINDOW_MS = 15000
+
+/**
+ * Where a pass's window starts, in recording milliseconds: just before
+ * the commit point for context — but never further back than a bounded
+ * window from the recording's edge, so a pass never re-hears a whole
+ * long dictation.
+ *
+ * @param {number} committedEndMs when the last committed word's sound ends
+ * @param {number} durationMs how long the recording is so far
+ * @returns {number} the window's start in milliseconds
+ */
+export const windowFromMs = (committedEndMs, durationMs) =>
+  Math.max(0, Math.min(committedEndMs - OVERLAP_MS, durationMs - WINDOW_MS))

@@ -8,6 +8,7 @@ import {
   tidyWords,
   voiceError,
   voiceFromStatus,
+  windowFromMs,
   withTranscript,
 } from '../public/voice.js'
 
@@ -173,5 +174,15 @@ describe('settling the live transcript', () => {
   it('tidies timed words the way it tidies a transcript', () => {
     const heard = [w('uh', 300), w('like', 700), w('like', 1000), w('this', 1500), w('works', 2000)]
     assert.deepEqual(tidyWords(heard), [w('like', 700), w('this', 1500), w('works', 2000)])
+  })
+
+  it('places the window just before the commit point, for context', () => {
+    assert.equal(windowFromMs(9000, 40000), 6500)
+    assert.equal(windowFromMs(900, 40000), 0)
+  })
+
+  it('keeps a long recordings window bounded, whatever the commit point', () => {
+    assert.equal(windowFromMs(400000, 410000), 395000)
+    assert.equal(windowFromMs(400000, 403000), 388000)
   })
 })

@@ -154,6 +154,7 @@ import {
   tidyWords,
   voiceError,
   voiceFromStatus,
+  windowFromMs,
   withTranscript,
 } from './voice.js'
 import { checkDocument, formatSize } from './documents.js'
@@ -799,13 +800,6 @@ const boot = async () => {
   const DICTATION_TICK_MS = 2000
 
   /**
-   * How much audio before the committed point each pass re-hears: context,
-   * so the window does not start mid-word. Its decoded words land before
-   * the committed point and are dropped.
-   */
-  const OVERLAP_MS = 2500
-
-  /**
    * The dictated region of the draft, and the commit point inside the
    * recording: where the committed words' sound ends, in milliseconds.
    * Each tick transcribes a window from just before that point, so a pass
@@ -821,8 +815,10 @@ const boot = async () => {
 
   /**
    * Transcribe the window after the commit point and grow the dictated
-   * region with the new stable words. Stale passes (after stop), passes
-   * that settled nothing, and failures leave the draft alone.
+   * region with the new stable words. The window's words come back timed
+   * from its start, so they are moved onto the recording's own timeline
+   * before committing. Stale passes (after stop), passes that settled
+   * nothing, and failures leave the draft alone.
    *
    * @param {Blob[]} chunks the recording, newest last
    * @param {string} mime the recorder's output type
@@ -831,12 +827,17 @@ const boot = async () => {
   const passTranscribe = (chunks, mime, pass) => {
     if (dictationBusy || chunks.length === 0) return
     dictationBusy = true
-    const from = Math.max(0, committedEndMs - OVERLAP_MS) / 1000
-    transcribeRecording(new Blob(chunks, { type: mime }), from).then(
+    const windowStartMs = windowFromMs(committedEndMs, chunks.length * 2000)
+    transcribeRecording(new Blob(chunks, { type: mime }), windowStartMs / 1000).then(
       (reply) => {
         dictationBusy = false
         if (pass !== dictationPass || 'error' in reply) return
-        const heard = tidyWords(reply.words ?? [])
+        const heard = tidyWords(
+          (reply.words ?? []).map((timed) => ({
+            word: timed.word,
+            endMs: windowStartMs + timed.endMs,
+          })),
+        )
         const next = commitWords(committed, committedEndMs, heard)
         if (next.text === committed) return
         committed = next.text
