@@ -37,8 +37,8 @@ const fakeRunner = (answers = {}) => {
 describe('the whisper install', () => {
   it('lives in whisper.cpp under the home directory', () => {
     assert.equal(paths.dir, '/home/user/whisper.cpp')
-    assert.equal(paths.cli, '/home/user/whisper.cpp/build/bin/whisper-cli')
-    assert.equal(paths.model, '/home/user/whisper.cpp/models/ggml-base.en.bin')
+    assert.equal(paths.cli, '/home/user/whisper.cpp/build/bin/parakeet-cli')
+    assert.equal(paths.model, '/home/user/whisper.cpp/models/ggml-parakeet-tdt-0.6b-v3-q8_0.bin')
   })
 
   it('is ready only when both the cli and the model are on disk', () => {
@@ -72,22 +72,26 @@ describe('the setup plan', () => {
     )
   })
 
-  it('always configures and builds just whisper-cli', () => {
+  it('always configures and builds just parakeet-cli', () => {
     const steps = setupSteps(paths, { tools: ['git', 'clang', 'cmake', 'make'], cloned: true })
     const configure = steps.find((step) => step.args[0] === '-B')
     assert.equal(configure?.command, 'cmake')
     assert.deepEqual(configure?.cwd, paths.dir)
     const build = steps.find((step) => step.args.includes('--target'))
     const at = build?.args.indexOf('--target') ?? -1
-    assert.deepEqual(build?.args.slice(at, at + 2), ['--target', 'whisper-cli'])
+    assert.deepEqual(build?.args.slice(at, at + 2), ['--target', 'parakeet-cli'])
   })
 
-  it('finishes by downloading the base English model', () => {
+  it('finishes by downloading the parakeet model from hugging face', () => {
     const steps = setupSteps(paths, { tools: ['git', 'clang', 'cmake', 'make'], cloned: true })
     const last = steps.at(-1)
-    assert.equal(last?.command, 'bash')
-    assert.match(last?.args[0] ?? '', /download-ggml-model\.sh$/)
-    assert.equal(last?.args[1], 'base.en')
+    assert.equal(last?.command, 'curl')
+    assert.deepEqual(last?.args, [
+      '-fL',
+      '-o',
+      paths.model,
+      'https://huggingface.co/ggml-org/parakeet-GGUF/resolve/main/ggml-parakeet-tdt-0.6b-v3-q8_0.bin',
+    ])
   })
 
   it('names every step for the progress log', () => {
@@ -117,10 +121,10 @@ describe('a transcription', () => {
     ])
   })
 
-  it('asks whisper-cli for plain text without timestamps', () => {
+  it('asks parakeet-cli for the model and the recording', () => {
     const step = transcribeCommand(paths, '/tmp/out.wav')
     assert.equal(step.command, paths.cli)
-    assert.deepEqual(step.args, ['-m', paths.model, '-l', 'en', '-nt', '-f', '/tmp/out.wav'])
+    assert.deepEqual(step.args, ['-m', paths.model, '-f', '/tmp/out.wav'])
   })
 
   it('reads the transcript as one line, dropping blanks and logs', () => {
@@ -153,13 +157,13 @@ describe('the setup run', () => {
     assert.equal(done.ok, true)
     assert.deepEqual(
       ran.map((step) => step.command),
-      ['git', 'cmake', 'cmake', 'bash'],
+      ['git', 'cmake', 'cmake', 'curl'],
     )
     assert.deepEqual(setup.log(), [
       'Downloading whisper.cpp',
       'Configuring the build',
-      'Building whisper-cli',
-      'Downloading the English model',
+      'Building parakeet-cli',
+      'Downloading the Parakeet model',
       'Voice input is ready.',
     ])
   })

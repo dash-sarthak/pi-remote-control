@@ -17,15 +17,20 @@ import { delimiter, join } from 'node:path'
  *   one setup or transcription command, named for the progress log
  * @typedef {{ code: number, output: string, stdout: string }} StepResult
  *   `output`: everything the step printed, for errors; `stdout`: stdout alone
- *   (whisper-cli keeps its transcript there, its logs on stderr)
+ *   (the transcribers keep their transcript there, their logs on stderr)
  * @typedef {(step: WhisperStep) => Promise<StepResult>} StepRunner
  * @typedef {{ tools(): Promise<string[]>, cloned(): boolean }} WhisperProbe
  *   what the phone already has: the build tools on PATH, the repo on disk
  */
 
-/** The whisper.cpp revision the app sets up and the model it transcribes with. */
+/**
+ * The engine and its weights: whisper.cpp's decoder running Parakeet TDT
+ * (a transducer — one sweep, not a token-by-token decode), quantized to
+ * 8-bit so a phone transcribes several times faster than it speaks.
+ */
 export const WHISPER_REPO = 'https://github.com/ggml-org/whisper.cpp.git'
-export const WHISPER_MODEL = 'ggml-base.en.bin'
+export const WHISPER_MODEL = 'ggml-parakeet-tdt-0.6b-v3-q8_0.bin'
+export const WHISPER_MODEL_URL = `https://huggingface.co/ggml-org/parakeet-GGUF/resolve/main/${WHISPER_MODEL}`
 
 /** Every build tool the setup needs on PATH. */
 const BUILD_TOOLS = ['git', 'clang', 'cmake', 'make']
@@ -40,7 +45,7 @@ export const whisperPaths = (home) => {
   const dir = join(home, 'whisper.cpp')
   return {
     dir,
-    cli: join(dir, 'build', 'bin', 'whisper-cli'),
+    cli: join(dir, 'build', 'bin', 'parakeet-cli'),
     model: join(dir, 'models', WHISPER_MODEL),
   }
 }
@@ -94,15 +99,15 @@ export const setupSteps = (paths, { tools, cloned }) => {
       cwd: paths.dir,
     },
     {
-      label: 'Building whisper-cli',
+      label: 'Building parakeet-cli',
       command: 'cmake',
-      args: ['--build', 'build', '--target', 'whisper-cli', '-j', '8'],
+      args: ['--build', 'build', '--target', 'parakeet-cli', '-j', '8'],
       cwd: paths.dir,
     },
     {
-      label: 'Downloading the English model',
-      command: 'bash',
-      args: [join(paths.dir, 'models', 'download-ggml-model.sh'), 'base.en'],
+      label: 'Downloading the Parakeet model',
+      command: 'curl',
+      args: ['-fL', '-o', paths.model, WHISPER_MODEL_URL],
       cwd: paths.dir,
     },
   )
@@ -137,8 +142,8 @@ export const convertCommand = (input, wav) => ({
 })
 
 /**
- * The whisper-cli command transcribing a wav to plain text: English,
- * no timestamps.
+ * The parakeet-cli command transcribing a wav to plain text: one line,
+ * no timestamps, punctuation included.
  *
  * @param {WhisperPaths} paths
  * @param {string} wav
@@ -147,7 +152,7 @@ export const convertCommand = (input, wav) => ({
 export const transcribeCommand = (paths, wav) => ({
   label: 'Transcribing',
   command: paths.cli,
-  args: ['-m', paths.model, '-l', 'en', '-nt', '-f', wav],
+  args: ['-m', paths.model, '-f', wav],
 })
 
 /**
@@ -268,7 +273,7 @@ export const transcribeBuffer = async ({ paths, runner = runWhisperStep, dir }, 
     }
     const heard = await runner(transcribeCommand(paths, wav))
     if (heard.code !== 0) {
-      return { error: `whisper-cli failed: ${heard.output.trim()}` }
+      return { error: `transcription failed: ${heard.output.trim()}` }
     }
     return { text: transcriptText(heard.stdout) }
   } finally {

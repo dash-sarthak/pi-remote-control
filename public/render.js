@@ -2157,7 +2157,7 @@ export const renderApp = (
     refs.voiceBody.textContent =
       state.voice.status === 'ready'
         ? 'Voice input is ready. Tap the mic, talk, tap stop — the words land in the composer.'
-        : 'PiChat hears you through whisper.cpp, built and run on this phone — nothing leaves it. Setting it up downloads the source, builds it and fetches the English model (about 150 MB); it takes a few minutes.'
+        : 'PiChat hears you through Parakeet, built and run on this phone by whisper.cpp — nothing leaves it. Setting it up downloads the source, builds it and fetches the model (about 700 MB); it takes a few minutes.'
     refs.voiceSetup.hidden = state.voice.status === 'ready'
     refs.voiceSetup.disabled = state.voice.settingUp
     refs.voiceSetup.textContent = state.voice.settingUp ? 'Setting up…' : 'Set up voice input'
