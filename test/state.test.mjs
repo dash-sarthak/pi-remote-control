@@ -14,6 +14,7 @@ import {
   applyWire,
   backToHome,
   beginTurn,
+  beginShell,
   chooseModel,
   chooseThinking,
   chatDirectory,
@@ -24,6 +25,7 @@ import {
   closeContextMenu,
   closePicker,
   closeSearch,
+  closeUsage,
   composerMode,
   confirmDelete,
   dismissTop,
@@ -65,11 +67,17 @@ import {
   confirmDeletePicked,
   endPicking,
   togglePicked,
+  openUsage,
+  setUsage,
   photosBlocked,
   pickDirectory,
   removeAttachment,
   resumeSession,
   setComposerFocus,
+  activeTab,
+  showsTabs,
+  tabSwipeBlocked,
+  toChatTab,
   setDraft,
   setPicker,
   setRecents,
@@ -359,11 +367,14 @@ describe('folderLabel', () => {
 })
 
 describe('the header', () => {
-  it('invites a new chat on home', () => {
-    assert.deepEqual(headerText(booted()), {
-      title: 'New chat',
-      subtitle: 'Ask pi to read, run or change anything.',
-    })
+  it('names the search or trash page while it is open, over the chat it covers', () => {
+    const chat = resumeSession(booted(), 'r1', SCRATCH, [])
+    assert.deepEqual(headerText(openSearch(chat)), { title: 'Sessions', subtitle: '' })
+    assert.deepEqual(headerText(openTrash(booted())), { title: 'Trash', subtitle: '' })
+  })
+
+  it('says just New chat on home, with no line under it', () => {
+    assert.deepEqual(headerText(booted()), { title: 'New chat', subtitle: '' })
   })
 
   it('shows the picked directory under the title as soon as it is selected', () => {
@@ -373,10 +384,10 @@ describe('the header', () => {
     })
   })
 
-  it('keeps the invitation when the picked directory is the default', () => {
+  it('shows no line under the title when the picked directory is the default', () => {
     assert.deepEqual(headerText(pickDirectory(booted(), SCRATCH)), {
       title: 'New chat',
-      subtitle: 'Ask pi to read, run or change anything.',
+      subtitle: '',
     })
   })
 
@@ -733,6 +744,7 @@ describe('the drawer swipe', () => {
     )
     assert.equal(overlayAboveDrawer(openSearch(booted())), true)
     assert.equal(overlayAboveDrawer(openTrash(booted())), true)
+    assert.equal(overlayAboveDrawer(openUsage(booted())), true)
     assert.equal(overlayAboveDrawer(openModels(booted())), true)
     assert.equal(overlayAboveDrawer(openPicker(booted())), true)
     assert.equal(overlayAboveDrawer(toggleMenu(booted())), true)
@@ -752,7 +764,7 @@ describe('chat search', () => {
     })
   })
 
-  it('opens fresh every time, over the drawer', () => {
+  it('opens fresh every time, as a page in the drawer’s place', () => {
     let state = openDrawer(booted())
     state = setSearchResults(setSearchQuery(openSearch(state), 'old'), 'old', [hit])
     state = openSearch(closeSearch(state))
@@ -763,7 +775,7 @@ describe('chat search', () => {
       answered: null,
       picked: null,
     })
-    assert.equal(state.drawerOpen, true)
+    assert.equal(state.drawerOpen, false)
   })
 
   it('keeps the previous results while a new query is in flight, so nothing flickers', () => {
@@ -791,10 +803,10 @@ describe('chat search', () => {
     assert.deepEqual(setSearchQuery(state, '  ').search.results, [])
   })
 
-  it('closes on Back before the drawer underneath', () => {
+  it('closes on Back, back to the chat', () => {
     const state = dismissTop(openSearch(openDrawer(booted())))
     assert.equal(state.search.open, false)
-    assert.equal(state.drawerOpen, true)
+    assert.equal(state.drawerOpen, false)
   })
 })
 
@@ -892,6 +904,106 @@ describe('chat names', () => {
     const named = applyWire(newSession(booted(), 's1', SCRATCH), { type: 'title', title: 'X' })
     assert.equal(newSession(named, 's2', SCRATCH).sessionTitle, null)
     assert.equal(backToHome(named).sessionTitle, null)
+  })
+})
+
+describe('running a command from the chat box', () => {
+  it('knows a draft is a command as soon as it starts with ! or !!', () => {
+    assert.equal(setDraft(booted(), '!ls').composer.shell, 'shared')
+    assert.equal(setDraft(booted(), ' !!ls').composer.shell, 'private')
+    assert.equal(setDraft(booted(), '!').composer.shell, 'shared')
+    assert.equal(setDraft(booted(), 'ls !').composer.shell, null)
+    assert.equal(booted().composer.shell, null)
+  })
+
+  it('streams while the command runs, adding no message of yours', () => {
+    const chat = newSession(booted(), 's1', SCRATCH)
+    const running = beginShell(setDraft(chat, ''))
+    assert.equal(running.status, 'streaming')
+    assert.deepEqual(running.turns, chat.turns)
+    assert.equal(running.error, null)
+  })
+})
+
+describe('the bottom tabs', () => {
+  it('marks the chat tab while no search or trash is open', () => {
+    assert.equal(activeTab(booted()), 'chat')
+    assert.equal(activeTab(newSession(booted(), 's1', SCRATCH)), 'chat')
+  })
+
+  it('marks search or trash while its sheet is open', () => {
+    assert.equal(activeTab(openSearch(booted())), 'sessions')
+    assert.equal(activeTab(openTrash(booted())), 'trash')
+  })
+
+  it('closes the drawer when search or trash opens, since they are pages under it', () => {
+    assert.equal(openSearch(openDrawer(booted())).drawerOpen, false)
+    assert.equal(openTrash(openDrawer(booted())).drawerOpen, false)
+  })
+
+  it('shows one page at a time: search and trash replace each other', () => {
+    const trash = openTrash(openSearch(booted()))
+    assert.equal(trash.search.open, false)
+    assert.equal(activeTab(trash), 'trash')
+    const search = openSearch(trash)
+    assert.equal(search.trash.open, false)
+    assert.equal(activeTab(search), 'sessions')
+  })
+
+  it('takes tab swipes on the tab pages only, not over a menu, sheet, drawer or pick', () => {
+    assert.equal(tabSwipeBlocked(booted()), false)
+    assert.equal(tabSwipeBlocked(openSearch(booted())), false)
+    assert.equal(tabSwipeBlocked(openTrash(booted())), false)
+    assert.equal(tabSwipeBlocked(openDrawer(booted())), true)
+    assert.equal(tabSwipeBlocked(openUsage(booted())), true)
+    assert.equal(tabSwipeBlocked(openModels(booted())), true)
+    assert.equal(tabSwipeBlocked(toggleMenu(booted())), true)
+    assert.equal(tabSwipeBlocked({ ...booted(), textPick: /** @type {any} */ ({}) }), true)
+  })
+
+  it('goes back to the chat from search or trash on the chat tab', () => {
+    assert.equal(activeTab(toChatTab(openSearch(booted()))), 'chat')
+    assert.equal(activeTab(toChatTab(openTrash(booted()))), 'chat')
+  })
+
+  it('steps aside while the keyboard is up or text is being picked', () => {
+    assert.equal(showsTabs(booted()), true)
+    assert.equal(showsTabs(setComposerFocus(booted(), true)), false)
+    assert.equal(showsTabs({ ...booted(), textPick: /** @type {any} */ ({}) }), false)
+  })
+})
+
+describe('chat usage', () => {
+  const usage = {
+    context: { tokens: 34000, window: 200000, percent: 17 },
+    tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, total: 10 },
+    cost: 0.5,
+    messages: { user: 1, assistant: 1 },
+    toolCalls: 0,
+  }
+
+  it("holds the open chat's usage, and forgets it with the chat", () => {
+    const state = setUsage(newSession(booted(), 's1', SCRATCH), 's1', usage)
+    assert.deepEqual(state.usage, usage)
+    assert.equal(newSession(state, 's2', SCRATCH).usage, null)
+    assert.equal(backToHome(state).usage, null)
+  })
+
+  it('keeps the usage when the chat already open is opened again', () => {
+    const state = setUsage(newSession(booted(), 's1', SCRATCH), 's1', usage)
+    assert.deepEqual(resumeSession(state, 's1', SCRATCH, []).usage, usage)
+  })
+
+  it('ignores usage that arrives for a chat no longer open', () => {
+    const state = newSession(booted(), 's2', SCRATCH)
+    assert.equal(setUsage(state, 's1', usage), state)
+  })
+
+  it('opens and closes the usage sheet; Back closes it', () => {
+    const state = openUsage(newSession(booted(), 's1', SCRATCH))
+    assert.equal(state.usageOpen, true)
+    assert.equal(closeUsage(state).usageOpen, false)
+    assert.equal(dismissTop(state).usageOpen, false)
   })
 })
 
@@ -1049,11 +1161,11 @@ describe('the trash', () => {
     { id: 't2', title: 'older one', modified: 50, cwd: SCRATCH, trashedAt: 200 },
   ]
 
-  it('opens over the drawer with nothing listed until the trash loads', () => {
+  it('opens as a page, closing the drawer, with nothing listed until the trash loads', () => {
     const state = openTrash(openDrawer(booted()))
     assert.equal(state.trash.open, true)
     assert.equal(state.trash.chats, null)
-    assert.equal(state.drawerOpen, true)
+    assert.equal(state.drawerOpen, false)
   })
 
   it('lists the deleted chats it was given', () => {
@@ -1116,14 +1228,14 @@ describe('the trash', () => {
     assert.equal(endTrashPicking(picking).trash.picked, null)
   })
 
-  it('closes with Back after its menu, before the drawer', () => {
+  it('closes with Back after its menu, back to the chat', () => {
     const menu = openTrashedMenu(setTrash(openTrash(openDrawer(booted())), gone), 't1')
     const sheet = dismissTop(menu)
     assert.equal(sheet.contextMenu, null)
     assert.equal(sheet.trash.open, true)
-    const drawer = dismissTop(sheet)
-    assert.equal(drawer.trash.open, false)
-    assert.equal(drawer.drawerOpen, true)
+    const chat = dismissTop(sheet)
+    assert.equal(chat.trash.open, false)
+    assert.equal(chat.drawerOpen, false)
   })
 })
 
@@ -1239,6 +1351,33 @@ describe('rebuilding the transcript', () => {
     const state = chat()
     assert.equal(sameTranscript(transcriptInputs(state, ''), transcriptInputs(state, 'a1')), false)
     assert.equal(sameTranscript(null, transcriptInputs(state, '')), false)
+  })
+
+  it('prints a disclosure animating out as still shown, marked so the rebuild remakes it', () => {
+    const state = { ...chat(), expanded: ['a1'] }
+    const openParts = /** @type {string[]} */ (
+      JSON.parse(transcriptInputs(state, '').print[1] ?? '[]')
+    )
+    const closing = transcriptInputs({ ...chat(), expanded: [] }, 'a1')
+    const closingParts = /** @type {string[]} */ (JSON.parse(closing.print[1] ?? '[]'))
+    assert.deepEqual(closingParts, [...openParts, 'closing'], 'content stays, a marker joins')
+    assert.equal(sameTranscript(transcriptInputs(state, ''), closing), false)
+  })
+
+  it('marks a row whose step is animating out, not just the whole row', () => {
+    const state = { ...chat(), expanded: ['a1', 'a1:0'] }
+    const openParts = /** @type {string[]} */ (
+      JSON.parse(transcriptInputs(state, '').print[1] ?? '[]')
+    )
+    const closingStep = transcriptInputs({ ...chat(), expanded: ['a1'] }, 'a1:0')
+    const closingParts = /** @type {string[]} */ (JSON.parse(closingStep.print[1] ?? '[]'))
+    assert.deepEqual(closingParts, [...openParts, 'closing'])
+  })
+
+  it('takes the closing keys raw: a session-prefixed key closes nothing', () => {
+    const closed = transcriptInputs(chat(), '')
+    const prefixed = transcriptInputs(chat(), 's1|a1')
+    assert.deepEqual(prefixed.print, closed.print)
   })
 })
 

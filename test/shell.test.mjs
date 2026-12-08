@@ -142,7 +142,7 @@ describe('the steps of an activity row', () => {
       assert.ok(rail.includes(part), `the rail must declare ${part}`)
     }
     const icon = block(await css('app.css'), /\.step-head \.icon \{([^}]*)\}/)
-    assert.match(icon, /background: var\(--background\)/, 'each icon masks the rail')
+    assert.match(icon, /background: var\(--screen\)/, 'each icon masks the rail on the card')
   })
 
   it('lays thought text bare like a message, keeping tool output a card', async () => {
@@ -165,10 +165,355 @@ describe('the plain chat layout', () => {
     )
   })
 
-  it('draws home and chat flat under the header, not as a rounded card', async () => {
+  it('draws home and chat as one full-width card below the header row, clipped at a rounded top', async () => {
     const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
     const panes = /** @type {RegExpMatchArray} */ (css.match(/\.home,\s*\.chat \{([^}]*)\}/))
-    assert.doesNotMatch(panes[1] ?? '', /border-radius/)
+    const body = panes?.[1] ?? ''
+    assert.doesNotMatch(body, /margin:|margin-(left|right)/, 'the card spans the screen')
+    for (const part of [
+      'margin-top: var(--header-h)',
+      'overflow: hidden',
+      'border-top: 1px solid var(--screen-line)',
+      'border-radius: var(--screen-radius) var(--screen-radius) 0 0',
+      'background: var(--screen)',
+    ]) {
+      assert.ok(body.includes(part), `the screen card must declare ${part}`)
+    }
+  })
+
+  it('keeps the model chip a pill of its own inside the chat box', async () => {
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const chip = /** @type {RegExpMatchArray} */ (css.match(/\.model-chip \{([^}]*)\}/))
+    assert.match(chip[1] ?? '', /background: var\(--accent\)/, 'one step above the box')
+  })
+
+  it('opens the drawer from a two-line menu icon, the lower line shorter', async () => {
+    const icons = await readFile(new URL('../public/icons.js', import.meta.url), 'utf8')
+    assert.match(icons, /menu: '<path d="M4 8h16M4 16h10"\/>'/)
+  })
+
+  it('sizes the header row small: a 40px button and a 17px title', async () => {
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const filled = /** @type {RegExpMatchArray} */ (css.match(/\.icon-button\.filled \{([^}]*)\}/))
+    assert.match(filled[1] ?? '', /width: var\(--tap\)/)
+    const title = /** @type {RegExpMatchArray} */ (css.match(/\.heading \.title \{([^}]*)\}/))
+    assert.match(title[1] ?? '', /font-size: 1\.0625rem/)
+  })
+
+  it('puts a usage ring in the header corner that opens a short usage sheet', async () => {
+    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
+    assert.match(render, /button\('icon-button filled usage-button', 'Usage'\)/)
+    assert.match(render, /'sheet-panel flyout usage-panel'/)
+    assert.match(render, /el\('span', 'sheet-title', 'Usage'\)/)
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    assert.doesNotMatch(css, /\.ring\.large/, 'no big gauge: the context is one line and a meter')
+    const meter = /** @type {RegExpMatchArray} */ (css.match(/\.usage-meter \{([^}]*)\}/))
+    assert.match(meter[1] ?? '', /height: 0\.25rem/, 'a slim meter')
+    const rows = /** @type {RegExpMatchArray} */ (css.match(/\.usage-rows \{([^}]*)\}/))
+    assert.doesNotMatch(rows[1] ?? '', /border/, 'no rule lines between the parts')
+  })
+
+  it('opens a wide drawer in the usage sheet material, its free edge rounded like the screen card', async () => {
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const drawer = /** @type {RegExpMatchArray} */ (
+      css.match(/\.drawer \{\s*position: fixed;([^}]*)\}/)
+    )
+    assert.match(drawer[1] ?? '', /width: min\(88vw, 23rem\)/)
+    assert.match(
+      drawer[1] ?? '',
+      /border-radius: 0 var\(--screen-radius\) var\(--screen-radius\) 0/,
+    )
+    for (const part of [
+      'border: var(--surface-line-width) solid var(--surface-line)',
+      'background: rgb(var(--surface-tint) / var(--surface-alpha))',
+      'box-shadow: 0 0 var(--surface-shadow-size) rgb(0 0 0 / var(--surface-shadow))',
+    ]) {
+      assert.ok((drawer[1] ?? '').includes(part), `the drawer must declare ${part}`)
+    }
+  })
+
+  it('sets the header frame a clear step lighter than the screen card, so the two read apart', async () => {
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const body = /** @type {RegExpMatchArray} */ (css.match(/\nbody \{\s*margin: 0;([^}]*)\}/))
+    assert.match(body[1] ?? '', /background: var\(--frame\)/, 'the theme sets how much lighter')
+  })
+
+  it('ends the card in a bar of three icon tabs, the open one on a pill', async () => {
+    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
+    for (const tab of [
+      "button('tab', 'Chat', icon('chat'))",
+      "button('tab', 'Sessions', icon('sessions'))",
+      "button('tab', 'Trash', icon('archive'))",
+    ]) {
+      assert.ok(render.includes(tab), `the tab bar must hold ${tab}`)
+    }
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const bar = /** @type {RegExpMatchArray} */ (css.match(/\.tab-bar \{([^}]*)\}/))
+    assert.match(bar[1] ?? '', /background: var\(--screen\)/, 'the card runs on under the tabs')
+    assert.match(bar[1] ?? '', /padding-bottom: var\(--inset-bottom\)/)
+    const active = /** @type {RegExpMatchArray} */ (css.match(/\.tab\.active \{([^}]*)\}/))
+    assert.match(active[1] ?? '', /background: var\(--primary-tint\)/, 'a faint wash, not a fill')
+    assert.match(active[1] ?? '', /color: var\(--primary\)/, 'its icon in the accent')
+    const icons = await readFile(new URL('../public/icons.js', import.meta.url), 'utf8')
+    assert.match(icons, /\n  chat:/, 'a chat icon')
+    assert.match(icons, /\n  sessions:/, 'a sessions icon')
+    assert.match(render, /searchInput\.placeholder = 'Search sessions'/)
+  })
+
+  it('makes the whole activity line one tap target, not just its text', async () => {
+    const app = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const activity = app.split('\n.activity {')[1]?.split('\n}')[0] ?? ''
+    assert.match(activity, /display: flex;/)
+    assert.match(activity, /width: 100%;/)
+  })
+
+  it('wears the accent in a few chosen places, for identity without noise', async () => {
+    const app = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const rule = (/** @type {string} */ selector) =>
+      app.split(`\n${selector} {`)[1]?.split('\n}')[0] ?? ''
+    for (const [selector, part] of [
+      ['.recent.current', 'background: var(--primary-subtle)'],
+      ['.dots i', 'background: var(--primary)'],
+      ['.usage-meter-fill', 'background: var(--primary)'],
+      ['.ring-fill', 'stroke: var(--primary)'],
+      ['.ring-track', 'stroke: var(--muted-foreground)'],
+      ['.ring-track', 'stroke-opacity: 0.35'],
+      ['.md-link', 'color: var(--link)'],
+      ['.composer textarea', 'caret-color: var(--primary)'],
+      ['.search-hit mark', 'color: var(--primary)'],
+      ['.drawer-new .icon', 'color: var(--primary)'],
+      ['.logo', 'color: var(--foreground)'],
+      ['.tray-row.current', 'background: var(--primary-subtle)'],
+      ['.tray-row.current .icon', 'color: var(--primary)'],
+      ['.picker-item.choice.current', 'background: var(--primary-subtle)'],
+      ['.tray-tile .icon', 'color: var(--primary)'],
+      ['.activity.live', 'color: var(--chat-tool-running)'],
+      ['::highlight(text-pick)', 'background-color: var(--pick)'],
+    ]) {
+      assert.ok(rule(selector ?? '').includes(part ?? ''), `${selector} must declare ${part}`)
+    }
+  })
+
+  it('opens search and trash as pages on the screen card, between header and tabs', async () => {
+    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
+    assert.equal(render.match(/'sheet page'/g)?.length, 2, 'search and trash are pages')
+    assert.doesNotMatch(
+      render,
+      /Close search|trash-title/,
+      'the header and tabs replace the close row',
+    )
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const page = /** @type {RegExpMatchArray} */ (css.match(/\.sheet\.page \{([^}]*)\}/))
+    for (const part of [
+      'top: var(--header-h)',
+      'bottom: calc(3.5rem + var(--inset-bottom))',
+      'background: none',
+    ]) {
+      assert.ok((page[1] ?? '').includes(part), `a page must declare ${part}`)
+    }
+    const panel = /** @type {RegExpMatchArray} */ (css.match(/\.page > \.sheet-panel \{([^}]*)\}/))
+    for (const part of [
+      'border-top: 1px solid var(--screen-line)',
+      'border-radius: var(--screen-radius) var(--screen-radius) 0 0',
+      'background: var(--screen)',
+    ]) {
+      assert.ok((panel[1] ?? '').includes(part), `a page panel must declare ${part}`)
+    }
+    assert.match(css, /\.page > \.sheet-panel::before \{\s*content: none;/, 'no drag handle')
+    assert.match(
+      render,
+      /refs\.usageButton\.hidden =\s*state\.view !== 'chat' \|\| state\.sessionId === null \|\| activeTab\(state\) !== 'chat'/,
+      'the usage ring belongs to the chat, not to a page over it',
+    )
+  })
+
+  it('sits the search page on the keyboard while typing, clearing the bar the page always clears', async () => {
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const typing = /** @type {RegExpMatchArray} */ (
+      css.match(/#app:has\(\.search-field input:focus\) \.sheet\.page \{([^}]*)\}/)
+    )
+    assert.match(typing[1] ?? '', /bottom: var\(--inset-bottom\)/)
+  })
+
+  it('opens search without the keyboard: the field waits for a tap', async () => {
+    const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8')
+    assert.doesNotMatch(app, /searchInput\.focus\(\)/)
+  })
+
+  it('lets go of the search field once search closes, so the tabs can come back', async () => {
+    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
+    assert.match(
+      render,
+      /if \(!state\.search\.open && document\.activeElement === refs\.searchInput\) refs\.searchInput\.blur\(\)/,
+    )
+  })
+
+  it('shows a command you ran as a card: the command, its status, then its output', async () => {
+    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
+    assert.match(render, /if \(segment\.kind === 'shell'\) return shellView\(segment\)/)
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const card = /** @type {RegExpMatchArray} */ (css.match(/\.shell-run \{([^}]*)\}/))
+    for (const part of [
+      'border: 1px solid var(--border)',
+      'background: var(--card)',
+      'flex: none',
+    ]) {
+      assert.ok((card[1] ?? '').includes(part), `the shell card must declare ${part}`)
+    }
+    const failed = /** @type {RegExpMatchArray} */ (css.match(/\.shell-status\.failed \{([^}]*)\}/))
+    assert.match(failed[1] ?? '', /color: var\(--destructive\)/)
+  })
+
+  it('turns the whole chat box into a terminal while the draft is a command', async () => {
+    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
+    assert.doesNotMatch(render, /shellChip|shell-chip/, 'no chip: the box itself changes')
+    assert.match(
+      render,
+      /refs\.composerShell\.classList\.toggle\('shell-mode', state\.composer\.shell !== null\)/,
+    )
+    assert.match(render, /el\(\s*'div',\s*'shell-banner'/, 'a strip across the top of the box')
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const mode = /** @type {RegExpMatchArray} */ (
+      css.match(/\.composer-shell\.shell-mode \{([^}]*)\}/)
+    )
+    assert.match(mode[1] ?? '', /--surface-line: var\(--shell-line\)/, 'a terminal-green outline')
+    assert.match(
+      mode[1] ?? '',
+      /--surface-tint: var\(--shell-tint\)/,
+      'the code background, darker than the box',
+    )
+    assert.match(css, /\.shell-mode textarea \{\s*font-family: var\(--font-mono\);/)
+    assert.match(css, /\.composer-shell:not\(\.shell-mode\) > \.shell-banner \{\s*display: none;/)
+  })
+
+  it('runs a !command instead of sending it, keeping its card in view', async () => {
+    const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8')
+    assert.match(app, /const shell = parseShell\(text\)/)
+    assert.match(
+      app,
+      /if \(!joining\) apply\(beginShell\(state\)\)\s*pinned = true\s*refs\.transcript\.scrollTop = refs\.transcript\.scrollHeight/,
+    )
+  })
+
+  it('switches tabs on a shared axis: out fades and drifts, then in slides a little on top', async () => {
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    /** @param {string} selector */
+    const rule = (selector) =>
+      /** @type {RegExpMatchArray} */ (
+        css.match(new RegExp(`${selector.replace(/[.[\]()':]/g, '\\$&')} \\{([^}]*)\\}`))
+      )[1] ?? ''
+    for (const [selector, name] of /** @type {Array<[string, string]>} */ ([
+      ["[data-tab-motion='next'] .sheet.page:not(.closing)", 'axis-in-right'],
+      ["[data-tab-motion='next'] .sheet.page.closing", 'axis-out-left'],
+      ["[data-tab-motion='prev'] .sheet.page:not(.closing)", 'axis-in-left'],
+      ["[data-tab-motion='prev'] .sheet.page.closing", 'axis-out-right'],
+    ])) {
+      assert.match(
+        rule(selector),
+        new RegExp(`animation: ${name} var\\(--tab-slide\\) var\\(--ease-standard\\) both`),
+      )
+    }
+    /** @param {string} name */
+    const frames = (name) =>
+      /** @type {RegExpMatchArray} */ (
+        css.match(new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n\\}`))
+      )[1] ?? ''
+    assert.match(frames('axis-in-right'), /translateX\(var\(--tab-shift\)\)/)
+    assert.match(frames('axis-in-left'), /translateX\(calc\(-1 \* var\(--tab-shift\)\)\)/)
+    assert.match(frames('axis-out-left'), /translateX\(calc\(-1 \* var\(--tab-shift\)\)\)/)
+    assert.match(frames('axis-out-right'), /translateX\(var\(--tab-shift\)\)/)
+    for (const name of ['axis-in-right', 'axis-in-left', 'axis-out-left', 'axis-out-right']) {
+      const properties = [...frames(name).matchAll(/([a-z-]+):/g)].map((match) => match[1])
+      assert.deepEqual(
+        [...new Set(properties)].sort(),
+        ['opacity', 'transform'],
+        `${name} moves only what the compositor moves alone`,
+      )
+    }
+    assert.match(frames('axis-in-right'), /30% \{\s*opacity: 0;/, 'in waits for out to fade')
+    assert.match(frames('axis-out-left'), /30%,\s*100% \{\s*opacity: 0;/, 'out is gone by 30%')
+    const tokens = await readFile(new URL('../public/styles/tokens.css', import.meta.url), 'utf8')
+    assert.match(tokens, /--tab-slide: 300ms; \/\* render\.js TAB_SLIDE_MS \*\//)
+    assert.match(tokens, /--tab-shift: 1\.875rem;/)
+    assert.doesNotMatch(tokens, /--tab-gap/)
+    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
+    assert.match(render, /tabDirection\(refs\.shownTab\.value, tab\)/)
+    assert.doesNotMatch(render, /borderRadius|TAB_SLIDE_MS\)/, 'no corner morph, default exits')
+    assert.match(
+      render,
+      /const content = view === 'home' \? refs\.greetingEl\.parentElement : refs\.transcript/,
+      'the chat card stays; its content fades on the same axis',
+    )
+  })
+
+  it('never lets the home screen show through when switching page to page', async () => {
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    /** @param {string} selector */
+    const rule = (selector) =>
+      /** @type {RegExpMatchArray} */ (
+        css.match(new RegExp(`${selector.replace(/[.[\]()':=]/g, '\\$&')} \\{([^}]*)\\}`))
+      )[1] ?? ''
+    assert.match(
+      rule("[data-tab-span='pages'][data-tab-motion='next'] .sheet.page.closing"),
+      /animation: none/,
+      'the page beneath stays solid while the next covers it',
+    )
+    assert.match(
+      rule("[data-tab-span='pages'][data-tab-motion='next'] .sheet.page:not(.closing)"),
+      /animation: axis-cover-right var\(--tab-slide\) var\(--ease-standard\) both/,
+    )
+    assert.match(
+      rule("[data-tab-span='pages'][data-tab-motion='prev'] .sheet.page:not(.closing)"),
+      /animation: axis-under-left var\(--tab-slide\) var\(--ease-standard\) both/,
+    )
+    /** @param {string} name */
+    const frames = (name) =>
+      /** @type {RegExpMatchArray} */ (
+        css.match(new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n\\}`))
+      )[1] ?? ''
+    assert.match(
+      frames('axis-cover-right'),
+      /50% \{\s*opacity: 1;/,
+      'solid by 150ms, before the page beneath goes at 200ms',
+    )
+    assert.doesNotMatch(frames('axis-under-left'), /opacity/, 'the page uncovered is solid at once')
+    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
+    assert.match(
+      render,
+      /setAttribute\(\s*'data-tab-span',\s*tab !== 'chat' && from !== 'chat' \? 'pages' : 'chat',?\s*\)/,
+    )
+  })
+
+  it('keeps the search field at the bottom of its page, under the results', async () => {
+    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
+    assert.match(
+      render,
+      /'sheet-panel search-panel',\s*pickBar,\s*searchResults,\s*el\('div', 'search-head'/,
+    )
+  })
+
+  it('pops long-press and delete menus as a sheet like the usage sheet', async () => {
+    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
+    assert.match(render, /el\('div', 'sheet-panel flyout action-sheet card-menu'\)/)
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    assert.doesNotMatch(css, /\.sheet-panel\.card-menu \{/, 'no floating card of its own')
+    assert.doesNotMatch(css, /\.card-menu::before/, 'keeps the drag handle')
+    const title = /** @type {RegExpMatchArray} */ (
+      css.match(/\.card-menu \.action-title \{([^}]*)\}/)
+    )
+    assert.match(title[1] ?? '', /text-align: center/, 'headed like the usage sheet')
+    const buttons = /** @type {RegExpMatchArray} */ (
+      css.match(/\.card-menu \.action-row > button \{([^}]*)\}/)
+    )
+    assert.match(buttons[1] ?? '', /border-radius: var\(--radius-full\)/, 'pill buttons')
+  })
+
+  it('greets in a regular-weight serif, the one serif on screen', async () => {
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const greeting = /** @type {RegExpMatchArray} */ (css.match(/\.greeting \{([^}]*)\}/))
+    assert.match(greeting[1] ?? '', /font-family: var\(--font-serif\)/)
+    assert.match(greeting[1] ?? '', /font-weight: var\(--font-normal\)/)
+    assert.equal(css.split('var(--font-serif)').length, 2, 'nothing else wears the serif')
   })
 })
 
@@ -195,7 +540,7 @@ describe('the floating header', () => {
 
   it('settles its height once from the status-bar inset, like any design constant', async () => {
     const tokens = await css('tokens.css')
-    assert.match(tokens, /--header-h: calc\(4\.5rem \+ var\(--inset-top\)\)/)
+    assert.match(tokens, /--header-h: calc\(3\.75rem \+ var\(--inset-top\)\)/)
     // a later duplicate in :root silently wins (a stale 3.25rem shrank the tint off the subtitle)
     assert.equal(
       tokens.match(/--header-h:/g)?.length,
@@ -225,14 +570,6 @@ describe('the floating header', () => {
     assert.doesNotMatch(app, /\.app-header[^{]*\{[^}]*transition-delay/, 'no stagger')
   })
 
-  it('carries its fill above its top edge, so no movement shows the chat over it', async () => {
-    const raised = block(await css('app.css'), /\.surface\.bar\.raised \{([^}]*)\}/)
-    assert.match(
-      raised,
-      /box-shadow: 0 -[0-9.]+rem 0 rgb\(var\(--surface-tint\) \/ var\(--surface-alpha\)\)/,
-    )
-  })
-
   it('tucks in by transform and opacity alone, so it moves at the display rate', async () => {
     const app = await css('app.css')
     const rules = [...app.matchAll(/\.app-header\.compact[^{]*\{([^}]*)\}/g)]
@@ -252,53 +589,33 @@ describe('the floating header', () => {
     }
   })
 
-  it('is a surface bar: nothing at rest, the decided look only while raised', async () => {
-    const app = await css('app.css')
-    assert.doesNotMatch(block(app, /\.app-header \{([^}]*)\}/), /background/, 'nothing at rest')
-    const rest = block(app, /\.surface\.bar \{([^}]*)\}/)
-    for (const part of ['border: none', 'background: none', 'box-shadow: none']) {
-      assert.ok(rest.includes(part), `a bar at rest must declare ${part}`)
+  it('decides the card look once in tokens, its colors from the theme', async () => {
+    const tokens = await css('tokens.css')
+    for (const token of ['--screen: rgb(var(--screen-tint));', '--screen-radius: 1.75rem;']) {
+      assert.ok(tokens.includes(token), `the card must keep ${token}`)
+      assert.equal(tokens.split(token.split(':')[0] + ':').length, 2, `${token} declared once`)
     }
-    assert.match(
-      block(app, /\.surface\.bar\.raised \{([^}]*)\}/),
-      /background: rgb\(var\(--surface-tint\) \/ var\(--surface-alpha\)\)/,
-      'a flat rgb from channels: color-mix() silently fails on this WebView',
-    )
-    assert.match(
-      app,
-      /\.surface\.bar\.raised::after, \.surface\.bar\.raised::before \{ opacity: 1; \}/,
-    )
   })
 
-  it('keeps the decided surface look (header-fade round8/3) in tokens', async () => {
+  it('floats bare on the background: no bar, nothing to raise — the card clips below it', async () => {
+    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
+    assert.match(render, /'app-header'/, 'the header wears no surface')
+    const app = await css('app.css')
+    assert.doesNotMatch(block(app, /\.app-header \{([^}]*)\}/), /background/, 'nothing at rest')
+    assert.doesNotMatch(app, /\.surface\.bar/, 'the bar surface is gone with the raised state')
+    assert.doesNotMatch(app, /\.raised/, 'no raised state: nothing ever scrolls under the header')
+  })
+
+  it('decides the floating chrome shape once in tokens, its colors from the theme', async () => {
     const tokens = await css('tokens.css')
     for (const token of [
-      '--surface-tint: 8 8 9;',
       '--surface-alpha: 98%;',
-      '--surface-line: #27272a;',
       '--surface-line-width: 1px;',
       '--surface-shadow: 45%;',
       '--surface-shadow-size: 20px;',
     ]) {
       assert.ok(tokens.includes(token), `the surface must keep ${token}`)
       assert.equal(tokens.split(token.split(':')[0] + ':').length, 2, `${token} declared once`)
-    }
-  })
-
-  it('a bar draws its line on the bottom edge and fades its shadow out below', async () => {
-    const app = await css('app.css')
-    const line = block(app, /\.surface\.bar::after \{([^}]*)\}/)
-    for (const part of [
-      'bottom: 0',
-      'height: var(--surface-line-width)',
-      'background: var(--surface-line)',
-    ]) {
-      assert.ok(line.includes(part), `the line must declare ${part}`)
-    }
-    assert.match(block(app, /\} \.surface\.bar::before \{([^}]*)\}/), /top: 100%/)
-    const layers = block(app, /\.surface\.bar::after, \.surface\.bar::before \{([^}]*)\}/)
-    for (const part of ['opacity: 0', 'pointer-events: none']) {
-      assert.ok(layers.includes(part), `the bar layers must declare ${part}`)
     }
   })
 
@@ -318,9 +635,9 @@ describe('the floating header', () => {
     )
   })
 
-  it('is worn by the header as a bar and by the chat box as itself', async () => {
+  it('is worn by the chat box alone; the header floats bare', async () => {
     const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
-    assert.match(render, /'app-header surface bar'/)
+    assert.doesNotMatch(render, /app-header surface/)
     assert.match(render, /'composer-shell surface'/)
     const app = await css('app.css')
     const shell = block(app, /\.composer-shell \{([^}]*)\}/)
@@ -334,24 +651,39 @@ describe('the floating header', () => {
     for (const part of ['position: absolute', 'left: 0', 'right: 0', 'bottom: 0', 'z-index: 4']) {
       assert.ok(composer.includes(part), `the floating composer must declare ${part}`)
     }
+    const material = block(app, /\.composer-shell,\s*\.text-pick-panel \{([^}]*)\}/)
+    assert.match(material, /--surface-tint: var\(--composer-tint\);/, 'a clear step above the card')
+    assert.match(material, /--surface-alpha: 96%;/, 'the chat barely shows through it')
+    assert.match(material, /--surface-shadow: 55%;/, 'a soft shadow lifts the box off the chat')
     assert.match(
-      block(app, /\.composer-shell \{([^}]*)\}/),
-      /--surface-tint: 15 15 18;/,
-      'lighter than the page',
-    )
-    assert.match(
-      block(app, /\.composer-shell \{([^}]*)\}/),
-      /--surface-shadow: 0%;/,
-      'no halo: the glow around the box read as a thicker outline',
+      block(app, /\.composer \.round\.ghost \{([^}]*)\}/),
+      /background: var\(--accent\)/,
+      'the + button stands out of the box',
     )
   })
 
-  it('dims the chat running on under the chat box toward the bottom edge', async () => {
-    assert.match(await css('tokens.css'), /--composer-dim: 50%;/)
+  it('veils the chat running on under the chat box most of the way, then dissolves it into the tab bar', async () => {
+    const tokens = await css('tokens.css')
+    assert.match(tokens, /--composer-veil: 75%;/)
+    assert.doesNotMatch(tokens, /--composer-dim/, 'no black dimming: the veil is the card')
+    const app = await css('app.css')
+    const veil = block(app, /\.chat > \.composer,\s*\.chat > \.text-pick-strip \{([^}]*)\}/)
     assert.match(
-      block(await css('app.css'), /\.chat > \.composer \{([^}]*)\}/),
-      /background: linear-gradient\(rgb\(0 0 0 \/ 0%\), rgb\(0 0 0 \/ var\(--composer-dim\)\)\)/,
+      veil,
+      /background: linear-gradient\( rgb\(var\(--screen-tint\) \/ 0%\), rgb\(var\(--screen-tint\) \/ var\(--composer-veil\)\) 40%, rgb\(var\(--screen-tint\)\) \);/,
+      'the composer and the copy strip share one veil, opaque where the tab bar begins',
     )
+  })
+
+  it('turns the chat box into the copy strip at the same size and shape', async () => {
+    const app = await css('app.css')
+    const round = block(app, /\.text-pick-round \{([^}]*)\}/)
+    assert.match(round, /width: var\(--tap\)/, 'as wide as the chat box buttons')
+    assert.match(round, /height: var\(--tap\)/, 'as tall as the chat box buttons')
+    assert.match(block(app, /\.text-pick-ask \{([^}]*)\}/), /height: var\(--tap\)/)
+    const panel = block(app, /\} \.text-pick-panel \{([^}]*)\}/)
+    assert.match(panel, /padding: var\(--space-2\)/, 'the compact chat box padding')
+    assert.match(panel, /border-radius: 1\.75rem/, 'the chat box radius')
   })
 
   it('keeps a surface outline constant: no state ever changes the line', async () => {
@@ -371,19 +703,24 @@ describe('the floating header', () => {
     )
   })
 
-  it('gives the transcript room to scroll under it', async () => {
+  it('scrolls inside the card: a small pad below its clipped top edge, room over the chat box', async () => {
     const transcript = block(
       await css('app.css'),
       /\.transcript \{ flex: 1; min-height: 0; overflow-y: auto;([^}]*)\}/,
     )
     assert.match(
       transcript,
-      /padding: calc\(var\(--header-h\) \+ var\(--space-4\)\) var\(--space-4\) calc\(var\(--composer-h, 0px\) \+ var\(--space-6\)\)/,
+      /padding: var\(--space-5\) var\(--space-4\) calc\(var\(--composer-h, 0px\) \+ var\(--space-6\)\)/,
     )
   })
 
-  it('centres home below itself', async () => {
-    assert.match(await css('app.css'), /\.home \{ padding-top: var\(--header-h\); \}/)
+  it('centres home inside its card, which already starts below the header', async () => {
+    const app = await css('app.css')
+    assert.doesNotMatch(
+      app,
+      /\.home \{[^}]*padding-top/,
+      'home needs no pad: the card starts below the header',
+    )
   })
 
   it('stands in for the header while the error banner shows', async () => {
@@ -392,11 +729,10 @@ describe('the floating header', () => {
       block(app, /\.banner:not\(\.hidden\) \{([^}]*)\}/),
       /margin-top: var\(--header-h\)/,
     )
-    assert.match(block(app, /\.banner:not\(\.hidden\) ~ \.home \{([^}]*)\}/), /padding-top: 0/)
     assert.match(
-      block(app, /\.banner:not\(\.hidden\) ~ \.chat \.transcript \{([^}]*)\}/),
-      /padding-top: var\(--space-4\)/,
-      'the banner already occupies the space under the header',
+      block(app, /\.banner:not\(\.hidden\) ~ :is\(\.home, \.chat\) \{([^}]*)\}/),
+      /margin-top: 0/,
+      'the card starts right under the banner, never a header-height below it',
     )
   })
 })
@@ -510,9 +846,9 @@ describe('the flyout surface', () => {
     )
   })
 
-  it('is what the menus fly out on: long-press menus and the model switcher', async () => {
+  it('is what the model switcher flies out on; long-press menus float as a card', async () => {
     const render = await read('../public/render.js')
-    assert.ok(render.includes("'sheet-panel action-sheet flyout'"), 'panels must be flyouts')
+    assert.ok(!render.includes("'sheet-panel action-sheet flyout'"), 'menus are cards now')
     assert.match(
       render,
       /const modelSheet = el\( 'div', 'sheet', el\( 'div', 'sheet-panel flyout',/,

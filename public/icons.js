@@ -3,8 +3,10 @@
  * and trusted; nothing user-supplied reaches it.
  */
 const paths = {
-  menu: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  menu: '<path d="M4 8h16M4 16h10"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  sessions: '<path d="M7 3h10M5 6.5h14"/><rect x="3" y="10" width="18" height="11" rx="2.5"/>',
+  chat: '<path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/>',
   arrowUp: '<path d="m5 12 7-7 7 7M12 19V5"/>',
   arrowDown: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
   stop: '<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>',

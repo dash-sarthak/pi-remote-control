@@ -11,10 +11,12 @@ import {
   fetchOutOfQuota,
   fetchDirs,
   fetchRecent,
+  fetchUsage,
   fetchWorkspaces,
   openSession,
   searchSessions,
   sendPrompt,
+  runBash,
   setSessionChoice,
   uploadDocument,
 } from './api.js'
@@ -22,9 +24,10 @@ import { greetingHolder } from './greeting.js'
 import { createDrawerDrag } from './drawerdrag.js'
 import { createFrameBatch } from './frame.js'
 import { createPacer } from './pacing.js'
+import { swipeDirection, tabAfter } from './tabswipe.js'
 import { createClipboard } from './clipboard.js'
 import { createHaptics } from './haptics.js'
-import { keyboardDismissed } from './keyboard.js'
+import { fieldToRelease } from './keyboard.js'
 import { createLongPress } from './longpress.js'
 import { createPhotoGesture } from './photogesture.js'
 import { createSheetDrag } from './sheetdrag.js'
@@ -38,12 +41,11 @@ import {
 } from './textmap.js'
 import { asQuote, boundaryOf, jumpTo, moveBy, pickedText, swapEnds, wordAt } from './textpick.js'
 import { createTrackpad } from './trackpad.js'
-import { segments } from './conversation.js'
+import { parseShell, segments } from './conversation.js'
 import { startCaptures } from './capture.js'
 import { buildSkeleton, renderApp } from './render.js'
 import {
   isPinnedToBottom,
-  isScrolledUnder,
   keepPinned,
   pinnedAfterRender,
   seesStreaming,
@@ -53,6 +55,7 @@ import {
   applyWire,
   backToHome,
   beginTurn,
+  beginShell,
   queueTurn,
   restoredDraft,
   sendButtonMode,
@@ -65,7 +68,6 @@ import {
   closeModels,
   closePreview,
   closeSearch,
-  closeTrash,
   forgetTrashed,
   pickTrashed,
   toggleTrashedPick,
@@ -100,6 +102,11 @@ import {
   openRecentMenu,
   openSearch,
   openTrash,
+  openUsage,
+  setUsage,
+  toChatTab,
+  activeTab,
+  tabSwipeBlocked,
   overlayAboveDrawer,
   openTrashedMenu,
   setTrash,
@@ -204,7 +211,6 @@ const boot = async () => {
   }
   const syncJump = () => {
     refs.jumpButton.classList.toggle('shown', showsJumpButton(refs.transcript))
-    refs.header.classList.toggle('raised', isScrolledUnder(refs.transcript))
   }
   const nextGreeting = greetingHolder()
   /**
@@ -298,6 +304,20 @@ const boot = async () => {
   }
 
   /**
+   * Fetch a chat's usage into the state; a failed fetch leaves it as it was.
+   *
+   * @param {string} id
+   */
+  const refreshUsage = async (id) => {
+    try {
+      const usage = await fetchUsage(id)
+      apply((current) => setUsage(current, id, usage))
+    } catch {
+      return
+    }
+  }
+
+  /**
    * Follow a session until its run settles, reconnecting while the page is
    * visible if the stream drops. Only the newest attachment applies events.
    *
@@ -307,6 +327,7 @@ const boot = async () => {
     detach()
     const controller = new AbortController()
     attachment = controller
+    refreshUsage(id)
     while (attachment === controller && state.sessionId === id) {
       pacer.drop()
       try {
@@ -332,12 +353,55 @@ const boot = async () => {
     if (attachment === controller) {
       attachment = null
       refreshRecents()
+      refreshUsage(id)
+    }
+  }
+
+  /**
+   * The chat a send goes to: the open one, or a new one in the picked
+   * folder when on home.
+   *
+   * @returns {Promise<string | null>} its id, or null with no folder to start in
+   */
+  const chatForSend = async () => {
+    if (state.sessionId !== null) return state.sessionId
+    const cwd = state.cwd ?? state.defaultWorkspace
+    if (cwd === null) return null
+    const created = await createSession(cwd, state.pick)
+    apply((current) => {
+      const opened = newSession(current, created.id, cwd, created.model ?? undefined)
+      return created.thinking === null ? opened : chooseThinking(opened, created.thinking)
+    })
+    return created.id
+  }
+
+  /**
+   * Run a command of yours in the chat's folder. On an idle chat it streams
+   * as a run of its own; during a reply it joins the reply's stream.
+   *
+   * @param {{ command: string, excluded: boolean }} shell
+   */
+  const sendShell = async (shell) => {
+    haptic('confirm')
+    try {
+      const id = await chatForSend()
+      if (id === null) return
+      const joining = state.status === 'streaming'
+      if (!joining) apply(beginShell(state))
+      pinned = true
+      refs.transcript.scrollTop = refs.transcript.scrollHeight
+      await runBash(id, shell.command, shell.excluded)
+      if (!joining) attach(id)
+    } catch (error) {
+      apply((current) => fail(current, String(error)))
     }
   }
 
   /** @param {string} text */
   const send = async (text) => {
     if (text.trim() === '' || state.sendWaiting) return
+    const shell = parseShell(text)
+    if (shell !== null) return sendShell(shell)
     if (photosPending(state) || uploadsPending(state)) {
       apply(waitForWork(state, true))
       while (pendingWork.size > 0) await Promise.allSettled([...pendingWork])
@@ -365,16 +429,8 @@ const boot = async () => {
       return
     }
     try {
-      if (state.sessionId === null) {
-        const cwd = state.cwd ?? state.defaultWorkspace
-        if (cwd === null) return
-        const created = await createSession(cwd, state.pick)
-        apply((current) => {
-          const opened = newSession(current, created.id, cwd, created.model ?? undefined)
-          return created.thinking === null ? opened : chooseThinking(opened, created.thinking)
-        })
-      }
-      const id = /** @type {string} */ (state.sessionId)
+      const id = await chatForSend()
+      if (id === null) return
       apply(beginTurn(state, text))
       pinned = true
       refs.transcript.scrollTop = refs.transcript.scrollHeight
@@ -582,7 +638,7 @@ const boot = async () => {
   const openSearchSheet = () => {
     refs.searchInput.value = ''
     apply(openSearch(state))
-    requestAnimationFrame(() => requestAnimationFrame(() => refs.searchInput.focus()))
+    refreshRecents()
   }
   refs.drawerSearch.addEventListener('click', openSearchSheet)
   refs.drawerMore.addEventListener('click', () => {
@@ -620,9 +676,15 @@ const boot = async () => {
     if (state.search.picked !== null) return apply(togglePicked(state, id))
     openStored(id, item.getAttribute('data-cwd') ?? '')
   })
-  refs.searchClose.addEventListener('click', () => apply(closeSearch(state)))
 
-  refs.drawerTrash.addEventListener('click', async () => {
+  refs.usageButton.addEventListener('click', () => {
+    if (state.sessionId === null) return
+    apply(openUsage(state))
+    refreshUsage(state.sessionId)
+  })
+
+  /** Open the trash and fill it from the server. */
+  const openTrashSheet = async () => {
     apply(openTrash(state))
     try {
       const chats = await fetchTrash()
@@ -630,7 +692,23 @@ const boot = async () => {
     } catch (error) {
       apply((current) => fail(current, `trash: ${String(error)}`))
     }
-  })
+  }
+  refs.drawerTrash.addEventListener('click', openTrashSheet)
+  /**
+   * Open a bottom tab's page, from its button or a swipe; the open tab
+   * stays as it is.
+   *
+   * @param {import('./tabswipe.js').Tab} tab
+   */
+  const goToTab = (tab) => {
+    if (tab === activeTab(state)) return
+    if (tab === 'chat') apply(toChatTab(state))
+    else if (tab === 'sessions') openSearchSheet()
+    else openTrashSheet()
+  }
+  refs.tabChat.addEventListener('click', () => goToTab('chat'))
+  refs.tabSearch.addEventListener('click', () => goToTab('sessions'))
+  refs.tabTrash.addEventListener('click', () => goToTab('trash'))
   refs.trashList.addEventListener('click', (event) => {
     if (!press.takeClick()) return
     const item = /** @type {HTMLElement} */ (event.target).closest('[data-id]')
@@ -638,7 +716,6 @@ const boot = async () => {
     const id = item.getAttribute('data-id') ?? ''
     apply(state.trash.picked !== null ? toggleTrashedPick(state, id) : openTrashedMenu(state, id))
   })
-  refs.trashClose.addEventListener('click', () => apply(closeTrash(state)))
   refs.trashPickClose.addEventListener('click', () => apply(endTrashPicking(state)))
   refs.trashPickRestore.addEventListener('click', () => {
     if (state.trash.picked !== null) restoreChats(state.trash.picked)
@@ -665,9 +742,8 @@ const boot = async () => {
   window.addEventListener('resize', () => {
     const before = pageHeight
     pageHeight = window.innerHeight
-    if (keyboardDismissed(before, pageHeight) && document.activeElement === refs.textarea) {
-      refs.textarea.blur()
-    }
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    fieldToRelease(before, pageHeight, active, [refs.textarea, refs.searchInput])?.blur()
   })
   refs.sendButton.addEventListener('pointerdown', (event) => {
     if (document.activeElement === refs.textarea) event.preventDefault()
@@ -1522,6 +1598,60 @@ const boot = async () => {
   document.addEventListener('touchcancel', releaseDrawer)
 
   /**
+   * Whether a touch on `target` lands in something that scrolls sideways
+   * (a code block, a table, command output): its sideways strokes scroll
+   * it, never switch tabs.
+   *
+   * @param {EventTarget | null} target
+   * @returns {boolean}
+   */
+  const scrollsSideways = (target) => {
+    for (
+      let node = target instanceof Element ? target : null;
+      node !== null;
+      node = node.parentElement
+    ) {
+      const overflow = getComputedStyle(node).overflowX
+      if ((overflow === 'auto' || overflow === 'scroll') && node.scrollWidth > node.clientWidth) {
+        return true
+      }
+    }
+    return false
+  }
+
+  /** @type {{ x: number, y: number, t: number } | null} */
+  let swipeStart = null
+  document.addEventListener(
+    'touchstart',
+    (event) => {
+      const touch = event.touches[0]
+      const typing = event.target instanceof Element && event.target.matches('textarea, input')
+      swipeStart =
+        event.touches.length === 1 &&
+        touch !== undefined &&
+        !typing &&
+        !tabSwipeBlocked(state) &&
+        !scrollsSideways(event.target)
+          ? { x: touch.clientX, y: touch.clientY, t: event.timeStamp }
+          : null
+    },
+    { passive: true, capture: true },
+  )
+  document.addEventListener('touchend', (event) => {
+    const start = swipeStart
+    swipeStart = null
+    const touch = event.changedTouches[0]
+    if (start === null || touch === undefined || pressedThisTouch || tabSwipeBlocked(state)) return
+    const direction = swipeDirection(
+      touch.clientX - start.x,
+      touch.clientY - start.y,
+      event.timeStamp - start.t,
+    )
+    const tab = direction === null ? null : tabAfter(activeTab(state), direction)
+    if (tab !== null) goToTab(tab)
+  })
+
+  /**
    * Delete chats one by one, forget those that went, and report any that
    * could not be deleted (a chat mid-run is refused).
    *
@@ -1630,8 +1760,7 @@ const boot = async () => {
     refs.modelSheet,
     refs.menuSheet,
     refs.pickerSheet,
-    refs.searchSheet,
-    refs.trashSheet,
+    refs.usageSheet,
     refs.contextSheet,
   ]) {
     const panel = /** @type {HTMLElement} */ (sheet.querySelector('.sheet-panel'))

@@ -583,9 +583,9 @@ public final class ShellActivity extends Activity {
       int[] size = BenchSheet.size(frames.size(), first.getWidth(), first.getHeight());
       Bitmap sheet = Bitmap.createBitmap(size[0], size[1], Bitmap.Config.ARGB_8888);
       Canvas canvas = new Canvas(sheet);
-      canvas.drawColor(Color.parseColor("#18181b"));
+      canvas.drawColor(Color.parseColor("#262626"));
       Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
-      text.setColor(Color.parseColor("#a1a1aa"));
+      text.setColor(Color.parseColor("#adadad"));
       text.setTextSize(20f);
       for (int i = 0; i < frames.size(); i++) {
         Bitmap frame = frames.get(i);

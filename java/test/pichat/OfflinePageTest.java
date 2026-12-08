@@ -27,6 +27,6 @@ class OfflinePageTest {
   @DisplayName("matches the app background so the shell never flashes white")
   void matches_app_background() {
     assertTrue(html.contains("background:" + OfflinePage.BACKGROUND));
-    assertTrue(OfflinePage.BACKGROUND.equals("#09090b"));
+    assertTrue(OfflinePage.BACKGROUND.equals("#161616"));
   }
 }

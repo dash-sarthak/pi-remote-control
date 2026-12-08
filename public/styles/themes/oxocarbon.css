@@ -1,0 +1,66 @@
+/* Oxocarbon (nyoom-engineering/oxocarbon.nvim), dark, set deeper than
+   the editor: the card sits below base00 on the same neutral blend under
+   a black frame, base00 raises chrome, and base01 marks pills. Accents,
+   the float, completion and diff literals are the theme's own. A theme
+   sets exactly
+   the color contract (test/themes.test.mjs) and nothing else. Channel
+   tokens (-tint) are `r g b`, since color-mix() fails on this WebView. */
+
+:root {
+  --frame: #000000; /* the top sits darker than the card: close, still apart */
+  --screen-tint: 10 10 10; /* #0a0a0a */
+  --screen-line: #1c1c1c;
+  --surface-tint: 19 19 19; /* blend, the float color: pop-ups and the drawer */
+  --surface-line: #1c1c1c;
+  --composer-tint: 19 19 19; /* blend, the float color, like the pop-ups */
+  --composer-line: #1c1c1c;
+  --shell-tint: 5 5 5; /* #050505: the chat box as a terminal */
+
+  --background: #050505; /* the darkest well */
+  --foreground: #f2f4f8; /* base05 */
+  --card: #0a0a0a;
+  --card-foreground: #f2f4f8;
+  --primary: #6084c5; /* base09 toned 25% toward base00: the accent, muted */
+  --primary-foreground: #161616;
+  --primary-subtle: #222a39; /* DiffChange, a blue-tinted dark: the open chat */
+  --primary-tint: #13161d; /* the accent at 10% on the card: the open tab */
+  --link: #78a9ff; /* base09 */
+  --secondary: #262626; /* base01: pills and chips */
+  --secondary-foreground: #dde1e6; /* base04 */
+  --muted: #161616; /* base00 */
+  --muted-foreground: #adadad; /* the completion-label grey */
+  --accent: #262626; /* base01: pressed rows */
+  --accent-foreground: #f2f4f8;
+
+  --destructive: #ee5396; /* base10 */
+  --destructive-subtle: #361c28; /* DiffDelete */
+  --diff-added: #42be65; /* base13 */
+  --diff-added-subtle: #122f2f; /* DiffAdd */
+  --diff-removed: #ee5396; /* base10 */
+  --diff-removed-subtle: #361c28; /* DiffDelete */
+  --shell-accent: #42be65; /* base13 */
+  --shell-line: #42be65;
+
+  --border: #161616; /* base00 */
+  --border-strong: #262626; /* base01 */
+  --ring: #6084c5; /* the accent */
+
+  --chat-user-bubble: #161616; /* base00 */
+  --chat-user-foreground: #f2f4f8;
+  --chat-tool: #161616; /* base00 */
+  --chat-tool-border: #1c1c1c;
+  --chat-tool-running: #858585; /* the live row: a quiet grey */
+  --chat-tool-done: #adadad;
+
+  --code-background: #050505;
+  --code-foreground: #dde1e6; /* base04 */
+  --code-keyword: #78a9ff; /* base09 */
+  --code-function: #ff7eb6; /* base12 */
+  --code-string: #be95ff; /* base14 */
+  --code-number: #82cfff; /* base15 */
+  --code-comment: #525252; /* base03 */
+
+  --pick: #2c3b55; /* the accent at 40% on the card: text picked in the chat */
+  --pick-end: #394d71; /* the accent at 55%: the word at the moving end */
+  --pick-anchor: #6084c5; /* the accent: its underline */
+}

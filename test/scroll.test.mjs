@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   isPinnedToBottom,
-  isScrolledUnder,
   keepPinned,
   pinnedAfterRender,
   seesStreaming,
@@ -86,16 +85,6 @@ describe('the scroll-to-bottom button', () => {
 
   it('stays hidden when the chat is too short to scroll', () => {
     assert.equal(showsJumpButton({ scrollTop: 0, scrollHeight: 300, clientHeight: 500 }), false)
-  })
-})
-
-describe('the header edge', () => {
-  it('stays plain while the transcript sits at its top', () => {
-    assert.equal(isScrolledUnder({ scrollTop: 0, scrollHeight: 1500, clientHeight: 500 }), false)
-  })
-
-  it('separates the header once content has scrolled under it', () => {
-    assert.equal(isScrolledUnder({ scrollTop: 40, scrollHeight: 1500, clientHeight: 500 }), true)
   })
 })
 

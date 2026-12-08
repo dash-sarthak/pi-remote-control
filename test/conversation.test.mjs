@@ -7,9 +7,11 @@ import {
   editDiff,
   fromWire,
   liveLabel,
+  parseShell,
   replyCopies,
   reusedRows,
   segments,
+  showsThinking,
   toolSummary,
   transcriptPrint,
 } from '../public/conversation.js'
@@ -457,7 +459,7 @@ describe('which rows a rebuild keeps', () => {
     const streaming = (/** @type {import('../public/conversation.js').Segment[]} */ laid) => ({
       sessionId: 's1',
       status: /** @type {const} */ ('streaming'),
-      print: transcriptPrint(laid, () => false, laid.length - 1),
+      print: transcriptPrint(laid, () => false, undefined, laid.length - 1),
     })
     const before = streaming([activity])
     const after = streaming([activity, { kind: 'text', text: 'Hi' }])
@@ -835,5 +837,106 @@ describe('the diff of a file edit', () => {
 
   it('totals nothing for an activity row without edits', () => {
     assert.equal(activityChanges([{ type: 'thinking', text: 'hm' }]), null)
+  })
+})
+
+describe('shell commands you run', () => {
+  const ran = {
+    role: /** @type {const} */ ('bash'),
+    command: 'ls',
+    output: 'a\nb\n',
+    exitCode: 0,
+    cancelled: false,
+    excluded: false,
+  }
+
+  it('reads !command or !!command, the second kept from the model', () => {
+    assert.deepEqual(parseShell('!ls -la'), { command: 'ls -la', excluded: false })
+    assert.deepEqual(parseShell('  !!git status '), { command: 'git status', excluded: true })
+  })
+
+  it('shows no Thinking row under a command that is still running', () => {
+    const running = segments(play([], [{ type: 'bash_start', id: 'b1', command: 'ls' }]))
+    assert.equal(showsThinking(true, running), false)
+    const done = segments(fromWire([ran]))
+    assert.equal(showsThinking(true, done), true, 'a reply may follow a finished command')
+    assert.equal(showsThinking(true, []), true)
+    assert.equal(showsThinking(false, []), false)
+  })
+
+  it('reads nothing from plain text or a bare !', () => {
+    assert.equal(parseShell('hello !there'), null)
+    assert.equal(parseShell('!'), null)
+    assert.equal(parseShell('!!  '), null)
+  })
+
+  it('reopens a stored command as a finished shell turn', () => {
+    assert.deepEqual(fromWire([ran]), [{ ...ran, id: '', running: false }])
+  })
+
+  it('streams a command: started, output growing, then its exit', () => {
+    const turns = play(
+      [],
+      [
+        { type: 'bash_start', id: 'b1', command: 'ls', excluded: true },
+        { type: 'bash_output', id: 'b1', delta: 'a\n' },
+        { type: 'bash_output', id: 'b1', delta: 'b\n' },
+      ],
+    )
+    assert.deepEqual(turns, [
+      {
+        role: 'bash',
+        id: 'b1',
+        command: 'ls',
+        output: 'a\nb\n',
+        exitCode: null,
+        cancelled: false,
+        excluded: true,
+        running: true,
+      },
+    ])
+    const done = applyEvent(turns, {
+      type: 'bash_end',
+      id: 'b1',
+      output: 'a\nb\n',
+      exitCode: 2,
+      cancelled: false,
+    })
+    assert.deepEqual(done.at(-1), {
+      role: 'bash',
+      id: 'b1',
+      command: 'ls',
+      output: 'a\nb\n',
+      exitCode: 2,
+      cancelled: false,
+      excluded: true,
+      running: false,
+    })
+  })
+
+  it('lays a command out as its own row, and a reply after it copies on its own', () => {
+    const laid = segments([
+      ...fromWire([ran]),
+      { role: 'assistant', blocks: [{ type: 'text', text: 'Two files.' }], error: null },
+    ])
+    assert.deepEqual(laid[0], {
+      kind: 'shell',
+      command: 'ls',
+      output: 'a\nb\n',
+      exitCode: 0,
+      cancelled: false,
+      excluded: false,
+      running: false,
+    })
+    assert.deepEqual(replyCopies(laid), [{ after: 1, text: 'Two files.' }])
+  })
+
+  it('reprints a command row as its output grows, so the rebuild remakes it', () => {
+    const before = transcriptPrint(segments(fromWire([ran])), () => false)
+    const after = transcriptPrint(
+      segments(fromWire([{ ...ran, output: 'a\nb\nc\n' }])),
+      () => false,
+    )
+    assert.notDeepEqual(before, after)
   })
 })

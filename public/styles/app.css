@@ -16,7 +16,7 @@ body {
   font-size: var(--text-base);
   font-weight: var(--font-normal);
   line-height: var(--leading-normal);
-  background: var(--background);
+  background: var(--frame);
   color: var(--foreground);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -109,8 +109,8 @@ ol {
   align-items: center;
   gap: var(--space-3);
   height: var(--header-h);
-  padding: var(--space-3) var(--space-4);
-  padding-top: calc(var(--space-3) + var(--inset-top));
+  padding: var(--space-2) var(--space-4);
+  padding-top: calc(var(--space-2) + var(--inset-top));
   will-change: transform;
   transition:
     transform 420ms var(--ease-slide),
@@ -131,18 +131,18 @@ ol {
 }
 
 /* Compact while the reader heads down or a reply streams: the bar tucks up
-   16px (72 -> 56px tall); the buttons and the title slide down to centre
+   12px (60 -> 48px tall); the buttons and the title slide down to centre
    in it at full size, and the subtitle tucks up behind the title, fading. */
 .app-header.compact {
-  transform: translateY(-1rem);
+  transform: translateY(-0.75rem);
 }
 
 .app-header.compact > * {
-  transform: translateY(0.5rem);
+  transform: translateY(0.375rem);
 }
 
 .app-header.compact > .heading {
-  transform: translateY(1.125rem);
+  transform: translateY(0.9375rem);
 }
 
 .app-header.compact .subtitle {
@@ -172,47 +172,6 @@ ol {
   box-shadow: 0 0 var(--surface-shadow-size) rgb(0 0 0 / var(--surface-shadow));
 }
 
-/* A bar spanning the top: invisible at rest; while .raised, the line sits on
-   its bottom edge and the shadow fades out below it. Needs a positioned host. */
-.surface.bar {
-  border: none;
-  background: none;
-  box-shadow: none;
-}
-
-.surface.bar::after,
-.surface.bar::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.surface.bar::after {
-  bottom: 0;
-  height: var(--surface-line-width);
-  background: var(--surface-line);
-}
-
-.surface.bar::before {
-  top: 100%;
-  height: var(--surface-shadow-size);
-  background: linear-gradient(rgb(0 0 0 / var(--surface-shadow)), rgb(0 0 0 / 0%));
-}
-
-.surface.bar.raised {
-  background: rgb(var(--surface-tint) / var(--surface-alpha));
-  /* the fill reaches past the top edge: a bar moving down never shows the chat above it */
-  box-shadow: 0 -1rem 0 rgb(var(--surface-tint) / var(--surface-alpha));
-}
-
-.surface.bar.raised::after,
-.surface.bar.raised::before {
-  opacity: 1;
-}
-
 .heading {
   flex: 1;
   min-width: 0;
@@ -221,7 +180,7 @@ ol {
 .heading .title {
   margin: 0;
   overflow: hidden;
-  font-size: 1.25rem;
+  font-size: 1.0625rem;
   font-weight: var(--font-semibold);
   line-height: 1.2;
   letter-spacing: -0.015em;
@@ -233,7 +192,7 @@ ol {
   margin: 0.125rem 0 0;
   overflow: hidden;
   color: var(--muted-foreground);
-  font-size: var(--text-sm);
+  font-size: 0.8125rem;
   line-height: var(--leading-tight);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -247,6 +206,12 @@ ol {
 
 .icon-button.outlined {
   border: 1px solid var(--border-strong);
+}
+
+.icon-button.filled {
+  width: var(--tap);
+  height: var(--tap);
+  background: var(--accent);
 }
 
 .banner {
@@ -270,24 +235,21 @@ ol {
   margin-top: var(--header-h);
 }
 
-.banner:not(.hidden) ~ .home {
-  padding-top: 0;
-}
-
-.banner:not(.hidden) ~ .chat .transcript {
-  padding-top: var(--space-4);
-}
-
 .home,
 .chat {
   flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
+  margin-top: var(--header-h);
+  overflow: hidden;
+  border-top: 1px solid var(--screen-line);
+  border-radius: var(--screen-radius) var(--screen-radius) 0 0;
+  background: var(--screen);
 }
 
-.home {
-  padding-top: var(--header-h);
+.banner:not(.hidden) ~ :is(.home, .chat) {
+  margin-top: 0;
 }
 
 .chat {
@@ -300,7 +262,15 @@ ol {
   right: 0;
   bottom: 0;
   z-index: 4;
-  background: linear-gradient(rgb(0 0 0 / 0%), rgb(0 0 0 / var(--composer-dim)));
+}
+
+.chat > .composer,
+.chat > .text-pick-strip {
+  background: linear-gradient(
+    rgb(var(--screen-tint) / 0%),
+    rgb(var(--screen-tint) / var(--composer-veil)) 40%,
+    rgb(var(--screen-tint))
+  );
 }
 
 .round.jump {
@@ -308,7 +278,7 @@ ol {
   bottom: calc(100% + var(--space-1));
   left: 50%;
   border: 1px solid var(--border-strong);
-  background: var(--background);
+  background: var(--secondary);
   color: var(--foreground);
   opacity: 0;
   pointer-events: none;
@@ -338,7 +308,7 @@ ol {
   display: inline-flex;
   width: 3.5rem;
   height: 3.5rem;
-  color: var(--primary);
+  color: var(--foreground);
 }
 
 .logo svg {
@@ -347,9 +317,11 @@ ol {
 }
 
 .greeting {
-  font-size: 1.5rem;
-  font-weight: var(--font-medium);
-  letter-spacing: -0.02em;
+  font-family: var(--font-serif);
+  font-size: 1.875rem;
+  font-weight: var(--font-normal);
+  line-height: var(--leading-tight);
+  letter-spacing: -0.01em;
   text-align: center;
 }
 
@@ -363,8 +335,7 @@ ol {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: calc(var(--header-h) + var(--space-4)) var(--space-4)
-    calc(var(--composer-h, 0px) + var(--space-6));
+  padding: var(--space-5) var(--space-4) calc(var(--composer-h, 0px) + var(--space-6));
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -694,7 +665,7 @@ ol {
 }
 
 .md-link {
-  color: var(--foreground);
+  color: var(--link);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -713,10 +684,10 @@ ol {
 }
 
 .activity {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: var(--space-2);
-  max-width: 100%;
+  width: 100%;
   min-height: 2rem;
   color: var(--muted-foreground);
   text-align: left;
@@ -727,6 +698,10 @@ ol {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.activity.live {
+  color: var(--chat-tool-running);
 }
 
 .activity.live .activity-label {
@@ -781,7 +756,7 @@ ol {
   width: 1rem;
   height: 1rem;
   color: var(--muted-foreground);
-  background: var(--background);
+  background: var(--screen);
 }
 
 .step-head.error .icon,
@@ -881,6 +856,81 @@ ol {
 .reply-copy .icon {
   width: 1rem;
   height: 1rem;
+}
+
+/* A shell command you ran with ! or !!: a card, the command on top. It must
+   not shrink: with overflow hidden, a flex item in the scrolling transcript
+   would be squeezed down to its borders once the chat outgrows the screen. */
+.shell-run {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+}
+
+.shell-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap);
+  padding: var(--space-1) var(--space-3);
+}
+
+.shell-head > .icon {
+  width: 1rem;
+  height: 1rem;
+  color: var(--muted-foreground);
+}
+
+.shell-command {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.shell-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+
+.shell-status .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.shell-status.failed {
+  color: var(--destructive);
+}
+
+.shell-output {
+  max-height: 18rem;
+  margin: 0;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.shell-note {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: var(--text-2xs);
 }
 
 .tool-output {
@@ -1002,7 +1052,7 @@ ol {
   width: 0.3rem;
   height: 0.3rem;
   border-radius: var(--radius-full);
-  background: var(--muted-foreground);
+  background: var(--primary);
   animation: pulse 1.2s ease-in-out infinite;
 }
 
@@ -1037,14 +1087,114 @@ ol {
   padding-bottom: calc(var(--space-2) + var(--inset-bottom));
 }
 
+/* With the tab bar below, the bar takes the bottom inset. */
+.with-tabs :is(.composer, .chat > .text-pick-strip) {
+  padding-bottom: var(--space-2);
+}
+
+/* The bottom tabs: the card runs on under them; the open one sits on a pill. */
+.tab-bar {
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  height: calc(3.5rem + var(--inset-bottom));
+  padding: 0 var(--space-4);
+  padding-bottom: var(--inset-bottom);
+  background: var(--screen);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 4.25rem;
+  height: 2.5rem;
+  border-radius: var(--radius-full);
+  color: var(--muted-foreground);
+  transition:
+    background var(--duration) var(--ease-standard),
+    color var(--duration) var(--ease-standard);
+}
+
+.tab .icon {
+  width: 1.375rem;
+  height: 1.375rem;
+}
+
+.tab.active {
+  background: var(--primary-tint);
+  color: var(--primary);
+}
+
+.tab:active {
+  transform: scale(0.94);
+}
+
+/* The chat box material, shared by the visual mode strip that stands in its
+   place: the theme's composer tint, the chat barely showing through, lifted
+   off the chat by a soft shadow. */
+.composer-shell,
+.text-pick-panel {
+  --surface-tint: var(--composer-tint);
+  --surface-alpha: 96%;
+  --surface-line: var(--composer-line);
+  --surface-shadow: 55%;
+  --surface-shadow-size: 16px;
+}
+
 .composer-shell {
-  --surface-tint: 15 15 18;
-  --surface-shadow: 0%;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   padding: var(--space-3) var(--space-2) var(--space-2);
   border-radius: 1.75rem;
+}
+
+.composer .round.ghost {
+  background: var(--accent);
+}
+
+/* Shell mode: a draft starting with ! turns the whole box into a terminal —
+   the code background, a green outline, monospace text and a strip naming
+   where the output goes. */
+.composer-shell.shell-mode {
+  --surface-tint: var(--shell-tint);
+  --surface-line: var(--shell-line);
+}
+
+.shell-mode textarea {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.shell-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) var(--space-1);
+  color: var(--shell-accent);
+  font-size: var(--text-xs);
+}
+
+.shell-banner .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.shell-name {
+  font-weight: var(--font-semibold);
+}
+
+.shell-where {
+  color: var(--muted-foreground);
+}
+
+.composer-shell:not(.shell-mode) > .shell-banner {
+  display: none;
+}
+
+.composer.compact .shell-banner {
+  display: none;
 }
 
 .composer textarea {
@@ -1057,6 +1207,7 @@ ol {
   resize: none;
   outline: none;
   line-height: var(--leading-normal);
+  caret-color: var(--primary);
 }
 
 .composer textarea::placeholder {
@@ -1103,6 +1254,7 @@ ol {
 .tray-tile .icon {
   width: 1.5rem;
   height: 1.5rem;
+  color: var(--primary);
 }
 
 .tray-tile:active,
@@ -1216,11 +1368,11 @@ ol {
 }
 
 .tray-row.current {
-  background: var(--secondary);
+  background: var(--primary-subtle);
 }
 
 .tray-row.current .icon {
-  color: var(--foreground);
+  color: var(--primary);
 }
 
 .tray-row .where {
@@ -1360,7 +1512,7 @@ ol {
   height: 2rem;
   padding: 0 var(--space-2) 0 var(--space-3);
   border-radius: var(--radius-full);
-  background: var(--secondary);
+  background: var(--accent);
   color: var(--muted-foreground);
   font-size: var(--text-xs);
 }
@@ -1607,12 +1759,15 @@ ol {
   z-index: 11;
   display: flex;
   flex-direction: column;
-  width: min(84vw, 20rem);
+  width: min(88vw, 23rem);
   padding: var(--space-3);
   padding-top: calc(var(--space-3) + var(--inset-top));
   padding-bottom: calc(var(--space-6) + var(--inset-bottom));
-  background: var(--card);
-  border-right: 1px solid var(--border);
+  border: var(--surface-line-width) solid var(--surface-line);
+  border-left: 0;
+  border-radius: 0 var(--screen-radius) var(--screen-radius) 0;
+  background: rgb(var(--surface-tint) / var(--surface-alpha));
+  box-shadow: 0 0 var(--surface-shadow-size) rgb(0 0 0 / var(--surface-shadow));
 }
 
 .drawer-brand {
@@ -1656,6 +1811,7 @@ ol {
 }
 
 .drawer-new .icon {
+  color: var(--primary);
   width: 1.125rem;
   height: 1.125rem;
 }
@@ -1698,7 +1854,7 @@ ol {
 }
 
 .recent.current {
-  background: var(--secondary);
+  background: var(--primary-subtle);
 }
 
 .recent-text {
@@ -1775,6 +1931,109 @@ ol {
   font-weight: var(--font-semibold);
 }
 
+.ring {
+  display: inline-flex;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.ring svg {
+  width: 100%;
+  height: 100%;
+}
+
+.ring circle {
+  fill: none;
+  stroke-width: 4;
+}
+
+.ring-track {
+  stroke: var(--muted-foreground);
+  stroke-opacity: 0.35;
+}
+
+.ring-fill {
+  stroke: var(--primary);
+  stroke-linecap: round;
+  transition: stroke-dasharray 400ms var(--ease-standard);
+}
+
+.ring.high .ring-fill {
+  stroke: var(--destructive);
+}
+
+/* The usage sheet: the context on one line over a slim meter, then four
+   label/value rows; no rules, no gauge. */
+.usage-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-2) var(--space-2);
+}
+
+.usage-context {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.usage-label {
+  color: var(--muted-foreground);
+}
+
+.usage-value {
+  flex: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-percent {
+  font-weight: var(--font-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-meter {
+  display: block;
+  height: 0.25rem;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+}
+
+.usage-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+}
+
+.usage-meter-fill.high {
+  background: var(--destructive);
+}
+
+.usage-rows {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-3) var(--space-4);
+  margin: var(--space-3) 0 0;
+  font-size: 0.9375rem;
+}
+
+.usage-rows dt {
+  color: var(--muted-foreground);
+}
+
+.usage-rows dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-loading {
+  margin: 0;
+  color: var(--muted-foreground);
+  text-align: center;
+}
+
 .picker-label {
   padding: var(--space-2) var(--space-2) var(--space-1);
   color: var(--muted-foreground);
@@ -1814,7 +2073,7 @@ ol {
 }
 
 .picker-item.choice.current {
-  background: var(--secondary);
+  background: var(--primary-subtle);
 }
 
 .picker-item.choice.current .recent-title {
@@ -2215,6 +2474,45 @@ ol {
   font-weight: var(--font-semibold);
 }
 
+/* The long-press and delete menus: a bottom sheet like the usage sheet,
+   headed by the item's name centred like a sheet title; actions are rows
+   on pills, a delete question ends in two pill buttons. */
+.card-menu .action-title {
+  padding: var(--space-1) var(--space-3) var(--space-2);
+  color: var(--foreground);
+  font-weight: var(--font-semibold);
+  text-align: center;
+}
+
+.card-menu .action-note {
+  padding: 0 var(--space-3) var(--space-3);
+  text-align: center;
+}
+
+.card-menu .menu-item.action {
+  min-height: 3.25rem;
+  border-radius: var(--radius-full);
+  font-size: var(--text-base);
+}
+
+.card-menu .menu-item.action:active {
+  background: var(--accent);
+}
+
+.card-menu .action-row {
+  padding: 0;
+}
+
+.card-menu .action-row > button {
+  height: 3rem;
+  border: none;
+  border-radius: var(--radius-full);
+}
+
+.card-menu .action-row > .secondary {
+  background: var(--accent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -2229,6 +2527,142 @@ ol {
   padding-inline: var(--space-4);
 }
 
+/* Search and the trash are pages: they take the screen card's place between
+   the header and the tabs, in its look, with no scrim and no drag handle. */
+.sheet.page {
+  top: var(--header-h);
+  bottom: calc(3.5rem + var(--inset-bottom));
+  z-index: 6;
+  background: none;
+}
+
+.page > .sheet-panel {
+  height: 100%;
+  max-height: none;
+  padding: var(--space-4) var(--space-3) var(--space-2);
+  border: none;
+  border-top: 1px solid var(--screen-line);
+  border-radius: var(--screen-radius) var(--screen-radius) 0 0;
+  background: var(--screen);
+  box-shadow: none;
+}
+
+.page > .sheet-panel::before {
+  content: none;
+}
+
+.sheet.page {
+  animation: fade-in var(--dur-enter) var(--ease-standard) both;
+}
+
+.sheet.page > .sheet-panel {
+  animation: none;
+}
+
+.sheet.page.closing {
+  animation: fade-out var(--dur-exit) var(--ease-exit) both;
+}
+
+/* Changing tab moves on a shared axis (render.js marks the direction on the
+   app): the old page fades out within the first 30% while drifting
+   --tab-shift away, then the new page fades in on top, gliding the last
+   --tab-shift into place. Nothing crosses the screen, so no page edge or
+   corner sweeps past another, and only opacity and transform change: the
+   compositor runs it without repainting. */
+[data-tab-motion='next'] .sheet.page:not(.closing) {
+  animation: axis-in-right var(--tab-slide) var(--ease-standard) both;
+}
+
+[data-tab-motion='next'] .sheet.page.closing {
+  animation: axis-out-left var(--tab-slide) var(--ease-standard) both;
+}
+
+[data-tab-motion='prev'] .sheet.page:not(.closing) {
+  animation: axis-in-left var(--tab-slide) var(--ease-standard) both;
+}
+
+[data-tab-motion='prev'] .sheet.page.closing {
+  animation: axis-out-right var(--tab-slide) var(--ease-standard) both;
+}
+
+@keyframes axis-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(var(--tab-shift));
+  }
+  30% {
+    opacity: 0;
+  }
+}
+
+@keyframes axis-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--tab-shift)));
+  }
+  30% {
+    opacity: 0;
+  }
+}
+
+@keyframes axis-out-left {
+  30%,
+  100% {
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--tab-shift)));
+  }
+}
+
+@keyframes axis-out-right {
+  30%,
+  100% {
+    opacity: 0;
+    transform: translateX(var(--tab-shift));
+  }
+}
+
+/* Page to page, two pages cross: if both faded at once, the screen under
+   them (the home logo) would show through. So only the page on top fades
+   (the trash sits above search): forward, the page beneath holds solid
+   until the new one, solid by 50%, covers it; back, the page uncovered is
+   solid at once and only glides into place. */
+[data-tab-span='pages'][data-tab-motion='next'] .sheet.page.closing {
+  animation: none;
+}
+
+[data-tab-span='pages'][data-tab-motion='next'] .sheet.page:not(.closing) {
+  animation: axis-cover-right var(--tab-slide) var(--ease-standard) both;
+}
+
+[data-tab-span='pages'][data-tab-motion='prev'] .sheet.page:not(.closing) {
+  animation: axis-under-left var(--tab-slide) var(--ease-standard) both;
+}
+
+@keyframes axis-cover-right {
+  from {
+    opacity: 0;
+    transform: translateX(var(--tab-shift));
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes axis-under-left {
+  from {
+    transform: translateX(calc(-1 * var(--tab-shift)));
+  }
+}
+
+/* The keyboard is up for the search field: the tabs step aside. */
+#app:has(.search-field input:focus) .tab-bar {
+  display: none;
+}
+
+#app:has(.search-field input:focus) .sheet.page {
+  bottom: var(--inset-bottom);
+}
+
 .search-results > .picker-label {
   padding: var(--space-2) var(--space-3) var(--space-1);
   font-size: var(--text-sm);
@@ -2238,7 +2672,7 @@ ol {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding-top: var(--space-1);
+  padding-top: var(--space-2);
 }
 
 .trash-title {
@@ -2254,11 +2688,11 @@ ol {
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  height: 2.75rem;
+  height: 3rem;
   padding: 0 var(--space-4);
-  border: 1px solid var(--border-strong);
+  border: 1px solid rgb(255 255 255 / 0.1);
   border-radius: var(--radius-full);
-  background: var(--background);
+  background: var(--secondary); /* the chat box material */
 }
 
 .search-field .icon {
@@ -2399,7 +2833,7 @@ ol {
 
 .search-hit mark {
   background: none;
-  color: var(--foreground);
+  color: var(--primary);
   font-weight: var(--font-semibold);
 }
 
@@ -2438,15 +2872,15 @@ ol {
 /* Text picked in the chat (thumb-trackpad selection): painted on the text
    itself with the Highlight API; the word at the moving end is underlined. */
 ::highlight(text-pick) {
-  background-color: rgb(96 165 250 / 0.32);
+  background-color: var(--pick);
 }
 
 ::highlight(text-pick-end) {
-  background-color: rgb(96 165 250 / 0.3);
+  background-color: var(--pick-end);
 }
 
 ::highlight(text-pick-anchor) {
-  text-decoration: underline 2px rgb(147 197 253);
+  text-decoration: underline 2px var(--pick-anchor);
   text-underline-offset: 0.25em;
 }
 
@@ -2472,13 +2906,11 @@ ol {
 }
 
 .text-pick-panel {
-  --surface-tint: 15 15 18;
-  --surface-shadow: 0%;
   display: flex;
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2);
-  border-radius: var(--radius-full);
+  border-radius: 1.75rem;
 }
 
 /* In visual mode the chat is the trackpad: drags move the pick, not the page. */
@@ -2502,10 +2934,10 @@ ol {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 2.75rem;
-  height: 2.75rem;
+  width: var(--tap);
+  height: var(--tap);
   border-radius: var(--radius-full);
-  background: var(--secondary);
+  background: var(--accent);
 }
 
 .text-pick-round .icon {
@@ -2515,7 +2947,7 @@ ol {
 
 .text-pick-ask {
   flex: none;
-  height: 2.75rem;
+  height: var(--tap);
   padding: 0 var(--space-4);
   border-radius: var(--radius-full);
   background: var(--primary);

@@ -65,10 +65,3 @@ const JUMP_DISTANCE = 160
  *   message that a scroll-to-bottom button helps.
  */
 export const showsJumpButton = (m) => m.scrollHeight - m.clientHeight - m.scrollTop > JUMP_DISTANCE
-
-/**
- * @param {ScrollMetrics} m
- * @returns {boolean} true once transcript content has scrolled up under
- *   the header, which then gets a quiet edge to separate the two.
- */
-export const isScrolledUnder = (m) => m.scrollTop > 0

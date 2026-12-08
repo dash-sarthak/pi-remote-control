@@ -422,3 +422,35 @@ export const searchSessions = async (query, signal) => {
   if (!res.ok) throw new Error(`search: status ${res.status}`)
   return /** @type {{ sessions: import('./state.js').SearchHit[] }} */ (await res.json()).sessions
 }
+
+/**
+ * Run a command of yours in a chat's folder; its output streams on the
+ * chat's stream.
+ *
+ * @param {string} sessionId
+ * @param {string} command
+ * @param {boolean} excluded kept from the model (`!!`)
+ * @returns {Promise<void>}
+ * @throws when the server refuses the command
+ */
+export const runBash = async (sessionId, command, excluded) => {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/bash`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ command, excluded }),
+  })
+  if (!res.ok) throw new Error(`command: status ${res.status}`)
+}
+
+/**
+ * A chat's context-window use and spend, as pi reports them.
+ *
+ * @param {string} sessionId
+ * @returns {Promise<import('./state.js').ChatUsage>}
+ * @throws when the server answers with an error status
+ */
+export const fetchUsage = async (sessionId) => {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/usage`)
+  if (!res.ok) throw new Error(`usage: status ${res.status}`)
+  return /** @type {import('./state.js').ChatUsage} */ (await res.json())
+}

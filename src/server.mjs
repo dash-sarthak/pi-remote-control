@@ -32,6 +32,8 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   id: string,
  *   prompt(text: string, images?: WireImage[]): Promise<void>,
  *   abort(): Promise<void>,
+ *   bash(command: string, id: string, excluded: boolean): Promise<BashResult>,
+ *   abortBash(): void,
  *   steer(text: string, images?: WireImage[]): Promise<void>,
  *   clearQueue(): Promise<string[]>,
  *   subscribe(listener: SessionListener): () => void,
@@ -44,6 +46,8 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   rename(name: string): Promise<void>,
  *   usage(): Promise<ChatUsage>,
  * }} SessionHandle
+ * @typedef {{ output: string, exitCode: number | null, cancelled: boolean }} BashResult
+ *   how a command you ran ended; `exitCode` is null when it was stopped
  * @typedef {{
  *   context: { tokens: number | null, window: number, percent: number | null } | null,
  *   tokens: { input: number, output: number, cacheRead: number, cacheWrite: number, total: number },
@@ -555,6 +559,19 @@ export const createServer = ({
         return sendJson(res, 202, { ok: true, queued: true })
       }
 
+      const bashRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)\/bash$/)
+      if (bashRoute !== null && req.method === 'POST') {
+        const run = await liveRun(bashRoute[1] ?? '')
+        if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
+        const body = /** @type {{ command?: unknown, excluded?: unknown } | null} */ (
+          await readJson(req)
+        )
+        const command = typeof body?.command === 'string' ? body.command.trim() : ''
+        if (command === '') return sendJson(res, 400, { error: 'command is required' })
+        await run.bash(command, body?.excluded === true)
+        return sendJson(res, 202, { ok: true })
+      }
+
       const modelRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)\/model$/)
       if (modelRoute !== null && req.method === 'POST') {
         const run = await liveRun(modelRoute[1] ?? '')
@@ -610,6 +627,7 @@ export const createServer = ({
         const run = await liveRun(abort[1] ?? '')
         if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
         const restored = await run.handle.clearQueue()
+        run.handle.abortBash()
         await run.handle.abort()
         return sendJson(res, 200, restored.length > 0 ? { ok: true, restored } : { ok: true })
       }

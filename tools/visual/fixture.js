@@ -1,5 +1,5 @@
 import { buildSkeleton, renderApp } from '../../public/render.js'
-import { isPinnedToBottom, isScrolledUnder } from '../../public/scroll.js'
+import { isPinnedToBottom } from '../../public/scroll.js'
 import * as s from '../../public/state.js'
 
 const HOME = '/data/data/com.termux/files/home'
@@ -72,8 +72,6 @@ export const show = (state) => {
     `${refs.composer.getBoundingClientRect().height}px`,
   )
   if (atBottom) refs.transcript.scrollTop = refs.transcript.scrollHeight
-  // the chat fixtures are pinned mid-transcript, so the header is raised
-  refs.header.classList.toggle('raised', isScrolledUnder(refs.transcript))
 }
 
 /** The model a fresh session runs, as the wire carries it. */

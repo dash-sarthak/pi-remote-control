@@ -20,6 +20,7 @@ import {
   wireMessage,
 } from '../src/pi-sessions.mjs'
 import { TITLE_PROMPT } from '../src/titles.mjs'
+import { NO_EDITORS_SCRIPT } from '../src/editorless.mjs'
 
 /**
  * @typedef {Object} FakeAgentSession
@@ -1242,6 +1243,102 @@ describe('messages sent while a reply runs, through the pi adapter', () => {
       ['also check the logs', [{ data: 'aGk', mimeType: 'image/png' }]],
       ['and be brief', undefined],
     ])
+  })
+
+  it('runs a command of yours through pi, in the session, kept from the model on request', async () => {
+    const pi = makeFakePi()
+    const handle = await createPiSessions(pi).create('/tmp/demo')
+    const session = /** @type {any} */ (pi.lastSession)
+    /** @type {unknown[]} */
+    const calls = []
+    session.executeBash = async (
+      /** @type {string} */ command,
+      /** @type {unknown} */ onChunk,
+      /** @type {unknown} */ options,
+    ) => {
+      calls.push([command, onChunk, options])
+      return { output: 'hi\n', exitCode: 0, cancelled: false, truncated: false }
+    }
+    let stopped = false
+    session.abortBash = () => {
+      stopped = true
+    }
+    assert.deepEqual(await handle.bash('echo hi', 'b1', true), {
+      output: 'hi\n',
+      exitCode: 0,
+      cancelled: false,
+    })
+    assert.deepEqual(calls, [['echo hi', undefined, { id: 'b1', excludeFromContext: true }]])
+    handle.abortBash()
+    assert.equal(stopped, true)
+  })
+
+  it("runs your commands on pi's own shell with editors turned off", async () => {
+    const pi = /** @type {any} */ (makeFakePi())
+    /** @type {unknown[]} */
+    const shells = []
+    pi.createLocalBashOperations = (/** @type {{ shellPath?: string }} */ options) => ({
+      exec: async (/** @type {string} */ command) => {
+        shells.push([options.shellPath, command])
+        return { exitCode: 0 }
+      },
+    })
+    const handle = await createPiSessions(pi).create('/tmp/demo')
+    const session = /** @type {any} */ (pi.lastSession)
+    session.settingsManager = { getShellPath: () => '/bin/bash' }
+    /** @type {any} */
+    let used = null
+    session.executeBash = async (
+      /** @type {string} */ _command,
+      /** @type {unknown} */ _onChunk,
+      /** @type {any} */ options,
+    ) => {
+      used = options.operations
+      return { output: '', exitCode: 0, cancelled: false, truncated: false }
+    }
+    await handle.bash('git commit', 'b1', false)
+    await used.exec('git commit', '/tmp/demo', { onData: () => {} })
+    assert.deepEqual(shells, [['/bin/bash', `. '${NO_EDITORS_SCRIPT}'\ngit commit`]])
+  })
+
+  it('streams a command’s output as it comes, under its id', () => {
+    assert.deepEqual(wireEvent({ type: 'bash_execution_update', id: 'b1', delta: 'hi\n' }), {
+      type: 'bash_output',
+      id: 'b1',
+      delta: 'hi\n',
+    })
+  })
+
+  it('keeps a stored command in the transcript, whether the model sees it or not', () => {
+    const stored = {
+      role: 'bashExecution',
+      command: 'ls',
+      output: 'a\n',
+      exitCode: 0,
+      cancelled: false,
+      truncated: false,
+      timestamp: 1,
+      excludeFromContext: true,
+    }
+    assert.deepEqual(wireMessage(stored), {
+      role: 'bash',
+      command: 'ls',
+      output: 'a\n',
+      exitCode: 0,
+      cancelled: false,
+      excluded: true,
+    })
+    assert.deepEqual(
+      wireMessage({ ...stored, exitCode: undefined, excludeFromContext: undefined }),
+      {
+        role: 'bash',
+        command: 'ls',
+        output: 'a\n',
+        exitCode: null,
+        cancelled: false,
+        excluded: false,
+      },
+    )
   })
 
   it('empties the queue and hands back what was waiting', async () => {
