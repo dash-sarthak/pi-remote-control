@@ -149,9 +149,9 @@ import {
 } from './state.js'
 import {
   commitWords,
+  finalCommit,
   micTap,
   pushLevel,
-  tidyTranscript,
   tidyWords,
   voiceError,
   voiceFromStatus,
@@ -818,15 +818,49 @@ const boot = async () => {
   let dictationBusy = false
   let committed = ''
   let committedEndMs = 0
+  /** The previous pass's words, for the cross-pass confirmation. */
+  let previousHeard = /** @type {import('./voice.js').WordTiming[]} */ ([])
+  /** How many of the committed words have typed themselves into the draft. */
+  let revealShown = 0
+  let revealTimer = /** @type {ReturnType<typeof setInterval> | null} */ (null)
   let waveLevels = /** @type {number[]} */ ([])
   let waveTimer = /** @type {ReturnType<typeof setInterval> | null} */ (null)
 
+  /** Paint the dictated region with the committed words revealed so far. */
+  const paintRegion = (/** @type {string} */ text) => {
+    const nextRegion = withTranscript(
+      refs.textarea.value,
+      dictatedAt,
+      dictatedAt + dictatedLen,
+      text,
+    )
+    dictatedLen = nextRegion.cursor - dictatedAt
+    refs.textarea.value = nextRegion.draft
+    refs.textarea.selectionStart = refs.textarea.selectionEnd = nextRegion.cursor
+    fitTextarea()
+    apply((current) => setDraft(current, nextRegion.draft))
+  }
+
+  /** Type the committed words into the region, word by word. */
+  const reveal = () => {
+    if (revealTimer !== null) return
+    revealTimer = setInterval(() => {
+      const words = committed === '' ? [] : committed.split(' ')
+      if (revealShown >= words.length) {
+        const done = revealTimer
+        if (done !== null) clearInterval(done)
+        revealTimer = null
+        return
+      }
+      revealShown += 1
+      paintRegion(words.slice(0, revealShown).join(' '))
+    }, 55)
+  }
+
   /**
-   * Transcribe the window after the commit point and grow the dictated
-   * region with the new stable words. The window's words come back timed
-   * from its start, so they are moved onto the recording's own timeline
-   * before committing. Stale passes (after stop), passes that settled
-   * nothing, and failures leave the draft alone.
+   * Transcribe the window after the commit point and grow the committed
+   * text with the words that settled — heard the same way twice, or
+   * vouched for by a later word. The reveal types them into the draft.
    *
    * @param {number} pass the tick's pass number, voided by stop
    */
@@ -844,21 +878,12 @@ const boot = async () => {
             endMs: windowStartMs + timed.endMs,
           })),
         )
-        const next = commitWords(committed, committedEndMs, heard)
+        const next = commitWords(committed, committedEndMs, heard, previousHeard)
+        previousHeard = heard
         if (next.text === committed) return
         committed = next.text
         committedEndMs = next.endMs
-        const nextRegion = withTranscript(
-          refs.textarea.value,
-          dictatedAt,
-          dictatedAt + dictatedLen,
-          committed,
-        )
-        dictatedLen = nextRegion.cursor - dictatedAt
-        refs.textarea.value = nextRegion.draft
-        refs.textarea.selectionStart = refs.textarea.selectionEnd = nextRegion.cursor
-        fitTextarea()
-        apply((current) => setDraft(current, nextRegion.draft))
+        reveal()
       },
       () => {
         dictationBusy = false
@@ -887,6 +912,8 @@ const boot = async () => {
     dictatedLen = 0
     committed = ''
     committedEndMs = 0
+    revealShown = 0
+    previousHeard = []
     recordingStartedMs = Date.now()
     apply((current) => beginRecording(current))
     waveLevels = []
@@ -894,7 +921,11 @@ const boot = async () => {
     dictationTicker = setInterval(() => passTranscribe(dictationPass), DICTATION_TICK_MS)
   }
 
-  /** Stop the shell's mic, then settle the draft with the full transcript. */
+  /**
+   * Stop the shell's mic, then settle the draft with one short window —
+   * the committed words are already on screen, so stopping never pays a
+   * whole re-listen.
+   */
   const stopRecording = () => {
     if (dictationTicker !== null) clearInterval(dictationTicker)
     dictationTicker = null
@@ -903,16 +934,21 @@ const boot = async () => {
     dictationPass += 1
     shellMicStop()
     apply((current) => beginTranscribing(current))
-    transcribeVoice(0).then(
+    const from = windowFromMs(committedEndMs, Date.now() - recordingStartedMs)
+    transcribeVoice(from).then(
       (reply) => {
+        const heard = tidyWords(
+          (reply.words ?? []).map((timed) => ({
+            word: timed.word,
+            endMs: from + timed.endMs,
+          })),
+        )
+        const next = finalCommit(committed, committedEndMs, heard)
         apply((current) => finishVoice(current, null))
-        const text = tidyTranscript(reply.text)
-        if (text === '') return
-        const next = withTranscript(refs.textarea.value, dictatedAt, dictatedAt + dictatedLen, text)
-        refs.textarea.value = next.draft
-        refs.textarea.selectionStart = refs.textarea.selectionEnd = next.cursor
-        fitTextarea()
-        apply((current) => setDraft(current, next.draft))
+        if (next.text === committed) return
+        committed = next.text
+        committedEndMs = next.endMs
+        reveal()
       },
       (error) =>
         apply((current) =>

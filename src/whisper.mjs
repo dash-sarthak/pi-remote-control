@@ -156,14 +156,6 @@ export const setupSteps = (paths, { tools, cloned, serveSrc }) => {
 }
 
 /**
- * The ffmpeg command turning any recording the WebView makes (opus,
- * aac, …) into the 16 kHz mono wav whisper wants.
- *
- * @param {string} input the uploaded recording
- * @param {string} wav the wav to write
- * @returns {WhisperStep}
- */
-/**
  * The raw pcm the shell streams in — mono, 16-bit, 16 kHz — wrapped into
  * a canonical 44-byte-header wav, starting at `fromMs`. 16-bit mono at
  * 16 kHz is exactly 32 bytes of pcm per millisecond.

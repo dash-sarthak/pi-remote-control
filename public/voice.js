@@ -144,12 +144,11 @@ export const tidyTranscript = (text) => {
  * @typedef {{ word: string, endMs: number }} WordTiming
  */
 
-/** How many trailing words of a pass stay back: the newest words shift until more audio lands. */
-const TAIL_GUARD = 1
-
 /**
- * Tidy a pass's timed words the way tidyTranscript tidies its text:
- * fillers go, a stuttered word becomes one, times ride along.
+ * Tidy a pass's timed words the way dictation reads them: spoken fillers
+ * go, a stuttered word becomes one, real speech passes untouched, and the
+ * times ride along. whisper and parakeet are verbatim by design — pauses
+ * and hesitations come through as words — so dictation cleans up here.
  *
  * @param {WordTiming[]} words one pass's words, in speaking order
  * @returns {WordTiming[]}
@@ -175,11 +174,42 @@ export const tidyWords = (words) => {
  * @param {string} committed what the draft already shows
  * @param {number} committedEndMs when the last committed word's sound ends
  * @param {WordTiming[]} heard the pass's words, timed absolutely
+ * @param {WordTiming[]} previous the previous pass's words, timed absolutely
  * @returns {{ text: string, endMs: number }}
  */
-export const commitWords = (committed, committedEndMs, heard) => {
-  const stable = heard.slice(0, Math.max(0, heard.length - TAIL_GUARD))
-  const fresh = stable.filter((timed) => timed.endMs > committedEndMs)
+export const commitWords = (committed, committedEndMs, heard, previous = []) => {
+  // the same word's time wobbles a little from pass to pass; anything that
+  // ends inside this band of the commit point is the committed text again
+  const OVERLAP_BAND_MS = 120
+  const vouches = (/** @type {WordTiming} */ timed) =>
+    previous.some(
+      (was) => bare(was.word) === bare(timed.word) && Math.abs(was.endMs - timed.endMs) <= 80,
+    )
+  /** @type {WordTiming[]} */
+  const fresh = []
+  for (let at = 0; at < heard.length; at++) {
+    const timed = /** @type {WordTiming} */ (heard[at])
+    if (timed.endMs <= committedEndMs + OVERLAP_BAND_MS) continue
+    if (vouches(timed) || at + 1 < heard.length) fresh.push(timed)
+  }
+  const last = fresh[fresh.length - 1]
+  if (last === undefined) return { text: committed, endMs: committedEndMs }
+  const added = fresh.map((timed) => timed.word).join(' ')
+  return { text: committed === '' ? added : `${committed} ${added}`, endMs: last.endMs }
+}
+
+/**
+ * What the final pass adds once the recording is over: everything past
+ * the commit point is fixed audio now — no confirmations, nothing held
+ * back — so stopping costs one short window, never a whole re-listen.
+ *
+ * @param {string} committed what the draft already shows
+ * @param {number} committedEndMs when the last committed word's sound ends
+ * @param {WordTiming[]} heard the final window's words, timed absolutely
+ * @returns {{ text: string, endMs: number }}
+ */
+export const finalCommit = (committed, committedEndMs, heard) => {
+  const fresh = heard.filter((timed) => timed.endMs > committedEndMs)
   const last = fresh[fresh.length - 1]
   if (last === undefined) return { text: committed, endMs: committedEndMs }
   const added = fresh.map((timed) => timed.word).join(' ')

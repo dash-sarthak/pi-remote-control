@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   commitWords,
+  finalCommit,
   idleVoice,
   micTap,
   pushLevel,
-  tidyTranscript,
   tidyWords,
   voiceError,
   voiceFromStatus,
@@ -115,26 +115,79 @@ describe('what a failed mic access says', () => {
   })
 })
 
-describe('tidying what whisper heard', () => {
+describe('tidying what the transcriber heard', () => {
+  /** @param {string} word @param {number} endMs */
+  const w = (word, endMs) => ({ word, endMs })
+
   it('drops the filler words dictation picks up, punctuation and all', () => {
-    assert.equal(tidyTranscript('uh okay and um we ship it'), 'and we ship it')
-    assert.equal(tidyTranscript('hello — um, world'), 'hello — world')
-    assert.equal(tidyTranscript('I had edited it, okay, already'), 'I had edited it, already')
+    assert.deepEqual(
+      tidyWords([
+        w('uh', 300),
+        w('okay,', 600),
+        w('and', 900),
+        w('um', 1200),
+        w('we', 1500),
+        w('ship', 1800),
+        w('it!', 2100),
+      ]),
+      [w('and', 900), w('we', 1500), w('ship', 1800), w('it!', 2100)],
+    )
+    assert.deepEqual(tidyWords([w('hello', 300), w('—', 400), w('um,', 600), w('world', 1000)]), [
+      w('hello', 300),
+      w('—', 400),
+      w('world', 1000),
+    ])
+    assert.deepEqual(
+      tidyWords([
+        w('I', 300),
+        w('had', 400),
+        w('edited', 700),
+        w('it,', 1000),
+        w('okay,', 1200),
+        w('already', 1600),
+      ]),
+      [w('I', 300), w('had', 400), w('edited', 700), w('it,', 1000), w('already', 1600)],
+    )
   })
 
   it('collapses a stuttered word into one', () => {
-    assert.equal(tidyTranscript('like like a lot of pausing'), 'like a lot of pausing')
-    assert.equal(tidyTranscript('the the The test'), 'the test')
+    assert.deepEqual(
+      tidyWords([
+        w('like', 300),
+        w('like', 500),
+        w('a', 800),
+        w('lot', 1100),
+        w('of', 1400),
+        w('pausing', 1800),
+      ]),
+      [w('like', 300), w('a', 800), w('lot', 1100), w('of', 1400), w('pausing', 1800)],
+    )
+    assert.deepEqual(tidyWords([w('the', 300), w('the', 400), w('The', 700), w('test', 1100)]), [
+      w('the', 300),
+      w('test', 1100),
+    ])
   })
 
   it('leaves real speech alone', () => {
-    assert.equal(tidyTranscript('say hello to my little friend'), 'say hello to my little friend')
-    assert.equal(tidyTranscript('hello — world!'), 'hello — world!')
+    const speech = [
+      w('say', 300),
+      w('hello', 600),
+      w('to', 900),
+      w('my', 1200),
+      w('little', 1500),
+      w('friend', 1900),
+    ]
+    assert.deepEqual(tidyWords(speech), speech)
+    assert.deepEqual(tidyWords([w('hello', 300), w('—', 400), w('world!', 800)]), [
+      w('hello', 300),
+      w('—', 400),
+      w('world!', 800),
+    ])
   })
 
   it('keeps an empty transcript empty', () => {
-    assert.equal(tidyTranscript(''), '')
-    assert.equal(tidyTranscript('uh'), '')
+    assert.deepEqual(tidyWords([]), [])
+    assert.deepEqual(tidyWords([w('uh', 300)]), [])
   })
 })
 
@@ -151,14 +204,47 @@ describe('settling the live transcript', () => {
 
   it('drops the overlap the window decoded again', () => {
     assert.deepEqual(
-      commitWords('the test', 900, [
-        w('test', 400),
-        w('passes', 1100),
-        w('now', 1700),
-        w('too', 2300),
-      ]),
+      commitWords(
+        'the test',
+        900,
+        [w('test', 400), w('passes', 1100), w('now', 1700), w('too', 2300)],
+        [w('test', 400)],
+      ),
       { text: 'the test passes now', endMs: 1700 },
     )
+  })
+
+  it('a paused last word settles when the previous pass heard it at the same time', () => {
+    assert.deepEqual(
+      commitWords(
+        'hello',
+        500,
+        [w('hello', 600), w('world', 1200)],
+        [w('hello', 600), w('world', 1200)],
+      ),
+      { text: 'hello world', endMs: 1200 },
+    )
+  })
+
+  it('a word the previous pass heard elsewhere stays back', () => {
+    assert.deepEqual(
+      commitWords('hello', 500, [w('hello', 600), w('world?', 1200)], [w('hello', 1200)]),
+      { text: 'hello', endMs: 500 },
+    )
+  })
+
+  it('the final pass keeps every word past the commit point — nothing is held', () => {
+    assert.deepEqual(finalCommit('the test', 900, [w('test', 400), w('passes', 1100)]), {
+      text: 'the test passes',
+      endMs: 1100,
+    })
+  })
+
+  it('the final pass adds nothing new when the window is all overlap', () => {
+    assert.deepEqual(finalCommit('the test', 900, [w('test', 400)]), {
+      text: 'the test',
+      endMs: 900,
+    })
   })
 
   it('commits nothing when everything new is still in the tail', () => {
