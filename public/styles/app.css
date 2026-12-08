@@ -1131,15 +1131,20 @@ ol {
 }
 
 /* The chat box material, shared by the visual mode strip that stands in its
-   place: the theme's composer tint, the chat barely showing through, lifted
-   off the chat by a soft shadow. */
+   place: the theme's composer tint, the chat barely showing through, with
+   no glow around it; a light shadow sits only under its bottom edge (the
+   negative spread keeps it off the top and sides). */
 .composer-shell,
 .text-pick-panel {
   --surface-tint: var(--composer-tint);
   --surface-alpha: 96%;
   --surface-line: var(--composer-line);
-  --surface-shadow: 55%;
-  --surface-shadow-size: 16px;
+  --surface-shadow: 0%;
+}
+
+.composer-shell.surface,
+.text-pick-panel.surface {
+  box-shadow: 0 4px 8px -4px rgb(0 0 0 / 0.5);
 }
 
 .composer-shell {

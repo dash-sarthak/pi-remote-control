@@ -654,7 +654,12 @@ describe('the floating header', () => {
     const material = block(app, /\.composer-shell,\s*\.text-pick-panel \{([^}]*)\}/)
     assert.match(material, /--surface-tint: var\(--composer-tint\);/, 'a clear step above the card')
     assert.match(material, /--surface-alpha: 96%;/, 'the chat barely shows through it')
-    assert.match(material, /--surface-shadow: 55%;/, 'a soft shadow lifts the box off the chat')
+    assert.match(material, /--surface-shadow: 0%;/, 'no glow all around: it read as heavy')
+    assert.match(
+      block(app, /\.composer-shell\.surface,\s*\.text-pick-panel\.surface \{([^}]*)\}/),
+      /box-shadow: 0 4px 8px -4px rgb\(0 0 0 \/ 0\.5\);/,
+      'a light shadow only under the bottom edge',
+    )
     assert.match(
       block(app, /\.composer \.round\.ghost \{([^}]*)\}/),
       /background: var\(--accent\)/,

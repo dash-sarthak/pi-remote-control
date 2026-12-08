@@ -106,11 +106,11 @@ describe('themes', () => {
     const text = await css('themes/oxocarbon.css')
     assert.equal(valueOf(text, '--primary'), '#6084c5', 'base09 toned 25% toward base00')
     assert.equal(valueOf(text, '--ring'), '#6084c5')
-    assert.equal(valueOf(text, '--primary-tint'), '#13161d', 'a faint wash of it on the card')
+    assert.equal(valueOf(text, '--primary-tint'), '#181c22', 'a faint wash of it on the card')
     assert.equal(valueOf(text, '--primary-subtle'), '#222a39', 'DiffChange, a blue-tinted dark')
     assert.equal(valueOf(text, '--link'), '#78a9ff', 'links in the oxocarbon blue')
-    assert.equal(valueOf(text, '--pick'), '#2c3b55', 'picked text: the accent at 40% on the card')
-    assert.equal(valueOf(text, '--pick-end'), '#394d71', 'the moving end: the accent at 55%')
+    assert.equal(valueOf(text, '--pick'), '#303e58', 'picked text: the accent at 40% on the card')
+    assert.equal(valueOf(text, '--pick-end'), '#3c5074', 'the moving end: the accent at 55%')
     assert.equal(valueOf(text, '--pick-anchor'), '#6084c5', 'its underline: the accent')
     assert.equal(valueOf(text, '--chat-tool-running'), '#858585', 'the live row: a quiet grey')
   })
@@ -162,11 +162,11 @@ describe('themes', () => {
 
   it('keeps oxocarbon dark: a near-black card, raised chrome a step above it', async () => {
     const text = await css('themes/oxocarbon.css')
-    assert.equal(valueOf(text, '--screen-tint'), '10 10 10')
-    assert.equal(valueOf(text, '--frame'), '#000000', 'the top sits darker than the card')
-    assert.equal(valueOf(text, '--surface-tint'), '19 19 19', 'blend, the float color, for pop-ups')
-    assert.equal(valueOf(text, '--composer-tint'), '19 19 19', 'the float color, like pop-ups')
-    assert.equal(valueOf(text, '--secondary'), '#262626', 'base01 for pills')
+    assert.equal(valueOf(text, '--screen-tint'), '16 16 16')
+    assert.equal(valueOf(text, '--frame'), '#080808', 'the top sits darker than the card')
+    assert.equal(valueOf(text, '--surface-tint'), '24 24 24', 'pop-ups a step above the card')
+    assert.equal(valueOf(text, '--composer-tint'), '24 24 24', 'the chat box like pop-ups')
+    assert.equal(valueOf(text, '--secondary'), '#2a2a2a', 'pills a step above the chrome')
   })
 
   it('draws oxocarbon from the oxocarbon palette, greys from its base00-base01 blend', async () => {
@@ -175,7 +175,7 @@ describe('themes', () => {
       ...['#161616', '#262626', '#393939', '#525252', '#dde1e6', '#f2f4f8', '#ffffff'],
       ...['#08bdba', '#3ddbd9', '#78a9ff', '#ee5396', '#33b1ff', '#ff7eb6', '#42be65', '#be95ff'],
       ...['#82cfff', '#131313', '#adadad', '#122f2f', '#361c28'],
-      ...['#6084c5', '#13161d', '#222a39', '#2c3b55', '#394d71'],
+      ...['#6084c5', '#181c22', '#222a39', '#303e58', '#3c5074'],
     ])
     for (const token of CONTRACT) {
       const value = valueOf(text, token)
