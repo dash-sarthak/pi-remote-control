@@ -904,3 +904,14 @@ describe('the compact composer', () => {
     }
   })
 })
+
+describe('the recording mic', () => {
+  it('stays muted: the subtle destructive fill behind, destructive only on the glyph', async () => {
+    const app = (
+      await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    ).replace(/\s+/g, ' ')
+    const rule = app.match(/\.round\.mic\.recording \{([^}]*)\}/)?.[1] ?? ''
+    assert.match(rule, /background: var\(--destructive-subtle\)/)
+    assert.match(rule, /color: var\(--destructive\)/)
+  })
+})

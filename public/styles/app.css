@@ -1508,10 +1508,10 @@ ol {
   color: var(--foreground);
 }
 
-/* The mic while it records: the stop it turns into reads as the live one. */
+/* The mic while it records: a quiet room, the live one read from the glyph. */
 .round.mic.recording {
-  background: var(--destructive);
-  color: var(--background);
+  background: var(--destructive-subtle);
+  color: var(--destructive);
 }
 
 .round.mic.busy {
