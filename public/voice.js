@@ -178,11 +178,6 @@ export const tidyWords = (words) => {
  * @returns {{ text: string, endMs: number }}
  */
 export const commitWords = (committed, committedEndMs, heard, previous = []) => {
-  // the same word's time wobbles a little from pass to pass; anything that
-  // ends inside this band of the commit point is the committed text again
-  const OVERLAP_BAND_MS = 120
-  const committedWords = committed.split(' ').filter(Boolean)
-  const committedTail = /** @type {string | undefined} */ (committedWords.at(-1))
   const vouches = (/** @type {WordTiming} */ timed) =>
     previous.some(
       (was) => bare(was.word) === bare(timed.word) && Math.abs(was.endMs - timed.endMs) <= 80,
@@ -194,20 +189,7 @@ export const commitWords = (committed, committedEndMs, heard, previous = []) => 
     if (timed.endMs <= committedEndMs + OVERLAP_BAND_MS) continue
     if (vouches(timed) || at + 1 < heard.length) fresh.push(timed)
   }
-  // a window's overlap can re-decode the committed tail just past the band;
-  // that word is already on screen
-  const head = fresh[0]
-  if (
-    committedTail !== undefined &&
-    head !== undefined &&
-    bare(head.word) === bare(committedTail)
-  ) {
-    fresh.shift()
-  }
-  const last = fresh[fresh.length - 1]
-  if (last === undefined) return { text: committed, endMs: committedEndMs }
-  const added = fresh.map((timed) => timed.word).join(' ')
-  return { text: committed === '' ? added : `${committed} ${added}`, endMs: last.endMs }
+  return appended(committed, committedEndMs, withoutRepeat(committed, fresh))
 }
 
 /**
@@ -221,7 +203,89 @@ export const commitWords = (committed, committedEndMs, heard, previous = []) => 
  * @returns {{ text: string, endMs: number }}
  */
 export const finalCommit = (committed, committedEndMs, heard) => {
-  const fresh = heard.filter((timed) => timed.endMs > committedEndMs)
+  const fresh = heard.filter((timed) => timed.endMs > committedEndMs + OVERLAP_BAND_MS)
+  return appended(committed, committedEndMs, withoutRepeat(committed, fresh))
+}
+
+/**
+ * Everything dictation has heard so far, as the words to show: the
+ * committed text and, straight after it, the pass's words past the commit
+ * point — the still-shifting tail included, since a later pass may revise
+ * it but the screen should not wait for that.
+ *
+ * @param {string} committed the settled text
+ * @param {number} committedEndMs when the last committed word's sound ends
+ * @param {WordTiming[]} heard the latest pass's words, timed absolutely
+ * @returns {string[]}
+ */
+export const heardSoFar = (committed, committedEndMs, heard) =>
+  finalCommit(committed, committedEndMs, heard).text.split(' ').filter(Boolean)
+
+/**
+ * How many leading words two versions of the shown transcript share —
+ * the words a revision leaves standing on the page.
+ *
+ * @param {string[]} shown the words on the page
+ * @param {string[]} next the words to show now
+ * @returns {number}
+ */
+export const sharedLead = (shown, next) => {
+  let at = 0
+  while (at < shown.length && at < next.length && shown[at] === next[at]) at++
+  return at
+}
+
+/** The rhythm live passes keep while the mic listens. */
+const PASS_EVERY_MS = 500
+
+/**
+ * How long to wait before the next live pass: the rest of the rhythm after
+ * a quick pass, nothing after one that overran it.
+ *
+ * @param {number} elapsedMs how long the pass that just answered took
+ * @returns {number}
+ */
+export const nextPassDelayMs = (elapsedMs) => Math.max(0, PASS_EVERY_MS - elapsedMs)
+
+/**
+ * The same word's time wobbles a little from pass to pass; anything that
+ * ends inside this band of the commit point is the committed text again.
+ */
+const OVERLAP_BAND_MS = 120
+
+/** The longest run of committed words a window's overlap can decode again. */
+const LONGEST_REPEAT = 4
+
+/**
+ * Drop the head of the fresh words that repeats the committed tail — a
+ * window's overlap decodes the last committed words again, and their times
+ * can drift past the band, so the words themselves decide.
+ *
+ * @param {string} committed the settled text
+ * @param {WordTiming[]} fresh the words timed past the commit point
+ * @returns {WordTiming[]}
+ */
+const withoutRepeat = (committed, fresh) => {
+  const tail = committed.split(' ').filter(Boolean).map(bare)
+  for (let run = Math.min(LONGEST_REPEAT, tail.length, fresh.length); run > 0; run--) {
+    const repeats = fresh
+      .slice(0, run)
+      .every((timed, at) => bare(timed.word) === tail[tail.length - run + at])
+    if (repeats) return fresh.slice(run)
+  }
+  return fresh
+}
+
+/**
+ * The committed text grown by the fresh words, the commit point moved to
+ * the last one's end.
+ *
+ * @param {string} committed
+ * @param {number} committedEndMs
+ * @param {WordTiming[]} fresh
+ * @returns {{ text: string, endMs: number }}
+ */
+const appended = (committed, committedEndMs, fresh) => {
   const last = fresh[fresh.length - 1]
   if (last === undefined) return { text: committed, endMs: committedEndMs }
   const added = fresh.map((timed) => timed.word).join(' ')
@@ -247,21 +311,8 @@ const WINDOW_MS = 15000
 export const windowFromMs = (committedEndMs, durationMs) =>
   Math.max(0, Math.min(committedEndMs - OVERLAP_MS, durationMs - WINDOW_MS))
 
-/**
- * The gap before the next waiting word fades in. Words reach the page one
- * at a time at an even cadence instead of in a pass's burst: a lone word
- * takes its time, a backlog is spread across the budget so it is gone by
- * the next pass, and no gap is shorter than a fade can be read in.
- *
- * @param {number} backlog how many words are waiting, at least 1
- * @param {number} budgetMs how long the backlog may take to drain
- * @returns {number} milliseconds until the next word appears
- */
-export const revealGapMs = (backlog, budgetMs) =>
-  Math.round(Math.min(90, Math.max(24, budgetMs / Math.max(1, backlog))))
-
 /** How many bars the composer's waveform draws, and how much audio each holds. */
-export const WAVE_BARS = 26
+export const WAVE_BARS = 48
 
 /**
  * One mic sample into the waveform's rolling window, clamped to 0..1 —

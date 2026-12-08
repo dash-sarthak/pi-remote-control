@@ -1508,10 +1508,10 @@ ol {
   color: var(--foreground);
 }
 
-/* The mic while it records: a quiet room, the live one read from the glyph. */
+/* The mic while it records turns into a plain stop square beside send. */
 .round.mic.recording {
-  background: var(--destructive-subtle);
-  color: var(--destructive);
+  background: var(--secondary);
+  color: var(--foreground);
 }
 
 .round.mic.busy {
@@ -1519,11 +1519,13 @@ ol {
 }
 
 /* A transcription failure, said once under the field until the next tap. */
-/* A transcription failure and the recording's live loudness both speak
-   from their own strip under the composer row. */
-.voice-note,
-.waveform {
+.voice-note {
   margin: 0 var(--space-2) var(--space-1);
+}
+
+/* While dictating, the bar is discard, the live waveform, stop and send. */
+.composer.dictating .composer-bar > :is(.composer-plus, .model-chip, .spacer) {
+  display: none;
 }
 
 .voice-note {
@@ -1554,13 +1556,13 @@ ol {
 }
 
 .dictation-word {
-  animation: dictation-word-in 420ms cubic-bezier(0.2, 0, 0, 1) both;
+  animation: dictation-word-in 260ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 @keyframes dictation-word-in {
   from {
     opacity: 0;
-    filter: blur(4px);
+    filter: blur(2px);
   }
   to {
     opacity: 1;
@@ -1570,31 +1572,28 @@ ol {
 
 .waveform {
   display: flex;
+  flex: 1;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 24px;
+  justify-content: flex-end;
+  gap: 3px;
+  min-width: 0;
+  height: 28px;
+  overflow: hidden;
 }
 
+/* Newest loudness on the right, older bars drifting left and out; a
+   quiet moment is a 3px dot. */
 .waveform i {
-  width: 2px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--muted-foreground);
-  box-shadow:
-    0 0 6px color-mix(in srgb, var(--muted-foreground) 55%, transparent),
-    inset 0 1px 0 color-mix(in srgb, var(--background) 45%, transparent);
+  flex: none;
+  width: 3px;
+  height: 3px;
+  border-radius: 1.5px;
+  background: var(--foreground);
   transition: height 90ms linear;
 }
 
-.composer.compact .voice-note,
-.composer.compact .waveform,
-.composer.compact .dictation-text {
+.composer.compact .voice-note {
   grid-area: 2 / 1 / 3 / 5;
-}
-
-.composer.compact .waveform {
-  grid-area: 3 / 1 / 4 / 5;
 }
 
 .voice-about {

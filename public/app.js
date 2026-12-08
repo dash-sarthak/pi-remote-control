@@ -148,14 +148,15 @@ import {
 } from './state.js'
 import {
   commitWords,
-  finalCommit,
   micTap,
   pushLevel,
   tidyWords,
   voiceError,
   voiceFromStatus,
   WAVE_BARS,
-  revealGapMs,
+  heardSoFar,
+  nextPassDelayMs,
+  sharedLead,
   windowFromMs,
   withTranscript,
 } from './voice.js'
@@ -745,6 +746,10 @@ const boot = async () => {
 
   refs.composer.addEventListener('submit', (event) => {
     event.preventDefault()
+    if (state.voice.phase === 'recording') {
+      stopRecording(true)
+      return
+    }
     const text = refs.textarea.value
     if (text.trim() === '') return
     refs.textarea.value = ''
@@ -802,30 +807,31 @@ const boot = async () => {
     if (state.voice.settingUp) setTimeout(() => void followSetup(), 1000)
   }
 
-  /** How often the recording so far is transcribed into the draft. */
-  const DICTATION_TICK_MS = 1300
-
   /**
    * The dictated region of the draft, and the commit point inside the
    * recording: where the committed words' sound ends, in milliseconds.
-   * Each tick transcribes a window from just before that point, so a pass
+   * Each pass transcribes a window from just before that point, so a pass
    * costs the same however long the dictation runs.
    */
   let dictatedAt = 0
-  let dictatedLen = 0
   let dictationPass = 0
-  let dictationTicker = /** @type {ReturnType<typeof setInterval> | null} */ (null)
-  let dictationBusy = false
+  let dictationTicker = /** @type {ReturnType<typeof setTimeout> | null} */ (null)
   let committed = ''
   let committedEndMs = 0
   /** The previous pass's words, for the cross-pass confirmation. */
   let previousHeard = /** @type {import('./voice.js').WordTiming[]} */ ([])
-  /** True while the final window is in flight and the words are landing. */
+  /** The words the layer should show: everything heard so far, unsettled tail included. */
+  let targetWords = /** @type {string[]} */ ([])
+  /** The words faded onto the page so far — a prefix-in-waiting of targetWords. */
+  let shownWords = /** @type {string[]} */ ([])
+  /** True from stop until the words fold into the draft. */
   let finalizing = false
+  /** True once the final window has answered, so the layer may fold in once it drains. */
+  let finalArrived = false
+  /** Whether the folded-in draft is sent straight away (send was tapped mid-dictation). */
+  let sendAfterDictation = false
   /** The final window's failure, said once the landed words fold in. */
   let finalError = /** @type {string | null} */ (null)
-  /** How many of the committed words have faded onto the page. */
-  let shownWords = 0
   let revealTimer = /** @type {ReturnType<typeof setTimeout> | null} */ (null)
   /** Where the dictated words go inside the transcript layer, between the draft's two halves. */
   let dictationSlot = /** @type {HTMLElement | null} */ (null)
@@ -833,9 +839,9 @@ const boot = async () => {
   let waveTimer = /** @type {ReturnType<typeof setInterval> | null} */ (null)
 
   /** How long one word's fade-in runs; matches `.dictation-word` in app.css. */
-  const WORD_FADE_MS = 420
-  /** How long a stopped dictation's remaining words may take to land. */
-  const LANDING_BUDGET_MS = 420
+  const WORD_FADE_MS = 260
+  /** The gap between two waiting words starting their fades — overlapping fades read as one flow. */
+  const WORD_GAP_MS = 40
 
   /**
    * Lay the draft into the transcript layer with an empty slot at the
@@ -859,7 +865,8 @@ const boot = async () => {
 
   /**
    * Fade one word into the slot, easing the layer's height when the word
-   * opens a new line and gliding to it once the layer is at its cap.
+   * opens a new line and gliding to it once the layer is at its cap. The
+   * separating space rides inside the word, so a revision removes both.
    *
    * @param {string} text the word
    */
@@ -869,13 +876,13 @@ const boot = async () => {
     if (slot === null) return
     const word = document.createElement('span')
     word.className = 'dictation-word'
-    word.textContent = text
+    word.textContent = slot.childElementCount === 0 ? text : ` ${text}`
     const before = layer.offsetHeight
-    slot.append(slot.childElementCount === 0 ? '' : ' ', word)
+    slot.append(word)
     const after = layer.offsetHeight
     if (after !== before) {
       layer.animate([{ height: `${before}px` }, { height: `${after}px` }], {
-        duration: 260,
+        duration: WORD_FADE_MS,
         easing: 'cubic-bezier(0.2, 0, 0, 1)',
       })
     } else if (layer.scrollHeight > layer.clientHeight) {
@@ -884,71 +891,99 @@ const boot = async () => {
   }
 
   /**
-   * Release the committed words one at a time at an even cadence; once a
-   * stopped dictation's last word has faded in, fold them into the draft.
+   * Point the layer at a new set of words: the words it shares with what
+   * is on the page stay untouched, a revised tail is taken down, and the
+   * rest fade in.
+   *
+   * @param {string[]} words everything heard so far
    */
-  const pace = () => {
-    if (revealTimer !== null) return
-    const waiting = (committed === '' ? 0 : committed.split(' ').length) - shownWords
-    if (waiting <= 0) {
-      if (finalizing) revealTimer = setTimeout(mergeDictation, WORD_FADE_MS)
-      return
-    }
-    const budget = finalizing ? LANDING_BUDGET_MS : DICTATION_TICK_MS
-    revealTimer = setTimeout(
-      () => {
-        revealTimer = null
-        showWord(committed.split(' ')[shownWords] ?? '')
-        shownWords += 1
-        pace()
-      },
-      revealGapMs(waiting, budget),
-    )
+  const showHeard = (words) => {
+    const keep = sharedLead(shownWords, words)
+    const slot = dictationSlot
+    if (slot !== null) while (slot.childElementCount > keep) slot.lastElementChild?.remove()
+    shownWords = shownWords.slice(0, keep)
+    targetWords = words
+    pace()
   }
 
   /**
-   * Fold the dictated words into the draft at the dictation point and
-   * hand the field back, scrolled and sized as the layer stood.
+   * Release waiting words one at a time, a short gap apart; once a stopped
+   * dictation's last word has faded in, fold them into the draft.
    */
-  const mergeDictation = () => {
+  const pace = () => {
+    if (revealTimer !== null) return
+    const next = targetWords[shownWords.length]
+    if (next === undefined) {
+      if (finalArrived) revealTimer = setTimeout(mergeDictation, WORD_FADE_MS)
+      return
+    }
+    showWord(next)
+    shownWords = [...shownWords, next]
+    revealTimer = setTimeout(() => {
+      revealTimer = null
+      pace()
+    }, WORD_GAP_MS)
+  }
+
+  /** Halt the passes, the waveform and the reveal, and void any answer in flight. */
+  const haltDictation = () => {
+    if (dictationTicker !== null) clearTimeout(dictationTicker)
+    dictationTicker = null
+    if (waveTimer !== null) clearInterval(waveTimer)
+    waveTimer = null
+    if (revealTimer !== null) clearTimeout(revealTimer)
     revealTimer = null
-    finalizing = false
+    dictationPass += 1
+  }
+
+  /** Give the field back and drop the transcript layer. */
+  const closeDictationLayer = () => {
     dictationSlot = null
-    const next = withTranscript(
-      refs.textarea.value,
-      dictatedAt,
-      dictatedAt + dictatedLen,
-      committed,
-    )
-    const draft = committed === '' ? refs.textarea.value : next.draft
-    refs.textarea.value = draft
+    finalizing = false
+    finalArrived = false
     refs.textarea.hidden = false
     refs.dictationText.hidden = true
     refs.dictationText.replaceChildren()
     fitTextarea()
-    if (committed !== '') {
+  }
+
+  /**
+   * Fold the dictated words into the draft at the dictation point and
+   * hand the field back, scrolled and sized as the layer stood — then
+   * send it if send was what stopped the dictation.
+   */
+  const mergeDictation = () => {
+    revealTimer = null
+    const dictated = targetWords.join(' ')
+    const next = withTranscript(refs.textarea.value, dictatedAt, dictatedAt, dictated)
+    const draft = dictated === '' ? refs.textarea.value : next.draft
+    refs.textarea.value = draft
+    closeDictationLayer()
+    if (dictated !== '') {
       refs.textarea.selectionStart = refs.textarea.selectionEnd = next.cursor
       refs.textarea.scrollTop = refs.textarea.scrollHeight
     }
     const error = finalError
     finalError = null
     apply((current) => setDraft(finishVoice(current, error), draft))
+    if (sendAfterDictation && error === null) refs.composer.requestSubmit()
+    sendAfterDictation = false
   }
 
   /**
-   * Transcribe the window after the commit point and grow the committed
-   * text with the words that settled — heard the same way twice, or
-   * vouched for by a later word. They float into the transcript layer.
+   * Transcribe the window after the commit point, grow the committed text
+   * with the words that settled, and show everything heard — the unsettled
+   * tail too, revised in place by later passes. The next pass follows on
+   * the live rhythm.
    *
-   * @param {number} pass the tick's pass number, voided by stop
+   * @param {number} pass the dictation's pass number, voided by stop
    */
-  const passTranscribe = (pass) => {
-    if (dictationBusy) return
-    dictationBusy = true
-    const windowStartMs = windowFromMs(committedEndMs, Date.now() - recordingStartedMs)
-    transcribeVoice(windowStartMs).then(
-      (reply) => {
-        dictationBusy = false
+  const runPass = (pass) => {
+    dictationTicker = null
+    const began = Date.now()
+    const windowStartMs = windowFromMs(committedEndMs, began - recordingStartedMs)
+    transcribeVoice(windowStartMs)
+      .then((reply) => {
         if (pass !== dictationPass) return
         const heard = tidyWords(
           (reply.words ?? []).map((timed) => ({
@@ -958,28 +993,29 @@ const boot = async () => {
         )
         const next = commitWords(committed, committedEndMs, heard, previousHeard)
         previousHeard = heard
-        if (next.text === committed) return
         committed = next.text
         committedEndMs = next.endMs
-        pace()
-      },
-      () => {
-        dictationBusy = false
-      },
-    )
+        showHeard(heardSoFar(committed, committedEndMs, heard))
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (pass !== dictationPass) return
+        dictationTicker = setTimeout(() => runPass(pass), nextPassDelayMs(Date.now() - began))
+      })
   }
 
   /** Push the mic's latest loudness into the bars and size them to it. */
   const drawWave = () => {
     waveLevels = pushLevel(waveLevels, shellMic?.micLevel?.() ?? 0, WAVE_BARS)
     const bars = refs.waveform.children
+    const offset = bars.length - waveLevels.length
     for (let at = 0; at < bars.length; at++) {
       const bar = /** @type {HTMLElement} */ (bars[at])
-      bar.style.height = `${2 + Math.sqrt(waveLevels[at] ?? 0) * 16}px`
+      bar.style.height = `${3 + Math.sqrt(waveLevels[at - offset] ?? 0) * 21}px`
     }
   }
 
-  /** Record through the shell's mic while the words float into the transcript. */
+  /** Record through the shell's mic while the words fade into the transcript. */
   const startRecording = () => {
     const refused = shellMic?.micStart === undefined ? 'missing' : shellMic.micStart()
     if (refused !== null && refused !== undefined && refused !== '') {
@@ -987,10 +1023,13 @@ const boot = async () => {
       return
     }
     dictatedAt = refs.textarea.selectionStart
-    dictatedLen = 0
     committed = ''
     committedEndMs = 0
-    shownWords = 0
+    targetWords = []
+    shownWords = []
+    finalizing = false
+    finalArrived = false
+    sendAfterDictation = false
     finalError = null
     previousHeard = []
     recordingStartedMs = Date.now()
@@ -998,23 +1037,22 @@ const boot = async () => {
     apply((current) => beginRecording(current))
     waveLevels = []
     waveTimer = setInterval(drawWave, 90)
-    dictationTicker = setInterval(() => passTranscribe(dictationPass), DICTATION_TICK_MS)
+    const pass = dictationPass
+    dictationTicker = setTimeout(() => runPass(pass), nextPassDelayMs(0))
   }
 
   /**
-   * Stop the shell's mic, then settle with one short window — the
-   * committed words are already floating on the page, so stopping never
-   * pays a whole re-listen. The transcript folds into the draft once its
-   * last words have landed.
+   * Stop the shell's mic, then settle with one short window — what was
+   * heard is already on the page, so the final pass only firms up the
+   * tail. The transcript folds into the draft once its last words land.
+   *
+   * @param {boolean} send whether the draft is sent once the words land
    */
-  const stopRecording = () => {
+  const stopRecording = (send) => {
+    sendAfterDictation = sendAfterDictation || send
     if (finalizing) return
     finalizing = true
-    if (dictationTicker !== null) clearInterval(dictationTicker)
-    dictationTicker = null
-    if (waveTimer !== null) clearInterval(waveTimer)
-    waveTimer = null
-    dictationPass += 1
+    haltDictation()
     shellMicStop()
     const from = windowFromMs(committedEndMs, Date.now() - recordingStartedMs)
     transcribeVoice(from).then(
@@ -1025,16 +1063,25 @@ const boot = async () => {
             endMs: from + timed.endMs,
           })),
         )
-        const next = finalCommit(committed, committedEndMs, heard)
-        committed = next.text
-        committedEndMs = next.endMs
-        pace()
+        finalArrived = true
+        showHeard(heardSoFar(committed, committedEndMs, heard))
       },
       (error) => {
         finalError = error instanceof Error ? error.message : String(error)
+        finalArrived = true
         pace()
       },
     )
+  }
+
+  /** Throw the recording away: the mic stops and the draft is as it was before. */
+  const discardRecording = () => {
+    haltDictation()
+    shellMicStop()
+    sendAfterDictation = false
+    finalError = null
+    closeDictationLayer()
+    apply((current) => finishVoice(current, null))
   }
 
   /** The shell's mic bridge: null when the installed shell predates dictation. */
@@ -1055,8 +1102,10 @@ const boot = async () => {
       return
     }
     if (action === 'start') startRecording()
-    if (action === 'stop') stopRecording()
+    if (action === 'stop') stopRecording(false)
   })
+
+  refs.dictationCancel.addEventListener('click', discardRecording)
 
   refs.voiceSetup.addEventListener('click', async () => {
     try {

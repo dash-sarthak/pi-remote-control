@@ -338,6 +338,10 @@ describe('the + menu and the folder picker', () => {
     assert.equal(composerMode(toggleMenu(booted())), 'compact')
     assert.equal(composerMode(openPicker(booted())), 'compact')
   })
+
+  it('expands while dictating, so the words sit over the waveform bar', () => {
+    assert.equal(composerMode(beginRecording(booted())), 'expanded')
+  })
 })
 
 describe('parentPath', () => {

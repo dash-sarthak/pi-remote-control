@@ -6,7 +6,9 @@ import {
   idleVoice,
   micTap,
   pushLevel,
-  revealGapMs,
+  heardSoFar,
+  nextPassDelayMs,
+  sharedLead,
   tidyWords,
   voiceError,
   voiceFromStatus,
@@ -255,6 +257,36 @@ describe('settling the live transcript', () => {
     )
   })
 
+  it('drops a repeated run of committed words whose times drifted past the band', () => {
+    assert.deepEqual(
+      commitWords('a steady flow', 3000, [
+        w('steady', 3200),
+        w('flow', 3500),
+        w('of', 4000),
+        w('more', 4500),
+      ]),
+      { text: 'a steady flow of', endMs: 4000 },
+    )
+  })
+
+  it('the final pass never repeats the committed tail it decoded again', () => {
+    assert.deepEqual(
+      finalCommit('a steady flow of animation', 5000, [
+        w('flow', 5150),
+        w('of', 5300),
+        w('animation', 5800),
+      ]),
+      { text: 'a steady flow of animation', endMs: 5000 },
+    )
+  })
+
+  it('the final pass keeps the new words after a repeated tail', () => {
+    assert.deepEqual(finalCommit('flow of', 5000, [w('of', 5200), w('animation', 5800)]), {
+      text: 'flow of animation',
+      endMs: 5800,
+    })
+  })
+
   it('commits nothing when everything new is still in the tail', () => {
     assert.deepEqual(commitWords('the test', 900, [w('one', 1200)]), {
       text: 'the test',
@@ -294,20 +326,35 @@ describe('the composer waveform', () => {
   })
 })
 
-describe('the pace the dictated words appear at', () => {
-  it('lets a lone word arrive at an unhurried cadence', () => {
-    assert.equal(revealGapMs(1, 1300), 90)
+describe('the words dictation shows while it listens', () => {
+  /** @param {string} word @param {number} endMs */
+  const w = (word, endMs) => ({ word, endMs })
+
+  it('shows the still-shifting last word at once, after the committed ones', () => {
+    assert.deepEqual(heardSoFar('the test', 900, [w('test', 400), w('passes', 1100)]), [
+      'the',
+      'test',
+      'passes',
+    ])
   })
 
-  it('spreads a pass worth of words across the time until the next pass', () => {
-    assert.equal(revealGapMs(20, 1300), 65)
+  it('shows nothing before the first word is heard', () => {
+    assert.deepEqual(heardSoFar('', 0, []), [])
   })
 
-  it('never fires words faster than one fade can be read', () => {
-    assert.equal(revealGapMs(200, 1300), 24)
+  it('counts the words a revision leaves standing, so only the rest are redrawn', () => {
+    assert.equal(sharedLead(['the', 'anim'], ['the', 'animation', 'flows']), 1)
+    assert.equal(sharedLead(['the', 'test'], ['the', 'test', 'passes']), 2)
+    assert.equal(sharedLead([], ['the']), 0)
+  })
+})
+
+describe('the rhythm of the live passes', () => {
+  it('waits out the rest of the half second after a quick pass', () => {
+    assert.equal(nextPassDelayMs(200), 300)
   })
 
-  it('drains the backlog faster when given a shorter budget', () => {
-    assert.ok(revealGapMs(10, 400) < revealGapMs(10, 1300))
+  it('starts the next pass at once after a slow one', () => {
+    assert.equal(nextPassDelayMs(900), 0)
   })
 })

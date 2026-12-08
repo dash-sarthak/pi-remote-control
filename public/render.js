@@ -70,7 +70,7 @@ import {
  *   composerShell: HTMLElement, shellWhere: HTMLElement,
  *   modelSheet: HTMLElement, modelList: HTMLElement,
  *   mic: HTMLButtonElement, voiceNote: HTMLElement,
- *   waveform: HTMLElement, dictationText: HTMLElement,
+ *   waveform: HTMLElement, dictationText: HTMLElement, dictationCancel: HTMLButtonElement,
  *   voiceSheet: HTMLElement, voiceBody: HTMLElement, voiceSetup: HTMLButtonElement,
  *   voiceLog: HTMLElement,
  *   sendButton: HTMLButtonElement, attachMenu: HTMLElement, menuDirectory: HTMLButtonElement,
@@ -1203,7 +1203,7 @@ export const buildSkeleton = (root) => {
   documentInput.type = 'file'
   documentInput.multiple = true
   documentInput.hidden = true
-  const plus = button('round ghost', 'Add', icon('plus'))
+  const plus = button('round ghost composer-plus', 'Add', icon('plus'))
   const modelLabel = el('span', 'model-label', '')
   const modelChip = button(
     'model-chip',
@@ -1226,6 +1226,9 @@ export const buildSkeleton = (root) => {
   mic.type = 'button'
   const waveform = el('div', 'waveform', ...Array.from({ length: WAVE_BARS }, () => el('i', '')))
   waveform.hidden = true
+  const dictationCancel = button('round ghost dictation-cancel', 'Discard dictation', icon('x'))
+  dictationCancel.type = 'button'
+  dictationCancel.hidden = true
   const dictationText = el('div', 'dictation-text')
   dictationText.hidden = true
   const voiceNote = el('div', 'voice-note', '')
@@ -1262,9 +1265,18 @@ export const buildSkeleton = (root) => {
     photoRow,
     textarea,
     dictationText,
-    waveform,
     voiceNote,
-    el('div', 'composer-bar', plus, modelChip, el('span', 'spacer'), mic, sendButton),
+    el(
+      'div',
+      'composer-bar',
+      plus,
+      dictationCancel,
+      modelChip,
+      waveform,
+      el('span', 'spacer'),
+      mic,
+      sendButton,
+    ),
   )
   composer.append(jumpButton, composerShell)
 
@@ -1514,6 +1526,7 @@ export const buildSkeleton = (root) => {
     mic,
     waveform,
     dictationText,
+    dictationCancel,
     voiceNote,
     voiceSheet,
     voiceBody,
@@ -2160,7 +2173,9 @@ export const renderApp = (
   refs.mic.setAttribute('aria-label', recording ? 'Stop dictation' : 'Dictate')
   refs.mic.classList.toggle('recording', recording)
   refs.mic.classList.toggle('busy', state.voice.phase === 'transcribing')
+  refs.composer.classList.toggle('dictating', recording)
   refs.waveform.hidden = !recording
+  refs.dictationCancel.hidden = !recording
   refs.dictationText.hidden = !recording
   refs.textarea.hidden = recording
   refs.voiceNote.hidden = state.voice.error === null
