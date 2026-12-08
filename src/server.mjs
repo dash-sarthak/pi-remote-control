@@ -79,7 +79,7 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  * @typedef {{
  *   status(): { cli: boolean, model: boolean, ready: boolean },
  *   setup: { start(): Promise<{ ok: boolean, error?: string }>, log(): string[], running(): boolean },
- *   transcribe(audio: Buffer): Promise<{ text: string } | { error: string }>,
+ *   transcribe(audio: Buffer, from?: number): Promise<{ text: string, words?: import('./whisper.mjs').WordTiming[] } | { error: string }>,
  * }} VoicePort the whisper.cpp install: its status, its setup, transcription
  */
 
@@ -391,7 +391,8 @@ export const createServer = ({
         }
         const audio = await readBody(req)
         if (audio.length === 0) return sendJson(res, 400, { error: 'the recording is empty' })
-        const found = await voice.transcribe(audio)
+        const from = Number(url.searchParams.get('from') ?? 0) || 0
+        const found = await voice.transcribe(audio, from)
         if ('error' in found) return sendJson(res, 422, found)
         return sendJson(res, 200, found)
       }

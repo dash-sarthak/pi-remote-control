@@ -478,21 +478,27 @@ export const startVoiceSetup = async () => {
 }
 
 /**
- * Turn a recording into text.
+ * Turn a recording — or one window of it — into text. A live pass names
+ * `from`, seconds into the recording, so the server decodes only what is
+ * not committed yet, and answers with words timed from that point.
  *
  * @param {Blob} audio what the MediaRecorder produced
- * @returns {Promise<string>} the transcript
+ * @param {number} from window start in seconds; 0 transcribes it all
+ * @returns {Promise<{ text: string, words?: import('./voice.js').WordTiming[] }>}
+ *   the window's transcript and its timed words
  * @throws the server's reason when it could not transcribe
  */
-export const transcribeRecording = async (audio) => {
-  const res = await fetch('/api/voice/transcribe', {
+export const transcribeRecording = async (audio, from = 0) => {
+  const query = from > 0 ? `?from=${from}` : ''
+  const res = await fetch(`/api/voice/transcribe${query}`, {
     method: 'POST',
     headers: { 'content-type': audio.type || 'application/octet-stream' },
     body: audio,
   })
-  if (!res.ok)
-    throw new Error(
-      /** @type {{ error?: string }} */ (await res.json()).error ?? `status ${res.status}`,
+  const found =
+    /** @type {{ error?: string, text: string, words?: import('./voice.js').WordTiming[] }} */ (
+      await res.json()
     )
-  return /** @type {{ text: string }} */ (await res.json()).text
+  if (!res.ok) throw new Error(found.error ?? `status ${res.status}`)
+  return found
 }

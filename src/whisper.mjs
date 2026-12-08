@@ -15,9 +15,10 @@ import { delimiter, join } from 'node:path'
  * @typedef {{ dir: string, cli: string, model: string }} WhisperPaths
  * @typedef {{ label: string, command: string, args: string[], cwd?: string }} WhisperStep
  *   one setup or transcription command, named for the progress log
- * @typedef {{ code: number, output: string, stdout: string }} StepResult
+ * @typedef {{ code: number, output: string, stdout: string, stderr: string }} StepResult
  *   `output`: everything the step printed, for errors; `stdout`: stdout alone
- *   (the transcribers keep their transcript there, their logs on stderr)
+ *   (the transcribers keep their transcript there, their logs on stderr);
+ *   `stderr`: stderr alone (parakeet's `-ps` word timings land there)
  * @typedef {(step: WhisperStep) => Promise<StepResult>} StepRunner
  * @typedef {{ tools(): Promise<string[]>, cloned(): boolean }} WhisperProbe
  *   what the phone already has: the build tools on PATH, the repo on disk
@@ -122,13 +123,14 @@ export const setupSteps = (paths, { tools, cloned }) => {
  * @param {string} wav the wav to write
  * @returns {WhisperStep}
  */
-export const convertCommand = (input, wav) => ({
+export const convertCommand = (input, wav, from = 0) => ({
   label: 'Converting the recording',
   command: 'ffmpeg',
   args: [
     '-y',
     '-loglevel',
     'error',
+    ...(from > 0 ? ['-ss', from.toFixed(3)] : []),
     '-i',
     input,
     '-ar',
@@ -142,8 +144,9 @@ export const convertCommand = (input, wav) => ({
 })
 
 /**
- * The parakeet-cli command transcribing a wav to plain text: one line,
- * no timestamps, punctuation included.
+ * The parakeet-cli command transcribing a wav to plain text. `-ps` prints
+ * the word timings to stderr, which live dictation needs to know which
+ * words are settled.
  *
  * @param {WhisperPaths} paths
  * @param {string} wav
@@ -152,8 +155,46 @@ export const convertCommand = (input, wav) => ({
 export const transcribeCommand = (paths, wav) => ({
   label: 'Transcribing',
   command: paths.cli,
-  args: ['-m', paths.model, '-f', wav],
+  args: ['-m', paths.model, '-ps', '-f', wav],
 })
+
+/**
+ * One transcribed word, timed from the start of what was decoded.
+ *
+ * @typedef {{ word: string, endMs: number }} WordTiming
+ */
+
+/**
+ * The word timings in parakeet-cli's `-ps` output: one stderr line per
+ * token, its speechpiece `▁` marking word starts, its `t1` the frame the
+ * token ends on (10 ms frames). A word spans a `word_start` run and ends
+ * when its last token ends.
+ *
+ * @param {string} output the transcriber's stderr
+ * @returns {WordTiming[]}
+ */
+export const parakeetWords = (output) => {
+  /** @type {WordTiming[]} */
+  const words = []
+  /** @type {string[]} */
+  const pieces = []
+  let endMs = 0
+  const flush = () => {
+    if (pieces.length > 0) words.push({ word: pieces.join(''), endMs })
+    pieces.length = 0
+  }
+  for (const line of output.split('\n')) {
+    const token = /^[\[(]\s*\d+[\])]\s+id=.*"([^"]*)"$/.exec(line.trim())
+    if (token === null) continue
+    const t1 = /\bt1=\s*(\d+)\b/.exec(line)?.[1]
+    if (t1 === undefined) continue
+    if (line.includes('word_start=true')) flush()
+    pieces.push(/** @type {string} */ (token[1]).replaceAll('▁', ''))
+    endMs = Number(t1) * 10
+  }
+  flush()
+  return words
+}
 
 /**
  * The transcript in whisper-cli's output: its text lines joined into
@@ -199,8 +240,12 @@ export const runWhisperStep = (step) =>
     }
     child.stdout.on('data', keepOut)
     child.stderr.on('data', keepErr)
-    child.on('error', (error) => resolve({ code: 1, output: error.message, stdout: '' }))
-    child.on('close', (code) => resolve({ code: code ?? 1, output: `${stdout}${stderr}`, stdout }))
+    child.on('error', (error) =>
+      resolve({ code: 1, output: error.message, stdout: '', stderr: '' }),
+    )
+    child.on('close', (code) =>
+      resolve({ code: code ?? 1, output: `${stdout}${stderr}`, stdout, stderr }),
+    )
   })
 
 /**
@@ -260,14 +305,29 @@ export const createVoiceSetup = ({ paths, runner = runWhisperStep, probe }) => {
  * @param {Buffer} audio the recording as posted
  * @returns {Promise<{ text: string } | { error: string }>}
  */
-export const transcribeBuffer = async ({ paths, runner = runWhisperStep, dir }, audio) => {
+/**
+ * Transcribe a recording, or one window of it: `from` names where the
+ * window starts, in seconds, so a live pass decodes only what is not
+ * committed yet and stays cheap however long the dictation runs. The
+ * words come back timed from the window's start.
+ *
+ * @param {{ paths: WhisperPaths, runner?: StepRunner, dir: string }} deps
+ * @param {Buffer} audio the recording as posted
+ * @param {number} from window start in seconds; 0 transcribes it all
+ * @returns {Promise<{ text: string, words: WordTiming[] } | { error: string }>}
+ */
+export const transcribeBuffer = async (
+  { paths, runner = runWhisperStep, dir },
+  audio,
+  from = 0,
+) => {
   await mkdir(dir, { recursive: true })
   const work = await mkdtemp(join(dir, 'voice-'))
   try {
     const input = join(work, 'recording')
     const wav = join(work, 'recording.wav')
     await writeFile(input, audio)
-    const converted = await runner(convertCommand(input, wav))
+    const converted = await runner(convertCommand(input, wav, from))
     if (converted.code !== 0) {
       return { error: `ffmpeg could not read the recording: ${converted.output.trim()}` }
     }
@@ -275,7 +335,7 @@ export const transcribeBuffer = async ({ paths, runner = runWhisperStep, dir }, 
     if (heard.code !== 0) {
       return { error: `transcription failed: ${heard.output.trim()}` }
     }
-    return { text: transcriptText(heard.stdout) }
+    return { text: transcriptText(heard.stdout), words: parakeetWords(heard.stderr) }
   } finally {
     await rm(work, { recursive: true, force: true })
   }
@@ -317,6 +377,7 @@ export const createVoicePort = ({ home, env = process.env, tmp = tmpdir() }) => 
     /**
      * @param {Buffer} audio
      */
-    transcribe: (audio) => transcribeBuffer({ paths, dir: join(tmp, 'pichat-voice') }, audio),
+    transcribe: (audio, from = 0) =>
+      transcribeBuffer({ paths, dir: join(tmp, 'pichat-voice') }, audio, from),
   }
 }

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  commitWords,
   idleVoice,
   micTap,
-  settledText,
   tidyTranscript,
+  tidyWords,
   voiceError,
   voiceFromStatus,
   withTranscript,
@@ -140,20 +141,37 @@ describe('tidying what whisper heard', () => {
 })
 
 describe('settling the live transcript', () => {
-  it('a word the model says twice in a row is settled, shown as the latest pass spelled it', () => {
-    assert.equal(settledText('hello', 'hello world', 'hello world this is'), 'hello world')
-    assert.equal(settledText('hello', 'Hello world', 'Hello, world again'), 'Hello, world')
+  /** @param {string} word @param {number} endMs */
+  const w = (word, endMs) => ({ word, endMs })
+
+  it('commits words past the committed point, minus the still-shifting tail', () => {
+    assert.deepEqual(
+      commitWords('', 0, [w('the', 600), w('test', 1100), w('passes', 1800), w('now', 2400)]),
+      { text: 'the test', endMs: 1100 },
+    )
   })
 
-  it('a pass that rewords settled text changes nothing on screen', () => {
-    assert.equal(settledText('hello world', 'hello world now', 'hello there now'), 'hello world')
+  it('drops the overlap the window decoded again', () => {
+    assert.deepEqual(
+      commitWords('the test', 900, [
+        w('test', 400),
+        w('passes', 1100),
+        w('now', 1700),
+        w('too', 2300),
+      ]),
+      { text: 'the test passes', endMs: 1100 },
+    )
   })
 
-  it('a fresh dictation settles its first repeated words', () => {
-    assert.equal(settledText('', 'and we', 'and we ship'), 'and we')
+  it('commits nothing when everything new is still in the tail', () => {
+    assert.deepEqual(commitWords('the test', 900, [w('one', 1200), w('word', 1800)]), {
+      text: 'the test',
+      endMs: 900,
+    })
   })
 
-  it('an empty pass settles nothing', () => {
-    assert.equal(settledText('hello', 'hello world', ''), '')
+  it('tidies timed words the way it tidies a transcript', () => {
+    const heard = [w('uh', 300), w('like', 700), w('like', 1000), w('this', 1500), w('works', 2000)]
+    assert.deepEqual(tidyWords(heard), [w('like', 700), w('this', 1500), w('works', 2000)])
   })
 })

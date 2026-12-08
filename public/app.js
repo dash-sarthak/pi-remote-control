@@ -148,9 +148,10 @@ import {
   waitForWork,
 } from './state.js'
 import {
+  commitWords,
   micTap,
-  settledText,
   tidyTranscript,
+  tidyWords,
   voiceError,
   voiceFromStatus,
   withTranscript,
@@ -798,24 +799,30 @@ const boot = async () => {
   const DICTATION_TICK_MS = 2000
 
   /**
-   * The dictated region of the draft: where the first pass landed, how long
-   * it now is, which passes may still write, whether one is in flight, and
-   * how much of the transcript has settled onto the screen. A tick replaces
-   * exactly this region, and only with settled words.
+   * How much audio before the committed point each pass re-hears: context,
+   * so the window does not start mid-word. Its decoded words land before
+   * the committed point and are dropped.
+   */
+  const OVERLAP_MS = 2500
+
+  /**
+   * The dictated region of the draft, and the commit point inside the
+   * recording: where the committed words' sound ends, in milliseconds.
+   * Each tick transcribes a window from just before that point, so a pass
+   * costs the same however long the dictation runs.
    */
   let dictatedAt = 0
   let dictatedLen = 0
   let dictationPass = 0
   let dictationTicker = /** @type {ReturnType<typeof setInterval> | null} */ (null)
   let dictationBusy = false
-  let dictatedSettled = ''
-  let dictatedPrevious = ''
+  let committed = ''
+  let committedEndMs = 0
 
   /**
-   * Transcribe the audio so far and grow the dictated region with the words
-   * the model has settled on — said the same way twice in a row. Stale
-   * passes (after stop) and passes that settled nothing leave the draft
-   * alone, so no guess is ever rendered.
+   * Transcribe the window after the commit point and grow the dictated
+   * region with the new stable words. Stale passes (after stop), passes
+   * that settled nothing, and failures leave the draft alone.
    *
    * @param {Blob[]} chunks the recording, newest last
    * @param {string} mime the recorder's output type
@@ -824,26 +831,27 @@ const boot = async () => {
   const passTranscribe = (chunks, mime, pass) => {
     if (dictationBusy || chunks.length === 0) return
     dictationBusy = true
-    transcribeRecording(new Blob(chunks, { type: mime })).then(
-      (text) => {
+    const from = Math.max(0, committedEndMs - OVERLAP_MS) / 1000
+    transcribeRecording(new Blob(chunks, { type: mime }), from).then(
+      (reply) => {
         dictationBusy = false
-        if (pass !== dictationPass) return
-        const heard = tidyTranscript(text)
-        const settled = settledText(dictatedSettled, dictatedPrevious, heard)
-        dictatedPrevious = heard
-        if (settled === '' || settled === dictatedSettled) return
-        dictatedSettled = settled
-        const next = withTranscript(
+        if (pass !== dictationPass || 'error' in reply) return
+        const heard = tidyWords(reply.words ?? [])
+        const next = commitWords(committed, committedEndMs, heard)
+        if (next.text === committed) return
+        committed = next.text
+        committedEndMs = next.endMs
+        const nextRegion = withTranscript(
           refs.textarea.value,
           dictatedAt,
           dictatedAt + dictatedLen,
-          settled,
+          committed,
         )
-        dictatedLen = next.cursor - dictatedAt
-        refs.textarea.value = next.draft
-        refs.textarea.selectionStart = refs.textarea.selectionEnd = next.cursor
+        dictatedLen = nextRegion.cursor - dictatedAt
+        refs.textarea.value = nextRegion.draft
+        refs.textarea.selectionStart = refs.textarea.selectionEnd = nextRegion.cursor
         fitTextarea()
-        apply((current) => setDraft(current, next.draft))
+        apply((current) => setDraft(current, nextRegion.draft))
       },
       () => {
         dictationBusy = false
@@ -872,9 +880,9 @@ const boot = async () => {
       recorder = null
       apply((current) => beginTranscribing(current))
       transcribeRecording(new Blob(chunks, { type: active.mimeType })).then(
-        (raw) => {
+        (reply) => {
           apply((current) => finishVoice(current, null))
-          const text = tidyTranscript(raw)
+          const text = tidyTranscript(reply.text)
           if (text === '') return
           const next = withTranscript(
             refs.textarea.value,
@@ -896,8 +904,8 @@ const boot = async () => {
     recorder = active
     dictatedAt = refs.textarea.selectionStart
     dictatedLen = 0
-    dictatedSettled = ''
-    dictatedPrevious = ''
+    committed = ''
+    committedEndMs = 0
     active.start(2000)
     apply((current) => beginRecording(current))
     dictationTicker = setInterval(

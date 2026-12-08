@@ -140,37 +140,51 @@ export const tidyTranscript = (text) => {
   return kept.join(' ').trim()
 }
 
-/** How many leading words the two transcripts say the same. */
-const agreedWords = (/** @type {string} */ a, /** @type {string} */ b) => {
-  const aWords = /** @type {string[]} */ (a.split(/\s+/))
-  const bWords = /** @type {string[]} */ (b.split(/\s+/))
-  let at = 0
-  while (at < aWords.length && at < bWords.length) {
-    const left = /** @type {string} */ (aWords[at])
-    const right = /** @type {string} */ (bWords[at])
-    if (bare(left) !== bare(right)) break
-    at += 1
+/**
+ * One transcribed word, timed from the start of the window it was
+ * decoded from.
+ *
+ * @typedef {{ word: string, endMs: number }} WordTiming
+ */
+
+/** How many trailing words of a pass stay back: the newest words shift until more audio lands. */
+const TAIL_GUARD = 2
+
+/**
+ * Tidy a pass's timed words the way tidyTranscript tidies its text:
+ * fillers go, a stuttered word becomes one, times ride along.
+ *
+ * @param {WordTiming[]} words one pass's words, in speaking order
+ * @returns {WordTiming[]}
+ */
+export const tidyWords = (words) => {
+  /** @type {WordTiming[]} */
+  const kept = []
+  for (const timed of words) {
+    const last = kept[kept.length - 1]
+    if (isFiller(bare(timed.word))) continue
+    if (last !== undefined && bare(timed.word) === bare(last.word)) continue
+    kept.push(timed)
   }
-  return at
+  return kept
 }
 
 /**
- * What the live transcript may show: only words the model has settled on.
- * A word settles when the model says it the same way twice in a row, and
- * what is already on screen never changes — a pass that rewords settled
- * text is held back until the model agrees with itself again. Settled
- * words render as the latest pass spelled them, so punctuation keeps up.
+ * Grow the committed text with what a pass settled on. Everything before
+ * the committed point is overlap the window decoded again — dropped; the
+ * last words of a pass are still shifting — held back; what remains is
+ * new and stable. Times are absolute, in the recording's own timeline.
  *
  * @param {string} committed what the draft already shows
- * @param {string} previous the previous pass's transcript
- * @param {string} heard the pass just transcribed
- * @returns {string} the committed text, extended only by settled words
+ * @param {number} committedEndMs when the last committed word's sound ends
+ * @param {WordTiming[]} heard the pass's words, timed absolutely
+ * @returns {{ text: string, endMs: number }}
  */
-export const settledText = (committed, previous, heard) => {
-  if (heard.trim() === '') return ''
-  const committedLen = agreedWords(committed, heard)
-  const committedWords = /** @type {string[]} */ (committed.split(/\s+/)).filter(Boolean)
-  if (committedLen < committedWords.length) return committed
-  const settled = Math.max(committedLen, agreedWords(previous, heard))
-  return heard.split(/\s+/).filter(/** @type {string[]} */ Boolean).slice(0, settled).join(' ')
+export const commitWords = (committed, committedEndMs, heard) => {
+  const stable = heard.slice(0, Math.max(0, heard.length - TAIL_GUARD))
+  const fresh = stable.filter((timed) => timed.endMs > committedEndMs)
+  const last = fresh[fresh.length - 1]
+  if (last === undefined) return { text: committed, endMs: committedEndMs }
+  const added = fresh.map((timed) => timed.word).join(' ')
+  return { text: committed === '' ? added : `${committed} ${added}`, endMs: last.endMs }
 }

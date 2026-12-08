@@ -7,6 +7,7 @@ import {
   convertCommand,
   createVoicePort,
   createVoiceSetup,
+  parakeetWords,
   setupSteps,
   transcribeBuffer,
   transcriptText,
@@ -21,7 +22,7 @@ const paths = whisperPaths('/home/user')
  * A runner that records the steps it was asked to run and answers each
  * command from `answers` (falling back to success).
  *
- * @param {Record<string, { code: number, output: string, stdout?: string }>} [answers] keyed by command name
+ * @param {Record<string, { code: number, output: string, stdout?: string, stderr?: string }>} [answers] keyed by command name
  */
 const fakeRunner = (answers = {}) => {
   /** @type {Array<{ command: string, args: string[] }>} */
@@ -29,7 +30,7 @@ const fakeRunner = (answers = {}) => {
   const run = (/** @type {import('../src/whisper.mjs').WhisperStep} */ step) => {
     ran.push({ command: step.command, args: step.args })
     const answer = answers[step.command] ?? { code: 0, output: '' }
-    return Promise.resolve({ ...answer, stdout: answer.stdout ?? '' })
+    return Promise.resolve({ ...answer, stdout: answer.stdout ?? '', stderr: answer.stderr ?? '' })
   }
   return { ran, run }
 }
@@ -102,7 +103,7 @@ describe('the setup plan', () => {
 })
 
 describe('a transcription', () => {
-  it('converts any recording to the 16 kHz mono wav whisper wants', () => {
+  it('converts any recording to the 16 kHz mono wav the transcriber wants', () => {
     const step = convertCommand('/tmp/in.webm', '/tmp/out.wav')
     assert.equal(step.command, 'ffmpeg')
     assert.deepEqual(step.args, [
@@ -121,10 +122,39 @@ describe('a transcription', () => {
     ])
   })
 
-  it('asks parakeet-cli for the model and the recording', () => {
+  it('starts the conversion at the window when asked, so passes stay cheap', () => {
+    const step = convertCommand('/tmp/in.webm', '/tmp/out.wav', 12.5)
+    assert.deepEqual(step.args.slice(0, 6), ['-y', '-loglevel', 'error', '-ss', '12.500', '-i'])
+  })
+
+  it('asks parakeet-cli for the model, timings, and the recording', () => {
     const step = transcribeCommand(paths, '/tmp/out.wav')
     assert.equal(step.command, paths.cli)
-    assert.deepEqual(step.args, ['-m', paths.model, '-f', '/tmp/out.wav'])
+    assert.deepEqual(step.args, ['-m', paths.model, '-ps', '-f', '/tmp/out.wav'])
+  })
+
+  it('reads word timings from the transcriber stderr tokens', () => {
+    const stderr = [
+      'Segments (1):',
+      'Segment 0: [0 -> 1101] "And so, my Americans."',
+      '  [ 0] id= 1976 frame=  3 dur_idx= 4 dur_val= 4 p=0.9995 plog=-0.0005 t0=  24 t1=  56 word_start=true "▁And"',
+      '  [ 1] id=  547 frame=  7 dur_idx= 4 dur_val= 4 p=0.9999 plog=-0.0001 t0=  56 t1=  88 word_start=true "▁so"',
+      '  [ 2] id= 7877 frame= 11 dur_idx= 2 dur_val= 2 p=0.8526 plog=-0.1595 t0=  88 t1=  88 word_start=false ","',
+      '  [ 3] id= 1103 frame= 13 dur_idx= 3 dur_val= 3 p=0.9996 plog=-0.0004 t0= 104 t1= 128 word_start=true "▁my"',
+      '  [ 4] id=  3213 frame= 22 dur_idx= 4 dur_val= 4 p=0.9999 plog=-0.0001 t0= 176 t1= 208 word_start=true "▁Amer"',
+      '  [ 5] id=   404 frame= 26 dur_idx= 4 dur_val= 4 p=1.0000 plog=-0.0000 t0= 208 t1= 240 word_start=false "ic"',
+      '  [ 6] id=   667 frame= 30 dur_idx= 4 dur_val= 4 p=1.0000 plog=-0.0000 t0= 240 t1= 272 word_start=false "ans"',
+    ].join('\n')
+    assert.deepEqual(parakeetWords(stderr), [
+      { word: 'And', endMs: 560 },
+      { word: 'so,', endMs: 880 },
+      { word: 'my', endMs: 1280 },
+      { word: 'Americans', endMs: 2720 },
+    ])
+  })
+
+  it('comes back with no timings when the transcriber printed none', () => {
+    assert.deepEqual(parakeetWords('parakeet_decode: starting decode with n_frames=138'), [])
   })
 
   it('reads the transcript as one line, dropping blanks and logs', () => {
@@ -202,13 +232,23 @@ describe('the setup run', () => {
 
 describe('transcribing a recording', () => {
   const dir = join(tmpdir(), 'pichat-whisper-spec')
+  const tokens = [
+    '  [ 0] id= 1976 frame=  3 dur_idx= 4 dur_val= 4 p=1.0000 plog=-0.0 t0=   0 t1=  60 word_start=true "▁hello"',
+    '  [ 1] id=  547 frame=  7 dur_idx= 4 dur_val= 4 p=1.0000 plog=-0.0 t0=  60 t1= 110 word_start=true "▁there"',
+  ].join('\n')
 
   it('converts, transcribes, and cleans up its temp files', async () => {
     const { ran, run } = fakeRunner({
-      [paths.cli]: { code: 0, output: '', stdout: '\n hello there\n' },
+      [paths.cli]: { code: 0, output: '', stdout: '\n hello there\n', stderr: tokens },
     })
     const found = await transcribeBuffer({ paths, runner: run, dir }, Buffer.from('RIFF….webm'))
-    assert.deepEqual(found, { text: 'hello there' })
+    assert.deepEqual(found, {
+      text: 'hello there',
+      words: [
+        { word: 'hello', endMs: 600 },
+        { word: 'there', endMs: 1100 },
+      ],
+    })
     assert.deepEqual(
       ran.map((step) => step.command),
       ['ffmpeg', paths.cli],
@@ -216,17 +256,26 @@ describe('transcribing a recording', () => {
     assert.deepEqual(readdirSync(dir), [], 'nothing left behind')
   })
 
-  it("transcribes from stdout alone: whisper's logs stay out of the text", async () => {
+  it("transcribes from stdout alone: the transcriber's logs stay out of the text", async () => {
     const logs = [
-      'whisper_init_from_file_with_params_no_state: loading model',
-      'system_info: n_threads = 4 / 8',
-      "main: processing 'recording.wav' (176000 samples, 11.0 sec)",
+      'parakeet_init_from_file_with_params_no_state: loading model',
+      'parakeet_decode: starting decode with n_frames=138',
     ].join('\n')
     const { run } = fakeRunner({
       [paths.cli]: { code: 0, output: logs, stdout: ' just the words ' },
     })
     const found = await transcribeBuffer({ paths, runner: run, dir }, Buffer.from('audio'))
-    assert.deepEqual(found, { text: 'just the words' })
+    assert.equal('error' in found ? found.error : found.text, 'just the words')
+  })
+
+  it('converts only the requested window, named in seconds', async () => {
+    const { ran, run } = fakeRunner({
+      [paths.cli]: { code: 0, output: '', stdout: 'more words', stderr: tokens },
+    })
+    await transcribeBuffer({ paths, runner: run, dir }, Buffer.from('audio'), 12.5)
+    const ffmpeg = ran.find((step) => step.command === 'ffmpeg')
+    assert.ok(ffmpeg !== undefined)
+    assert.match(ffmpeg.args.join(' '), /-ss 12\.500 -i/)
   })
 
   it('answers with the error when the conversion fails', async () => {
