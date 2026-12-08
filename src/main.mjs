@@ -25,6 +25,7 @@ import { createScreenshotTool } from './screenshot-tool.mjs'
 import { createServer } from './server.mjs'
 import { createSessionIndex } from './session-index.mjs'
 import { createWebSearchTool } from './web-search.mjs'
+import { createVoicePort } from './whisper.mjs'
 
 const PORT = 7777
 const HOST = '127.0.0.1'
@@ -118,6 +119,7 @@ const main = async () => {
     fixturesDir: FIXTURES_DIR,
     files: createFileStore(join(PICHAT_DIR, 'files')),
     installs,
+    voice: createVoicePort({ home: HOME }),
     quotaBook,
   })
   server.listen(PORT, HOST, () => {

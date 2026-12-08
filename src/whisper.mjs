@@ -1,0 +1,310 @@
+/**
+ * Voice input: whisper.cpp in Termux turns a recording from the app into
+ * text for the composer. This module holds the paths, the setup plan
+ * (build tools → clone → build → model) and the two transcription
+ * commands as pure data; `main.mjs` wires them to real processes.
+ */
+
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
+
+/**
+ * @typedef {{ dir: string, cli: string, model: string }} WhisperPaths
+ * @typedef {{ label: string, command: string, args: string[], cwd?: string }} WhisperStep
+ *   one setup or transcription command, named for the progress log
+ * @typedef {{ code: number, output: string }} StepResult
+ * @typedef {(step: WhisperStep) => Promise<StepResult>} StepRunner
+ * @typedef {{ tools(): Promise<string[]>, cloned(): boolean }} WhisperProbe
+ *   what the phone already has: the build tools on PATH, the repo on disk
+ */
+
+/** The whisper.cpp revision the app sets up and the model it transcribes with. */
+export const WHISPER_REPO = 'https://github.com/ggml-org/whisper.cpp.git'
+export const WHISPER_MODEL = 'ggml-base.en.bin'
+
+/** Every build tool the setup needs on PATH. */
+const BUILD_TOOLS = ['git', 'clang', 'cmake', 'make']
+
+/**
+ * Where whisper.cpp lives on this phone.
+ *
+ * @param {string} home the Termux home directory
+ * @returns {WhisperPaths}
+ */
+export const whisperPaths = (home) => {
+  const dir = join(home, 'whisper.cpp')
+  return {
+    dir,
+    cli: join(dir, 'build', 'bin', 'whisper-cli'),
+    model: join(dir, 'models', WHISPER_MODEL),
+  }
+}
+
+/**
+ * Whether the install can transcribe: the built cli and the model file.
+ *
+ * @param {WhisperPaths} paths
+ * @param {(path: string) => boolean} exists probes the filesystem
+ * @returns {{ cli: boolean, model: boolean, ready: boolean }}
+ */
+export const whisperStatus = (paths, exists) => {
+  const cli = exists(paths.cli)
+  const model = exists(paths.model)
+  return { cli, model, ready: cli && model }
+}
+
+/**
+ * The commands that set whisper.cpp up from where the phone is now:
+ * only the build tools that are missing are installed, only an absent
+ * repo is cloned; the build and the model download always run (both
+ * pick up where they left off).
+ *
+ * @param {WhisperPaths} paths
+ * @param {{ tools: string[], cloned: boolean }} found tools on PATH, repo on disk
+ * @returns {WhisperStep[]}
+ */
+export const setupSteps = (paths, { tools, cloned }) => {
+  /** @type {WhisperStep[]} */
+  const steps = []
+  const missing = BUILD_TOOLS.filter((tool) => !tools.includes(tool))
+  if (missing.length > 0) {
+    steps.push({
+      label: 'Installing the build tools',
+      command: 'pkg',
+      args: ['install', '-y', ...BUILD_TOOLS],
+    })
+  }
+  if (!cloned) {
+    steps.push({
+      label: 'Downloading whisper.cpp',
+      command: 'git',
+      args: ['clone', '--depth', '1', WHISPER_REPO, paths.dir],
+    })
+  }
+  steps.push(
+    {
+      label: 'Configuring the build',
+      command: 'cmake',
+      args: ['-B', 'build', '-DCMAKE_BUILD_TYPE=Release'],
+      cwd: paths.dir,
+    },
+    {
+      label: 'Building whisper-cli',
+      command: 'cmake',
+      args: ['--build', 'build', '--target', 'whisper-cli', '-j', '8'],
+      cwd: paths.dir,
+    },
+    {
+      label: 'Downloading the English model',
+      command: 'bash',
+      args: [join(paths.dir, 'models', 'download-ggml-model.sh'), 'base.en'],
+      cwd: paths.dir,
+    },
+  )
+  return steps
+}
+
+/**
+ * The ffmpeg command turning any recording the WebView makes (opus,
+ * aac, …) into the 16 kHz mono wav whisper wants.
+ *
+ * @param {string} input the uploaded recording
+ * @param {string} wav the wav to write
+ * @returns {WhisperStep}
+ */
+export const convertCommand = (input, wav) => ({
+  label: 'Converting the recording',
+  command: 'ffmpeg',
+  args: [
+    '-y',
+    '-loglevel',
+    'error',
+    '-i',
+    input,
+    '-ar',
+    '16000',
+    '-ac',
+    '1',
+    '-c:a',
+    'pcm_s16le',
+    wav,
+  ],
+})
+
+/**
+ * The whisper-cli command transcribing a wav to plain text: English,
+ * no timestamps.
+ *
+ * @param {WhisperPaths} paths
+ * @param {string} wav
+ * @returns {WhisperStep}
+ */
+export const transcribeCommand = (paths, wav) => ({
+  label: 'Transcribing',
+  command: paths.cli,
+  args: ['-m', paths.model, '-l', 'en', '-nt', '-f', wav],
+})
+
+/**
+ * The transcript in whisper-cli's output: its text lines joined into
+ * one, without the blank lines and the timings log. A blank-audio
+ * marker means nothing was heard.
+ *
+ * @param {string} output whisper-cli's stdout and stderr
+ * @returns {string}
+ */
+export const transcriptText = (output) => {
+  const lines = output
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !line.startsWith('whisper_'))
+  if (lines.every((line) => /^\[.*\]$/.test(line))) return ''
+  return lines.filter((line) => !/^\[.*\]$/.test(line)).join(' ')
+}
+
+/** Output kept from one step's run, from its end. */
+const KEPT_OUTPUT = 64 * 1024
+
+/**
+ * Run one step, collecting its output. Never rejects: a failure to
+ * start is a non-zero result.
+ *
+ * @type {StepRunner}
+ */
+export const runWhisperStep = (step) =>
+  new Promise((resolve) => {
+    const child = spawn(step.command, step.args, {
+      cwd: step.cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let output = ''
+    /** @param {Buffer} chunk */
+    const keep = (chunk) => {
+      output = (output + chunk.toString('utf8')).slice(-KEPT_OUTPUT)
+    }
+    child.stdout.on('data', keep)
+    child.stderr.on('data', keep)
+    child.on('error', (error) => resolve({ code: 1, output: error.message }))
+    child.on('close', (code) => resolve({ code: code ?? 1, output }))
+  })
+
+/**
+ * The setup the app runs when the user taps Set up: the planned steps
+ * in order, with a progress log the screen polls. Only one run at a
+ * time; a start while running joins it. After a failure the next start
+ * replans from what is on disk then.
+ *
+ * @param {{ paths: WhisperPaths, runner?: StepRunner, probe: WhisperProbe }} deps
+ */
+export const createVoiceSetup = ({ paths, runner = runWhisperStep, probe }) => {
+  /** @type {string[]} */
+  let lines = []
+  /** @type {Promise<{ ok: boolean, error?: string }> | null} */
+  let current = null
+  const begin = async () => {
+    lines = []
+    const steps = setupSteps(paths, { tools: await probe.tools(), cloned: probe.cloned() })
+    for (const step of steps) {
+      lines.push(step.label)
+      const done = await runner(step)
+      if (done.code !== 0) {
+        lines.push(`${step.label} failed.`)
+        return { ok: false, error: `${step.label} failed: ${done.output.split('\n').at(-1) ?? ''}` }
+      }
+    }
+    lines.push('Voice input is ready.')
+    return { ok: true }
+  }
+  return {
+    /**
+     * @returns {Promise<{ ok: boolean, error?: string }>}
+     */
+    start: () => {
+      current ??= begin().finally(() => {
+        current = null
+      })
+      return current
+    },
+    /**
+     * @returns {string[]} the progress lines so far
+     */
+    log: () => [...lines],
+    /**
+     * @returns {boolean}
+     */
+    running: () => current !== null,
+  }
+}
+
+/**
+ * Turn one uploaded recording into text: saved to a fresh temp dir,
+ * converted to wav, transcribed, then removed whatever happened.
+ *
+ * @param {{ paths: WhisperPaths, runner?: StepRunner, dir: string }} deps
+ *   `dir` the parent for the temp dir (created when missing)
+ * @param {Buffer} audio the recording as posted
+ * @returns {Promise<{ text: string } | { error: string }>}
+ */
+export const transcribeBuffer = async ({ paths, runner = runWhisperStep, dir }, audio) => {
+  await mkdir(dir, { recursive: true })
+  const work = await mkdtemp(join(dir, 'voice-'))
+  try {
+    const input = join(work, 'recording')
+    const wav = join(work, 'recording.wav')
+    await writeFile(input, audio)
+    const converted = await runner(convertCommand(input, wav))
+    if (converted.code !== 0) {
+      return { error: `ffmpeg could not read the recording: ${converted.output.trim()}` }
+    }
+    const heard = await runner(transcribeCommand(paths, wav))
+    if (heard.code !== 0) {
+      return { error: `whisper-cli failed: ${heard.output.trim()}` }
+    }
+    return { text: transcriptText(heard.output) }
+  } finally {
+    await rm(work, { recursive: true, force: true })
+  }
+}
+
+/**
+ * The build tools on this phone's PATH.
+ *
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {string[]}
+ */
+const toolsOnPath = (env) =>
+  BUILD_TOOLS.filter((tool) =>
+    (env.PATH ?? '').split(delimiter).some((dir) => dir !== '' && existsSync(join(dir, tool))),
+  )
+
+/**
+ * The server's voice port: the real whisper.cpp under `home`, probed on
+ * every call so an install the user finishes by hand counts too.
+ *
+ * @param {{ home: string, env?: NodeJS.ProcessEnv, tmp?: string }} deps
+ */
+export const createVoicePort = ({ home, env = process.env, tmp = tmpdir() }) => {
+  const paths = whisperPaths(home)
+  const setup = createVoiceSetup({
+    paths,
+    probe: {
+      tools: () => Promise.resolve(toolsOnPath(env)),
+      cloned: () => existsSync(paths.dir),
+    },
+  })
+  return {
+    paths,
+    setup,
+    /**
+     * @returns {{ cli: boolean, model: boolean, ready: boolean }}
+     */
+    status: () => whisperStatus(paths, existsSync),
+    /**
+     * @param {Buffer} audio
+     */
+    transcribe: (audio) => transcribeBuffer({ paths, dir: join(tmp, 'pichat-voice') }, audio),
+  }
+}

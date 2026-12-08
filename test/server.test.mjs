@@ -1116,3 +1116,92 @@ describe('install cards over HTTP', () => {
     await waiting
   })
 })
+
+describe('voice input over HTTP', () => {
+  const voice = {
+    ready: false,
+    heard: /** @type {Buffer | null} */ (null),
+    setupStarts: 0,
+    status() {
+      return { cli: this.ready, model: this.ready, ready: this.ready }
+    },
+    setup: {
+      running: () => false,
+      log: () => ['Downloading whisper.cpp'],
+      start() {
+        voice.setupStarts += 1
+        voice.ready = true
+        return Promise.resolve({ ok: true })
+      },
+    },
+    /**
+     * @param {Buffer} audio
+     */
+    transcribe(audio) {
+      this.heard = audio
+      return Promise.resolve({ text: 'send this message' })
+    },
+  }
+  const voiceServer = createServer({
+    sessions: fakeSessions,
+    publicDir,
+    workspacesFile,
+    defaultWorkspace,
+    voice,
+  })
+  /** @type {string} */
+  let at = ''
+  before(async () => {
+    await new Promise((resolveListen) => {
+      voiceServer.listen({ host: '127.0.0.1', port: 0 }, () => resolveListen(null))
+    })
+    at = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (voiceServer.address()).port}`
+  })
+  after(() => voiceServer.close())
+
+  it('answers the whisper status and any setup progress', async () => {
+    voice.ready = false
+    const res = await fetch(`${at}/api/voice`)
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), {
+      cli: false,
+      model: false,
+      ready: false,
+      settingUp: false,
+      log: ['Downloading whisper.cpp'],
+    })
+  })
+
+  it('starts the setup without making the client wait for it', async () => {
+    const before = voice.setupStarts
+    const res = await fetch(`${at}/api/voice/setup`, { method: 'POST' })
+    assert.equal(res.status, 202)
+    assert.equal(voice.setupStarts, before + 1)
+  })
+
+  it('turns a posted recording into text', async () => {
+    const res = await fetch(`${at}/api/voice/transcribe`, {
+      method: 'POST',
+      headers: { 'content-type': 'audio/webm' },
+      body: 'a fake opus blob',
+    })
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), { text: 'send this message' })
+    assert.equal(voice.heard?.toString(), 'a fake opus blob')
+  })
+
+  it('refuses an empty recording', async () => {
+    const res = await fetch(`${at}/api/voice/transcribe`, { method: 'POST' })
+    assert.equal(res.status, 400)
+  })
+
+  it('refuses to transcribe before whisper is ready', async () => {
+    voice.ready = false
+    const res = await fetch(`${at}/api/voice/transcribe`, {
+      method: 'POST',
+      body: 'a fake opus blob',
+    })
+    assert.equal(res.status, 409)
+    voice.ready = true
+  })
+})

@@ -76,6 +76,11 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  * @typedef {{ calls: number, input: number, output: number, total: number, cost: number }} TitleUsage
  *   tokens and cost spent naming chats since the server started
  * @typedef {import('./session-index.mjs').SearchResult} SearchResult
+ * @typedef {{
+ *   status(): { cli: boolean, model: boolean, ready: boolean },
+ *   setup: { start(): Promise<{ ok: boolean, error?: string }>, log(): string[], running(): boolean },
+ *   transcribe(audio: Buffer): Promise<{ text: string } | { error: string }>,
+ * }} VoicePort the whisper.cpp install: its status, its setup, transcription
  */
 
 /** Mime types pi accepts as image attachments. */
@@ -270,12 +275,14 @@ const resolveWorkspaceDir = async (raw) => {
  *   fixturesDir?: string,
  *   files?: ReturnType<typeof import('./files.mjs').createFileStore>,
  *   installs?: { answer(id: string, install: boolean): boolean },
+ *   voice?: VoicePort,
  *   quotaBook?: import('./quota-fallback.mjs').QuotaBook,
  * }} deps `captures` relays app screenshots; `fixturesDir` serves the UI
  *   fixture pages (with the app files they import) that captures can show;
  *   `files` stores the documents the app uploads; `installs` takes the
- *   user's tap on an Install card; `quotaBook` knows which plans are out
- *   of quota, so new chats start on one that is not
+ *   user's tap on an Install card; `voice` transcribes recordings and sets
+ *   whisper.cpp up; `quotaBook` knows which plans are out of quota, so new
+ *   chats start on one that is not
  * @returns {import('node:http').Server}
  */
 export const createServer = ({
@@ -288,6 +295,7 @@ export const createServer = ({
   fixturesDir,
   files,
   installs,
+  voice,
   quotaBook = createQuotaBook(),
 }) => {
   /**
@@ -358,6 +366,34 @@ export const createServer = ({
         files.prepare(saved.file)
         const { id, name, kind, bytes } = saved.file
         return sendJson(res, 201, { id, name, kind, bytes, size: formatSize(bytes) })
+      }
+
+      if (url.pathname === '/api/voice' && req.method === 'GET' && voice !== undefined) {
+        return sendJson(res, 200, {
+          ...voice.status(),
+          settingUp: voice.setup.running(),
+          log: voice.setup.log(),
+        })
+      }
+
+      if (url.pathname === '/api/voice/setup' && req.method === 'POST' && voice !== undefined) {
+        void voice.setup.start()
+        return sendJson(res, 202, { settingUp: true })
+      }
+
+      if (
+        url.pathname === '/api/voice/transcribe' &&
+        req.method === 'POST' &&
+        voice !== undefined
+      ) {
+        if (!voice.status().ready) {
+          return sendJson(res, 409, { error: 'voice input is not set up yet' })
+        }
+        const audio = await readBody(req)
+        if (audio.length === 0) return sendJson(res, 400, { error: 'the recording is empty' })
+        const found = await voice.transcribe(audio)
+        if ('error' in found) return sendJson(res, 422, found)
+        return sendJson(res, 200, found)
       }
 
       if (url.pathname === '/api/workspaces' && req.method === 'GET') {
