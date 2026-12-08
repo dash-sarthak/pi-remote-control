@@ -20,7 +20,7 @@
       ]
       const bars = document.querySelectorAll('.waveform i')
       bars.forEach((bar, at) => {
-        bar.style.height = `${4 + Math.sqrt(levels[at] ?? 0) * 20}px`
+        bar.style.height = `${2 + Math.sqrt(levels[at] ?? 0) * 16}px`
       })
     </script>
   </head>

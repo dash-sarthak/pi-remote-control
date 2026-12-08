@@ -872,7 +872,7 @@ const boot = async () => {
     const bars = refs.waveform.children
     for (let at = 0; at < bars.length; at++) {
       const bar = /** @type {HTMLElement} */ (bars[at])
-      bar.style.height = `${4 + Math.sqrt(waveLevels[at] ?? 0) * 20}px`
+      bar.style.height = `${2 + Math.sqrt(waveLevels[at] ?? 0) * 16}px`
     }
   }
 
