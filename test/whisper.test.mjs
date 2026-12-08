@@ -21,14 +21,15 @@ const paths = whisperPaths('/home/user')
  * A runner that records the steps it was asked to run and answers each
  * command from `answers` (falling back to success).
  *
- * @param {Record<string, { code: number, output: string }>} [answers] keyed by command name
+ * @param {Record<string, { code: number, output: string, stdout?: string }>} [answers] keyed by command name
  */
 const fakeRunner = (answers = {}) => {
   /** @type {Array<{ command: string, args: string[] }>} */
   const ran = []
   const run = (/** @type {import('../src/whisper.mjs').WhisperStep} */ step) => {
     ran.push({ command: step.command, args: step.args })
-    return Promise.resolve(answers[step.command] ?? { code: 0, output: '' })
+    const answer = answers[step.command] ?? { code: 0, output: '' }
+    return Promise.resolve({ ...answer, stdout: answer.stdout ?? '' })
   }
   return { ran, run }
 }
@@ -199,7 +200,9 @@ describe('transcribing a recording', () => {
   const dir = join(tmpdir(), 'pichat-whisper-spec')
 
   it('converts, transcribes, and cleans up its temp files', async () => {
-    const { ran, run } = fakeRunner({ [paths.cli]: { code: 0, output: '\n hello there\n' } })
+    const { ran, run } = fakeRunner({
+      [paths.cli]: { code: 0, output: '', stdout: '\n hello there\n' },
+    })
     const found = await transcribeBuffer({ paths, runner: run, dir }, Buffer.from('RIFF….webm'))
     assert.deepEqual(found, { text: 'hello there' })
     assert.deepEqual(
@@ -207,6 +210,19 @@ describe('transcribing a recording', () => {
       ['ffmpeg', paths.cli],
     )
     assert.deepEqual(readdirSync(dir), [], 'nothing left behind')
+  })
+
+  it("transcribes from stdout alone: whisper's logs stay out of the text", async () => {
+    const logs = [
+      'whisper_init_from_file_with_params_no_state: loading model',
+      'system_info: n_threads = 4 / 8',
+      "main: processing 'recording.wav' (176000 samples, 11.0 sec)",
+    ].join('\n')
+    const { run } = fakeRunner({
+      [paths.cli]: { code: 0, output: logs, stdout: ' just the words ' },
+    })
+    const found = await transcribeBuffer({ paths, runner: run, dir }, Buffer.from('audio'))
+    assert.deepEqual(found, { text: 'just the words' })
   })
 
   it('answers with the error when the conversion fails', async () => {

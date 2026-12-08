@@ -15,7 +15,9 @@ import { delimiter, join } from 'node:path'
  * @typedef {{ dir: string, cli: string, model: string }} WhisperPaths
  * @typedef {{ label: string, command: string, args: string[], cwd?: string }} WhisperStep
  *   one setup or transcription command, named for the progress log
- * @typedef {{ code: number, output: string }} StepResult
+ * @typedef {{ code: number, output: string, stdout: string }} StepResult
+ *   `output`: everything the step printed, for errors; `stdout`: stdout alone
+ *   (whisper-cli keeps its transcript there, its logs on stderr)
  * @typedef {(step: WhisperStep) => Promise<StepResult>} StepRunner
  * @typedef {{ tools(): Promise<string[]>, cloned(): boolean }} WhisperProbe
  *   what the phone already has: the build tools on PATH, the repo on disk
@@ -180,15 +182,20 @@ export const runWhisperStep = (step) =>
       cwd: step.cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
-    let output = ''
+    let stdout = ''
+    let stderr = ''
     /** @param {Buffer} chunk */
-    const keep = (chunk) => {
-      output = (output + chunk.toString('utf8')).slice(-KEPT_OUTPUT)
+    const keepOut = (chunk) => {
+      stdout = (stdout + chunk.toString('utf8')).slice(-KEPT_OUTPUT)
     }
-    child.stdout.on('data', keep)
-    child.stderr.on('data', keep)
-    child.on('error', (error) => resolve({ code: 1, output: error.message }))
-    child.on('close', (code) => resolve({ code: code ?? 1, output }))
+    /** @param {Buffer} chunk */
+    const keepErr = (chunk) => {
+      stderr = (stderr + chunk.toString('utf8')).slice(-KEPT_OUTPUT)
+    }
+    child.stdout.on('data', keepOut)
+    child.stderr.on('data', keepErr)
+    child.on('error', (error) => resolve({ code: 1, output: error.message, stdout: '' }))
+    child.on('close', (code) => resolve({ code: code ?? 1, output: `${stdout}${stderr}`, stdout }))
   })
 
 /**
@@ -263,7 +270,7 @@ export const transcribeBuffer = async ({ paths, runner = runWhisperStep, dir }, 
     if (heard.code !== 0) {
       return { error: `whisper-cli failed: ${heard.output.trim()}` }
     }
-    return { text: transcriptText(heard.output) }
+    return { text: transcriptText(heard.stdout) }
   } finally {
     await rm(work, { recursive: true, force: true })
   }
