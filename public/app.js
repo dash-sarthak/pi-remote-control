@@ -797,7 +797,7 @@ const boot = async () => {
   }
 
   /** How often the recording so far is transcribed into the draft. */
-  const DICTATION_TICK_MS = 2000
+  const DICTATION_TICK_MS = 1300
 
   /**
    * The dictated region of the draft, and the commit point inside the

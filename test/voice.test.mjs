@@ -148,7 +148,7 @@ describe('settling the live transcript', () => {
   it('commits words past the committed point, minus the still-shifting tail', () => {
     assert.deepEqual(
       commitWords('', 0, [w('the', 600), w('test', 1100), w('passes', 1800), w('now', 2400)]),
-      { text: 'the test', endMs: 1100 },
+      { text: 'the test passes', endMs: 1800 },
     )
   })
 
@@ -160,12 +160,12 @@ describe('settling the live transcript', () => {
         w('now', 1700),
         w('too', 2300),
       ]),
-      { text: 'the test passes', endMs: 1100 },
+      { text: 'the test passes now', endMs: 1700 },
     )
   })
 
   it('commits nothing when everything new is still in the tail', () => {
-    assert.deepEqual(commitWords('the test', 900, [w('one', 1200), w('word', 1800)]), {
+    assert.deepEqual(commitWords('the test', 900, [w('one', 1200)]), {
       text: 'the test',
       endMs: 900,
     })
@@ -177,7 +177,7 @@ describe('settling the live transcript', () => {
   })
 
   it('places the window just before the commit point, for context', () => {
-    assert.equal(windowFromMs(9000, 40000), 6500)
+    assert.equal(windowFromMs(9000, 40000), 7800)
     assert.equal(windowFromMs(900, 40000), 0)
   })
 

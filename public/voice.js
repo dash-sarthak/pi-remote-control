@@ -148,7 +148,7 @@ export const tidyTranscript = (text) => {
  */
 
 /** How many trailing words of a pass stay back: the newest words shift until more audio lands. */
-const TAIL_GUARD = 2
+const TAIL_GUARD = 1
 
 /**
  * Tidy a pass's timed words the way tidyTranscript tidies its text:
@@ -190,7 +190,7 @@ export const commitWords = (committed, committedEndMs, heard) => {
 }
 
 /** Context each pass re-hears before the commit point, so windows start between words. */
-const OVERLAP_MS = 2500
+const OVERLAP_MS = 1200
 
 /** The longest window a pass decodes, bounding its cost on long dictations. */
 const WINDOW_MS = 15000
