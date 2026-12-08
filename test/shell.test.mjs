@@ -895,7 +895,7 @@ describe('the compact composer', () => {
     const app = (
       await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
     ).replace(/\s+/g, ' ')
-    for (const part of ['.round.ghost', 'textarea', '.round.send']) {
+    for (const part of ['.round.ghost', 'textarea', '.round.mic', '.round.send']) {
       const rule =
         app.match(
           new RegExp(`\\.composer\\.compact ${part.replace('.', '\\.')} \\{([^}]*)\\}`),

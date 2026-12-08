@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+    />
+    <title>voice recording fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s } from './fixture.js'
+      show(s.beginRecording(s.setVoice(booted(), { status: 'ready' })))
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>
