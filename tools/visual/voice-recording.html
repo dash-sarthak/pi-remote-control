@@ -12,16 +12,19 @@
     <script type="module">
       import { booted, show, s } from './fixture.js'
       show(s.beginRecording(s.setVoice(booted(), { status: 'ready' })))
-      // the app floats these in as words commit; a still needs some on the page
-      const words = ['the', 'waveform', 'floats', 'each', 'word', 'in,', 'gently,']
+      // the app fades these in one at a time as words commit; a still
+      // needs some on the page, mid-fade at the tail
+      const words = ['the', 'waveform', 'listens', 'while', 'each', 'word', 'fades', 'in']
       const layer = document.querySelector('.dictation-text')
+      const slot = document.createElement('span')
+      layer.replaceChildren(slot)
       layer.hidden = false
       words.forEach((word, at) => {
         const span = document.createElement('span')
         span.className = 'dictation-word'
         span.textContent = word
-        span.style.animationDelay = `${Math.min(at, 8) * 60}ms`
-        layer.append(span)
+        span.style.animationDelay = `${(at - words.length + 3) * 140}ms`
+        slot.append(at === 0 ? '' : ' ', span)
       })
       // the app draws these from the shell's live loudness; a still needs
       // some invented levels to show the shape

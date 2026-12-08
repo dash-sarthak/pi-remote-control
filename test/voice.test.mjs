@@ -6,6 +6,7 @@ import {
   idleVoice,
   micTap,
   pushLevel,
+  revealGapMs,
   tidyWords,
   voiceError,
   voiceFromStatus,
@@ -290,5 +291,23 @@ describe('the composer waveform', () => {
   it('clamps levels into 0..1 so a loud spike cannot overshoot the bars', () => {
     assert.deepEqual(pushLevel([], 7, 3), [1])
     assert.deepEqual(pushLevel([], -3, 3), [0])
+  })
+})
+
+describe('the pace the dictated words appear at', () => {
+  it('lets a lone word arrive at an unhurried cadence', () => {
+    assert.equal(revealGapMs(1, 1300), 90)
+  })
+
+  it('spreads a pass worth of words across the time until the next pass', () => {
+    assert.equal(revealGapMs(20, 1300), 65)
+  })
+
+  it('never fires words faster than one fade can be read', () => {
+    assert.equal(revealGapMs(200, 1300), 24)
+  })
+
+  it('drains the backlog faster when given a shorter budget', () => {
+    assert.ok(revealGapMs(10, 400) < revealGapMs(10, 1300))
   })
 })

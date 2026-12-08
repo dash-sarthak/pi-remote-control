@@ -247,6 +247,19 @@ const WINDOW_MS = 15000
 export const windowFromMs = (committedEndMs, durationMs) =>
   Math.max(0, Math.min(committedEndMs - OVERLAP_MS, durationMs - WINDOW_MS))
 
+/**
+ * The gap before the next waiting word fades in. Words reach the page one
+ * at a time at an even cadence instead of in a pass's burst: a lone word
+ * takes its time, a backlog is spread across the budget so it is gone by
+ * the next pass, and no gap is shorter than a fade can be read in.
+ *
+ * @param {number} backlog how many words are waiting, at least 1
+ * @param {number} budgetMs how long the backlog may take to drain
+ * @returns {number} milliseconds until the next word appears
+ */
+export const revealGapMs = (backlog, budgetMs) =>
+  Math.round(Math.min(90, Math.max(24, budgetMs / Math.max(1, backlog))))
+
 /** How many bars the composer's waveform draws, and how much audio each holds. */
 export const WAVE_BARS = 26
 

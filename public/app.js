@@ -155,6 +155,7 @@ import {
   voiceError,
   voiceFromStatus,
   WAVE_BARS,
+  revealGapMs,
   windowFromMs,
   withTranscript,
 } from './voice.js'
@@ -821,41 +822,117 @@ const boot = async () => {
   let previousHeard = /** @type {import('./voice.js').WordTiming[]} */ ([])
   /** True while the final window is in flight and the words are landing. */
   let finalizing = false
+  /** The final window's failure, said once the landed words fold in. */
+  let finalError = /** @type {string | null} */ (null)
+  /** How many of the committed words have faded onto the page. */
+  let shownWords = 0
+  let revealTimer = /** @type {ReturnType<typeof setTimeout> | null} */ (null)
+  /** Where the dictated words go inside the transcript layer, between the draft's two halves. */
+  let dictationSlot = /** @type {HTMLElement | null} */ (null)
   let waveLevels = /** @type {number[]} */ ([])
   let waveTimer = /** @type {ReturnType<typeof setInterval> | null} */ (null)
 
+  /** How long one word's fade-in runs; matches `.dictation-word` in app.css. */
+  const WORD_FADE_MS = 420
+  /** How long a stopped dictation's remaining words may take to land. */
+  const LANDING_BUDGET_MS = 420
+
   /**
-   * Float the committed words that are not on the page yet into the
-   * transcript layer, a batch at most a few hundred milliseconds apart.
+   * Lay the draft into the transcript layer with an empty slot at the
+   * dictation point, so the field's text stays put while it listens and
+   * the words fade in where they will land.
    */
-  const appendDictatedWords = () => {
-    if (committed === '') return
-    const words = committed.split(' ')
-    const base = refs.dictationText.childElementCount
-    for (let at = base; at < words.length; at++) {
-      const word = document.createElement('span')
-      word.className = 'dictation-word'
-      word.textContent = words[at] ?? ''
-      word.style.animationDelay = `${Math.min(at - base, 8) * 60}ms`
-      refs.dictationText.append(word)
-    }
-    refs.dictationText.scrollTop = refs.dictationText.scrollHeight
+  const openDictationLayer = () => {
+    const draft = refs.textarea.value
+    const head = draft.slice(0, dictatedAt)
+    const tail = draft.slice(dictatedAt)
+    const slot = document.createElement('span')
+    dictationSlot = slot
+    refs.dictationText.replaceChildren()
+    if (head !== '') refs.dictationText.append(/\s$/.test(head) ? head : `${head} `)
+    refs.dictationText.append(slot)
+    const rest = tail.replace(/^\s+/, '')
+    if (rest !== '') refs.dictationText.append(` ${rest}`)
+    refs.dictationText.hidden = false
+    refs.textarea.hidden = true
   }
 
-  /** Fold the dictated words into the draft at the dictation point. */
+  /**
+   * Fade one word into the slot, easing the layer's height when the word
+   * opens a new line and gliding to it once the layer is at its cap.
+   *
+   * @param {string} text the word
+   */
+  const showWord = (text) => {
+    const layer = refs.dictationText
+    const slot = dictationSlot
+    if (slot === null) return
+    const word = document.createElement('span')
+    word.className = 'dictation-word'
+    word.textContent = text
+    const before = layer.offsetHeight
+    slot.append(slot.childElementCount === 0 ? '' : ' ', word)
+    const after = layer.offsetHeight
+    if (after !== before) {
+      layer.animate([{ height: `${before}px` }, { height: `${after}px` }], {
+        duration: 260,
+        easing: 'cubic-bezier(0.2, 0, 0, 1)',
+      })
+    } else if (layer.scrollHeight > layer.clientHeight) {
+      layer.scrollTo({ top: layer.scrollHeight, behavior: 'smooth' })
+    }
+  }
+
+  /**
+   * Release the committed words one at a time at an even cadence; once a
+   * stopped dictation's last word has faded in, fold them into the draft.
+   */
+  const pace = () => {
+    if (revealTimer !== null) return
+    const waiting = (committed === '' ? 0 : committed.split(' ').length) - shownWords
+    if (waiting <= 0) {
+      if (finalizing) revealTimer = setTimeout(mergeDictation, WORD_FADE_MS)
+      return
+    }
+    const budget = finalizing ? LANDING_BUDGET_MS : DICTATION_TICK_MS
+    revealTimer = setTimeout(
+      () => {
+        revealTimer = null
+        showWord(committed.split(' ')[shownWords] ?? '')
+        shownWords += 1
+        pace()
+      },
+      revealGapMs(waiting, budget),
+    )
+  }
+
+  /**
+   * Fold the dictated words into the draft at the dictation point and
+   * hand the field back, scrolled and sized as the layer stood.
+   */
   const mergeDictation = () => {
+    revealTimer = null
     finalizing = false
-    refs.dictationText.replaceChildren()
-    if (committed === '') return
+    dictationSlot = null
     const next = withTranscript(
       refs.textarea.value,
       dictatedAt,
       dictatedAt + dictatedLen,
       committed,
     )
-    refs.textarea.value = next.draft
+    const draft = committed === '' ? refs.textarea.value : next.draft
+    refs.textarea.value = draft
+    refs.textarea.hidden = false
+    refs.dictationText.hidden = true
+    refs.dictationText.replaceChildren()
     fitTextarea()
-    apply((current) => setDraft(current, next.draft))
+    if (committed !== '') {
+      refs.textarea.selectionStart = refs.textarea.selectionEnd = next.cursor
+      refs.textarea.scrollTop = refs.textarea.scrollHeight
+    }
+    const error = finalError
+    finalError = null
+    apply((current) => setDraft(finishVoice(current, error), draft))
   }
 
   /**
@@ -884,7 +961,7 @@ const boot = async () => {
         if (next.text === committed) return
         committed = next.text
         committedEndMs = next.endMs
-        appendDictatedWords()
+        pace()
       },
       () => {
         dictationBusy = false
@@ -913,8 +990,11 @@ const boot = async () => {
     dictatedLen = 0
     committed = ''
     committedEndMs = 0
+    shownWords = 0
+    finalError = null
     previousHeard = []
     recordingStartedMs = Date.now()
+    openDictationLayer()
     apply((current) => beginRecording(current))
     waveLevels = []
     waveTimer = setInterval(drawWave, 90)
@@ -948,21 +1028,11 @@ const boot = async () => {
         const next = finalCommit(committed, committedEndMs, heard)
         committed = next.text
         committedEndMs = next.endMs
-        appendDictatedWords()
-        const landing = committed.split(' ').length - refs.dictationText.childElementCount
-        setTimeout(
-          () => {
-            mergeDictation()
-            apply((current) => finishVoice(current, null))
-          },
-          240 + Math.max(0, landing - 1) * 60,
-        )
+        pace()
       },
       (error) => {
-        mergeDictation()
-        apply((current) =>
-          finishVoice(current, error instanceof Error ? error.message : String(error)),
-        )
+        finalError = error instanceof Error ? error.message : String(error)
+        pace()
       },
     )
   }
