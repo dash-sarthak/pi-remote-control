@@ -139,3 +139,38 @@ export const tidyTranscript = (text) => {
   }
   return kept.join(' ').trim()
 }
+
+/** How many leading words the two transcripts say the same. */
+const agreedWords = (/** @type {string} */ a, /** @type {string} */ b) => {
+  const aWords = /** @type {string[]} */ (a.split(/\s+/))
+  const bWords = /** @type {string[]} */ (b.split(/\s+/))
+  let at = 0
+  while (at < aWords.length && at < bWords.length) {
+    const left = /** @type {string} */ (aWords[at])
+    const right = /** @type {string} */ (bWords[at])
+    if (bare(left) !== bare(right)) break
+    at += 1
+  }
+  return at
+}
+
+/**
+ * What the live transcript may show: only words the model has settled on.
+ * A word settles when the model says it the same way twice in a row, and
+ * what is already on screen never changes — a pass that rewords settled
+ * text is held back until the model agrees with itself again. Settled
+ * words render as the latest pass spelled them, so punctuation keeps up.
+ *
+ * @param {string} committed what the draft already shows
+ * @param {string} previous the previous pass's transcript
+ * @param {string} heard the pass just transcribed
+ * @returns {string} the committed text, extended only by settled words
+ */
+export const settledText = (committed, previous, heard) => {
+  if (heard.trim() === '') return ''
+  const committedLen = agreedWords(committed, heard)
+  const committedWords = /** @type {string[]} */ (committed.split(/\s+/)).filter(Boolean)
+  if (committedLen < committedWords.length) return committed
+  const settled = Math.max(committedLen, agreedWords(previous, heard))
+  return heard.split(/\s+/).filter(/** @type {string[]} */ Boolean).slice(0, settled).join(' ')
+}

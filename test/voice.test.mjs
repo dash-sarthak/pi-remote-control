@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import {
   idleVoice,
   micTap,
+  settledText,
   tidyTranscript,
   voiceError,
   voiceFromStatus,
@@ -135,5 +136,24 @@ describe('tidying what whisper heard', () => {
   it('keeps an empty transcript empty', () => {
     assert.equal(tidyTranscript(''), '')
     assert.equal(tidyTranscript('uh'), '')
+  })
+})
+
+describe('settling the live transcript', () => {
+  it('a word the model says twice in a row is settled, shown as the latest pass spelled it', () => {
+    assert.equal(settledText('hello', 'hello world', 'hello world this is'), 'hello world')
+    assert.equal(settledText('hello', 'Hello world', 'Hello, world again'), 'Hello, world')
+  })
+
+  it('a pass that rewords settled text changes nothing on screen', () => {
+    assert.equal(settledText('hello world', 'hello world now', 'hello there now'), 'hello world')
+  })
+
+  it('a fresh dictation settles its first repeated words', () => {
+    assert.equal(settledText('', 'and we', 'and we ship'), 'and we')
+  })
+
+  it('an empty pass settles nothing', () => {
+    assert.equal(settledText('hello', 'hello world', ''), '')
   })
 })
