@@ -17,7 +17,7 @@ import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
 import { installCard } from './installs.js'
 import { WAVE_BARS } from './voice.js'
-import { CHOICES, PLAN, sameChoice } from './model-plan.js'
+import { PLAN, sameChoice } from './model-plan.js'
 import { buildTextMap, pickedMarkdown, rangeOf } from './textmap.js'
 import { wordAt } from './textpick.js'
 import { sessionGroups } from './sessions.js'
@@ -27,6 +27,8 @@ import { composerMorphsHeight, createDisclosures, createEntrances, titleLands } 
 import { keepPinned } from './scroll.js'
 import {
   chipLabel,
+  choiceMode,
+  choicesFor,
   composerMode,
   currentChoice,
   headerText,
@@ -1939,27 +1941,29 @@ const clockTime = (at) =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 
 /**
- * The model sheet's rows: a line saying that the first choice is the
- * default and that every choice shares one quota (or that the quota is
- * used up, and when it is back), then each choice with what it is for and
- * what it costs against the default. The choice in force is filled; every
- * row dims while the plan is out of quota.
+ * The model sheet's rows: a line saying what the ranking is for (or that
+ * the quota is used up, and when it is back), then each ranked choice with
+ * what it is for and what it costs against the default. The choice in
+ * force is filled; every row dims while the plan is out of quota.
  *
  * @param {ChatState} state
  * @param {number} now
  * @returns {HTMLElement[]}
  */
 const choiceRows = (state, now) => {
+  const choices = choicesFor(state)
   const spentAt = state.out[PLAN.provider] ?? 0
   const backAt = spentAt > now ? spentAt : null
   const lead =
-    backAt === null
-      ? `The first is the default · all share one ${PLAN.name} quota`
-      : `${PLAN.name}'s limit is used up · back at ${clockTime(backAt)}`
+    backAt !== null
+      ? `${PLAN.name}'s limit is used up · back at ${clockTime(backAt)}`
+      : choiceMode(state) === 'project'
+        ? 'Best for project work first'
+        : 'Best for conversations first'
   const current = currentChoice(state)
   return [
     el('li', 'picker-label', lead),
-    ...CHOICES.map((choice, index) => {
+    ...choices.map((choice, index) => {
       const item = el(
         'li',
         [

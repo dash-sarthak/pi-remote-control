@@ -24,7 +24,6 @@ import {
   uploadDocument,
 } from './api.js'
 import { greetingHolder } from './greeting.js'
-import { CHOICES } from './model-plan.js'
 import { createDrawerDrag } from './drawerdrag.js'
 import { createFrameBatch } from './frame.js'
 import { createPacer } from './pacing.js'
@@ -102,6 +101,7 @@ import {
   openPreview,
   openModels,
   pickChoice,
+  choicesFor,
   openPicker,
   openRecentMenu,
   openSearch,
@@ -1239,7 +1239,9 @@ const boot = async () => {
   })
   refs.modelChip.addEventListener('click', async () => {
     apply(openModels(state))
-    fetchOutOfQuota().then(
+    const cwd = state.sessionCwd ?? state.cwd ?? state.defaultWorkspace
+    if (cwd === null) return
+    fetchOutOfQuota(cwd).then(
       (out) => apply((current) => setOut(current, out)),
       (error) => console.warn('plan quota unavailable', error),
     )
@@ -1247,7 +1249,7 @@ const boot = async () => {
   refs.modelList.addEventListener('click', async (event) => {
     const item = /** @type {HTMLElement} */ (event.target).closest('[data-choice]')
     if (item === null) return
-    const choice = CHOICES[Number(item.getAttribute('data-choice'))]
+    const choice = choicesFor(state)[Number(item.getAttribute('data-choice'))]
     if (choice === undefined) return
     if (state.sessionId === null) {
       apply(pickChoice(state, choice))
@@ -2429,7 +2431,7 @@ const boot = async () => {
   const { home, workspaces, defaultPath } = await fetchWorkspaces()
   apply(setWorkspaces(state, workspaces, defaultPath, home))
   refreshRecents()
-  fetchOutOfQuota().then(
+  fetchOutOfQuota(defaultPath).then(
     (out) => apply((current) => setOut(current, out)),
     (error) => console.warn('plan quota unavailable', error),
   )

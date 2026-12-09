@@ -4,8 +4,9 @@ import { createServer as createHttpServer } from 'node:http'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { MAX_DOCUMENTS, formatSize } from '../public/documents.js'
-import { CHOICES } from '../public/model-plan.js'
+import { CHOICES, defaultChoice } from '../public/model-plan.js'
 import { MAX_PHOTOS } from '../public/photo-size.js'
+import { chatMode } from './chat-context.mjs'
 import { createQuotaBook } from './quota-book.mjs'
 import { resolveStatic } from './static-files.mjs'
 import { createRun } from './runs.mjs'
@@ -511,7 +512,8 @@ export const createServer = ({
         if (typeof id !== 'string' && typeof model === 'string') {
           await handle.setModel(model).catch(() => {})
         } else if (typeof id !== 'string') {
-          await applyChoice(handle, picked ?? CHOICES[0]).catch(() => {})
+          const choice = picked ?? defaultChoice(chatMode(cwd, defaultWorkspace))
+          await applyChoice(handle, choice).catch(() => {})
         }
         active.set(handle.id, runFor(handle))
         return sendJson(res, 201, {
@@ -526,9 +528,13 @@ export const createServer = ({
       }
 
       if (url.pathname === '/api/models/choices' && req.method === 'GET') {
+        const cwd = url.searchParams.get('cwd')
+        if (cwd === null) return sendJson(res, 400, { error: 'cwd query parameter is required' })
+        const mode = chatMode(cwd, defaultWorkspace)
         return sendJson(res, 200, {
-          choices: CHOICES,
-          default: CHOICES[0],
+          mode,
+          choices: CHOICES[mode],
+          default: defaultChoice(mode),
           out: quotaBook.out(),
         })
       }

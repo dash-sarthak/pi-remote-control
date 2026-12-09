@@ -7,11 +7,16 @@ _decisions_, _gotchas_, and _next_.
 ## Status snapshot (2026-12-09)
 
 **One plan — GLM Coding Pro; Kimi gone (2026-12-09).** The user dropped the
-Kimi subscription and moved to GLM Coding Pro. One ranking for every chat
-(the user's order): **GLM-5.4 · High** (the default), GLM-5.3 · High,
-GLM-5.3 Flash · Max. **Needs `just restart`** — until then the running
-server answers the old choices route (400 without `cwd`); the UI now sends
-the choice in force on every create, so new chats are right regardless.
+Kimi subscription and moved to GLM Coding Pro. Each mode keeps a ranking
+of its own; both are, for now, the user's order: **GLM-5.4 · High** (the
+default), GLM-5.3 Flash · Max, GLM-5.4 · Medium, GLM-5.3 Flash · High.
+The user is trying 5.4 · High in conversation; if it proves too slow
+there, Flash · Max moves first in `CHOICES.conversation` — a one-line
+reorder. **GLM-5.3 (not Flash) is out for good** (user: not useful; it is
+also the dearest model on the plan and text-only). **Needs `just
+restart`** — until then the running server serves the old choices route;
+the UI sends the choice in force on every create, so new chats are right
+regardless.
 
 - Facts measured: plan level `pro`, read live from
   `open.bigmodel.cn/api/monitor/usage/quota/limit` (raw key or Bearer):
@@ -28,31 +33,49 @@ the choice in force on every create, so new chats are right regardless.
   by the cached context re-read each call — 5.4 at ~61k cached ≈ 8.9
   credits/call, 5.3 ≈ 14.1, Flash 2.9–5.2. The last week (≈ 8.4k credits,
   mostly Flash) would be ≈ 30k on 5.4 and ≈ 47k on 5.3: the weekly cap is
-  the one to watch. 5.3 is the dearest choice on the plan and text-only;
-  flagged to the user, kept second by their choice.
-- `public/model-plan.js`: `CHOICES` is one tuple, `PLAN` names the plan,
-  `choiceOf` / `quotaHit` / `sameChoice` stay. Gone: the per-mode lists,
-  `defaultChoice`, `fallbackChoice`, `ChatMode`, the Kimi quota regex.
+  the one to watch. 5.3 is the dearest choice on the plan and text-only —
+  dropped at the user's ask.
+- `public/model-plan.js`: `CHOICES` is `Record<ChatMode, readonly [Choice,
+...Choice[]]>`, each mode's list built from four named choices; `PLAN`
+  names the plan; `defaultChoice(mode)` is the mode's first; `choiceOf`
+  / `quotaHit` / `sameChoice` stay. Gone: `fallbackChoice` and the Kimi
+  quota regex. A model appears only at the efforts chosen for it — the
+  user never picks an effort.
 - `src/quota-fallback.mjs` → `src/quota-book.mjs`: the book stays (it
   drives the sheet's "limit is used up · back at HH:MM"); the extension is
   `quotaWatchExtension`, hooking only `message_end`. No model switch, no
   carry-on, no Kimi usage page.
-- Server: `GET /api/models/choices` takes no `cwd` and answers
-  `{ choices, default, out }`; a new chat with no choice starts on
-  `CHOICES[0]`, out of quota or not (nowhere else to go).
-- Sheet: a flat list under "The first is the default · all share one GLM
-  quota"; each note says what the choice is for and what it costs against
-  the default; rows dim while the plan is out.
+- Server: `GET /api/models/choices?cwd=` answers
+  `{ mode, choices, default, out }`; a new chat with no choice starts on
+  its mode's first, out of quota or not (nowhere else to go).
+- Sheet: a flat list per mode under "Best for project work first" /
+  "Best for conversations first"; each note says what the choice is for
+  and what it costs against the default; rows dim while the plan is out.
 - pi: `~/.pi/agent/settings.json` → `zai-coding-cn` / `glm-5.4` /
   `defaultThinkingLevel: high` (read back through `SettingsManager`).
+  **New `~/.pi/agent/models.json`**: `modelOverrides` for
+  `zai-coding-cn/glm-5.4` sets `thinkingLevelMap.medium: "medium"` (the
+  full map — an override replaces it; `max` stays opt-in). pi's catalog
+  hides medium for the GLM coding models, and pi-ai's `clampThinkingLevel`
+  would silently run "medium" as high. Verified: the registry offers
+  low/medium/high/max for 5.4 (Flash keeps low/high/max — its API has no
+  medium); `setThinkingLevel('medium')` sticks through the SDK; the
+  endpoint takes `reasoning_effort: medium` as its own tier (reasoning
+  tokens on one prompt: low 51, medium 80, high 312). Not repo-managed —
+  a fresh device needs it again.
   **`auth.json` still holds the `kimi-coding` key** — a protected file;
   the user removes it with `/logout` in pi.
-- Specs: model-plan (10), quota-book (4), server (default choice, choices
-  route), state (chip on home, the default held while out of quota); the
-  runs specs' fake session now ends on `DEFAULT` (5.4, sees photos), so
-  the photo-refusal specs set the text-only model first. `just check`
-  green (1,144 node specs, JUnit, APK). Seen on device: the fixture sheet
-  (default and `?out`) and the live app's sheet on home.
+- Specs: model-plan (11: both modes' order, a ranking per mode, no 5.3,
+  effort pairs, cost note, `choiceOf`, `defaultChoice`), quota-book (4),
+  server (default choice, choices route with `cwd`), state (`choiceMode`,
+  chip on home, the default held while out of quota); the runs specs'
+  fake session now ends on `DEFAULT` (5.4, sees photos), so the
+  photo-refusal specs set the text-only model first. `just check` green
+  (1,148 node specs, JUnit, APK). Seen: the sheet in the live app and on
+  device with three rows; the four-row sheet only in headless fixture
+  shots (`build/shots/models-*-09.png`, both modes, `?out`) — the app was
+  in the background. **Still to see on device**: the four-row sheet, and
+  a real chat on GLM-5.4 · Medium after the restart.
 - Effort data (public, KingBench 4 — one reviewer, six app builds, /60):
   GLM-5.4 Low 25.2, Medium 24.1, High 28.8, Max 33.2; GLM-5.3 27.5;
   Claude Opus 5.5 34.7. On a short 25-check probe Low passed 25/25 and

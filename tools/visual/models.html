@@ -10,12 +10,12 @@
       import { CHOICES } from '../../public/model-plan.js'
       import { booted, show, s, transcript, HOME } from './fixture.js'
       const params = new URLSearchParams(location.search)
-      const conversation = params.get('mode') === 'conversation'
-      const cwd = conversation ? `${HOME}/conversations` : `${HOME}/projects/pichat`
-      const choice = CHOICES[Number(params.get('choice') ?? 0)] ?? CHOICES[0]
+      const mode = params.get('mode') === 'conversation' ? 'conversation' : 'project'
+      const cwd =
+        mode === 'conversation' ? `${HOME}/conversations` : `${HOME}/projects/pichat`
+      const choice = CHOICES[mode][Number(params.get('choice') ?? 0)] ?? CHOICES[mode][0]
       const MODELS = {
         'glm-5.4': { name: 'GLM-5.4', input: ['text', 'image'] },
-        'glm-5.3': { name: 'GLM-5.3', input: ['text'] },
         'glm-5.3-flash': { name: 'GLM-5.3-Flash', input: ['text', 'image'] },
       }
       const model = MODELS[choice.model] ?? MODELS['glm-5.4']
@@ -25,10 +25,11 @@
         id: choice.model,
         name: model.name,
         input: model.input,
-        thinkingLevels: ['low', 'high', 'max'],
+        thinkingLevels: ['low', 'medium', 'high', 'max'],
       })
       state = s.chooseThinking(state, choice.thinking)
-      if (params.has('out')) state = s.setOut(state, { 'zai-coding-cn': Date.now() + 2 * 3_600_000 })
+      if (params.has('out'))
+        state = s.setOut(state, { 'zai-coding-cn': Date.now() + 2 * 3_600_000 })
       state = s.openModels(state)
       show(state)
     </script>

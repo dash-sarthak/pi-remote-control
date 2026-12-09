@@ -5,6 +5,7 @@ import {
   setOut,
   chipLabel,
   currentChoice,
+  choiceMode,
   addAttachment,
   closePreview,
   openMessagePhoto,
@@ -520,15 +521,21 @@ describe('model switching', () => {
 describe('model choices', () => {
   const glm = {
     provider: 'zai-coding-cn',
-    id: 'glm-5.3',
-    name: 'GLM 5.3',
-    input: ['text'],
+    id: 'glm-5.3-flash',
+    name: 'GLM-5.3-Flash',
+    input: ['text', 'image'],
     thinkingLevels: ['low', 'high', 'max'],
   }
   const PROJECT = '/home/u/p/x'
 
-  it('shows the first choice on home before any chat exists, whichever folder is picked', () => {
-    assert.equal(currentChoice(booted())?.label, 'GLM-5.4 · High')
+  it('ranks the choices for the mode of the folder a chat runs in', () => {
+    assert.equal(choiceMode(booted()), 'conversation')
+    assert.equal(choiceMode(pickDirectory(booted(), PROJECT)), 'project')
+    assert.equal(choiceMode(newSession(booted(), 's1', PROJECT, glm)), 'project')
+  })
+
+  it("shows the mode's first choice on home before any chat exists", () => {
+    assert.equal(currentChoice(booted())?.label, CHOICES.conversation[0]?.label)
     assert.equal(chipLabel(pickDirectory(booted(), PROJECT)), 'GLM-5.4 · High')
     assert.equal(chipLabel(pickDirectory(booted(), SCRATCH)), 'GLM-5.4 · High')
   })
@@ -539,7 +546,7 @@ describe('model choices', () => {
   })
 
   it('keeps a choice picked on home, and drops it on returning home from a chat', () => {
-    const choice = /** @type {import('../public/model-plan.js').Choice} */ (CHOICES[2])
+    const choice = /** @type {import('../public/model-plan.js').Choice} */ (CHOICES.project[2])
     let state = pickChoice(openModels(pickDirectory(booted(), PROJECT)), choice)
     assert.equal(state.modelSheet.open, false)
     assert.equal(chipLabel(state), choice.label)
@@ -548,15 +555,15 @@ describe('model choices', () => {
   })
 
   it("names an open chat's choice from its model and effort", () => {
-    const state = chooseThinking(newSession(booted(), 's1', PROJECT, glm), 'high')
-    assert.equal(currentChoice(state)?.label, 'GLM-5.3 · High')
-    assert.equal(chipLabel(state), 'GLM-5.3 · High')
+    const state = chooseThinking(newSession(booted(), 's1', PROJECT, glm), 'max')
+    assert.equal(currentChoice(state)?.label, 'GLM-5.3 Flash · Max')
+    assert.equal(chipLabel(state), 'GLM-5.3 Flash · Max')
   })
 
   it('names a model and effort outside the ranking plainly', () => {
     const state = chooseThinking(newSession(booted(), 's1', PROJECT, glm), 'low')
     assert.equal(currentChoice(state), null)
-    assert.equal(chipLabel(state), 'GLM 5.3 · Low')
+    assert.equal(chipLabel(state), 'GLM-5.3-Flash · Low')
   })
 
   it("keeps the plan's quota as the server last reported it", () => {

@@ -678,22 +678,28 @@ describe('the pi-serve HTTP API', () => {
     assert.deepEqual(await res.json(), { model: GLM })
   })
 
-  it('lists the ranked choices, which one a new chat starts on, and the plan out of quota', async () => {
+  it("lists a folder's ranked choices, which one a new chat starts on, and the plan out of quota", async () => {
     const until = Date.now() + 60_000
     quotaBook.mark('zai-coding-cn', until)
     try {
-      const res = await fetch(`${base}/api/models/choices`)
+      const res = await fetch(`${base}/api/models/choices?cwd=${encodeURIComponent('/tmp/demo')}`)
       assert.equal(res.status, 200)
       const body = await res.json()
+      assert.equal(body.mode, 'project')
       assert.deepEqual(
         body.choices.map((/** @type {{ label: string }} */ choice) => choice.label),
-        ['GLM-5.4 · High', 'GLM-5.3 · High', 'GLM-5.3 Flash · Max'],
+        ['GLM-5.4 · High', 'GLM-5.3 Flash · Max', 'GLM-5.4 · Medium', 'GLM-5.3 Flash · High'],
       )
       assert.equal(body.default.label, 'GLM-5.4 · High')
       assert.equal(body.out['zai-coding-cn'], until)
     } finally {
       quotaBook.mark('zai-coding-cn', 0)
     }
+  })
+
+  it('rejects a choice list without a folder', async () => {
+    const res = await fetch(`${base}/api/models/choices`)
+    assert.equal(res.status, 400)
   })
 
   it('rejects a model list without a provider', async () => {

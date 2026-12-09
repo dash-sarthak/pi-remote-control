@@ -1,6 +1,6 @@
 import { applyEvent, fromWire, segmentPhotos, segments, transcriptPrint } from './conversation.js'
 import { MAX_DOCUMENTS } from './documents.js'
-import { CHOICES, choiceOf } from './model-plan.js'
+import { CHOICES, choiceOf, defaultChoice } from './model-plan.js'
 import { MAX_PHOTOS } from './photo-size.js'
 import { idleVoice } from './voice.js'
 
@@ -883,17 +883,31 @@ export const pickChoice = (state, choice) => ({
 export const setOut = (state, out) => ({ ...state, out })
 
 /**
+ * The mode whose ranking applies: the open chat's folder, else the folder
+ * picked on home, else the default one (conversations).
+ *
+ * @param {ChatState} state
+ * @returns {import('./model-plan.js').ChatMode}
+ */
+export const choiceMode = (state) => {
+  const cwd = state.sessionCwd ?? state.cwd ?? state.defaultWorkspace
+  const bare = (/** @type {string | null} */ path) => (path ?? '').replace(/\/+$/, '')
+  return cwd === null || bare(cwd) === bare(state.defaultWorkspace) ? 'conversation' : 'project'
+}
+
+/**
  * The ranked choice in force: in a chat, the one its model and effort
  * match (null when they match none); on home, the one picked, else the
- * first. It stays the first while the plan is out of quota, since every
- * choice draws on that one quota.
+ * mode's first. The first stays so while the plan is out of quota, since
+ * every choice draws on that one quota.
  *
  * @param {ChatState} state
  * @returns {import('./model-plan.js').Choice | null}
  */
 export const currentChoice = (state) => {
-  if (state.sessionId !== null) return choiceOf(state.model, state.thinking ?? '')
-  return state.pick ?? CHOICES[0]
+  const mode = choiceMode(state)
+  if (state.sessionId !== null) return choiceOf(mode, state.model, state.thinking ?? '')
+  return state.pick ?? defaultChoice(mode)
 }
 
 /**
@@ -912,6 +926,9 @@ export const chipLabel = (state) => {
     ? state.model.name
     : `${state.model.name} · ${level.charAt(0).toUpperCase()}${level.slice(1)}`
 }
+
+/** The choices of the mode whose ranking applies, its best first. */
+export const choicesFor = (/** @type {ChatState} */ state) => CHOICES[choiceMode(state)]
 
 /**
  * Close the model sheet without choosing.

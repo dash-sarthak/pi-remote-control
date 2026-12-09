@@ -66,12 +66,14 @@ export const createSession = async (cwd, choice) => {
 }
 
 /**
- * Whether the plan is out of quota, and until when (ms).
+ * Whether the plan is out of quota, and until when (ms). The folder `cwd`
+ * says which mode's ranking the choices go with.
  *
+ * @param {string} cwd
  * @returns {Promise<import('./model-plan.js').OutOfQuota>}
  */
-export const fetchOutOfQuota = async () => {
-  const res = await fetch('/api/models/choices')
+export const fetchOutOfQuota = async (cwd) => {
+  const res = await fetch(`/api/models/choices?cwd=${encodeURIComponent(cwd)}`)
   if (!res.ok) throw new Error(`model choices: status ${res.status}`)
   return /** @type {{ out: import('./model-plan.js').OutOfQuota }} */ (await res.json()).out
 }
