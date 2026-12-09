@@ -1555,18 +1555,16 @@ ol {
   color: var(--muted-foreground);
 }
 
-.dictation-word {
-  animation: dictation-word-in 260ms cubic-bezier(0.2, 0, 0, 1) both;
+.dictation-char {
+  animation: dictation-char-in 220ms ease-out both;
 }
 
-@keyframes dictation-word-in {
+@keyframes dictation-char-in {
   from {
     opacity: 0;
-    filter: blur(2px);
   }
   to {
     opacity: 1;
-    filter: blur(0);
   }
 }
 
@@ -1574,22 +1572,22 @@ ol {
   display: flex;
   flex: 1;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
   gap: 3px;
   min-width: 0;
   height: 28px;
   overflow: hidden;
 }
 
-/* Newest loudness on the right, older bars drifting left and out; a
-   quiet moment is a 3px dot. */
+/* The bars stay put and rise and sway with the sound; a quiet moment is
+   a 3px dot. */
 .waveform i {
   flex: none;
   width: 3px;
   height: 3px;
   border-radius: 1.5px;
   background: var(--foreground);
-  transition: height 90ms linear;
+  transition: height 60ms linear;
 }
 
 .composer.compact .voice-note {
@@ -1634,7 +1632,7 @@ ol {
   gap: var(--space-1);
   min-width: 0;
   max-width: 9rem;
-  height: 2rem;
+  height: var(--tap);
   padding: 0 var(--space-2) 0 var(--space-3);
   border-radius: var(--radius-full);
   background: var(--accent);

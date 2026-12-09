@@ -5,7 +5,9 @@ import {
   finalCommit,
   idleVoice,
   micTap,
-  pushLevel,
+  charGapMs,
+  easeLevel,
+  waveHeights,
   heardSoFar,
   nextPassDelayMs,
   sharedLead,
@@ -311,18 +313,46 @@ describe('settling the live transcript', () => {
 })
 
 describe('the composer waveform', () => {
-  it('appends the newest level and keeps the window at the bar count', () => {
-    let levels = pushLevel([], 0.5, 4)
-    levels = pushLevel(levels, 0.2, 4)
-    levels = pushLevel(levels, 0.8, 4)
-    levels = pushLevel(levels, 0.1, 4)
-    assert.deepEqual(levels, [0.5, 0.2, 0.8, 0.1])
-    assert.deepEqual(pushLevel(levels, 0.9, 4), [0.2, 0.8, 0.1, 0.9])
+  it('lies flat as a row of dots in silence', () => {
+    assert.ok(waveHeights(0, 12, 1000).every((height) => height === 3))
+  })
+
+  it('stands taller in the middle than at the edges when there is sound', () => {
+    const heights = waveHeights(1, 12, 1000)
+    const middle = heights.slice(4, 8).reduce((sum, h) => sum + h, 0) / 4
+    const edges = [...heights.slice(0, 2), ...heights.slice(10)].reduce((sum, h) => sum + h, 0) / 4
+    assert.ok(middle > edges)
+  })
+
+  it('never draws a bar past the waveform height', () => {
+    assert.ok(waveHeights(1, 48, 777).every((height) => height <= 24))
+  })
+
+  it('shimmers in place as time passes, bars staying where they are', () => {
+    assert.equal(waveHeights(0.6, 12, 1000).length, 12)
+    assert.notDeepEqual(waveHeights(0.6, 12, 1000), waveHeights(0.6, 12, 1180))
+    assert.deepEqual(waveHeights(0.6, 12, 1000), waveHeights(0.6, 12, 1000))
+  })
+
+  it('rises with a sound at once and settles back slowly', () => {
+    assert.ok(easeLevel(0, 1) >= 0.7)
+    assert.ok(easeLevel(1, 0) >= 0.7)
   })
 
   it('clamps levels into 0..1 so a loud spike cannot overshoot the bars', () => {
-    assert.deepEqual(pushLevel([], 7, 3), [1])
-    assert.deepEqual(pushLevel([], -3, 3), [0])
+    assert.equal(easeLevel(1, 7), 1)
+    assert.equal(easeLevel(0, -3), 0)
+  })
+})
+
+describe('the pace the dictated characters appear at', () => {
+  it('types a few waiting characters slowly enough to see each land', () => {
+    assert.equal(charGapMs(8), 28)
+  })
+
+  it('catches up on a long backlog, never faster than a frame-ish beat', () => {
+    assert.ok(charGapMs(60) < 28)
+    assert.equal(charGapMs(500), 8)
   })
 })
 

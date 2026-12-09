@@ -149,7 +149,9 @@ import {
 import {
   commitWords,
   micTap,
-  pushLevel,
+  charGapMs,
+  easeLevel,
+  waveHeights,
   tidyWords,
   voiceError,
   voiceFromStatus,
@@ -835,13 +837,11 @@ const boot = async () => {
   let revealTimer = /** @type {ReturnType<typeof setTimeout> | null} */ (null)
   /** Where the dictated words go inside the transcript layer, between the draft's two halves. */
   let dictationSlot = /** @type {HTMLElement | null} */ (null)
-  let waveLevels = /** @type {number[]} */ ([])
+  let waveLevel = 0
   let waveTimer = /** @type {ReturnType<typeof setInterval> | null} */ (null)
 
-  /** How long one word's fade-in runs; matches `.dictation-word` in app.css. */
-  const WORD_FADE_MS = 260
-  /** The gap between two waiting words starting their fades — overlapping fades read as one flow. */
-  const WORD_GAP_MS = 40
+  /** How long one character's fade-in runs; matches `.dictation-char` in app.css. */
+  const CHAR_FADE_MS = 220
 
   /**
    * Lay the draft into the transcript layer with an empty slot at the
@@ -864,25 +864,34 @@ const boot = async () => {
   }
 
   /**
-   * Fade one word into the slot, easing the layer's height when the word
-   * opens a new line and gliding to it once the layer is at its cap. The
-   * separating space rides inside the word, so a revision removes both.
+   * Type one word into the slot, its characters fading in one after
+   * another a gap apart; the layer eases its height when the word opens a
+   * new line and glides to it once at its cap. The separating space rides
+   * inside the word, so a revision removes both.
    *
    * @param {string} text the word
+   * @param {number} gapMs the gap between two characters starting their fades
    */
-  const showWord = (text) => {
+  const showWord = (text, gapMs) => {
     const layer = refs.dictationText
     const slot = dictationSlot
     if (slot === null) return
     const word = document.createElement('span')
     word.className = 'dictation-word'
-    word.textContent = slot.childElementCount === 0 ? text : ` ${text}`
+    if (slot.childElementCount > 0) word.append(' ')
+    Array.from(text).forEach((character, at) => {
+      const typed = document.createElement('span')
+      typed.className = 'dictation-char'
+      typed.textContent = character
+      typed.style.animationDelay = `${at * gapMs}ms`
+      word.append(typed)
+    })
     const before = layer.offsetHeight
     slot.append(word)
     const after = layer.offsetHeight
     if (after !== before) {
       layer.animate([{ height: `${before}px` }, { height: `${after}px` }], {
-        duration: WORD_FADE_MS,
+        duration: 260,
         easing: 'cubic-bezier(0.2, 0, 0, 1)',
       })
     } else if (layer.scrollHeight > layer.clientHeight) {
@@ -907,22 +916,30 @@ const boot = async () => {
   }
 
   /**
-   * Release waiting words one at a time, a short gap apart; once a stopped
-   * dictation's last word has faded in, fold them into the draft.
+   * Type the waiting words in one after another, character by character,
+   * at a pace set by how many characters wait; once a stopped dictation's
+   * last character has faded in, fold the words into the draft.
    */
   const pace = () => {
     if (revealTimer !== null) return
     const next = targetWords[shownWords.length]
     if (next === undefined) {
-      if (finalArrived) revealTimer = setTimeout(mergeDictation, WORD_FADE_MS)
+      if (finalArrived) revealTimer = setTimeout(mergeDictation, CHAR_FADE_MS)
       return
     }
-    showWord(next)
+    const waiting = targetWords
+      .slice(shownWords.length)
+      .reduce((sum, word) => sum + word.length + 1, 0)
+    const gapMs = charGapMs(waiting)
+    showWord(next, gapMs)
     shownWords = [...shownWords, next]
-    revealTimer = setTimeout(() => {
-      revealTimer = null
-      pace()
-    }, WORD_GAP_MS)
+    revealTimer = setTimeout(
+      () => {
+        revealTimer = null
+        pace()
+      },
+      (next.length + 1) * gapMs,
+    )
   }
 
   /** Halt the passes, the waveform and the reveal, and void any answer in flight. */
@@ -1004,14 +1021,14 @@ const boot = async () => {
       })
   }
 
-  /** Push the mic's latest loudness into the bars and size them to it. */
+  /** Ease the mic's latest loudness into the bars, which rise and sway in place. */
   const drawWave = () => {
-    waveLevels = pushLevel(waveLevels, shellMic?.micLevel?.() ?? 0, WAVE_BARS)
+    waveLevel = easeLevel(waveLevel, shellMic?.micLevel?.() ?? 0)
+    const heights = waveHeights(waveLevel, WAVE_BARS, performance.now())
     const bars = refs.waveform.children
-    const offset = bars.length - waveLevels.length
     for (let at = 0; at < bars.length; at++) {
       const bar = /** @type {HTMLElement} */ (bars[at])
-      bar.style.height = `${3 + Math.sqrt(waveLevels[at - offset] ?? 0) * 21}px`
+      bar.style.height = `${heights[at] ?? 3}px`
     }
   }
 
@@ -1035,8 +1052,8 @@ const boot = async () => {
     recordingStartedMs = Date.now()
     openDictationLayer()
     apply((current) => beginRecording(current))
-    waveLevels = []
-    waveTimer = setInterval(drawWave, 90)
+    waveLevel = 0
+    waveTimer = setInterval(drawWave, 60)
     const pass = dictationPass
     dictationTicker = setTimeout(() => runPass(pass), nextPassDelayMs(0))
   }

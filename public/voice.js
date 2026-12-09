@@ -311,21 +311,71 @@ const WINDOW_MS = 15000
 export const windowFromMs = (committedEndMs, durationMs) =>
   Math.max(0, Math.min(committedEndMs - OVERLAP_MS, durationMs - WINDOW_MS))
 
-/** How many bars the composer's waveform draws, and how much audio each holds. */
-export const WAVE_BARS = 48
+/** How many bars the composer's waveform draws. */
+export const WAVE_BARS = 36
+
+/** The waveform's bar heights in silence and at full voice, in pixels. */
+const WAVE_FLOOR_PX = 3
+const WAVE_PEAK_PX = 24
 
 /**
- * One mic sample into the waveform's rolling window, clamped to 0..1 —
- * the shell's loudness reports arrive as doubles and a spike must not
- * overshoot the bars.
+ * The fractional part of a sine-scrambled number: a fixed pseudo-random
+ * 0..1 per bar, so each bar keeps its own character from frame to frame.
  *
- * @param {number[]} levels the bars so far, oldest first
- * @param {number} level the mic's latest 0..1 loudness
- * @param {number} max how many bars the waveform draws
- * @returns {number[]} the window, oldest first
+ * @param {number} seed
+ * @returns {number}
  */
-export const pushLevel = (levels, level, max) => {
-  const clamped = Math.min(1, Math.max(0, level))
-  const next = [...levels, clamped]
-  return next.length > max ? next.slice(next.length - max) : next
+const scramble = (seed) => {
+  const wide = Math.sin(seed) * 43758.5453
+  return wide - Math.floor(wide)
 }
+
+/**
+ * The waveform's bar heights for one moment. Bars stay where they are:
+ * the loudness lifts them all, an arch makes the middle stand tallest,
+ * and each bar sways on its own slow phase so sound reads as a live
+ * shimmer, not a scroll. Silence is a row of dots.
+ *
+ * @param {number} level the eased 0..1 loudness
+ * @param {number} count how many bars the waveform draws
+ * @param {number} timeMs a clock in milliseconds, driving the sway
+ * @returns {number[]} heights in pixels, left to right
+ */
+export const waveHeights = (level, count, timeMs) => {
+  const loud = Math.min(1, Math.max(0, level))
+  return Array.from({ length: count }, (_, at) => {
+    const arch = 0.25 + 0.75 * Math.sin((Math.PI * (at + 0.5)) / count)
+    const phase = scramble(at * 12.9898) * 2 * Math.PI
+    const speed = 0.004 + 0.006 * scramble(at * 78.233)
+    const sway = 0.6 + 0.4 * Math.sin(timeMs * speed + phase)
+    return WAVE_FLOOR_PX + (WAVE_PEAK_PX - WAVE_FLOOR_PX) * loud * arch * sway
+  })
+}
+
+/**
+ * The mic's loudness eased for drawing, clamped to 0..1: a sound lifts
+ * the bars almost at once, and they sink back over a few samples rather
+ * than dropping flat between syllables.
+ *
+ * @param {number} previous the last eased level
+ * @param {number} level the mic's latest loudness
+ * @returns {number}
+ */
+export const easeLevel = (previous, level) => {
+  const clamped = Math.min(1, Math.max(0, level))
+  return previous + (clamped - previous) * (clamped > previous ? 0.8 : 0.25)
+}
+
+/** How long a backlog of waiting characters may take to type itself in. */
+const CHAR_BUDGET_MS = 700
+
+/**
+ * The gap before the next dictated character starts its fade: slow
+ * enough to watch a few characters land one by one, quicker when a
+ * backlog has to drain before the next pass.
+ *
+ * @param {number} waiting how many characters are waiting, at least 1
+ * @returns {number} milliseconds
+ */
+export const charGapMs = (waiting) =>
+  Math.round(Math.min(28, Math.max(8, CHAR_BUDGET_MS / Math.max(1, waiting))))

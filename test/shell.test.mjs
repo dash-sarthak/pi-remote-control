@@ -187,6 +187,12 @@ describe('the plain chat layout', () => {
     assert.match(chip[1] ?? '', /background: var\(--accent\)/, 'one step above the box')
   })
 
+  it('stands the model chip as tall as the round buttons beside it', async () => {
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const chip = /** @type {RegExpMatchArray} */ (css.match(/\.model-chip \{([^}]*)\}/))
+    assert.match(chip[1] ?? '', /height: var\(--tap\)/)
+  })
+
   it('opens the drawer from a two-line menu icon, the lower line shorter', async () => {
     const icons = await readFile(new URL('../public/icons.js', import.meta.url), 'utf8')
     assert.match(icons, /menu: '<path d="M4 8h16M4 16h10"\/>'/)
