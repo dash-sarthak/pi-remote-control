@@ -11,6 +11,7 @@ import {
   replyCopies,
   reusedRows,
   segments,
+  commandCopy,
   shellOutcome,
   showsThinking,
   toolSummary,
@@ -987,5 +988,78 @@ describe('how a command the agent ran ended', () => {
 
   it('knows nothing yet while the command runs', () => {
     assert.deepEqual(shellOutcome(ran('running', 'so far')), { output: 'so far', exitCode: null })
+  })
+})
+
+describe('a command card', () => {
+  /** @type {import('../public/conversation.js').ToolBlock} */
+  const failed = {
+    type: 'tool',
+    id: 't1',
+    name: 'bash',
+    args: { command: 'ls nope' },
+    status: 'error',
+    output: 'ls: cannot access \u2018nope\u2019\n\n\nCommand exited with code 2',
+    durationMs: 900,
+  }
+  /** @type {import('../public/conversation.js').Segment} */
+  const mine = {
+    kind: 'shell',
+    command: 'ls',
+    output: 'a\nb\n',
+    exitCode: 0,
+    cancelled: false,
+    excluded: false,
+    running: false,
+  }
+  /** @type {import('../public/conversation.js').Segment} */
+  const agentCommand = { kind: 'activity', steps: [failed] }
+  /**
+   * @param {...string} keys disclosures whose content is on screen
+   * @returns {(key: string) => boolean}
+   */
+  const showing =
+    (...keys) =>
+    (key) =>
+      keys.includes(key)
+
+  it('copies a command of your own with what it printed on a long press', () => {
+    assert.equal(commandCopy(mine, null), 'ls\na\nb\n')
+  })
+
+  it("copies a command the agent ran with what it printed, without pi's exit line", () => {
+    assert.equal(commandCopy(agentCommand, 0), 'ls nope\nls: cannot access \u2018nope\u2019')
+  })
+
+  it('copies only the command while nothing has printed yet', () => {
+    assert.equal(commandCopy({ ...mine, output: '' }, null), 'ls')
+    const running = /** @type {import('../public/conversation.js').Segment} */ ({
+      kind: 'activity',
+      steps: [{ ...failed, status: 'running', output: '' }],
+    })
+    assert.equal(commandCopy(running, 0), 'ls nope')
+  })
+
+  it('has nothing to copy from a step that is not a command, or when no step is named', () => {
+    const thought = /** @type {import('../public/conversation.js').Segment} */ ({
+      kind: 'activity',
+      steps: [{ type: 'thinking', text: 'hm' }],
+    })
+    assert.equal(commandCopy(thought, 0), null)
+    assert.equal(commandCopy(agentCommand, null), null)
+    assert.equal(commandCopy({ kind: 'text', text: 'nothing' }, null), null)
+  })
+
+  it('reprints a command of your own when its line expands or folds, so the rebuild remakes the row', () => {
+    const laid = [mine]
+    assert.notDeepEqual(transcriptPrint(laid, showing()), transcriptPrint(laid, showing('s0')))
+  })
+
+  it('reprints an activity row when one of its commands expands', () => {
+    const steps = ['a0', 'a0:0']
+    assert.notDeepEqual(
+      transcriptPrint([agentCommand], showing(...steps)),
+      transcriptPrint([agentCommand], showing(...steps, 'c0:0')),
+    )
   })
 })

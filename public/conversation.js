@@ -420,6 +420,37 @@ export const shellOutcome = (tool) => {
 }
 
 /**
+ * The command a bash step ran, in full; a call that lost its command
+ * falls back to its one-line header.
+ *
+ * @param {ToolBlock} tool
+ * @returns {string}
+ */
+export const commandOf = (tool) => {
+  const { command } = tool.args
+  return typeof command === 'string' ? command : toolSummary('bash', tool.args)
+}
+
+/**
+ * What a long press on a command card copies: the command, then what it
+ * printed, as the card shows them — without pi's exit line. Null where
+ * there is no command: another kind of step, or no step named.
+ *
+ * @param {Segment} segment
+ * @param {number | null} step an activity row's step; null for a command of the user's own
+ * @returns {string | null}
+ */
+export const commandCopy = (segment, step) => {
+  if (segment.kind === 'shell') {
+    return [segment.command, segment.output].filter((part) => part !== '').join('\n')
+  }
+  if (segment.kind !== 'activity' || step === null) return null
+  const block = segment.steps[step]
+  if (block === undefined || block.type !== 'tool' || block.name !== 'bash') return null
+  return [commandOf(block), shellOutcome(block).output].filter((part) => part !== '').join('\n')
+}
+
+/**
  * One-line header for a tool call, in the spirit of pi's terminal view.
  *
  * @param {string} name
@@ -584,7 +615,9 @@ const segmentPrint = (segment, index, shown, live, closing) => {
   }
   if (segment.kind === 'text') return JSON.stringify(['text', segment.text])
   if (segment.kind === 'error') return JSON.stringify(['error', segment.text])
-  if (segment.kind === 'shell') return JSON.stringify(['shell', ...Object.values(segment)])
+  if (segment.kind === 'shell') {
+    return JSON.stringify(['shell', ...Object.values(segment), shown(`s${index}`)])
+  }
   return activityPrint(segment.steps, `a${index}`, shown, live, closing)
 }
 
@@ -617,7 +650,15 @@ const activityPrint = (steps, key, shown, live, closing) => {
     ),
   ]
   if (shown(key)) {
-    parts.push(...steps.map((step, j) => stepPrint(step, shown(`${key}:${j}`))))
+    parts.push(
+      ...steps.map((step, j) =>
+        stepPrint(
+          step,
+          shown(`${key}:${j}`),
+          step.type === 'tool' && step.name === 'bash' && shown(`c${key.slice(1)}:${j}`),
+        ),
+      ),
+    )
   }
   const closingOut =
     closing.has(key) ||
@@ -635,12 +676,12 @@ const activityPrint = (steps, key, shown, live, closing) => {
  * @param {boolean} open whether the step's own disclosure is on screen
  * @returns {string}
  */
-const stepPrint = (step, open) => {
+const stepPrint = (step, open, commandOpen = false) => {
   if (step.type === 'thinking') {
     return JSON.stringify(open ? ['thinking', step.text] : ['thinking'])
   }
   const head = [step.name, step.status, toolSummary(step.name, step.args), step.diff ?? '']
-  return JSON.stringify(open ? [...head, step.output, step.durationMs ?? ''] : head)
+  return JSON.stringify(open ? [...head, step.output, step.durationMs ?? '', commandOpen] : head)
 }
 
 /**

@@ -388,7 +388,10 @@ describe('the plain chat layout', () => {
 
   it('shows a command you ran as a card: the command, its status, then its output', async () => {
     const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
-    assert.match(render, /if \(segment\.kind === 'shell'\) return shellRun\(segment\)/)
+    assert.match(
+      render,
+      /if \(segment\.kind === 'shell'\) \{[\s\S]*?return shellRun\(\{ \.\.\.segment, commandKey, commandOpen/,
+    )
     const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
     const card = /** @type {RegExpMatchArray} */ (css.match(/\.shell-run \{([^}]*)\}/))
     for (const part of [
@@ -425,17 +428,58 @@ describe('the plain chat layout', () => {
     assert.doesNotMatch(app, /\.step\.open \.step-title \{/, 'no rule wraps every title')
   })
 
-  it('shows the whole command in the card\u2019s head, wrapped, not cut to one line', async () => {
+  it('folds the command to one line until tapped, then shows all of it', async () => {
     const app = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
-    const command = app.match(/\.shell-command \{([^}]*)\}/)?.[1] ?? ''
-    for (const part of ['white-space: pre-wrap', 'max-height: 12rem', 'overflow: auto']) {
-      assert.ok(command.includes(part), `the command must declare ${part}`)
+    const folded = app.match(/\.shell-command \{([^}]*)\}/)?.[1] ?? ''
+    for (const part of ['white-space: nowrap', 'text-overflow: ellipsis']) {
+      assert.ok(folded.includes(part), `the folded command must declare ${part}`)
     }
-    assert.doesNotMatch(command, /text-overflow/, 'nothing is cut with an ellipsis')
+    const open = app.match(/\.shell-run\.command-open \.shell-command \{([^}]*)\}/)?.[1] ?? ''
+    for (const part of ['white-space: pre-wrap', 'max-height: 12rem', 'overflow: auto']) {
+      assert.ok(open.includes(part), `the open command must declare ${part}`)
+    }
+    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
     assert.match(
-      app.match(/\.shell-head \{([^}]*)\}/)?.[1] ?? '',
-      /align-items: flex-start/,
-      'the icon and the status sit on the first line',
+      render,
+      /shellRun = \(run\) =>[\s\S]*?setAttribute\('data-toggle', run\.commandKey\)/,
+      'the command line is its own toggle',
+    )
+  })
+
+  it('says Running where the output will be, plain, and puts no tick when it is done', async () => {
+    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
+    const card = render.match(/const shellRun = \(run\) => ([\s\S]*?)\n\}/)?.[1] ?? ''
+    assert.match(card, /Running…/, 'the waiting word sits where the output goes')
+    assert.doesNotMatch(card, /icon\('check'\)/, 'no tick: the output below says it finished')
+    assert.doesNotMatch(card, /dots\(\)/, 'nothing spins')
+  })
+
+  it('copies a command card whole on a long press anywhere on it, like a thought', async () => {
+    const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8')
+    assert.match(app, /\| \{ kind: 'command', segment: number, step: number \| null \}/)
+    assert.match(app, /closest\('\.transcript \.shell-run'\)/)
+    assert.match(
+      app,
+      /if \(target\.kind === 'command'\) \{[\s\S]*?commandCopy\(segment, target\.step\)[\s\S]*?copyText\(text\)/,
+    )
+  })
+
+  it('shows your own photos as the same square thumbnails, three to a row, lined up on the right', async () => {
+    const app = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const photo = app.match(/\.message\.user \.photo \{([^}]*)\}/)?.[1] ?? ''
+    for (const part of [
+      'width: calc((100% - var(--space-2) * 2) / 3)',
+      'aspect-ratio: 1',
+      'object-fit: cover',
+    ]) {
+      assert.ok(photo.includes(part), `a sent photo must declare ${part}`)
+    }
+    const gallery = app.match(/\.message\.user \.photo-gallery \{([^}]*)\}/)?.[1] ?? ''
+    assert.match(gallery, /justify-content: flex-end/)
+    assert.doesNotMatch(
+      app,
+      /\.message\.user \.photo-gallery \.photo:(?:only-child)|\.message\.user \.photo-gallery \.photo\.wide/,
+      'no sent photo takes a row of its own',
     )
   })
 

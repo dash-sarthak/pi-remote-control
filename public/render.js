@@ -2,6 +2,7 @@ import * as md from './markdown.js'
 import {
   activityChanges,
   activityLabel,
+  commandOf,
   editDiff,
   liveLabel,
   showsThinking,
@@ -371,18 +372,6 @@ const changesOf = (steps) => {
 }
 
 /**
- * The command a bash step ran, in full; a call that lost its command
- * falls back to its one-line header.
- *
- * @param {ToolBlock} tool
- * @returns {string}
- */
-const commandOf = (tool) => {
-  const { command } = tool.args
-  return typeof command === 'string' ? command : toolSummary('bash', tool.args)
-}
-
-/**
  * One step inside an expanded activity row.
  *
  * @param {ThinkingBlock | ToolBlock} step
@@ -421,10 +410,14 @@ const stepView = (step, key, disclose) => {
   }
   const body = el('div', 'step-body')
   if (step.name === 'bash') {
+    // the step's key is `a<row>:<step>`; its command's own line folds under `c<row>:<step>`
+    const commandKey = `c${key.slice(1)}`
     body.append(
       shellRun({
         ...shellOutcome(step),
         command: commandOf(step),
+        commandKey,
+        commandOpen: disclose(commandKey).open,
         cancelled: false,
         running: step.status === 'running' || step.status === 'pending',
         durationMs: step.durationMs,
@@ -759,7 +752,10 @@ const queuedNodes = (queued, session) =>
  */
 const segmentView = (segment, index, live, disclose) => {
   if (segment.kind === 'error') return el('div', 'message error', icon('alert'), segment.text)
-  if (segment.kind === 'shell') return shellRun(segment)
+  if (segment.kind === 'shell') {
+    const commandKey = `s${index}`
+    return shellRun({ ...segment, commandKey, commandOpen: disclose(commandKey).open })
+  }
   if (segment.kind === 'activity') {
     const node = activityView(segment.steps, index, live, disclose)
     node.setAttribute('data-segment', String(index))
@@ -782,42 +778,58 @@ const segmentView = (segment, index, live, disclose) => {
 }
 
 /**
- * A shell command and how it ended: a card headed by the command and its
- * status (dots while running, a tick with how long it took, the exit code,
- * or stopped), then its output. A command run from the composer and a
- * command the agent ran both draw with it; only the status is ever red,
- * so the command and what it printed always read apart from the failure.
+ * A shell command and how it ended: a card headed by the command — one
+ * line until that line is tapped, then all of it — and how it ended, then
+ * its output, with "Running…" standing where the output goes until it
+ * arrives. A command run from the composer and a command the agent ran
+ * both draw with it; only a failure is ever red, so the command and what
+ * it printed always read apart from it.
  *
  * @param {{
  *   command: string,
+ *   commandKey: string,
+ *   commandOpen: boolean,
  *   output: string,
  *   exitCode: number | null,
  *   cancelled: boolean,
  *   running: boolean,
  *   durationMs?: number | null,
  *   excluded?: boolean,
- * }} run
+ * }} run `commandKey` is the disclosure key of the command's own line
  * @returns {HTMLElement}
  */
 const shellRun = (run) => {
   const failed = !run.running && !run.cancelled && run.exitCode !== 0
-  const took = typeof run.durationMs === 'number' ? ` ${(run.durationMs / 1000).toFixed(1)}s` : ''
+  const took = typeof run.durationMs === 'number' ? `${(run.durationMs / 1000).toFixed(1)}s` : ''
   const status = run.running
-    ? el('span', 'shell-status', dots())
+    ? null
     : run.cancelled
       ? el('span', 'shell-status failed', 'stopped')
       : failed
         ? el(
             'span',
             'shell-status failed',
-            run.exitCode === null ? `failed${took}` : `exit ${run.exitCode}${took}`,
+            [run.exitCode === null ? 'failed' : `exit ${run.exitCode}`, took]
+              .filter((part) => part !== '')
+              .join(' · '),
           )
-        : el('span', 'shell-status', icon('check'), ...(took === '' ? [] : [took.trim()]))
+        : took === ''
+          ? null
+          : el('span', 'shell-status', took)
+  const command = el('code', 'shell-command', run.command)
+  command.setAttribute('data-toggle', run.commandKey)
+  command.setAttribute('aria-expanded', String(run.commandOpen))
+  const output =
+    run.output !== ''
+      ? el('pre', 'shell-output', run.output)
+      : run.running
+        ? el('p', 'shell-waiting', 'Running…')
+        : null
   return el(
     'div',
-    'shell-run',
-    el('div', 'shell-head', icon('terminal'), el('code', 'shell-command', run.command), status),
-    ...(run.output === '' ? [] : [el('pre', 'shell-output', run.output)]),
+    `shell-run${run.commandOpen ? ' command-open' : ''}`,
+    el('div', 'shell-head', icon('terminal'), command, ...(status === null ? [] : [status])),
+    ...(output === null ? [] : [output]),
     ...(run.excluded ? [el('p', 'shell-note', 'Not shared with pi')] : []),
   )
 }

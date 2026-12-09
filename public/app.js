@@ -44,7 +44,7 @@ import {
 } from './textmap.js'
 import { asQuote, boundaryOf, jumpTo, moveBy, pickedText, swapEnds, wordAt } from './textpick.js'
 import { createTrackpad } from './trackpad.js'
-import { parseShell, segments } from './conversation.js'
+import { commandCopy, parseShell, segments } from './conversation.js'
 import { startCaptures } from './capture.js'
 import { buildSkeleton, renderApp } from './render.js'
 import {
@@ -172,7 +172,9 @@ import { shrinkPhoto } from './photo-shrink.js'
  * @typedef {import('./state.js').ChatState} ChatState
  * @typedef {{ kind: 'segment', index: number } | { kind: 'photo', index: number, photo: number }
  *   | { kind: 'recent', id: string } | { kind: 'trashed', id: string }
- *   | { kind: 'thought', segment: number, step: number }} PressTarget
+ *   | { kind: 'thought', segment: number, step: number }
+ *   | { kind: 'command', segment: number, step: number | null }} PressTarget
+ *   `command`: a shell card — `step` names it inside an activity row, null for a command of the user's own
  */
 
 /**
@@ -1477,6 +1479,19 @@ const boot = async () => {
       if (match === null) return null
       return { kind: 'thought', segment: Number(match[1]), step: Number(match[2]) }
     }
+    const card = target.closest('.transcript .shell-run')
+    if (card !== null) {
+      // the command's own line carries its key: `c<row>:<step>` inside an activity row, `s<row>` for the user's own
+      const row = card.closest('[data-segment]')
+      if (row === null) return null
+      const key = card.querySelector('.shell-command')?.getAttribute('data-toggle') ?? ''
+      const step = /^c\d+:(\d+)$/.exec(key)
+      return {
+        kind: 'command',
+        segment: Number(row.getAttribute('data-segment')),
+        step: step === null ? null : Number(step[1]),
+      }
+    }
     const message = target.closest('.transcript [data-segment]')
     if (message !== null) {
       return { kind: 'segment', index: Number(message.getAttribute('data-segment')) }
@@ -1824,6 +1839,18 @@ const boot = async () => {
         if (step === undefined || step.type !== 'thinking') return
         haptic('confirm')
         copyText(step.text).then(
+          () => {},
+          () => apply(fail(state, 'copy failed: clipboard unavailable')),
+        )
+        return
+      }
+      if (target.kind === 'command') {
+        const segment = segments(state.turns)[target.segment]
+        if (segment === undefined) return
+        const text = commandCopy(segment, target.step)
+        if (text === null) return
+        haptic('confirm')
+        copyText(text).then(
           () => {},
           () => apply(fail(state, 'copy failed: clipboard unavailable')),
         )

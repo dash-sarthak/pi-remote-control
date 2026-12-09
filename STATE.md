@@ -137,6 +137,32 @@ green; `just check` green (1,159 node specs). Headless only so far
 device** — the rail across a run of collapsed steps and the bash card's
 head (the app was in the background).
 
+**Command card, second pass (2026-12-09, noon).** User: the command folds
+to one line and opens on tap; no tick and nothing spinning — "Running…"
+stands where the output goes until it arrives; a long press anywhere on a
+command card copies command + output, as a long press on a thought copies
+it; your own photos are the same squares. Built:
+
+- `shellRun` takes `commandKey` / `commandOpen`; the command line is a
+  `data-toggle` of its own — `c<row>:<step>` inside an activity row,
+  `s<row>` for the composer's — and `stepPrint` and the shell row's print
+  carry the flag, so the row rebuilds when it folds or opens. `.shell-command`
+  is `nowrap` + ellipsis; `.shell-run.command-open .shell-command` wraps,
+  capped at 12rem.
+- Status: `exit N · time` (red), `failed`, `stopped`, the bare time, or
+  nothing; while running with nothing printed, `p.shell-waiting` says
+  "Running…" (plain).
+- `commandCopy(segment, step)` (conversation.js): the command, then what
+  it printed as the card shows it. app.js gains the `command` press
+  target (`.transcript .shell-run`; step read off the command line's
+  key), confirmed by a haptic like a thought.
+- `.message.user .photo` is the tool thumbnail rule; the `:only-child`
+  and `.wide` rows are gone.
+- 5 shell specs + 6 conversation specs, red → green; `just check` green
+  (1,168 node specs). Headless: shell + photos fixtures
+  (`build/shots/t4-*-09.png`). **Not exercised on device**: the tap on
+  the command line, the long-press copy, the "Running…" line.
+
 ## Status snapshot (2026-12-07)
 
 **Live labels + "Thought for Ns" — finished the dead session's work (2026-12-07,

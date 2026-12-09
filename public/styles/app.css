@@ -371,13 +371,10 @@ ol {
 .message.user .photo {
   display: block;
   flex-shrink: 0;
-  max-width: calc(50% - var(--space-2) / 2);
-  max-height: 16rem;
+  width: calc((100% - var(--space-2) * 2) / 3);
+  aspect-ratio: 1;
+  object-fit: cover;
   border-radius: var(--radius-lg);
-}
-
-.message.user .photo-gallery .photo:only-child {
-  max-width: 100%;
 }
 
 .activity-wrap > .photo-gallery {
@@ -499,12 +496,6 @@ ol {
 .install-card.answered .install-actions {
   opacity: 0.5;
   pointer-events: none;
-}
-
-/* A landscape photo takes its own full row, the way Claude's collage does. */
-.message.user .photo-gallery .photo.wide {
-  flex-basis: 100%;
-  max-width: 100%;
 }
 
 .message.assistant {
@@ -895,17 +886,24 @@ ol {
   color: var(--muted-foreground);
 }
 
-/* The command shows in full: a heredoc is as much the command as its first
-   line. A very long one scrolls inside its head. */
+/* The command folds to one line; tapping that line unfolds all of it (a
+   heredoc is as much the command as its first line). The line's padding
+   centres it in the row and makes the whole row the tap. */
 .shell-command {
   flex: 1;
   min-width: 0;
-  max-height: 12rem;
-  margin-top: calc((var(--tap) - var(--space-1) * 2 - var(--leading-normal) * 1em) / 2);
-  overflow: auto;
+  padding-block: calc((var(--tap) - var(--space-1) * 2 - var(--leading-normal) * 1em) / 2);
+  overflow: hidden;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   line-height: var(--leading-normal);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.shell-run.command-open .shell-command {
+  max-height: 12rem;
+  overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -940,6 +938,16 @@ ol {
   font-size: var(--text-2xs);
   white-space: pre-wrap;
   word-break: break-all;
+}
+
+/* Where the output goes while the command still runs. */
+.shell-waiting {
+  margin: 0;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
 }
 
 .shell-note {
