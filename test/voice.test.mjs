@@ -9,7 +9,6 @@ import {
   easeLevel,
   waveHeights,
   heardSoFar,
-  hearsSpeech,
   loudness,
   pendingWords,
   nextPassDelayMs,
@@ -420,23 +419,15 @@ describe('the rhythm of the live passes', () => {
   })
 })
 
-describe('the recording left in silence', () => {
-  it('stops itself after five seconds without speech', () => {
+describe('the recording left without words', () => {
+  it('stops itself after five seconds without a new word', () => {
     assert.equal(speechTimedOut(1000, 5999), false)
     assert.equal(speechTimedOut(1000, 6000), true)
   })
 
-  it('counts from the last speech, not from the start', () => {
+  it('counts from the last word, not from the start', () => {
     assert.equal(speechTimedOut(5000, 9999), false)
     assert.equal(speechTimedOut(5000, 10000), true)
-  })
-
-  it('hears ordinary speech in the mic level, room noise as silence', () => {
-    assert.equal(hearsSpeech(0), false)
-    assert.equal(hearsSpeech(0.002), false)
-    assert.equal(hearsSpeech(0.008), false)
-    assert.equal(hearsSpeech(0.03), true)
-    assert.equal(hearsSpeech(1), true)
   })
 })
 

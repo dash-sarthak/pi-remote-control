@@ -158,7 +158,6 @@ import {
   voiceFromStatus,
   WAVE_BARS,
   heardSoFar,
-  hearsSpeech,
   loudness,
   pendingWords,
   nextPassDelayMs,
@@ -799,7 +798,6 @@ const boot = async () => {
    * audio itself.
    */
   let recordingStartedMs = 0
-  /** When speech or a settled word was last heard, so a long pause ends the recording itself. */
   let lastSpeechMs = 0
 
   /** Fold the server's whisper status into the state; a failed fetch changes nothing. */
@@ -1081,9 +1079,7 @@ const boot = async () => {
       stopRecording(false)
       return
     }
-    const rms = shellMic?.micLevel?.() ?? 0
-    if (hearsSpeech(rms)) lastSpeechMs = Date.now()
-    waveLevel = easeLevel(waveLevel, loudness(rms))
+    waveLevel = easeLevel(waveLevel, loudness(shellMic?.micLevel?.() ?? 0))
     const heights = waveHeights(waveLevel, WAVE_BARS, performance.now())
     const bars = refs.waveform.children
     for (let at = 0; at < bars.length; at++) {

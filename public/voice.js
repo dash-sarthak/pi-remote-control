@@ -300,31 +300,21 @@ const PASS_EVERY_MS = 500
 /** A pause this long ends the recording by itself: the mic is down, the passes stop. */
 const SILENT_STOP_MS = 5000
 
-/** The mic loudness above which sound counts as speech, on the 0..1 decibel scale. */
-const SPEECH_LEVEL = 0.35
-
 /**
  * Whether a recording still running has been quiet long enough to stop:
- * five seconds without speech end it, so a think-pause never leaves
- * a mic running and a pass loop burning battery. `lastSpeechMs` rides the
- * same clock as `nowMs` (the app uses wall-clock), and starts at the tap
- * — a mic opened to silence stops itself too.
+ * five seconds without a new word end it, so a think-pause never leaves
+ * a mic running and a pass loop burning battery. Words decide, not
+ * loudness — ambient noise crosses any loudness bar in a busy room, but
+ * it does not become words, and a whisper across the room still does.
+ * `lastSpeechMs` rides the same clock as `nowMs` (the app uses
+ * wall-clock), and starts at the tap — a mic opened to silence stops
+ * itself too.
  *
- * @param {number} lastSpeechMs when speech or a settled word was last heard
+ * @param {number} lastSpeechMs when the transcript last grew
  * @param {number} nowMs now
  * @returns {boolean}
  */
 export const speechTimedOut = (lastSpeechMs, nowMs) => nowMs - lastSpeechMs >= SILENT_STOP_MS
-
-/**
- * Whether the mic's loudness is someone talking, not the room: ordinary
- * speech sits near 0.03 root mean square, a quiet room under 0.005, and
- * the decibel scale separates them cleanly.
- *
- * @param {number} rms the shell's 0..1 root mean square
- * @returns {boolean}
- */
-export const hearsSpeech = (rms) => loudness(rms) >= SPEECH_LEVEL
 
 /**
  * How long to wait before the next live pass: the rest of the rhythm after
