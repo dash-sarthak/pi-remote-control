@@ -9,10 +9,13 @@ import {
   easeLevel,
   waveHeights,
   heardSoFar,
+  hearsSpeech,
   loudness,
   pendingWords,
   nextPassDelayMs,
   sharedLead,
+  speechTimedOut,
+  tidyTranscript,
   tidyWords,
   voiceError,
   voiceFromStatus,
@@ -414,5 +417,55 @@ describe('the rhythm of the live passes', () => {
 
   it('starts the next pass at once after a slow one', () => {
     assert.equal(nextPassDelayMs(900), 0)
+  })
+})
+
+describe('the recording left in silence', () => {
+  it('stops itself after ten seconds without speech', () => {
+    assert.equal(speechTimedOut(1000, 10999), false)
+    assert.equal(speechTimedOut(1000, 11000), true)
+  })
+
+  it('counts from the last speech, not from the start', () => {
+    assert.equal(speechTimedOut(5000, 14999), false)
+    assert.equal(speechTimedOut(5000, 15000), true)
+  })
+
+  it('hears ordinary speech in the mic level, room noise as silence', () => {
+    assert.equal(hearsSpeech(0), false)
+    assert.equal(hearsSpeech(0.002), false)
+    assert.equal(hearsSpeech(0.008), false)
+    assert.equal(hearsSpeech(0.03), true)
+    assert.equal(hearsSpeech(1), true)
+  })
+})
+
+describe('words in a script the dictation is not speaking', () => {
+  /** @param {string} word @param {number} endMs */
+  const w = (word, endMs) => ({ word, endMs })
+
+  it('drops the words the model answered in another alphabet', () => {
+    assert.deepEqual(
+      tidyWords([w("C's", 300), w('Си', 500), w('Лейк', 700), w('the', 1000), w('rest', 1400)]),
+      [w("C's", 300), w('the', 1000), w('rest', 1400)],
+    )
+  })
+
+  it('keeps a transcript written entirely in another alphabet', () => {
+    const russian = [w('привет', 300), w('мир', 700)]
+    assert.deepEqual(tidyWords(russian), russian)
+  })
+
+  it('keeps words without letters, whatever the script around them', () => {
+    assert.deepEqual(tidyWords([w('Hi!', 300), w('5', 500), w('there', 900)]), [
+      w('Hi!', 300),
+      w('5', 500),
+      w('there', 900),
+    ])
+  })
+
+  it('tidies the plain transcript the same way', () => {
+    assert.equal(tidyTranscript("C's Си Лейк the rest"), "C's the rest")
+    assert.equal(tidyTranscript('привет мир'), 'привет мир')
   })
 })

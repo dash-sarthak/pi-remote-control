@@ -97,6 +97,57 @@ export const voiceError = (failure) => {
   return 'the microphone is unavailable'
 }
 
+/** The letters the tidy reads, written out: this node's small ICU build has no script properties. */
+const LATIN = /[\u0041-\u005A\u0061-\u007A\u00C0-\u024F]/g
+const CYRILLIC = /[\u0400-\u04FF]/g
+
+/**
+ * A word's alphabet, as its letters' make-up: latin, cyrillic, a mix of
+ * the two, or none (digits, punctuation, no letters at all).
+ *
+ * @param {string} word a token from the transcript
+ * @returns {'latin' | 'cyrillic' | 'mixed' | 'none'}
+ */
+const scriptOf = (word) => {
+  const latin = (word.match(LATIN) ?? []).length
+  const cyrillic = (word.match(CYRILLIC) ?? []).length
+  if (latin === 0) return cyrillic === 0 ? 'none' : 'cyrillic'
+  return cyrillic === 0 ? 'latin' : 'mixed'
+}
+
+/**
+ * The alphabet the dictation is speaking, by its letters' majority across
+ * the whole transcript — word counts misjudge it when the stray words are
+ * long, and the point is which alphabet dominates the page.
+ *
+ * @param {string[]} words a transcript's tokens
+ * @returns {'latin' | 'cyrillic' | 'none'} none when neither leads
+ */
+const dominantScript = (words) => {
+  let latin = 0
+  let cyrillic = 0
+  for (const word of words) {
+    const script = scriptOf(word)
+    if (script === 'latin') latin += (word.match(LATIN) ?? []).length
+    if (script === 'cyrillic') cyrillic += (word.match(CYRILLIC) ?? []).length
+  }
+  if (latin === cyrillic) return 'none'
+  return latin > cyrillic ? 'latin' : 'cyrillic'
+}
+
+/**
+ * Whether a word belongs in a transcript of the given alphabet: anything
+ * passes except a word written wholly in the other alphabet — the
+ * multilingual model answering in a language nobody spoke, which reads
+ * as garbage on the page. `none` anchors nothing, so every word stays.
+ *
+ * @param {string} word a token from the transcript
+ * @param {'latin' | 'cyrillic' | 'none'} dominant the transcript's alphabet
+ * @returns {boolean}
+ */
+const inScript = (word, dominant) =>
+  scriptOf(word) !== (dominant === 'latin' ? 'cyrillic' : dominant === 'cyrillic' ? 'latin' : '\n')
+
 /**
  * What a filler looks like when dictation picks it up: standalone uh, um,
  * er, ah, mm/hm variants, and the spoken okay. Punctuation rides on the
@@ -128,7 +179,9 @@ export const tidyTranscript = (text) => {
   /** @type {string[]} */
   const kept = []
   const tokens = /** @type {string[]} */ (text.split(/\s+/))
+  const dominant = dominantScript(tokens)
   for (const word of tokens) {
+    if (!inScript(word, dominant)) continue
     const last = kept[kept.length - 1]
     if (isFiller(bare(word))) continue
     if (last !== undefined && bare(word) === bare(last)) continue
@@ -146,17 +199,21 @@ export const tidyTranscript = (text) => {
 
 /**
  * Tidy a pass's timed words the way dictation reads them: spoken fillers
- * go, a stuttered word becomes one, real speech passes untouched, and the
- * times ride along. whisper and parakeet are verbatim by design — pauses
- * and hesitations come through as words — so dictation cleans up here.
+ * go, a stuttered word becomes one, words in another alphabet than the
+ * transcript's own go (the multilingual model flickering languages), real
+ * speech passes untouched, and the times ride along. whisper and parakeet
+ * are verbatim by design — pauses and hesitations come through as words —
+ * so dictation cleans up here.
  *
  * @param {WordTiming[]} words one pass's words, in speaking order
  * @returns {WordTiming[]}
  */
 export const tidyWords = (words) => {
+  const dominant = dominantScript(words.map((timed) => timed.word))
   /** @type {WordTiming[]} */
   const kept = []
   for (const timed of words) {
+    if (!inScript(timed.word, dominant)) continue
     const last = kept[kept.length - 1]
     if (isFiller(bare(timed.word))) continue
     if (last !== undefined && bare(timed.word) === bare(last.word)) continue
@@ -235,8 +292,39 @@ export const sharedLead = (shown, next) => {
   return at
 }
 
-/** The rhythm live passes keep while the mic listens. */
+/**
+ * The rhythm live passes keep while the mic listens.
+ */
 const PASS_EVERY_MS = 500
+
+/** A pause this long ends the recording by itself: the mic is down, the passes stop. */
+const SILENT_STOP_MS = 10000
+
+/** The mic loudness above which sound counts as speech, on the 0..1 decibel scale. */
+const SPEECH_LEVEL = 0.35
+
+/**
+ * Whether a recording still running has been quiet long enough to stop:
+ * ten seconds without speech end it, so a long think-pause never leaves
+ * a mic running and a pass loop burning battery. `lastSpeechMs` rides the
+ * same clock as `nowMs` (the app uses wall-clock), and starts at the tap
+ * — a mic opened to silence stops itself too.
+ *
+ * @param {number} lastSpeechMs when speech or a settled word was last heard
+ * @param {number} nowMs now
+ * @returns {boolean}
+ */
+export const speechTimedOut = (lastSpeechMs, nowMs) => nowMs - lastSpeechMs >= SILENT_STOP_MS
+
+/**
+ * Whether the mic's loudness is someone talking, not the room: ordinary
+ * speech sits near 0.03 root mean square, a quiet room under 0.005, and
+ * the decibel scale separates them cleanly.
+ *
+ * @param {number} rms the shell's 0..1 root mean square
+ * @returns {boolean}
+ */
+export const hearsSpeech = (rms) => loudness(rms) >= SPEECH_LEVEL
 
 /**
  * How long to wait before the next live pass: the rest of the rhythm after

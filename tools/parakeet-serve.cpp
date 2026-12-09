@@ -16,7 +16,6 @@
 #include <cstring>
 #include <iostream>
 #include <string>
-#include <thread>
 #include <vector>
 
 static void json_escape(const std::string & text, std::string & out) {
@@ -64,7 +63,10 @@ static std::string reply_for(parakeet_context * pctx, const std::string & path) 
     }
 
     parakeet_full_params full_params = parakeet_full_default_params(PARAKEET_SAMPLING_GREEDY);
-    full_params.n_threads = std::min(4, (int32_t) std::thread::hardware_concurrency());
+    // two threads: measured on this phone (1 prime + 5 big + 2 little), a
+    // 2.2 s pass decodes in 655 ms against 598 ms on four — a tenth slower
+    // for half the active core-time, which is what sustained dictation heats.
+    full_params.n_threads = 2;
     if (parakeet_full(pctx, full_params, pcmf32.data(), pcmf32.size()) != 0) {
         return "{\"error\":\"transcription failed\"}";
     }

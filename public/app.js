@@ -158,10 +158,12 @@ import {
   voiceFromStatus,
   WAVE_BARS,
   heardSoFar,
+  hearsSpeech,
   loudness,
   pendingWords,
   nextPassDelayMs,
   sharedLead,
+  speechTimedOut,
   windowFromMs,
   withTranscript,
 } from './voice.js'
@@ -797,6 +799,8 @@ const boot = async () => {
    * audio itself.
    */
   let recordingStartedMs = 0
+  /** When speech or a settled word was last heard, so a long pause ends the recording itself. */
+  let lastSpeechMs = 0
 
   /** Fold the server's whisper status into the state; a failed fetch changes nothing. */
   const refreshVoice = async () => {
@@ -1056,6 +1060,7 @@ const boot = async () => {
         )
         const next = commitWords(committed, committedEndMs, heard, previousHeard)
         previousHeard = heard
+        if (next.text !== committed) lastSpeechMs = Date.now()
         committed = next.text
         committedEndMs = next.endMs
         showHeard(
@@ -1072,7 +1077,13 @@ const boot = async () => {
 
   /** Ease the mic's latest loudness into the bars, which rise and sway in place. */
   const drawWave = () => {
-    waveLevel = easeLevel(waveLevel, loudness(shellMic?.micLevel?.() ?? 0))
+    if (speechTimedOut(lastSpeechMs, Date.now())) {
+      stopRecording(false)
+      return
+    }
+    const rms = shellMic?.micLevel?.() ?? 0
+    if (hearsSpeech(rms)) lastSpeechMs = Date.now()
+    waveLevel = easeLevel(waveLevel, loudness(rms))
     const heights = waveHeights(waveLevel, WAVE_BARS, performance.now())
     const bars = refs.waveform.children
     for (let at = 0; at < bars.length; at++) {
@@ -1100,6 +1111,7 @@ const boot = async () => {
     finalError = null
     previousHeard = []
     recordingStartedMs = Date.now()
+    lastSpeechMs = recordingStartedMs
     openDictationLayer()
     apply((current) => beginRecording(current))
     waveLevel = 0
