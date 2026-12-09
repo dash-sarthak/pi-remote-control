@@ -397,6 +397,28 @@ export const segmentPhotos = (segment) => {
   return segment.steps.flatMap((step) => (step.type === 'tool' ? (step.images ?? []) : []))
 }
 
+const EXIT_LINE = /\n+Command exited with code (\d+)\s*$/
+
+/**
+ * How a command the agent ran ended, so it can be drawn like a command
+ * from the composer: pi ends a failed result with "Command exited with
+ * code N", which is lifted out of the output to stand as the status. A
+ * result that failed without the line (a refusal, a timeout) keeps its
+ * text whole and has no code. A result that finished counts as exit 0
+ * whatever its text says; one still running has no outcome yet.
+ *
+ * @param {ToolBlock} tool
+ * @returns {{ output: string, exitCode: number | null }}
+ */
+export const shellOutcome = (tool) => {
+  if (tool.status === 'done') return { output: tool.output, exitCode: 0 }
+  if (tool.status !== 'error') return { output: tool.output, exitCode: null }
+  const exit = tool.output.match(EXIT_LINE)
+  return exit === null
+    ? { output: tool.output, exitCode: null }
+    : { output: tool.output.slice(0, exit.index), exitCode: Number(exit[1]) }
+}
+
 /**
  * One-line header for a tool call, in the spirit of pi's terminal view.
  *

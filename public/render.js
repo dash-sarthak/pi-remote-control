@@ -9,6 +9,7 @@ import {
   reusedRows,
   segmentPhotos,
   segments,
+  shellOutcome,
   toolSummary,
 } from './conversation.js'
 import { relativeTime } from './format.js'
@@ -370,6 +371,18 @@ const changesOf = (steps) => {
 }
 
 /**
+ * The command a bash step ran, in full; a call that lost its command
+ * falls back to its one-line header.
+ *
+ * @param {ToolBlock} tool
+ * @returns {string}
+ */
+const commandOf = (tool) => {
+  const { command } = tool.args
+  return typeof command === 'string' ? command : toolSummary('bash', tool.args)
+}
+
+/**
  * One step inside an expanded activity row.
  *
  * @param {ThinkingBlock | ToolBlock} step
@@ -407,6 +420,19 @@ const stepView = (step, key, disclose) => {
     return item
   }
   const body = el('div', 'step-body')
+  if (step.name === 'bash') {
+    body.append(
+      shellRun({
+        ...shellOutcome(step),
+        command: commandOf(step),
+        cancelled: false,
+        running: step.status === 'running' || step.status === 'pending',
+        durationMs: step.durationMs,
+      }),
+    )
+    item.append(disclosure(body, key, motion))
+    return item
+  }
   if (diff !== null) body.append(diffView(diff.lines))
   else if (step.output !== '')
     body.append(el('pre', `tool-output${step.status === 'error' ? ' error' : ''}`, step.output))
@@ -733,7 +759,7 @@ const queuedNodes = (queued, session) =>
  */
 const segmentView = (segment, index, live, disclose) => {
   if (segment.kind === 'error') return el('div', 'message error', icon('alert'), segment.text)
-  if (segment.kind === 'shell') return shellView(segment)
+  if (segment.kind === 'shell') return shellRun(segment)
   if (segment.kind === 'activity') {
     const node = activityView(segment.steps, index, live, disclose)
     node.setAttribute('data-segment', String(index))
@@ -756,28 +782,43 @@ const segmentView = (segment, index, live, disclose) => {
 }
 
 /**
- * A shell command you ran: a card headed by the command and how it ended
- * (dots while running, a tick, the exit code, or stopped), then its
- * output; a `!!` command says the model never sees it.
+ * A shell command and how it ended: a card headed by the command and its
+ * status (dots while running, a tick with how long it took, the exit code,
+ * or stopped), then its output. A command run from the composer and a
+ * command the agent ran both draw with it; only the status is ever red,
+ * so the command and what it printed always read apart from the failure.
  *
- * @param {Extract<import('./conversation.js').Segment, { kind: 'shell' }>} shell
+ * @param {{
+ *   command: string,
+ *   output: string,
+ *   exitCode: number | null,
+ *   cancelled: boolean,
+ *   running: boolean,
+ *   durationMs?: number | null,
+ *   excluded?: boolean,
+ * }} run
  * @returns {HTMLElement}
  */
-const shellView = (shell) => {
-  const failed = !shell.running && !shell.cancelled && shell.exitCode !== 0
-  const status = shell.running
+const shellRun = (run) => {
+  const failed = !run.running && !run.cancelled && run.exitCode !== 0
+  const took = typeof run.durationMs === 'number' ? ` ${(run.durationMs / 1000).toFixed(1)}s` : ''
+  const status = run.running
     ? el('span', 'shell-status', dots())
-    : shell.cancelled
+    : run.cancelled
       ? el('span', 'shell-status failed', 'stopped')
       : failed
-        ? el('span', 'shell-status failed', `exit ${shell.exitCode ?? '?'}`)
-        : el('span', 'shell-status', icon('check'))
+        ? el(
+            'span',
+            'shell-status failed',
+            run.exitCode === null ? `failed${took}` : `exit ${run.exitCode}${took}`,
+          )
+        : el('span', 'shell-status', icon('check'), ...(took === '' ? [] : [took.trim()]))
   return el(
     'div',
     'shell-run',
-    el('div', 'shell-head', icon('terminal'), el('code', 'shell-command', shell.command), status),
-    ...(shell.output === '' ? [] : [el('pre', 'shell-output', shell.output)]),
-    ...(shell.excluded ? [el('p', 'shell-note', 'Not shared with pi')] : []),
+    el('div', 'shell-head', icon('terminal'), el('code', 'shell-command', run.command), status),
+    ...(run.output === '' ? [] : [el('pre', 'shell-output', run.output)]),
+    ...(run.excluded ? [el('p', 'shell-note', 'Not shared with pi')] : []),
   )
 }
 

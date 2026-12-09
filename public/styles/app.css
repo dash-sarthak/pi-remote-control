@@ -389,17 +389,17 @@ ol {
   margin-top: var(--space-2);
 }
 
+/* A photo a tool hands back — a screenshot, a page — is a square thumbnail,
+   cropped to fit, three to a row: at its full shape a phone screenshot
+   filled half the chat. A tap opens the whole of it. */
 .activity-wrap > .photo-gallery .photo {
   display: block;
   flex-shrink: 0;
-  max-width: calc(50% - var(--space-2) / 2);
-  max-height: 16rem;
+  width: calc((100% - var(--space-2) * 2) / 3);
+  aspect-ratio: 1;
+  object-fit: cover;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-}
-
-.activity-wrap > .photo-gallery .photo.wide {
-  max-width: 100%;
 }
 
 .install-card {
@@ -725,8 +725,11 @@ ol {
 }
 
 /* The timeline rail grouping a row's steps: each step draws the segment
-   from its own icon to the next step's icon, so the line spans expanded
-   bodies exactly and never overshoots the last icon. Icons mask it. */
+   from below its own icon to just above the next step's icon, so the line
+   spans expanded bodies exactly, never runs through an icon, and never
+   overshoots the last one. The offsets assume a 40px head whose icon sits
+   12px from its top, which is why the icon is pinned to the head's first
+   line: a tall, wrapped head must not move it. */
 .step {
   position: relative;
 }
@@ -734,8 +737,8 @@ ol {
 .step:not(:last-child)::before {
   content: '';
   position: absolute;
-  top: calc(var(--tap) / 2);
-  bottom: 0;
+  top: calc(var(--tap) / 2 + 0.5rem + 3px);
+  bottom: calc(0.5rem + 3px - var(--tap) / 2);
   left: calc(var(--space-3) + 0.5rem);
   width: 1px;
   background: var(--border);
@@ -753,10 +756,11 @@ ol {
 }
 
 .step-head .icon {
+  align-self: flex-start;
   width: 1rem;
   height: 1rem;
+  margin-top: calc((var(--tap) - 1rem) / 2 - var(--space-2));
   color: var(--muted-foreground);
-  background: var(--screen);
 }
 
 .step-head.error .icon,
@@ -777,7 +781,10 @@ ol {
   font-size: var(--text-xs);
 }
 
-.step.open .step-title {
+/* Only a step whose title is not already the whole story spells it out
+   when expanded: a bash step keeps its one line, the card below holds the
+   command in full. */
+.step.open .step-title:not(.mono) {
   white-space: pre-wrap;
   word-break: break-all;
 }
@@ -871,9 +878,11 @@ ol {
   background: var(--card);
 }
 
+/* The icon and the status sit on the command's first line, centred in the
+   40px row; a command that wraps grows the row below them. */
 .shell-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
   min-height: var(--tap);
   padding: var(--space-1) var(--space-3);
@@ -882,25 +891,33 @@ ol {
 .shell-head > .icon {
   width: 1rem;
   height: 1rem;
+  margin-top: calc((var(--tap) - var(--space-1) * 2 - 1rem) / 2);
   color: var(--muted-foreground);
 }
 
+/* The command shows in full: a heredoc is as much the command as its first
+   line. A very long one scrolls inside its head. */
 .shell-command {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
+  max-height: 12rem;
+  margin-top: calc((var(--tap) - var(--space-1) * 2 - var(--leading-normal) * 1em) / 2);
+  overflow: auto;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: var(--leading-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .shell-status {
   display: inline-flex;
   flex: none;
   align-items: center;
+  margin-top: calc((var(--tap) - var(--space-1) * 2 - var(--leading-normal) * 1em) / 2);
   color: var(--muted-foreground);
   font-size: var(--text-xs);
+  line-height: var(--leading-normal);
 }
 
 .shell-status .icon {

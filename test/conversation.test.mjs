@@ -11,6 +11,7 @@ import {
   replyCopies,
   reusedRows,
   segments,
+  shellOutcome,
   showsThinking,
   toolSummary,
   transcriptPrint,
@@ -938,5 +939,53 @@ describe('shell commands you run', () => {
       () => false,
     )
     assert.notDeepEqual(before, after)
+  })
+})
+
+describe('how a command the agent ran ended', () => {
+  /**
+   * @param {import('../public/conversation.js').ToolBlock['status']} status
+   * @param {string} output
+   * @returns {import('../public/conversation.js').ToolBlock}
+   */
+  const ran = (status, output) => ({
+    type: 'tool',
+    id: 't1',
+    name: 'bash',
+    args: { command: 'ls nope' },
+    status,
+    output,
+    durationMs: 1200,
+  })
+
+  it("lifts pi's exit line out of a failed result, so it can stand as the status", () => {
+    const failed = ran(
+      'error',
+      'ls: cannot access \u2018nope\u2019\n\n\nCommand exited with code 2\n',
+    )
+    assert.deepEqual(shellOutcome(failed), {
+      output: 'ls: cannot access \u2018nope\u2019',
+      exitCode: 2,
+    })
+  })
+
+  it('leaves a failed result that never got to run whole, with no code', () => {
+    const refused = ran('error', 'edit-guard: this command rewrites files in place')
+    assert.deepEqual(shellOutcome(refused), {
+      output: 'edit-guard: this command rewrites files in place',
+      exitCode: null,
+    })
+  })
+
+  it('counts a result that finished as exit 0, whatever its text says', () => {
+    const done = ran('done', 'tail of a log\n\nCommand exited with code 1')
+    assert.deepEqual(shellOutcome(done), {
+      output: 'tail of a log\n\nCommand exited with code 1',
+      exitCode: 0,
+    })
+  })
+
+  it('knows nothing yet while the command runs', () => {
+    assert.deepEqual(shellOutcome(ran('running', 'so far')), { output: 'so far', exitCode: null })
   })
 })

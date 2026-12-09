@@ -136,13 +136,24 @@ describe('the steps of an activity row', () => {
     }
   })
 
-  it('connects the steps with a timeline rail that expanded bodies span exactly', async () => {
-    const rail = block(await css('app.css'), /\.step:not\(:last-child\)::before \{([^}]*)\}/)
-    for (const part of ['width: 1px', 'bottom: 0', 'background: var(--border)']) {
+  it('connects the steps with a timeline rail that spans expanded bodies exactly and stops short of every icon', async () => {
+    const app = await css('app.css')
+    const rail = block(app, /\.step:not\(:last-child\)::before \{([^}]*)\}/)
+    for (const part of [
+      'width: 1px',
+      'top: calc(var(--tap) / 2 + 0.5rem + 3px)',
+      'bottom: calc(0.5rem + 3px - var(--tap) / 2)',
+      'background: var(--border)',
+    ]) {
       assert.ok(rail.includes(part), `the rail must declare ${part}`)
     }
-    const icon = block(await css('app.css'), /\.step-head \.icon \{([^}]*)\}/)
-    assert.match(icon, /background: var\(--screen\)/, 'each icon masks the rail on the card')
+    const icon = block(app, /\.step-head \.icon \{([^}]*)\}/)
+    assert.doesNotMatch(icon, /background/, 'nothing runs through an icon, so it needs no mask')
+    assert.match(
+      icon,
+      /align-self: flex-start/,
+      'the icon keeps its place on the first line of a tall head, where the rail expects it',
+    )
   })
 
   it('lays thought text bare like a message, keeping tool output a card', async () => {
@@ -377,7 +388,7 @@ describe('the plain chat layout', () => {
 
   it('shows a command you ran as a card: the command, its status, then its output', async () => {
     const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
-    assert.match(render, /if \(segment\.kind === 'shell'\) return shellView\(segment\)/)
+    assert.match(render, /if \(segment\.kind === 'shell'\) return shellRun\(segment\)/)
     const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
     const card = /** @type {RegExpMatchArray} */ (css.match(/\.shell-run \{([^}]*)\}/))
     for (const part of [
@@ -389,6 +400,60 @@ describe('the plain chat layout', () => {
     }
     const failed = /** @type {RegExpMatchArray} */ (css.match(/\.shell-status\.failed \{([^}]*)\}/))
     assert.match(failed[1] ?? '', /color: var\(--destructive\)/)
+  })
+
+  it('draws a command the agent ran with the same card: the command, the output, the failure as the status alone', async () => {
+    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
+    assert.match(
+      render,
+      /if \(step\.name === 'bash'\) \{[\s\S]*?shellRun\(\{\s*\.\.\.shellOutcome\(step\)/,
+      'a bash step expands into the shell card',
+    )
+    assert.doesNotMatch(render, /shellView/, 'one card for both, not two')
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    assert.doesNotMatch(
+      css,
+      /\.shell-output\.error|\.shell-run\.error/,
+      'a failed command never paints its whole output as the error',
+    )
+  })
+
+  it('keeps a bash step\u2019s title to one line when expanded: the whole command is in the card below', async () => {
+    const app = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const wrapped = app.match(/\.step\.open \.step-title:not\(\.mono\) \{([^}]*)\}/)?.[1] ?? ''
+    assert.match(wrapped, /white-space: pre-wrap/, 'other tools still spell their arguments out')
+    assert.doesNotMatch(app, /\.step\.open \.step-title \{/, 'no rule wraps every title')
+  })
+
+  it('shows the whole command in the card\u2019s head, wrapped, not cut to one line', async () => {
+    const app = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const command = app.match(/\.shell-command \{([^}]*)\}/)?.[1] ?? ''
+    for (const part of ['white-space: pre-wrap', 'max-height: 12rem', 'overflow: auto']) {
+      assert.ok(command.includes(part), `the command must declare ${part}`)
+    }
+    assert.doesNotMatch(command, /text-overflow/, 'nothing is cut with an ellipsis')
+    assert.match(
+      app.match(/\.shell-head \{([^}]*)\}/)?.[1] ?? '',
+      /align-items: flex-start/,
+      'the icon and the status sit on the first line',
+    )
+  })
+
+  it('shows a photo a tool hands back as a square thumbnail, three to a row; a tap still opens it whole', async () => {
+    const app = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const photo = app.match(/\.activity-wrap > \.photo-gallery \.photo \{([^}]*)\}/)?.[1] ?? ''
+    for (const part of [
+      'width: calc((100% - var(--space-2) * 2) / 3)',
+      'aspect-ratio: 1',
+      'object-fit: cover',
+    ]) {
+      assert.ok(photo.includes(part), `the thumbnail must declare ${part}`)
+    }
+    assert.doesNotMatch(
+      app,
+      /\.activity-wrap > \.photo-gallery \.photo\.wide/,
+      'a tall screenshot takes no row of its own',
+    )
   })
 
   it('turns the whole chat box into a terminal while the draft is a command', async () => {

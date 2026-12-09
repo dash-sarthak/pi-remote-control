@@ -101,6 +101,42 @@ two-line minimum for the empty draft (`fitTextarea` and `.dictation-text`
 must keep the same box). User-verified on device the same day: dictation
 keeps recording across app switches, message intact.
 
+**A touch more opaque box, red recording, one Stop (2026-12-09, later).**
+`--surface-alpha` 98% → 99% in tokens and the composer's own 96% override
+is gone, so the box and the flyout tops share one value by construction
+(no menu can be more see-through than the box). `.round.mic.recording`
+is `--destructive-subtle` / `--destructive` again (it had become a plain
+stop square in 8384c37). `sendButtonMode` never stops a reply while the
+mic records — the mic is the one Stop, send still sends the dictation.
+Measured on device: box alpha 99%, one "Stop dictation" in the bar over a
+streaming reply.
+
+**Rail off the icons; the agent's commands draw like the composer's; tool
+photos square (2026-12-09, later still).** User screenshots: (1) a line
+ran through every step icon — the rail started at the icon's centre and
+its "mask" (an unpositioned icon's background) paints under a positioned
+line. Now the rail runs from below its own icon to just above the next
+one (3px of air, offsets pinned on a 40px head; `.step-head .icon` is
+pinned to the head's first line — `align-self: flex-start` plus a margin
+— so a wrapped head cannot move it); the mask is gone. (2) A failed bash
+step was a wall of pink: red title over red output, the command
+indistinguishable from the error. Now a bash step expands into the card a
+command from the composer gets (`shellRun`, one builder for both; the
+`thought` fixture's bash result carries pi's exit line). The whole
+command wraps in the card's head (capped at 12rem, scrolls), the output
+stays neutral, and only the status is red: `exit N`, read by
+`shellOutcome` (conversation.js) from pi's trailing "Command exited with
+code N"; `failed` when a refusal carries no code; a tick plus the time
+when it worked. The step's title stays one line when expanded
+(`.step.open .step-title:not(.mono)`). (3) A photo a tool hands back is
+a square thumbnail again, three to a row, `object-fit: cover`, tap opens
+it whole — the squares came in with the metro commit (5ad210e) and left
+with its revert (0d82b09). 8 shell specs + 4 conversation specs, red →
+green; `just check` green (1,159 node specs). Headless only so far
+(`build/shots/t3-{thought,screenshot,shell}-09.png`): **still to see on
+device** — the rail across a run of collapsed steps and the bash card's
+head (the app was in the background).
+
 ## Status snapshot (2026-12-07)
 
 **Live labels + "Thought for Ns" — finished the dead session's work (2026-12-07,
