@@ -183,6 +183,115 @@ export const wavWindow = (pcm, fromMs) => {
   return Buffer.concat([header, body])
 }
 
+/** The frame the silence detector judges, in milliseconds (640 bytes of pcm). */
+const FRAME_MS = 20
+
+/** A pause at least this long is squeezed; a shorter one is part of speech. */
+const LONG_PAUSE_MS = 600
+
+/** How much of a squeezed pause stays on each side of it, as a breath. */
+const BREATH_MS = 200
+
+/**
+ * The loudness below which a frame is silence: three times the window's
+ * quiet floor (its 20th-percentile frame), so the room's own noise sets
+ * it — bounded so a silent room still needs real sound to count, and a
+ * noisy one still lets speech through.
+ *
+ * @param {number[]} levels each frame's root mean square, 0..1
+ * @returns {number}
+ */
+const silenceBelow = (levels) => {
+  const sorted = [...levels].sort((a, b) => a - b)
+  const floor = sorted[Math.floor(sorted.length * 0.2)] ?? 0
+  return Math.max(0.01, Math.min(0.03, floor * 3))
+}
+
+/**
+ * One frame's root mean square against full scale.
+ *
+ * @param {Buffer} frame sixteen-bit mono pcm
+ * @returns {number}
+ */
+const frameLevel = (frame) => {
+  let sum = 0
+  const samples = Math.floor(frame.length / 2)
+  for (let at = 0; at < samples; at++) {
+    const sample = frame.readInt16LE(at * 2) / 32768
+    sum += sample * sample
+  }
+  return samples === 0 ? 0 : Math.sqrt(sum / samples)
+}
+
+/**
+ * A window's pcm with every long pause cut down to a breath on each side
+ * — and a long silence at either end to one breath — because Parakeet
+ * fed seconds of room noise invents speech in it. The kept spans, in the
+ * window's own milliseconds, map the squeezed audio's times back.
+ *
+ * @param {Buffer} pcm the window, mono sixteen-bit at 16 kHz
+ * @returns {{ pcm: Buffer, kept: Array<{ fromMs: number, toMs: number }> }}
+ *   `kept` is empty when the window holds no sound at all
+ */
+export const squeezeSilence = (pcm) => {
+  const frameBytes = FRAME_MS * 32
+  const totalMs = Math.floor(pcm.length / 32)
+  const levels = []
+  for (let at = 0; at < pcm.length; at += frameBytes) {
+    levels.push(frameLevel(pcm.subarray(at, at + frameBytes)))
+  }
+  const below = silenceBelow(levels)
+  const voiced = levels.map((level) => level >= below)
+  if (!voiced.includes(true)) return { pcm: Buffer.alloc(0), kept: [] }
+  /** @type {Array<{ fromMs: number, toMs: number }>} */
+  const dropped = []
+  let runStart = -1
+  for (let at = 0; at <= voiced.length; at++) {
+    const silent = at < voiced.length && voiced[at] === false
+    if (silent && runStart === -1) runStart = at
+    if (silent || runStart === -1) continue
+    const fromMs = runStart * FRAME_MS
+    const toMs = Math.min(totalMs, at * FRAME_MS)
+    runStart = -1
+    if (toMs - fromMs < LONG_PAUSE_MS) continue
+    const cutFrom = fromMs === 0 ? 0 : fromMs + BREATH_MS
+    const cutTo = toMs === totalMs ? totalMs : toMs - BREATH_MS
+    dropped.push({ fromMs: cutFrom, toMs: cutTo })
+  }
+  /** @type {Array<{ fromMs: number, toMs: number }>} */
+  const kept = []
+  let cursor = 0
+  for (const gap of dropped) {
+    if (gap.fromMs > cursor) kept.push({ fromMs: cursor, toMs: gap.fromMs })
+    cursor = gap.toMs
+  }
+  if (cursor < totalMs) kept.push({ fromMs: cursor, toMs: totalMs })
+  return {
+    pcm: Buffer.concat(kept.map((span) => pcm.subarray(span.fromMs * 32, span.toMs * 32))),
+    kept,
+  }
+}
+
+/**
+ * A time in the squeezed audio, mapped back to the window it was cut
+ * from; a time past the end (the model's last token can overrun the
+ * audio a little) runs on from the last kept span.
+ *
+ * @param {Array<{ fromMs: number, toMs: number }>} kept the spans squeezeSilence kept
+ * @param {number} ms the time in the squeezed audio
+ * @returns {number} the time in the window, in milliseconds
+ */
+export const recordingMs = (kept, ms) => {
+  let before = 0
+  for (const span of kept) {
+    const length = span.toMs - span.fromMs
+    if (ms <= before + length) return span.fromMs + (ms - before)
+    before += length
+  }
+  const last = kept.at(-1)
+  return last === undefined ? ms : last.toMs + (ms - before)
+}
+
 /**
  * The parakeet-cli command transcribing a wav to plain text. `-ps` prints
  * the word timings to stderr, which live dictation needs to know which
@@ -374,18 +483,23 @@ export const transcribeFile = async (
     return { error: 'no recording was kept' }
   }
   if (audio.length === 0) return { error: 'no recording was kept' }
+  const squeezed = squeezeSilence(audio.subarray(Math.max(0, Math.floor(from)) * 32))
+  if (squeezed.kept.length === 0) return { text: '', words: [] }
+  /** @param {WordTiming[]} words */
+  const asRecorded = (words) =>
+    words.map((timed) => ({ word: timed.word, endMs: recordingMs(squeezed.kept, timed.endMs) }))
   await mkdir(dir, { recursive: true })
   const work = await mkdtemp(join(dir, 'voice-'))
   try {
     const wav = join(work, 'window.wav')
-    await writeFile(wav, wavWindow(audio, from))
+    await writeFile(wav, wavWindow(squeezed.pcm, 0))
     if (serve !== undefined && serve !== null) {
       try {
         const reply = /** @type {{ error?: string, text?: string, words?: WordTiming[] }} */ (
           JSON.parse(await serve(wav))
         )
         if (typeof reply.error === 'string') return { error: reply.error }
-        return { text: reply.text ?? '', words: reply.words ?? [] }
+        return { text: reply.text ?? '', words: asRecorded(reply.words ?? []) }
       } catch {
         // the persistent transcriber failed — one per-pass spawn answers instead
       }
@@ -394,7 +508,7 @@ export const transcribeFile = async (
     if (heard.code !== 0) {
       return { error: `transcription failed: ${heard.output.trim()}` }
     }
-    return { text: transcriptText(heard.stdout), words: parakeetWords(heard.stderr) }
+    return { text: transcriptText(heard.stdout), words: asRecorded(parakeetWords(heard.stderr)) }
   } finally {
     await rm(work, { recursive: true, force: true })
   }

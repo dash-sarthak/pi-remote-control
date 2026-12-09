@@ -7,6 +7,8 @@ import {
   createVoicePort,
   createVoiceSetup,
   parakeetWords,
+  recordingMs,
+  squeezeSilence,
   setupSteps,
   transcribeCommand,
   transcribeFile,
@@ -249,6 +251,81 @@ describe('the setup run', () => {
   })
 })
 
+/**
+ * Raw pcm for a spec: `speech` a loud square wave, `hush` room noise —
+ * the levels a phone mic reports for talking and for a quiet room.
+ *
+ * @param {Array<['speech' | 'hush', number]>} parts kinds and lengths in milliseconds
+ * @returns {Buffer}
+ */
+const pcmOf = (parts) =>
+  Buffer.concat(
+    parts.map(([kind, ms]) => {
+      const samples = ms * 16
+      const buffer = Buffer.alloc(samples * 2)
+      const amplitude = kind === 'speech' ? 6000 : 120
+      for (let at = 0; at < samples; at++) {
+        buffer.writeInt16LE(at % 2 === 0 ? amplitude : -amplitude, at * 2)
+      }
+      return buffer
+    }),
+  )
+
+describe('squeezing the pauses out of a window', () => {
+  it('leaves speech with only short pauses as it is', () => {
+    const pcm = pcmOf([
+      ['speech', 1000],
+      ['hush', 300],
+      ['speech', 1000],
+    ])
+    const squeezed = squeezeSilence(pcm)
+    assert.equal(squeezed.pcm.length, pcm.length)
+    assert.deepEqual(squeezed.kept, [{ fromMs: 0, toMs: 2300 }])
+  })
+
+  it('shortens a long pause to a breath on each side, so the model never hears long silence', () => {
+    const squeezed = squeezeSilence(
+      pcmOf([
+        ['speech', 1000],
+        ['hush', 15000],
+        ['speech', 1000],
+      ]),
+    )
+    assert.deepEqual(squeezed.kept, [
+      { fromMs: 0, toMs: 1200 },
+      { fromMs: 15800, toMs: 17000 },
+    ])
+    assert.equal(squeezed.pcm.length, 2400 * 32)
+  })
+
+  it('trims a long silence at either end of the window', () => {
+    const squeezed = squeezeSilence(
+      pcmOf([
+        ['hush', 3000],
+        ['speech', 1000],
+        ['hush', 4000],
+      ]),
+    )
+    assert.deepEqual(squeezed.kept, [{ fromMs: 2800, toMs: 4200 }])
+  })
+
+  it('keeps nothing when the window is all room noise', () => {
+    const squeezed = squeezeSilence(pcmOf([['hush', 8000]]))
+    assert.deepEqual(squeezed.kept, [])
+    assert.equal(squeezed.pcm.length, 0)
+  })
+
+  it('maps a time in the squeezed audio back to the window it came from', () => {
+    const kept = [
+      { fromMs: 0, toMs: 1200 },
+      { fromMs: 15800, toMs: 17000 },
+    ]
+    assert.equal(recordingMs(kept, 600), 600)
+    assert.equal(recordingMs(kept, 1500), 16100)
+    assert.equal(recordingMs(kept, 2500), 17100, 'a time just past the end extends the last span')
+  })
+})
+
 describe('transcribing a recording', () => {
   const dir = join(tmpdir(), 'pichat-whisper-spec')
   const tokens = [
@@ -314,6 +391,44 @@ describe('transcribing a recording', () => {
     }
   })
 
+  it('skips the model when the window is all room noise', async () => {
+    const pcmPath = join(dir, 'recording.pcm')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(pcmPath, pcmOf([['hush', 6000]]))
+    const { ran, run } = fakeRunner()
+    const found = await transcribeFile({ paths, runner: run, dir, pcm: pcmPath, serve: null }, 0)
+    assert.deepEqual(found, { text: '', words: [] })
+    assert.equal(ran.length, 0)
+  })
+
+  it('times the words in the window as recorded, pauses and all', async () => {
+    const pcmPath = join(dir, 'recording.pcm')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(
+      pcmPath,
+      pcmOf([
+        ['speech', 1000],
+        ['hush', 15000],
+        ['speech', 1000],
+      ]),
+    )
+    const serve = () =>
+      Promise.resolve(
+        '{"text":"one two","words":[{"word":"one","endMs":900},{"word":"two","endMs":2100}]}',
+      )
+    const found = await transcribeFile(
+      { paths, runner: fakeRunner().run, dir, pcm: pcmPath, serve },
+      0,
+    )
+    assert.deepEqual(found, {
+      text: 'one two',
+      words: [
+        { word: 'one', endMs: 900 },
+        { word: 'two', endMs: 16700 },
+      ],
+    })
+  })
+
   it('answers with the error when no recording was kept', async () => {
     const found = await transcribeFile(
       { paths, runner: fakeRunner().run, dir, pcm: join(dir, 'missing.pcm'), serve: null },
@@ -344,7 +459,7 @@ describe('the persistent transcriber', () => {
     const port = createVoicePort({ home, runner: run, tmp: home })
     await port.appendAudio(Buffer.alloc(32000, 7), true)
     const first = await port.transcribe(0)
-    const second = await port.transcribe(1000)
+    const second = await port.transcribe(500)
     port.stop()
     assert.equal('error' in first ? first.error : first.text, 'warm words')
     assert.deepEqual('error' in second ? [] : second.words, [{ word: 'warm', endMs: 400 }])
