@@ -366,6 +366,37 @@ export const easeLevel = (previous, level) => {
   return previous + (clamped - previous) * (clamped > previous ? 0.8 : 0.25)
 }
 
+/** The quietest sound the waveform shows and the loudness that fills it, in dBFS. */
+const QUIET_DB = -50
+const FULL_DB = -14
+
+/**
+ * The mic's loudness as the ear hears it, 0..1: the shell reports the
+ * root mean square against full scale, where ordinary speech sits around
+ * 0.03 — a linear scale would barely stir the bars, so the level is read
+ * in decibels, room noise below the floor reading as silence.
+ *
+ * @param {number} rms the shell's 0..1 root mean square
+ * @returns {number}
+ */
+export const loudness = (rms) => {
+  if (rms <= 0) return 0
+  const db = 20 * Math.log10(rms)
+  return Math.min(1, Math.max(0, (db - QUIET_DB) / (FULL_DB - QUIET_DB)))
+}
+
+/**
+ * The words shown translucent while dictation listens: settled words the
+ * typing has not reached yet, then the tail still shifting between
+ * passes. They change in place, without typing, until they settle.
+ *
+ * @param {string[]} settled the committed words
+ * @param {number} typed how many of them are typed onto the page
+ * @param {string[]} tail the unsettled words heard after them
+ * @returns {string[]}
+ */
+export const pendingWords = (settled, typed, tail) => [...settled.slice(typed), ...tail]
+
 /** How long a backlog of waiting characters may take to type itself in. */
 const CHAR_BUDGET_MS = 700
 

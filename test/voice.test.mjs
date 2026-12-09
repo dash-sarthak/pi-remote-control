@@ -9,6 +9,8 @@ import {
   easeLevel,
   waveHeights,
   heardSoFar,
+  loudness,
+  pendingWords,
   nextPassDelayMs,
   sharedLead,
   tidyWords,
@@ -345,6 +347,22 @@ describe('the composer waveform', () => {
   })
 })
 
+describe('how loud the mic sounds to the waveform', () => {
+  it('stays flat in silence and under room noise', () => {
+    assert.equal(loudness(0), 0)
+    assert.equal(loudness(0.002), 0)
+  })
+
+  it('lifts the bars well off the floor for ordinary speech', () => {
+    assert.ok(loudness(0.03) >= 0.45)
+  })
+
+  it('tops out on loud speech without overshooting', () => {
+    assert.equal(loudness(0.3), 1)
+    assert.equal(loudness(1), 1)
+  })
+})
+
 describe('the pace the dictated characters appear at', () => {
   it('types a few waiting characters slowly enough to see each land', () => {
     assert.equal(charGapMs(8), 28)
@@ -376,6 +394,16 @@ describe('the words dictation shows while it listens', () => {
     assert.equal(sharedLead(['the', 'anim'], ['the', 'animation', 'flows']), 1)
     assert.equal(sharedLead(['the', 'test'], ['the', 'test', 'passes']), 2)
     assert.equal(sharedLead([], ['the']), 0)
+  })
+})
+
+describe('the words still waiting to settle', () => {
+  it('shows the settled words not yet typed, then the unsettled tail', () => {
+    assert.deepEqual(pendingWords(['a', 'b', 'c'], 1, ['d']), ['b', 'c', 'd'])
+  })
+
+  it('is empty once everything heard is typed and settled', () => {
+    assert.deepEqual(pendingWords(['a', 'b'], 2, []), [])
   })
 })
 

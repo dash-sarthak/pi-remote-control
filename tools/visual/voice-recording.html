@@ -32,6 +32,11 @@
         })
         slot.append(span)
       })
+      // heard but not settled: the app keeps these translucent until they settle
+      const pending = document.createElement('span')
+      pending.className = 'dictation-pending'
+      pending.textContent = ' as it settles'
+      layer.append(pending)
       // the app sways these from the shell's live loudness; a still needs
       // one moment of invented sound to show the shape
       const { waveHeights } = await import('../../public/voice.js')

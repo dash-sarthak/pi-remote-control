@@ -1549,10 +1549,25 @@ ol {
   overflow-wrap: break-word;
 }
 
-.dictation-text:empty::before,
-.dictation-text > span:only-child:empty::before {
+.dictation-pending.waiting::before {
   content: 'Listening…';
   color: var(--muted-foreground);
+}
+
+/* Heard but not settled: translucent and breathing, rewritten in place
+   until the passes agree, then typed in solid. */
+.dictation-pending:not(.waiting) {
+  opacity: 0.35;
+  animation: dictation-pending 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes dictation-pending {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 0.45;
+  }
 }
 
 .dictation-char {

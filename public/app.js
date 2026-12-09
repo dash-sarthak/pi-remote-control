@@ -157,6 +157,8 @@ import {
   voiceFromStatus,
   WAVE_BARS,
   heardSoFar,
+  loudness,
+  pendingWords,
   nextPassDelayMs,
   sharedLead,
   windowFromMs,
@@ -822,7 +824,7 @@ const boot = async () => {
   let committedEndMs = 0
   /** The previous pass's words, for the cross-pass confirmation. */
   let previousHeard = /** @type {import('./voice.js').WordTiming[]} */ ([])
-  /** The words the layer should show: everything heard so far, unsettled tail included. */
+  /** The settled words the layer types in, one character at a time. */
   let targetWords = /** @type {string[]} */ ([])
   /** The words faded onto the page so far — a prefix-in-waiting of targetWords. */
   let shownWords = /** @type {string[]} */ ([])
@@ -837,6 +839,10 @@ const boot = async () => {
   let revealTimer = /** @type {ReturnType<typeof setTimeout> | null} */ (null)
   /** Where the dictated words go inside the transcript layer, between the draft's two halves. */
   let dictationSlot = /** @type {HTMLElement | null} */ (null)
+  /** The translucent run after the typed words: what is heard but not typed or not settled yet. */
+  let dictationPending = /** @type {HTMLElement | null} */ (null)
+  /** The unsettled words heard after the committed ones, revised by every pass. */
+  let tailWords = /** @type {string[]} */ ([])
   let waveLevel = 0
   let waveTimer = /** @type {ReturnType<typeof setInterval> | null} */ (null)
 
@@ -853,10 +859,13 @@ const boot = async () => {
     const head = draft.slice(0, dictatedAt)
     const tail = draft.slice(dictatedAt)
     const slot = document.createElement('span')
+    const pending = document.createElement('span')
+    pending.className = 'dictation-pending waiting'
     dictationSlot = slot
+    dictationPending = pending
     refs.dictationText.replaceChildren()
     if (head !== '') refs.dictationText.append(/\s$/.test(head) ? head : `${head} `)
-    refs.dictationText.append(slot)
+    refs.dictationText.append(slot, pending)
     const rest = tail.replace(/^\s+/, '')
     if (rest !== '') refs.dictationText.append(` ${rest}`)
     refs.dictationText.hidden = false
@@ -864,30 +873,16 @@ const boot = async () => {
   }
 
   /**
-   * Type one word into the slot, its characters fading in one after
-   * another a gap apart; the layer eases its height when the word opens a
-   * new line and glides to it once at its cap. The separating space rides
-   * inside the word, so a revision removes both.
+   * Apply a change to the transcript layer, easing its height when the
+   * change opens or closes a line and gliding to the end once the layer
+   * is at its cap.
    *
-   * @param {string} text the word
-   * @param {number} gapMs the gap between two characters starting their fades
+   * @param {() => void} change
    */
-  const showWord = (text, gapMs) => {
+  const reflow = (change) => {
     const layer = refs.dictationText
-    const slot = dictationSlot
-    if (slot === null) return
-    const word = document.createElement('span')
-    word.className = 'dictation-word'
-    if (slot.childElementCount > 0) word.append(' ')
-    Array.from(text).forEach((character, at) => {
-      const typed = document.createElement('span')
-      typed.className = 'dictation-char'
-      typed.textContent = character
-      typed.style.animationDelay = `${at * gapMs}ms`
-      word.append(typed)
-    })
     const before = layer.offsetHeight
-    slot.append(word)
+    change()
     const after = layer.offsetHeight
     if (after !== before) {
       layer.animate([{ height: `${before}px` }, { height: `${after}px` }], {
@@ -900,18 +895,64 @@ const boot = async () => {
   }
 
   /**
-   * Point the layer at a new set of words: the words it shares with what
-   * is on the page stay untouched, a revised tail is taken down, and the
-   * rest fade in.
+   * Type one settled word into the slot, its characters fading in one
+   * after another a gap apart, and take it off the translucent run. The
+   * separating space rides inside the word, so a revision removes both.
+   *
+   * @param {string} text the word
+   * @param {number} gapMs the gap between two characters starting their fades
+   */
+  const showWord = (text, gapMs) => {
+    const slot = dictationSlot
+    if (slot === null) return
+    const word = document.createElement('span')
+    word.className = 'dictation-word'
+    if (slot.childElementCount > 0) word.append(' ')
+    Array.from(text).forEach((character, at) => {
+      const typed = document.createElement('span')
+      typed.className = 'dictation-char'
+      typed.textContent = character
+      typed.style.animationDelay = `${at * gapMs}ms`
+      word.append(typed)
+    })
+    reflow(() => {
+      slot.append(word)
+      writePending()
+    })
+  }
+
+  /**
+   * Write the translucent run: the settled words the typing has not
+   * reached, then the unsettled tail. It changes in place, never typed,
+   * so a word the passes still argue about pulses instead of flickering.
+   */
+  const writePending = () => {
+    const pending = dictationPending
+    if (pending === null) return
+    const words = pendingWords(targetWords, shownWords.length, tailWords)
+    const typedAny = (dictationSlot?.childElementCount ?? 0) > 0
+    const text = words.join(' ')
+    pending.textContent = text === '' ? '' : `${typedAny ? ' ' : ''}${text}`
+    pending.classList.toggle('waiting', !typedAny && text === '')
+  }
+
+  /**
+   * Point the layer at what was heard: settled words type in after the
+   * ones already on the page (a revised one is taken down first), and the
+   * unsettled tail goes to the translucent run.
    *
    * @param {string[]} words everything heard so far
+   * @param {number} settled how many of them are committed
    */
-  const showHeard = (words) => {
-    const keep = sharedLead(shownWords, words)
+  const showHeard = (words, settled) => {
+    const settledWords = words.slice(0, settled)
+    const keep = sharedLead(shownWords, settledWords)
     const slot = dictationSlot
     if (slot !== null) while (slot.childElementCount > keep) slot.lastElementChild?.remove()
     shownWords = shownWords.slice(0, keep)
-    targetWords = words
+    targetWords = settledWords
+    tailWords = words.slice(settled)
+    reflow(writePending)
     pace()
   }
 
@@ -956,6 +997,8 @@ const boot = async () => {
   /** Give the field back and drop the transcript layer. */
   const closeDictationLayer = () => {
     dictationSlot = null
+    dictationPending = null
+    tailWords = []
     finalizing = false
     finalArrived = false
     refs.textarea.hidden = false
@@ -1012,7 +1055,10 @@ const boot = async () => {
         previousHeard = heard
         committed = next.text
         committedEndMs = next.endMs
-        showHeard(heardSoFar(committed, committedEndMs, heard))
+        showHeard(
+          heardSoFar(committed, committedEndMs, heard),
+          committed.split(' ').filter(Boolean).length,
+        )
       })
       .catch(() => undefined)
       .finally(() => {
@@ -1023,7 +1069,7 @@ const boot = async () => {
 
   /** Ease the mic's latest loudness into the bars, which rise and sway in place. */
   const drawWave = () => {
-    waveLevel = easeLevel(waveLevel, shellMic?.micLevel?.() ?? 0)
+    waveLevel = easeLevel(waveLevel, loudness(shellMic?.micLevel?.() ?? 0))
     const heights = waveHeights(waveLevel, WAVE_BARS, performance.now())
     const bars = refs.waveform.children
     for (let at = 0; at < bars.length; at++) {
@@ -1043,6 +1089,7 @@ const boot = async () => {
     committed = ''
     committedEndMs = 0
     targetWords = []
+    tailWords = []
     shownWords = []
     finalizing = false
     finalArrived = false
@@ -1081,7 +1128,8 @@ const boot = async () => {
           })),
         )
         finalArrived = true
-        showHeard(heardSoFar(committed, committedEndMs, heard))
+        const words = heardSoFar(committed, committedEndMs, heard)
+        showHeard(words, words.length)
       },
       (error) => {
         finalError = error instanceof Error ? error.message : String(error)
