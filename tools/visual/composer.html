@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>composer fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { CHOICES } from '../../public/model-plan.js'
+      import { booted, show, s, transcript, HOME } from './fixture.js'
+      const params = new URLSearchParams(location.search)
+      const choice = CHOICES.project[0]
+      let state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, transcript)
+      state = s.chooseModel(state, {
+        provider: choice.provider,
+        id: choice.model,
+        name: 'GLM-5.4',
+        input: ['text', 'image'],
+        thinkingLevels: ['low', 'medium', 'high', 'max'],
+      })
+      state = s.chooseThinking(state, choice.thinking)
+      // Expanded is the layout under study, so it is the default; ?compact shows the resting one.
+      if (!params.has('compact')) state = s.setComposerFocus(state, true)
+      show(state)
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

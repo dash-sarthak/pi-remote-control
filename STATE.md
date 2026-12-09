@@ -84,6 +84,23 @@ regardless.
 - Not done: the sheet does not show quota left — the endpoint above has
   it; offered to the user.
 
+**Composer breathes; the chip loses its chevron (2026-12-09, later).**
+User: now the chip stands as tall as the buttons, the expanded composer
+feels congested — the draft sat 4 px above the button row. Built:
+`.composer-shell` top padding space-3 → space-4, `.composer-bar` gains
+`margin-top: var(--space-2)` (compact mode lays the bar out as
+`display: contents`, so it is untouched); the model chip drops its
+chevron — the pill already reads as a button. Measured on device through
+`test_app`: draft-to-bar gap 4 → 12 px, room above the draft 12 → 17 px,
+box 88 → 101 px tall; the chip holds one icon. Two shell specs pin it
+(red → green). New fixture `tools/visual/composer.html` (expanded by
+default, `?compact` for the resting layout; it joins `screenshot_app`'s
+list only after the next restart). **Not yet seen by the user on device**
+— the CSS reaches the app on its next page load. Next if asked: a
+two-line minimum for the empty draft (`fitTextarea` and `.dictation-text`
+must keep the same box). User-verified on device the same day: dictation
+keeps recording across app switches, message intact.
+
 ## Status snapshot (2026-12-07)
 
 **Live labels + "Thought for Ns" — finished the dead session's work (2026-12-07,

@@ -193,6 +193,27 @@ describe('the plain chat layout', () => {
     assert.match(chip[1] ?? '', /height: var\(--tap\)/)
   })
 
+  it('keeps a breath between the draft and the button row, now the chip stands as tall as the buttons', async () => {
+    const css = await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
+    const bar = /** @type {RegExpMatchArray} */ (css.match(/\.composer-bar \{([^}]*)\}/))
+    const shell = /** @type {RegExpMatchArray} */ (css.match(/\n\.composer-shell \{([^}]*)\}/))
+    assert.match(bar[1] ?? '', /margin-top: var\(--space-2\)/, 'a gap of its own under the draft')
+    assert.match(
+      shell[1] ?? '',
+      /padding: var\(--space-4\) var\(--space-2\) var\(--space-2\);/,
+      'more room above the draft than under the buttons',
+    )
+  })
+
+  it('drops the chevron from the model chip: the pill already reads as a button', async () => {
+    const render = await readFile(new URL('../public/render.js', import.meta.url), 'utf8')
+    const chip = /** @type {RegExpMatchArray} */ (
+      render.match(/const modelChip = button\(([\s\S]*?)\)\s*\n/)
+    )
+    assert.match(chip[1] ?? '', /icon\('thought'\),\s*modelLabel/, 'the icon and the label stay')
+    assert.doesNotMatch(chip[1] ?? '', /chevron/)
+  })
+
   it('opens the drawer from a two-line menu icon, the lower line shorter', async () => {
     const icons = await readFile(new URL('../public/icons.js', import.meta.url), 'utf8')
     assert.match(icons, /menu: '<path d="M4 8h16M4 16h10"\/>'/)

@@ -1205,13 +1205,7 @@ export const buildSkeleton = (root) => {
   documentInput.hidden = true
   const plus = button('round ghost composer-plus', 'Add', icon('plus'))
   const modelLabel = el('span', 'model-label', '')
-  const modelChip = button(
-    'model-chip',
-    'Switch model',
-    icon('thought'),
-    modelLabel,
-    icon('chevronDown'),
-  )
+  const modelChip = button('model-chip', 'Switch model', icon('thought'), modelLabel)
   const shellWhere = el('span', 'shell-where', '')
   const shellBanner = el(
     'div',
