@@ -157,6 +157,7 @@ import {
   voiceError,
   voiceFromStatus,
   WAVE_BARS,
+  heardPastCommit,
   heardSoFar,
   loudness,
   pendingWords,
@@ -1058,7 +1059,9 @@ const boot = async () => {
         )
         const next = commitWords(committed, committedEndMs, heard, previousHeard)
         previousHeard = heard
-        if (next.text !== committed) lastSpeechMs = Date.now()
+        if (next.text !== committed || heardPastCommit(committedEndMs, heard)) {
+          lastSpeechMs = Date.now()
+        }
         committed = next.text
         committedEndMs = next.endMs
         showHeard(

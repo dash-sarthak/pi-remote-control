@@ -8,6 +8,7 @@ import {
   charGapMs,
   easeLevel,
   waveHeights,
+  heardPastCommit,
   heardSoFar,
   loudness,
   pendingWords,
@@ -458,5 +459,25 @@ describe('words in a script the dictation is not speaking', () => {
   it('tidies the plain transcript the same way', () => {
     assert.equal(tidyTranscript("C's Си Лейк the rest"), "C's the rest")
     assert.equal(tidyTranscript('привет мир'), 'привет мир')
+  })
+})
+
+describe('the words a pass heard past the commit point', () => {
+  /** @param {string} word @param {number} endMs */
+  const w = (word, endMs) => ({ word, endMs })
+
+  it('keeps the recording alive while an unsettled word is still sounding', () => {
+    assert.equal(heardPastCommit(900, [w('slow', 1400)]), true)
+    assert.equal(heardPastCommit(0, [w('whisper', 300)]), true)
+  })
+
+  it('lets the silence clock run once every word has committed', () => {
+    assert.equal(heardPastCommit(1500, [w('slow', 1400)]), false)
+    assert.equal(heardPastCommit(900, []), false)
+  })
+
+  it('ignores the overlap re-heard just around the commit point', () => {
+    assert.equal(heardPastCommit(1000, [w('the', 1080), w('word', 1120)]), false)
+    assert.equal(heardPastCommit(1000, [w('the', 1080), w('word', 1121)]), true)
   })
 })

@@ -317,6 +317,22 @@ const SILENT_STOP_MS = 5000
 export const speechTimedOut = (lastSpeechMs, nowMs) => nowMs - lastSpeechMs >= SILENT_STOP_MS
 
 /**
+ * Whether a pass heard anything not already committed: words whose sound
+ * ends past the commit point, the unsettled tail included. During slow
+ * speech the word in progress lives here, so it keeps the recording
+ * alive however long a single word takes; after speech stops, the tail
+ * drains within a pass — the held word commits and the overlap re-hears
+ * sit behind the commit point — and the silence clock starts. Ambient
+ * noise mints no timed words here.
+ *
+ * @param {number} committedEndMs when the last committed word's sound ends
+ * @param {WordTiming[]} heard one pass's tidied words, timed absolutely
+ * @returns {boolean}
+ */
+export const heardPastCommit = (committedEndMs, heard) =>
+  heard.some((timed) => timed.endMs > committedEndMs + OVERLAP_BAND_MS)
+
+/**
  * How long to wait before the next live pass: the rest of the rhythm after
  * a quick pass, nothing after one that overran it.
  *
