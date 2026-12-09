@@ -333,13 +333,57 @@ export const heardPastCommit = (committedEndMs, heard) =>
   heard.some((timed) => timed.endMs > committedEndMs + OVERLAP_BAND_MS)
 
 /**
- * How long to wait before the next live pass: the rest of the rhythm after
- * a quick pass, nothing after one that overran it.
+ * How much a wordless, quiet stretch stretches the pass rhythm: each
+ * gated-out pass multiplies the wait, so a noisy room never decodes noise
+ * at the full rate — and any word or level jump snaps back to half-speed
+ * rhythm at once.
+ */
+const PASS_IDLE_STRETCH = 1.6
+
+/** The stretched rhythm never waits longer than this, so a whisper below the gate is heard within one stretch. */
+const PASS_MAX_IDLE_MS = 2000
+
+/**
+ * The wait before the next pass after a wordless one: the stretch grows
+ * by `PASS_IDLE_STRETCH` per quiet pass, capped at two seconds.
  *
- * @param {number} elapsedMs how long the pass that just answered took
+ * @param {number} streak consecutive passes that heard no words and saw no jump
+ * @returns {number} milliseconds
+ */
+export const idlePassDelayMs = (streak) =>
+  Math.min(PASS_MAX_IDLE_MS, Math.round(PASS_EVERY_MS * Math.pow(PASS_IDLE_STRETCH, streak)))
+
+/** How far above the room's own floor a sound must leap to count as someone talking. */
+const JUMP_FACTOR = 3
+
+/**
+ * The room's own quiet floor, as the quiet tenth of the trailing mic
+ * samples: speech leaps off it, noise rides it. Zero with no samples —
+ * meaning nothing is known about the room yet, and the caller stays at
+ * the full rhythm.
+ *
+ * @param {number[]} rms trailing mic root-mean-square samples, oldest first
  * @returns {number}
  */
-export const nextPassDelayMs = (elapsedMs) => Math.max(0, PASS_EVERY_MS - elapsedMs)
+export const trailingFloor = (rms) => {
+  if (rms.length === 0) return 0
+  const sorted = [...rms].sort((a, b) => a - b)
+  return sorted[Math.floor(sorted.length * 0.1)] ?? 0
+}
+
+/**
+ * Whether a pass is worth decoding now: the last pass heard words, the
+ * room is still unknown, or the mic jumped above its trailing floor
+ * since — speech, even a whisper close by, leaps off the room's floor,
+ * and noise riding that floor does not. Otherwise the rhythm stretches.
+ *
+ * @param {boolean} heard whether the last decoded pass heard words
+ * @param {number[]} recentRms mic samples since that pass, oldest first
+ * @param {number} floorRms the room's trailing floor, 0 when unknown
+ * @returns {boolean}
+ */
+export const passDue = (heard, recentRms, floorRms) =>
+  heard || floorRms <= 0 || recentRms.some((rms) => rms >= floorRms * JUMP_FACTOR)
 
 /**
  * The same word's time wobbles a little from pass to pass; anything that
@@ -387,7 +431,7 @@ const appended = (committed, committedEndMs, fresh) => {
 }
 
 /** Context each pass re-hears before the commit point, so windows start between words. */
-const OVERLAP_MS = 1200
+const OVERLAP_MS = 700
 
 /** The longest window a pass decodes, bounding its cost on long dictations. */
 const WINDOW_MS = 15000
