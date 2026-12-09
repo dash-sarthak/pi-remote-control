@@ -421,14 +421,14 @@ describe('the rhythm of the live passes', () => {
 })
 
 describe('the recording left in silence', () => {
-  it('stops itself after ten seconds without speech', () => {
-    assert.equal(speechTimedOut(1000, 10999), false)
-    assert.equal(speechTimedOut(1000, 11000), true)
+  it('stops itself after five seconds without speech', () => {
+    assert.equal(speechTimedOut(1000, 5999), false)
+    assert.equal(speechTimedOut(1000, 6000), true)
   })
 
   it('counts from the last speech, not from the start', () => {
-    assert.equal(speechTimedOut(5000, 14999), false)
-    assert.equal(speechTimedOut(5000, 15000), true)
+    assert.equal(speechTimedOut(5000, 9999), false)
+    assert.equal(speechTimedOut(5000, 10000), true)
   })
 
   it('hears ordinary speech in the mic level, room noise as silence', () => {

@@ -298,14 +298,14 @@ export const sharedLead = (shown, next) => {
 const PASS_EVERY_MS = 500
 
 /** A pause this long ends the recording by itself: the mic is down, the passes stop. */
-const SILENT_STOP_MS = 10000
+const SILENT_STOP_MS = 5000
 
 /** The mic loudness above which sound counts as speech, on the 0..1 decibel scale. */
 const SPEECH_LEVEL = 0.35
 
 /**
  * Whether a recording still running has been quiet long enough to stop:
- * ten seconds without speech end it, so a long think-pause never leaves
+ * five seconds without speech end it, so a think-pause never leaves
  * a mic running and a pass loop burning battery. `lastSpeechMs` rides the
  * same clock as `nowMs` (the app uses wall-clock), and starts at the tap
  * — a mic opened to silence stops itself too.
