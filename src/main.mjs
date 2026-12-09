@@ -16,7 +16,7 @@ import {
   runApt,
 } from './installs.mjs'
 import { createPiSessions } from './pi-sessions.mjs'
-import { createQuotaBook, quotaFallbackExtension } from './quota-fallback.mjs'
+import { createQuotaBook, quotaWatchExtension } from './quota-book.mjs'
 import { notifyReply } from './notify.mjs'
 import { latestVersionDir } from './releases.mjs'
 import { loadSearchConfig } from './search-config.mjs'
@@ -96,7 +96,7 @@ const main = async () => {
         createEditExtension({ type: pi.Type, rules }),
         createBashEditGuard(),
         createInstallGuard(),
-        quotaFallbackExtension({ conversationsDir: DEFAULT_WORKSPACE, book: quotaBook }),
+        quotaWatchExtension({ book: quotaBook }),
       ],
       visionTools: [screenshot.name, bench.name],
       trashDir: join(PICHAT_DIR, 'trash'),

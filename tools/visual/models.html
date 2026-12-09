@@ -7,20 +7,28 @@
     <link rel="stylesheet" href="../../public/styles/tokens.css" />
     <link rel="stylesheet" href="../../public/styles/app.css" />
     <script type="module">
+      import { CHOICES } from '../../public/model-plan.js'
       import { booted, show, s, transcript, HOME } from './fixture.js'
       const params = new URLSearchParams(location.search)
       const conversation = params.get('mode') === 'conversation'
       const cwd = conversation ? `${HOME}/conversations` : `${HOME}/projects/pichat`
+      const choice = CHOICES[Number(params.get('choice') ?? 0)] ?? CHOICES[0]
+      const MODELS = {
+        'glm-5.4': { name: 'GLM-5.4', input: ['text', 'image'] },
+        'glm-5.3': { name: 'GLM-5.3', input: ['text'] },
+        'glm-5.3-flash': { name: 'GLM-5.3-Flash', input: ['text', 'image'] },
+      }
+      const model = MODELS[choice.model] ?? MODELS['glm-5.4']
       let state = s.resumeSession(booted(), 'r1', cwd, transcript)
       state = s.chooseModel(state, {
-        provider: 'zai-coding-cn',
-        id: conversation ? 'glm-5.3-flash' : 'glm-5.4',
-        name: conversation ? 'GLM-5.3-Flash' : 'GLM-5.4',
-        input: ['text', 'image'],
+        provider: choice.provider,
+        id: choice.model,
+        name: model.name,
+        input: model.input,
         thinkingLevels: ['low', 'high', 'max'],
       })
-      state = s.chooseThinking(state, conversation ? 'max' : 'high')
-      if (params.has('out')) state = s.setOut(state, { 'kimi-coding': Date.now() + 2 * 3_600_000 })
+      state = s.chooseThinking(state, choice.thinking)
+      if (params.has('out')) state = s.setOut(state, { 'zai-coding-cn': Date.now() + 2 * 3_600_000 })
       state = s.openModels(state)
       show(state)
     </script>

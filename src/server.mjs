@@ -4,10 +4,9 @@ import { createServer as createHttpServer } from 'node:http'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { MAX_DOCUMENTS, formatSize } from '../public/documents.js'
-import { CHOICES, defaultChoice } from '../public/model-plan.js'
+import { CHOICES } from '../public/model-plan.js'
 import { MAX_PHOTOS } from '../public/photo-size.js'
-import { chatMode } from './chat-context.mjs'
-import { createQuotaBook } from './quota-fallback.mjs'
+import { createQuotaBook } from './quota-book.mjs'
 import { resolveStatic } from './static-files.mjs'
 import { createRun } from './runs.mjs'
 import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspaces.mjs'
@@ -277,7 +276,7 @@ const resolveWorkspaceDir = async (raw) => {
  *   files?: ReturnType<typeof import('./files.mjs').createFileStore>,
  *   installs?: { answer(id: string, install: boolean): boolean },
  *   voice?: VoicePort,
- *   quotaBook?: import('./quota-fallback.mjs').QuotaBook,
+ *   quotaBook?: import('./quota-book.mjs').QuotaBook,
  * }} deps `captures` relays app screenshots; `fixturesDir` serves the UI
  *   fixture pages (with the app files they import) that captures can show;
  *   `files` stores the documents the app uploads; `installs` takes the
@@ -512,9 +511,7 @@ export const createServer = ({
         if (typeof id !== 'string' && typeof model === 'string') {
           await handle.setModel(model).catch(() => {})
         } else if (typeof id !== 'string') {
-          const choice =
-            picked ?? defaultChoice(chatMode(cwd, defaultWorkspace), quotaBook.out(), Date.now())
-          await applyChoice(handle, choice).catch(() => {})
+          await applyChoice(handle, picked ?? CHOICES[0]).catch(() => {})
         }
         active.set(handle.id, runFor(handle))
         return sendJson(res, 201, {
@@ -529,15 +526,10 @@ export const createServer = ({
       }
 
       if (url.pathname === '/api/models/choices' && req.method === 'GET') {
-        const cwd = url.searchParams.get('cwd')
-        if (cwd === null) return sendJson(res, 400, { error: 'cwd query parameter is required' })
-        const mode = chatMode(cwd, defaultWorkspace)
-        const out = quotaBook.out()
         return sendJson(res, 200, {
-          mode,
-          choices: CHOICES[mode],
-          default: defaultChoice(mode, out, Date.now()),
-          out,
+          choices: CHOICES,
+          default: CHOICES[0],
+          out: quotaBook.out(),
         })
       }
 

@@ -16,7 +16,7 @@ const stateDir = join(tmpdir(), 'pichat-runs-spec')
 mkdirSync(stateDir, { recursive: true })
 after(() => rmSync(stateDir, { recursive: true, force: true }))
 
-/** The text-only model a fresh fake session runs. */
+/** A model that cannot see photos. */
 const GLM = {
   provider: 'zai-coding-cn',
   id: 'glm-5.3',
@@ -24,6 +24,9 @@ const GLM = {
   input: ['text'],
   thinkingLevels: ['low', 'high', 'max'],
 }
+
+/** The model a fresh fake session ends on: the server sets the default choice. */
+const DEFAULT = { ...GLM, id: 'glm-5.4', name: 'GLM 5.4', input: ['text', 'image'] }
 
 /**
  * A session whose prompt stays in flight until the spec finishes it.
@@ -67,7 +70,7 @@ const controllableHandle = (id) => {
     },
     async setModel(/** @type {string} */ modelId) {
       if (modelId !== 'glm-5.4') throw new Error(`no such model: ${modelId}`)
-      handle.modelInfo = { ...GLM, id: modelId, name: 'GLM 5.4', input: ['text', 'image'] }
+      handle.modelInfo = { ...DEFAULT, id: modelId }
     },
     /** Settle the in-flight prompt the way pi does. */
     settle() {
@@ -283,7 +286,7 @@ describe('a session run', () => {
         data: {
           running: true,
           messages: [{ role: 'user', text: 'earlier' }],
-          model: GLM,
+          model: DEFAULT,
           title: null,
           thinking: 'off',
         },
@@ -321,7 +324,7 @@ describe('a session run', () => {
         data: {
           running: false,
           messages: [{ role: 'user', text: 'earlier' }],
-          model: GLM,
+          model: DEFAULT,
           title: null,
           thinking: 'off',
         },
@@ -411,7 +414,7 @@ describe('a session run', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ cwd: '/tmp/demo', id: handle.id }),
     })
-    assert.deepEqual(await res.json(), { id: handle.id, model: GLM, thinking: 'off' })
+    assert.deepEqual(await res.json(), { id: handle.id, model: DEFAULT, thinking: 'off' })
     assert.equal(opens, before)
   })
 
@@ -434,6 +437,7 @@ describe('a session run', () => {
 
   it('refuses photos for a model that cannot see them, without prompting', async () => {
     const handle = await newSession()
+    handle.modelInfo = GLM
     const res = await prompt(handle.id, 'see', [{ data: 'aGk', mimeType: 'image/png' }])
     assert.equal(res.status, 422)
     const body = await res.json()
@@ -443,6 +447,7 @@ describe('a session run', () => {
 
   it('allows photos once the model is switched to one that sees them', async () => {
     const handle = await newSession()
+    handle.modelInfo = GLM
     await fetch(`${base}/api/sessions/${handle.id}/model`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

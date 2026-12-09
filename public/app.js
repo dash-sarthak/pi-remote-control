@@ -24,6 +24,7 @@ import {
   uploadDocument,
 } from './api.js'
 import { greetingHolder } from './greeting.js'
+import { CHOICES } from './model-plan.js'
 import { createDrawerDrag } from './drawerdrag.js'
 import { createFrameBatch } from './frame.js'
 import { createPacer } from './pacing.js'
@@ -64,6 +65,7 @@ import {
   sendButtonMode,
   chooseModel,
   chooseThinking,
+  currentChoice,
   clearError,
   closeContextMenu,
   closeDrawer,
@@ -100,7 +102,6 @@ import {
   openPreview,
   openModels,
   pickChoice,
-  choicesFor,
   openPicker,
   openRecentMenu,
   openSearch,
@@ -392,7 +393,7 @@ const boot = async () => {
     if (state.sessionId !== null) return state.sessionId
     const cwd = state.cwd ?? state.defaultWorkspace
     if (cwd === null) return null
-    const created = await createSession(cwd, state.pick)
+    const created = await createSession(cwd, currentChoice(state))
     apply((current) => {
       const opened = newSession(current, created.id, cwd, created.model ?? undefined)
       return created.thinking === null ? opened : chooseThinking(opened, created.thinking)
@@ -1238,9 +1239,7 @@ const boot = async () => {
   })
   refs.modelChip.addEventListener('click', async () => {
     apply(openModels(state))
-    const cwd = state.sessionCwd ?? state.cwd ?? state.defaultWorkspace
-    if (cwd === null) return
-    fetchOutOfQuota(cwd).then(
+    fetchOutOfQuota().then(
       (out) => apply((current) => setOut(current, out)),
       (error) => console.warn('plan quota unavailable', error),
     )
@@ -1248,7 +1247,7 @@ const boot = async () => {
   refs.modelList.addEventListener('click', async (event) => {
     const item = /** @type {HTMLElement} */ (event.target).closest('[data-choice]')
     if (item === null) return
-    const choice = choicesFor(state)[Number(item.getAttribute('data-choice'))]
+    const choice = CHOICES[Number(item.getAttribute('data-choice'))]
     if (choice === undefined) return
     if (state.sessionId === null) {
       apply(pickChoice(state, choice))
@@ -2430,7 +2429,7 @@ const boot = async () => {
   const { home, workspaces, defaultPath } = await fetchWorkspaces()
   apply(setWorkspaces(state, workspaces, defaultPath, home))
   refreshRecents()
-  fetchOutOfQuota(defaultPath).then(
+  fetchOutOfQuota().then(
     (out) => apply((current) => setOut(current, out)),
     (error) => console.warn('plan quota unavailable', error),
   )

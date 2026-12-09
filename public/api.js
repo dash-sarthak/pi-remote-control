@@ -43,11 +43,11 @@ export const openSession = async (cwd, id = null) => {
 }
 
 /**
- * Create a new session on `choice`, or on its mode's best choice when
- * none was picked. Answers the model and effort it starts on.
+ * Create a new session on `choice`, or on the server's default when none
+ * is given. Answers the model and effort it starts on.
  *
  * @param {string} cwd
- * @param {import('./model-plan.js').Choice | null} choice picked before the session existed
+ * @param {import('./model-plan.js').Choice | null} choice the choice in force on home
  * @returns {Promise<{ id: string, model: import('./state.js').ModelInfo | null, thinking: string | null }>}
  */
 export const createSession = async (cwd, choice) => {
@@ -66,14 +66,12 @@ export const createSession = async (cwd, choice) => {
 }
 
 /**
- * Which plans are out of quota, and until when (ms), for ranking the
- * choices of the folder `cwd`.
+ * Whether the plan is out of quota, and until when (ms).
  *
- * @param {string} cwd
  * @returns {Promise<import('./model-plan.js').OutOfQuota>}
  */
-export const fetchOutOfQuota = async (cwd) => {
-  const res = await fetch(`/api/models/choices?cwd=${encodeURIComponent(cwd)}`)
+export const fetchOutOfQuota = async () => {
+  const res = await fetch('/api/models/choices')
   if (!res.ok) throw new Error(`model choices: status ${res.status}`)
   return /** @type {{ out: import('./model-plan.js').OutOfQuota }} */ (await res.json()).out
 }

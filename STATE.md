@@ -4,6 +4,63 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
+## Status snapshot (2026-12-09)
+
+**One plan — GLM Coding Pro; Kimi gone (2026-12-09).** The user dropped the
+Kimi subscription and moved to GLM Coding Pro. One ranking for every chat
+(the user's order): **GLM-5.4 · High** (the default), GLM-5.3 · High,
+GLM-5.3 Flash · Max. **Needs `just restart`** — until then the running
+server answers the old choices route (400 without `cwd`); the UI now sends
+the choice in force on every create, so new chats are right regardless.
+
+- Facts measured: plan level `pro`, read live from
+  `open.bigmodel.cn/api/monitor/usage/quota/limit` (raw key or Bearer):
+  12,000 credits / 5 h, 60,000 / week; the reply also carries
+  `percentage` and `nextResetTime`. Credit multipliers per 10k tokens
+  (input / cached / output; docs.z.ai/devpack/overview): GLM-5.4
+  4.6 / 1.1 / 16, GLM-5.3 6.9 / 1.7 / 24, 5.3-Flash 1.15 / 0.28 / 4 — a
+  promo rate, half its usual 2.3 / 0.56 / 8, until 2026-12-24. Off-peak is
+  half price: everything but Mon–Fri 14:00–18:00 UTC+8 (11:30–15:30 IST).
+  One quota for every model on the plan: 5.3 costs 1.5× 5.4 per token,
+  Flash ¼ until 12-24 and ½ after — drop the promo clause from Flash's
+  note in `model-plan.js` once it lapses.
+- The user's own use since 11-20 (3,375 GLM calls): credits are dominated
+  by the cached context re-read each call — 5.4 at ~61k cached ≈ 8.9
+  credits/call, 5.3 ≈ 14.1, Flash 2.9–5.2. The last week (≈ 8.4k credits,
+  mostly Flash) would be ≈ 30k on 5.4 and ≈ 47k on 5.3: the weekly cap is
+  the one to watch. 5.3 is the dearest choice on the plan and text-only;
+  flagged to the user, kept second by their choice.
+- `public/model-plan.js`: `CHOICES` is one tuple, `PLAN` names the plan,
+  `choiceOf` / `quotaHit` / `sameChoice` stay. Gone: the per-mode lists,
+  `defaultChoice`, `fallbackChoice`, `ChatMode`, the Kimi quota regex.
+- `src/quota-fallback.mjs` → `src/quota-book.mjs`: the book stays (it
+  drives the sheet's "limit is used up · back at HH:MM"); the extension is
+  `quotaWatchExtension`, hooking only `message_end`. No model switch, no
+  carry-on, no Kimi usage page.
+- Server: `GET /api/models/choices` takes no `cwd` and answers
+  `{ choices, default, out }`; a new chat with no choice starts on
+  `CHOICES[0]`, out of quota or not (nowhere else to go).
+- Sheet: a flat list under "The first is the default · all share one GLM
+  quota"; each note says what the choice is for and what it costs against
+  the default; rows dim while the plan is out.
+- pi: `~/.pi/agent/settings.json` → `zai-coding-cn` / `glm-5.4` /
+  `defaultThinkingLevel: high` (read back through `SettingsManager`).
+  **`auth.json` still holds the `kimi-coding` key** — a protected file;
+  the user removes it with `/logout` in pi.
+- Specs: model-plan (10), quota-book (4), server (default choice, choices
+  route), state (chip on home, the default held while out of quota); the
+  runs specs' fake session now ends on `DEFAULT` (5.4, sees photos), so
+  the photo-refusal specs set the text-only model first. `just check`
+  green (1,144 node specs, JUnit, APK). Seen on device: the fixture sheet
+  (default and `?out`) and the live app's sheet on home.
+- Effort data (public, KingBench 4 — one reviewer, six app builds, /60):
+  GLM-5.4 Low 25.2, Medium 24.1, High 28.8, Max 33.2; GLM-5.3 27.5;
+  Claude Opus 5.5 34.7. On a short 25-check probe Low passed 25/25 and
+  High/Max 20/25 (overthinking timeouts). 5.4 · Max is the tier near
+  Opus 5.5, at the price of "marathon thinking" (output at 16×).
+- Not done: the sheet does not show quota left — the endpoint above has
+  it; offered to the user.
+
 ## Status snapshot (2026-12-07)
 
 **Live labels + "Thought for Ns" — finished the dead session's work (2026-12-07,

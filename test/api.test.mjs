@@ -24,7 +24,12 @@ describe('the read-only test screen', () => {
       () => api.createWorkspace('/w'),
       () => api.sendPrompt('s1', 'hi'),
       () => api.uploadDocument(new Blob(['x']), 'x.txt', () => {}, new AbortController().signal),
-      () => api.setSessionChoice('s1', { provider: 'kimi-coding', model: 'k3', thinking: 'high' }),
+      () =>
+        api.setSessionChoice('s1', {
+          provider: 'zai-coding-cn',
+          model: 'glm-5.3',
+          thinking: 'high',
+        }),
       () => api.abortSession('s1'),
       () => api.deleteSession('s1'),
       () => api.restoreSession('s1'),

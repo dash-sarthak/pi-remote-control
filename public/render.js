@@ -17,7 +17,7 @@ import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
 import { installCard } from './installs.js'
 import { WAVE_BARS } from './voice.js'
-import { sameChoice } from './model-plan.js'
+import { CHOICES, PLAN, sameChoice } from './model-plan.js'
 import { buildTextMap, pickedMarkdown, rangeOf } from './textmap.js'
 import { wordAt } from './textpick.js'
 import { sessionGroups } from './sessions.js'
@@ -27,8 +27,6 @@ import { composerMorphsHeight, createDisclosures, createEntrances, titleLands } 
 import { keepPinned } from './scroll.js'
 import {
   chipLabel,
-  choiceMode,
-  choicesFor,
   composerMode,
   currentChoice,
   headerText,
@@ -1931,12 +1929,6 @@ const paintTextPick = (refs, state) => {
   else highlights.set('text-pick-anchor', new Highlight(anchorRange))
 }
 
-/** The plan a provider bills, as the sheet names it. */
-const PLAN_NAMES = /** @type {Record<string, string>} */ ({
-  'kimi-coding': 'Kimi',
-  'zai-coding-cn': 'GLM',
-})
-
 /**
  * A moment as the phone's clock shows it, such as 01:01.
  *
@@ -1947,54 +1939,42 @@ const clockTime = (at) =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 
 /**
- * The model sheet's rows: a line saying what the ranking is for (or which
- * plan is out of quota), then each ranked choice with why it ranks there
- * and its plan; the choice in force is filled, a plan out of quota dims.
+ * The model sheet's rows: a line saying that the first choice is the
+ * default and that every choice shares one quota (or that the quota is
+ * used up, and when it is back), then each choice with what it is for and
+ * what it costs against the default. The choice in force is filled; every
+ * row dims while the plan is out of quota.
  *
  * @param {ChatState} state
  * @param {number} now
  * @returns {HTMLElement[]}
  */
 const choiceRows = (state, now) => {
-  const choices = choicesFor(state)
-  const outUntil = (/** @type {string} */ provider) => {
-    const until = state.out[provider] ?? 0
-    return until > now ? until : null
-  }
-  const spent = [...new Set(choices.map((choice) => choice.provider))].flatMap((provider) => {
-    const until = outUntil(provider)
-    return until === null
-      ? []
-      : [`${PLAN_NAMES[provider] ?? provider}'s limit is used up · back at ${clockTime(until)}`]
-  })
+  const spentAt = state.out[PLAN.provider] ?? 0
+  const backAt = spentAt > now ? spentAt : null
   const lead =
-    spent.length > 0
-      ? spent.join(' · ')
-      : choiceMode(state) === 'project'
-        ? 'Best for project work first'
-        : 'Best for conversations first'
-  const current = currentChoice(state, now)
+    backAt === null
+      ? `The first is the default · all share one ${PLAN.name} quota`
+      : `${PLAN.name}'s limit is used up · back at ${clockTime(backAt)}`
+  const current = currentChoice(state)
   return [
     el('li', 'picker-label', lead),
-    ...choices.map((choice, index) => {
-      const until = outUntil(choice.provider)
-      const plan = `${PLAN_NAMES[choice.provider] ?? choice.provider} plan`
+    ...CHOICES.map((choice, index) => {
       const item = el(
         'li',
         [
-          'picker-item choice',
-          current !== null && sameChoice(current, choice) ? ' current' : '',
-          until === null ? '' : ' out',
-        ].join(''),
+          'picker-item',
+          'choice',
+          current !== null && sameChoice(current, choice) ? 'current' : '',
+          backAt === null ? '' : 'out',
+        ]
+          .filter(Boolean)
+          .join(' '),
         el(
           'span',
           'recent-text',
           el('span', 'recent-title', choice.label),
-          el(
-            'span',
-            'recent-meta',
-            until === null ? `${choice.note} · ${plan}` : `${plan} · back at ${clockTime(until)}`,
-          ),
+          el('span', 'recent-meta', choice.note),
         ),
       )
       item.setAttribute('data-choice', String(index))
@@ -2113,7 +2093,7 @@ export const renderApp = (
   refs.banner.classList.toggle('hidden', state.error === null)
   refs.greetingEl.textContent = greeting
 
-  const chip = chipLabel(state, now)
+  const chip = chipLabel(state)
   refs.modelChip.hidden = chip === ''
   refs.modelLabel.textContent = chip
   refs.composerShell.classList.toggle('shell-mode', state.composer.shell !== null)

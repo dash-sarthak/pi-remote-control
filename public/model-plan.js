@@ -1,13 +1,11 @@
 /**
- * The model choices PiChat offers, ranked per mode, and the rule for
- * moving to another plan when one runs out of quota.
+ * The model choices PiChat offers, in the order the sheet lists them, and
+ * the rule for reading the plan's usage limit from a failed reply.
  *
- * Two plans back the app: the Kimi coding plan (`kimi-coding`) and the
- * GLM coding plan (`zai-coding-cn`). Each has its own quota, shared by
- * every model on that plan, so falling back always means changing plan.
+ * One plan backs the app — the GLM coding plan — and every model on it
+ * draws on the same quota. Switching models never leaves a spent quota
+ * behind; it only changes how fast the rest of it is spent.
  */
-
-/** @typedef {'conversation' | 'project'} ChatMode */
 
 /**
  * @typedef {{
@@ -21,83 +19,39 @@
 
 /** @typedef {Record<string, number | undefined>} OutOfQuota provider → when its limit lifts (ms) */
 
-/** @type {Record<ChatMode, readonly Choice[]>} */
-export const CHOICES = {
-  project: [
-    {
-      provider: 'kimi-coding',
-      model: 'k3',
-      thinking: 'high',
-      label: 'Kimi K3 · High',
-      note: 'Top coding at a fair quota cost',
-    },
-    {
-      provider: 'kimi-coding',
-      model: 'k3.1-pro',
-      thinking: 'high',
-      label: 'Kimi K3.1 Pro · High',
-      note: 'Longest tasks, burns Kimi quota faster',
-    },
-    {
-      provider: 'zai-coding-cn',
-      model: 'glm-5.4',
-      thinking: 'high',
-      label: 'GLM-5.4 · High',
-      note: 'Strong coder on the GLM plan',
-    },
-    {
-      provider: 'zai-coding-cn',
-      model: 'glm-5.4',
-      thinking: 'max',
-      label: 'GLM-5.4 · Max',
-      note: 'Hard problems, shorter sessions',
-    },
-    {
-      provider: 'kimi-coding',
-      model: 'kimi-for-coding',
-      thinking: 'high',
-      label: 'Kimi K2.8 · High',
-      note: 'Older Kimi coder',
-    },
-    {
-      provider: 'zai-coding-cn',
-      model: 'glm-5.3-flash',
-      thinking: 'max',
-      label: 'GLM-5.3 Flash · Max',
-      note: 'Longest sessions, least sharp',
-    },
-  ],
-  conversation: [
-    {
-      provider: 'zai-coding-cn',
-      model: 'glm-5.3-flash',
-      thinking: 'max',
-      label: 'GLM-5.3 Flash · Max',
-      note: 'Longest sessions, sees photos',
-    },
-    {
-      provider: 'kimi-coding',
-      model: 'k3',
-      thinking: 'high',
-      label: 'Kimi K3 · High',
-      note: 'Sharper, on the Kimi plan',
-    },
-    {
-      provider: 'zai-coding-cn',
-      model: 'glm-5.4',
-      thinking: 'high',
-      label: 'GLM-5.4 · High',
-      note: 'Sharper and quicker, about 3× the quota',
-    },
-    {
-      provider: 'zai-coding-cn',
-      model: 'glm-5.4',
-      thinking: 'max',
-      label: 'GLM-5.4 · Max',
-      note: 'Thinks longest',
-    },
-  ],
-}
+/** The plan every choice draws on, as the sheet names it. */
+export const PLAN = { provider: 'zai-coding-cn', name: 'GLM' }
+
+/**
+ * The choices, the default first: a new chat starts on it. A note says
+ * what a choice is for and what it costs against the default — the plan's
+ * credit multipliers per token, so the ratio holds at any context length.
+ *
+ * @type {readonly [Choice, Choice, Choice]}
+ */
+export const CHOICES = [
+  {
+    provider: 'zai-coding-cn',
+    model: 'glm-5.4',
+    thinking: 'high',
+    label: 'GLM-5.4 · High',
+    note: 'Flagship coder, sees photos',
+  },
+  {
+    provider: 'zai-coding-cn',
+    model: 'glm-5.3',
+    thinking: 'high',
+    label: 'GLM-5.3 · High',
+    note: 'Earlier flagship, text only · 1.5× the quota of 5.4',
+  },
+  {
+    provider: 'zai-coding-cn',
+    model: 'glm-5.3-flash',
+    thinking: 'max',
+    label: 'GLM-5.3 Flash · Max',
+    note: 'Sees photos · ¼ the quota of 5.4 until 24 Dec, then ½',
+  },
+]
 
 /**
  * @param {{ provider: string, model: string, thinking: string }} a
@@ -109,63 +63,25 @@ export const sameChoice = (a, b) =>
 
 /**
  * The ranked choice a session is on, or null when its model and effort
- * are not one of the mode's choices.
+ * match none of them.
  *
- * @param {ChatMode} mode
  * @param {{ provider: string, id: string } | null} model
  * @param {string} thinking
  * @returns {Choice | null}
  */
-export const choiceOf = (mode, model, thinking) =>
+export const choiceOf = (model, thinking) =>
   model === null
     ? null
-    : (CHOICES[mode].find((choice) =>
+    : (CHOICES.find((choice) =>
         sameChoice(choice, { provider: model.provider, model: model.id, thinking }),
       ) ?? null)
 
-/**
- * @param {string} provider
- * @param {OutOfQuota} out
- * @param {number} now
- * @returns {boolean}
- */
-const isOut = (provider, out, now) => (out[provider] ?? 0) > now
-
-/**
- * The choice a new chat starts on: the best one whose plan has quota, or
- * the top one when every plan is out (its error then says when it lifts).
- *
- * @param {ChatMode} mode
- * @param {OutOfQuota} out
- * @param {number} now
- * @returns {Choice}
- */
-export const defaultChoice = (mode, out, now) => {
-  const ranked = CHOICES[mode]
-  return (
-    ranked.find((choice) => !isOut(choice.provider, out, now)) ?? /** @type {Choice} */ (ranked[0])
-  )
-}
-
-/**
- * Where a chat goes when its plan runs out: the best choice on a plan
- * that still has quota, or null when none has.
- *
- * @param {ChatMode} mode
- * @param {OutOfQuota} out
- * @param {number} now
- * @returns {Choice | null}
- */
-export const fallbackChoice = (mode, out, now) =>
-  CHOICES[mode].find((choice) => !isOut(choice.provider, out, now)) ?? null
-
-const KIMI_QUOTA = /exceeded_current_quota_error|reached your \d+-hour usage limit/i
 const GLM_QUOTA = /"code"\s*:\s*"?(1308|1310)(?![0-9])/
 const GLM_RESET = /(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})/
 const BEIJING_OFFSET_MS = 8 * 3_600_000
 
 /**
- * A plan's usage limit, read from a failed reply's error: which plan ran
+ * The plan's usage limit, read from a failed reply's error: which plan ran
  * out and, when the error says, when it lifts. Passing rate limits,
  * content filters and other errors are not quota hits.
  *
@@ -174,7 +90,6 @@ const BEIJING_OFFSET_MS = 8 * 3_600_000
  * @returns {{ provider: string, until: number | null } | null}
  */
 export const quotaHit = (provider, errorMessage) => {
-  if (KIMI_QUOTA.test(errorMessage)) return { provider, until: null }
   if (!GLM_QUOTA.test(errorMessage)) return null
   const reset = errorMessage.match(GLM_RESET)
   if (reset === null) return { provider, until: null }

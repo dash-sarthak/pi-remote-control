@@ -5,7 +5,6 @@ import {
   setOut,
   chipLabel,
   currentChoice,
-  choiceMode,
   addAttachment,
   closePreview,
   openMessagePhoto,
@@ -519,55 +518,49 @@ describe('model switching', () => {
 })
 
 describe('model choices', () => {
-  const k3 = {
-    provider: 'kimi-coding',
-    id: 'k3',
-    name: 'Kimi K3',
-    input: ['text', 'image'],
+  const glm = {
+    provider: 'zai-coding-cn',
+    id: 'glm-5.3',
+    name: 'GLM 5.3',
+    input: ['text'],
     thinkingLevels: ['low', 'high', 'max'],
   }
   const PROJECT = '/home/u/p/x'
-  const NOW = 1_000_000
 
-  it('ranks the choices for the mode of the folder a chat runs in', () => {
-    assert.equal(choiceMode(booted()), 'conversation')
-    assert.equal(choiceMode(pickDirectory(booted(), PROJECT)), 'project')
-    assert.equal(choiceMode(newSession(booted(), 's1', PROJECT, k3)), 'project')
+  it('shows the first choice on home before any chat exists, whichever folder is picked', () => {
+    assert.equal(currentChoice(booted())?.label, 'GLM-5.4 · High')
+    assert.equal(chipLabel(pickDirectory(booted(), PROJECT)), 'GLM-5.4 · High')
+    assert.equal(chipLabel(pickDirectory(booted(), SCRATCH)), 'GLM-5.4 · High')
   })
 
-  it("shows the mode's best choice on home before any chat exists", () => {
-    assert.equal(currentChoice(booted(), NOW)?.label, CHOICES.conversation[0]?.label)
-    assert.equal(chipLabel(pickDirectory(booted(), PROJECT), NOW), 'Kimi K3 · High')
-  })
-
-  it('skips a plan out of quota on home', () => {
-    const state = setOut(pickDirectory(booted(), PROJECT), { 'kimi-coding': NOW + 1 })
-    assert.equal(chipLabel(state, NOW), 'GLM-5.4 · High')
+  it('keeps the first choice on home while the plan is out of quota: every choice draws on it', () => {
+    const state = setOut(pickDirectory(booted(), PROJECT), { 'zai-coding-cn': 5 })
+    assert.equal(chipLabel(state), 'GLM-5.4 · High')
   })
 
   it('keeps a choice picked on home, and drops it on returning home from a chat', () => {
-    const choice = /** @type {import('../public/model-plan.js').Choice} */ (CHOICES.project[2])
+    const choice = /** @type {import('../public/model-plan.js').Choice} */ (CHOICES[2])
     let state = pickChoice(openModels(pickDirectory(booted(), PROJECT)), choice)
     assert.equal(state.modelSheet.open, false)
-    assert.equal(chipLabel(state, NOW), choice.label)
-    state = backToHome(newSession(state, 's1', PROJECT, k3))
+    assert.equal(chipLabel(state), choice.label)
+    state = backToHome(newSession(state, 's1', PROJECT, glm))
     assert.equal(state.pick, null)
   })
 
   it("names an open chat's choice from its model and effort", () => {
-    const state = chooseThinking(newSession(booted(), 's1', PROJECT, k3), 'high')
-    assert.equal(currentChoice(state, NOW)?.label, 'Kimi K3 · High')
-    assert.equal(chipLabel(state, NOW), 'Kimi K3 · High')
+    const state = chooseThinking(newSession(booted(), 's1', PROJECT, glm), 'high')
+    assert.equal(currentChoice(state)?.label, 'GLM-5.3 · High')
+    assert.equal(chipLabel(state), 'GLM-5.3 · High')
   })
 
   it('names a model and effort outside the ranking plainly', () => {
-    const state = chooseThinking(newSession(booted(), 's1', PROJECT, k3), 'low')
-    assert.equal(currentChoice(state, NOW), null)
-    assert.equal(chipLabel(state, NOW), 'Kimi K3 · Low')
+    const state = chooseThinking(newSession(booted(), 's1', PROJECT, glm), 'low')
+    assert.equal(currentChoice(state), null)
+    assert.equal(chipLabel(state), 'GLM 5.3 · Low')
   })
 
-  it("keeps the plans' quota as the server last reported it", () => {
-    assert.deepEqual(setOut(booted(), { 'kimi-coding': 5 }).out, { 'kimi-coding': 5 })
+  it("keeps the plan's quota as the server last reported it", () => {
+    assert.deepEqual(setOut(booted(), { 'zai-coding-cn': 5 }).out, { 'zai-coding-cn': 5 })
   })
 })
 

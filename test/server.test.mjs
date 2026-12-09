@@ -7,7 +7,7 @@ import { after, before, describe, it } from 'node:test'
 import { readSse } from '../public/sse-reader.js'
 import { createCaptureBroker } from '../src/captures.mjs'
 import { createInstallDecisions } from '../src/installs.mjs'
-import { createQuotaBook } from '../src/quota-fallback.mjs'
+import { createQuotaBook } from '../src/quota-book.mjs'
 import { createServer } from '../src/server.mjs'
 
 const publicDir = new URL('../public', import.meta.url).pathname
@@ -289,43 +289,32 @@ describe('the pi-serve HTTP API', () => {
     assert.deepEqual(await res.json(), { id: 's2', model: GLM, thinking: 'off' })
   })
 
-  it("starts a new project chat on the project's best choice when none was picked", async () => {
-    await fetch(`${base}/api/sessions`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ cwd: '/tmp/demo' }),
-    })
-    const handle = fakeSessions.lastHandle
-    assert.deepEqual(
-      [handle?.providerSet, handle?.modelSet, handle?.thinkingSet],
-      ['kimi-coding', 'k3', 'high'],
-    )
+  it('starts a new chat on GLM-5.4 at High when no choice was picked, whatever its folder', async () => {
+    for (const cwd of ['/tmp/demo', defaultWorkspace]) {
+      await fetch(`${base}/api/sessions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cwd }),
+      })
+      const handle = fakeSessions.lastHandle
+      assert.deepEqual(
+        [handle?.providerSet, handle?.modelSet, handle?.thinkingSet],
+        ['zai-coding-cn', 'glm-5.4', 'high'],
+      )
+    }
   })
 
-  it("starts a new conversation on the conversation's best choice", async () => {
-    await fetch(`${base}/api/sessions`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ cwd: defaultWorkspace }),
-    })
-    const handle = fakeSessions.lastHandle
-    assert.deepEqual(
-      [handle?.providerSet, handle?.modelSet, handle?.thinkingSet],
-      ['zai-coding-cn', 'glm-5.3-flash', 'max'],
-    )
-  })
-
-  it('starts a new chat on the plan that still has quota', async () => {
-    quotaBook.mark('kimi-coding', Date.now() + 60_000)
+  it('still starts on the first choice while the plan is out of quota', async () => {
+    quotaBook.mark('zai-coding-cn', Date.now() + 60_000)
     try {
       await fetch(`${base}/api/sessions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ cwd: '/tmp/demo' }),
       })
-      assert.equal(fakeSessions.lastHandle?.providerSet, 'zai-coding-cn')
+      assert.equal(fakeSessions.lastHandle?.modelSet, 'glm-5.4')
     } finally {
-      quotaBook.mark('kimi-coding', 0)
+      quotaBook.mark('zai-coding-cn', 0)
     }
   })
 
@@ -689,25 +678,22 @@ describe('the pi-serve HTTP API', () => {
     assert.deepEqual(await res.json(), { model: GLM })
   })
 
-  it("lists a folder's ranked choices, which one a new chat starts on, and plans out of quota", async () => {
+  it('lists the ranked choices, which one a new chat starts on, and the plan out of quota', async () => {
     const until = Date.now() + 60_000
-    quotaBook.mark('kimi-coding', until)
+    quotaBook.mark('zai-coding-cn', until)
     try {
-      const res = await fetch(`${base}/api/models/choices?cwd=${encodeURIComponent('/tmp/demo')}`)
+      const res = await fetch(`${base}/api/models/choices`)
       assert.equal(res.status, 200)
       const body = await res.json()
-      assert.equal(body.mode, 'project')
-      assert.equal(body.choices[0].label, 'Kimi K3 · High')
+      assert.deepEqual(
+        body.choices.map((/** @type {{ label: string }} */ choice) => choice.label),
+        ['GLM-5.4 · High', 'GLM-5.3 · High', 'GLM-5.3 Flash · Max'],
+      )
       assert.equal(body.default.label, 'GLM-5.4 · High')
-      assert.equal(body.out['kimi-coding'], until)
+      assert.equal(body.out['zai-coding-cn'], until)
     } finally {
-      quotaBook.mark('kimi-coding', 0)
+      quotaBook.mark('zai-coding-cn', 0)
     }
-  })
-
-  it('rejects a choice list without a folder', async () => {
-    const res = await fetch(`${base}/api/models/choices`)
-    assert.equal(res.status, 400)
   })
 
   it('rejects a model list without a provider', async () => {
