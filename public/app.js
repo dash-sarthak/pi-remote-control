@@ -159,13 +159,11 @@ import {
   WAVE_BARS,
   heardPastCommit,
   heardSoFar,
-  idlePassDelayMs,
   loudness,
-  passDue,
   pendingWords,
+  nextPassDelayMs,
   sharedLead,
   speechTimedOut,
-  trailingFloor,
   windowFromMs,
   withTranscript,
 } from './voice.js'
@@ -802,14 +800,6 @@ const boot = async () => {
    */
   let recordingStartedMs = 0
   let lastSpeechMs = 0
-  /** Consecutive passes gated out by a quiet, wordless room, stretching the rhythm. */
-  let passStreak = 0
-  /** Mic samples since the last decoded pass — the jump the gate listens for. */
-  let samplesSincePass = /** @type {number[]} */ ([])
-  /** Trailing mic samples, the room's own floor the gate compares against. */
-  let floorSamples = /** @type {number[]} */ ([])
-  /** Whether the last decoded pass heard words past the commit point. */
-  let tailLastPass = false
 
   /** Fold the server's whisper status into the state; a failed fetch changes nothing. */
   const refreshVoice = async () => {
@@ -1057,15 +1047,6 @@ const boot = async () => {
   const runPass = (pass) => {
     dictationTicker = null
     const began = Date.now()
-    const due = passDue(tailLastPass, samplesSincePass, trailingFloor(floorSamples))
-    tailLastPass = false
-    samplesSincePass = []
-    if (!due) {
-      passStreak += 1
-      dictationTicker = setTimeout(() => runPass(pass), idlePassDelayMs(passStreak))
-      return
-    }
-    passStreak = 0
     const windowStartMs = windowFromMs(committedEndMs, began - recordingStartedMs)
     transcribeVoice(windowStartMs)
       .then((reply) => {
@@ -1078,9 +1059,9 @@ const boot = async () => {
         )
         const next = commitWords(committed, committedEndMs, heard, previousHeard)
         previousHeard = heard
-        const speaking = next.text !== committed || heardPastCommit(committedEndMs, heard)
-        if (speaking) lastSpeechMs = Date.now()
-        tailLastPass = speaking
+        if (next.text !== committed || heardPastCommit(committedEndMs, heard)) {
+          lastSpeechMs = Date.now()
+        }
         committed = next.text
         committedEndMs = next.endMs
         showHeard(
@@ -1091,11 +1072,7 @@ const boot = async () => {
       .catch(() => undefined)
       .finally(() => {
         if (pass !== dictationPass) return
-        const target = idlePassDelayMs(passStreak)
-        dictationTicker = setTimeout(
-          () => runPass(pass),
-          Math.max(0, target - (Date.now() - began)),
-        )
+        dictationTicker = setTimeout(() => runPass(pass), nextPassDelayMs(Date.now() - began))
       })
   }
 
@@ -1105,12 +1082,7 @@ const boot = async () => {
       stopRecording(false)
       return
     }
-    const rms = shellMic?.micLevel?.() ?? 0
-    samplesSincePass.push(rms)
-    if (samplesSincePass.length > 40) samplesSincePass = samplesSincePass.slice(-40)
-    floorSamples.push(rms)
-    if (floorSamples.length > 100) floorSamples = floorSamples.slice(-100)
-    waveLevel = easeLevel(waveLevel, loudness(rms))
+    waveLevel = easeLevel(waveLevel, loudness(shellMic?.micLevel?.() ?? 0))
     const heights = waveHeights(waveLevel, WAVE_BARS, performance.now())
     const bars = refs.waveform.children
     for (let at = 0; at < bars.length; at++) {
@@ -1139,16 +1111,12 @@ const boot = async () => {
     previousHeard = []
     recordingStartedMs = Date.now()
     lastSpeechMs = recordingStartedMs
-    passStreak = 0
-    samplesSincePass = []
-    floorSamples = []
-    tailLastPass = false
     openDictationLayer()
     apply((current) => beginRecording(current))
     waveLevel = 0
     waveTimer = setInterval(drawWave, 60)
     const pass = dictationPass
-    dictationTicker = setTimeout(() => runPass(pass), 0)
+    dictationTicker = setTimeout(() => runPass(pass), nextPassDelayMs(0))
   }
 
   /**

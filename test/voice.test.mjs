@@ -10,15 +10,13 @@ import {
   waveHeights,
   heardPastCommit,
   heardSoFar,
-  idlePassDelayMs,
   loudness,
-  passDue,
   pendingWords,
+  nextPassDelayMs,
   sharedLead,
   speechTimedOut,
   tidyTranscript,
   tidyWords,
-  trailingFloor,
   voiceError,
   voiceFromStatus,
   windowFromMs,
@@ -309,8 +307,8 @@ describe('settling the live transcript', () => {
   })
 
   it('places the window just before the commit point, for context', () => {
-    assert.equal(windowFromMs(9000, 40000), 8300)
-    assert.equal(windowFromMs(900, 40000), 200)
+    assert.equal(windowFromMs(9000, 40000), 7800)
+    assert.equal(windowFromMs(900, 40000), 0)
   })
 
   it('keeps a long recordings window bounded, whatever the commit point', () => {
@@ -412,49 +410,13 @@ describe('the words still waiting to settle', () => {
   })
 })
 
-describe('the stretched rhythm of quiet passes', () => {
-  it('keeps the half second rhythm while speech is landing', () => {
-    assert.equal(idlePassDelayMs(0), 500)
+describe('the rhythm of the live passes', () => {
+  it('waits out the rest of the half second after a quick pass', () => {
+    assert.equal(nextPassDelayMs(200), 300)
   })
 
-  it('stretches after passes that heard nothing', () => {
-    assert.equal(idlePassDelayMs(1), 800)
-    assert.equal(idlePassDelayMs(2), 1280)
-  })
-
-  it('never waits longer than two seconds, so a whisper below the gate is heard within one stretch', () => {
-    assert.equal(idlePassDelayMs(3), 2000)
-    assert.equal(idlePassDelayMs(9), 2000)
-  })
-})
-
-describe("the room's own quiet floor", () => {
-  it('is nothing before the room has been sampled', () => {
-    assert.equal(trailingFloor([]), 0)
-  })
-
-  it('is the quiet tenth of the trailing mic samples', () => {
-    const samples = [0.08, 0.004, 0.15, 0.004, 0.12, 0.005, 0.3, 0.004, 0.2, 0.1]
-    assert.equal(trailingFloor(samples), 0.004)
-  })
-})
-
-describe('whether a pass is worth decoding', () => {
-  it('decodes when the last pass heard words', () => {
-    assert.equal(passDue(true, [], 0), true)
-  })
-
-  it('decodes when the mic jumped above the room floor since the last one', () => {
-    assert.equal(passDue(false, [0.13], 0.004), true)
-  })
-
-  it('waits when the samples ride the room floor', () => {
-    assert.equal(passDue(false, [0.004, 0.006, 0.005], 0.004), false)
-  })
-
-  it('stays at full rhythm before it knows the room', () => {
-    assert.equal(passDue(false, [0.13], 0), true)
-    assert.equal(passDue(false, [], 0), true)
+  it('starts the next pass at once after a slow one', () => {
+    assert.equal(nextPassDelayMs(900), 0)
   })
 })
 
