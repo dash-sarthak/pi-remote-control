@@ -40,7 +40,7 @@
      things are lighter in the dark. A component tunes it by setting these
      on its own selector. The line is constant for the surface's whole
      life: no state (focus, hover) ever changes it. */
-  --surface-alpha: 98%;
+  --surface-alpha: 99%;
   --surface-line-width: 1px;
   --surface-shadow: 45%; /* black at the line, fading to none */
   --surface-shadow-size: 20px;

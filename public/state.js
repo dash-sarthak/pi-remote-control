@@ -702,13 +702,15 @@ export const queueTurn = (state) => ({
 /**
  * What the send button does: Stop only while a reply streams and the
  * composer is empty; otherwise it sends, which mid-reply queues the
- * message for the agent's next step.
+ * message for the agent's next step. While the mic records it never
+ * stops: the mic is the one Stop then, and send still sends the dictation.
  *
  * @param {ChatState} state
  * @returns {'send' | 'stop'}
  */
 export const sendButtonMode = (state) =>
   state.status === 'streaming' &&
+  state.voice.phase !== 'recording' &&
   state.composer.empty &&
   state.attachments.length === 0 &&
   state.photoJobs.length === 0 &&

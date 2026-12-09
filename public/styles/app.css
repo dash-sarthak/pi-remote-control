@@ -1137,7 +1137,6 @@ ol {
 .composer-shell,
 .text-pick-panel {
   --surface-tint: var(--composer-tint);
-  --surface-alpha: 96%;
   --surface-line: var(--composer-line);
   --surface-shadow: 0%;
 }
@@ -1509,10 +1508,11 @@ ol {
   color: var(--foreground);
 }
 
-/* The mic while it records turns into a plain stop square beside send. */
+/* The mic while it records turns red, and stops the recording: the one
+   sign that the phone is listening. */
 .round.mic.recording {
-  background: var(--secondary);
-  color: var(--foreground);
+  background: var(--destructive-subtle);
+  color: var(--destructive);
 }
 
 .round.mic.busy {

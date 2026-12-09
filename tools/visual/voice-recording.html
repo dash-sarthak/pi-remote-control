@@ -10,8 +10,17 @@
     <link rel="stylesheet" href="../../public/styles/tokens.css" />
     <link rel="stylesheet" href="../../public/styles/app.css" />
     <script type="module">
-      import { booted, show, s } from './fixture.js'
-      show(s.beginRecording(s.setVoice(booted(), { status: 'ready' })))
+      import { booted, show, s, transcript, HOME } from './fixture.js'
+      const params = new URLSearchParams(location.search)
+      // ?streaming: dictating into a chat whose reply is still streaming
+      let state = booted()
+      if (params.has('streaming')) {
+        state = s.beginTurn(
+          s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, transcript),
+          'go',
+        )
+      }
+      show(s.beginRecording(s.setVoice(state, { status: 'ready' })))
       // the app fades these in one at a time as words commit; a still
       // needs some on the page, mid-fade at the tail
       const words = ['the', 'waveform', 'listens', 'while', 'each', 'word', 'fades', 'in']

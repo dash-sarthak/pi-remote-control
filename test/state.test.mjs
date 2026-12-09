@@ -100,6 +100,7 @@ import {
   sendButtonMode,
 } from '../public/state.js'
 import { CHOICES } from '../public/model-plan.js'
+import { micTap } from '../public/voice.js'
 
 const HOME = '/home/u'
 const SCRATCH = '/home/u/conversations'
@@ -1286,6 +1287,12 @@ describe('sending while a reply runs', () => {
       sendButtonMode(addAttachment(streaming(), { data: 'a', mimeType: 'image/png' })),
       'send',
     )
+  })
+
+  it('keeps Send while the mic records, even over a streaming reply: the mic is the only Stop', () => {
+    const dictating = beginRecording(setVoice(streaming(), { status: 'ready' }))
+    assert.equal(micTap(dictating.voice), 'stop')
+    assert.equal(sendButtonMode(dictating), 'send')
   })
 
   it('queues a message by clearing the composer, leaving the reply streaming', () => {

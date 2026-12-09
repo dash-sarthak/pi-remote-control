@@ -636,7 +636,7 @@ describe('the floating header', () => {
   it('decides the floating chrome shape once in tokens, its colors from the theme', async () => {
     const tokens = await css('tokens.css')
     for (const token of [
-      '--surface-alpha: 98%;',
+      '--surface-alpha: 99%;',
       '--surface-line-width: 1px;',
       '--surface-shadow: 45%;',
       '--surface-shadow-size: 20px;',
@@ -680,7 +680,11 @@ describe('the floating header', () => {
     }
     const material = block(app, /\.composer-shell,\s*\.text-pick-panel \{([^}]*)\}/)
     assert.match(material, /--surface-tint: var\(--composer-tint\);/, 'a clear step above the card')
-    assert.match(material, /--surface-alpha: 96%;/, 'the chat barely shows through it')
+    assert.doesNotMatch(
+      material,
+      /--surface-alpha/,
+      'the box keeps the surface opacity, the one the flyout tops fade to: no menu is ever more see-through than the box',
+    )
     assert.match(material, /--surface-shadow: 0%;/, 'no glow all around: it read as heavy')
     assert.match(
       block(app, /\.composer-shell\.surface,\s*\.text-pick-panel\.surface \{([^}]*)\}/),
@@ -933,12 +937,12 @@ describe('the compact composer', () => {
 })
 
 describe('the recording mic', () => {
-  it('turns into a plain stop square on the quiet secondary fill', async () => {
+  it('turns red while it records: the one sign that the phone is listening', async () => {
     const app = (
       await readFile(new URL('../public/styles/app.css', import.meta.url), 'utf8')
     ).replace(/\s+/g, ' ')
     const rule = app.match(/\.round\.mic\.recording \{([^}]*)\}/)?.[1] ?? ''
-    assert.match(rule, /background: var\(--secondary\)/)
-    assert.match(rule, /color: var\(--foreground\)/)
+    assert.match(rule, /background: var\(--destructive-subtle\)/)
+    assert.match(rule, /color: var\(--destructive\)/)
   })
 })
