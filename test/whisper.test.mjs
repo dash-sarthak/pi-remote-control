@@ -491,6 +491,27 @@ describe('the persistent transcriber', () => {
   })
 })
 
+describe('a persistent transcriber that cannot start', () => {
+  it('falls back to the cli instead of taking the server down', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'pichat-badserve-spec'))
+    const bin = join(home, 'whisper.cpp', 'build', 'bin')
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, 'parakeet-serve'), 'not a program', { mode: 0o644 })
+    const cli = join(bin, 'parakeet-cli')
+    const { ran, run } = fakeRunner({ [cli]: { code: 0, output: '', stdout: 'cli words' } })
+    const port = createVoicePort({ home, runner: run, tmp: home })
+    await port.appendAudio(Buffer.alloc(32000, 7), true)
+    const found = await port.transcribe(0)
+    port.stop()
+    assert.equal('error' in found ? found.error : found.text, 'cli words')
+    assert.deepEqual(
+      ran.map((step) => step.command),
+      [cli],
+    )
+    rmSync(home, { recursive: true, force: true })
+  })
+})
+
 describe('the voice port', () => {
   const home = join(tmpdir(), 'pichat-voice-home')
   const real = whisperPaths(home)

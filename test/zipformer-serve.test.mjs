@@ -8,21 +8,19 @@ import { after, before, describe, it } from 'node:test'
 import { createInterface } from 'node:readline'
 
 import { wavWindow } from '../src/whisper.mjs'
+import { serveBuildArgs, serveEnv, zipformerPaths } from '../src/zipformer.mjs'
 
 /**
  * The real transcriber, built from tools/zipformer-serve.cpp against the
  * sherpa-onnx install tools/fetch-sherpa.sh lays down, driven over its line
  * protocol with the 11 s sample whisper.cpp ships. Both live only on the
- * phone; without them the suite says what to run instead of passing. It
- * runs with LD_LIBRARY_PATH on sherpa's lib/, as pi-serve must spawn it:
- * Termux's clang puts $PREFIX/lib first in every runpath, and Termux's own
- * onnxruntime there (another version) would shadow the bundled one.
+ * phone; without them the suite says what to run instead of passing. It is
+ * built and run exactly as pi-serve builds and spawns it (src/zipformer.mjs).
  */
-const sherpa = join(homedir(), 'sherpa-onnx')
-const model = join(sherpa, 'models', 'streaming-zipformer-en-2023-06-26')
+const sherpa = zipformerPaths(homedir())
 const jfk = join(homedir(), 'whisper.cpp', 'samples', 'jfk.wav')
 const source = new URL('../tools/zipformer-serve.cpp', import.meta.url).pathname
-const missing = [join(sherpa, 'lib', 'libsherpa-onnx-c-api.so'), join(model, 'tokens.txt'), jfk]
+const missing = [join(sherpa.lib, 'libsherpa-onnx-c-api.so'), ...sherpa.models, jfk]
   .filter((path) => !existsSync(path))
   .join(', ')
 const skip = missing === '' ? false : `needs ${missing} — run tools/fetch-sherpa.sh`
@@ -39,24 +37,8 @@ const build = async () => {
   if (existsSync(binary) && statSync(binary).mtimeMs > statSync(source).mtimeMs) return binary
   await mkdir(dir, { recursive: true })
   await new Promise((resolve, reject) => {
-    execFile(
-      'clang++',
-      [
-        '-O2',
-        '-std=c++17',
-        '-Wall',
-        '-Werror',
-        '-I',
-        join(sherpa, 'include'),
-        source,
-        '-L',
-        join(sherpa, 'lib'),
-        '-lsherpa-onnx-c-api',
-        '-lonnxruntime',
-        '-o',
-        binary,
-      ],
-      (error, _stdout, stderr) => (error ? reject(new Error(stderr)) : resolve(undefined)),
+    execFile('clang++', serveBuildArgs(sherpa, source, binary), (error, _stdout, stderr) =>
+      error ? reject(new Error(stderr)) : resolve(undefined),
     )
   })
   return binary
@@ -89,9 +71,7 @@ describe('the zipformer transcriber', { skip }, () => {
 
   before(async () => {
     work = await mkdtemp(join(tmpdir(), 'zipformer-serve-'))
-    serve = spawn(await build(), ['-m', model], {
-      env: { ...process.env, LD_LIBRARY_PATH: join(sherpa, 'lib') },
-    })
+    serve = spawn(await build(), ['-m', sherpa.model], { env: serveEnv(sherpa, process.env) })
     lines = createInterface({ input: serve.stdout })[Symbol.asyncIterator]()
   })
 

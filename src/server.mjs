@@ -81,7 +81,8 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   setup: { start(): Promise<{ ok: boolean, error?: string }>, log(): string[], running(): boolean },
  *   appendAudio(chunk: Buffer, start: boolean): Promise<void>,
  *   transcribe(from?: number): Promise<{ text: string, words?: import('./whisper.mjs').WordTiming[] } | { error: string }>,
- * }} VoicePort the whisper.cpp install: its status, its setup, transcription
+ * }} VoicePort the voice engine's install (zipformer.mjs, or whisper.mjs's
+ *   Parakeet): its status, its setup, transcription
  */
 
 /** Mime types pi accepts as image attachments. */

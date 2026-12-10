@@ -88,20 +88,47 @@ before any polish.
        `$PREFIX/lib`) shadows the bundled 1.28.2 → "cannot locate symbol
        OrtGetApiBase". No `patchelf` on the phone. So link
        `-lsherpa-onnx-c-api -lonnxruntime` (both, so the exe pins the
-       soname) with no rpath, and the spawner (step 3 below) sets
+       soname) with no rpath, and the spawner (`serveEnv`, step 3) sets
        `LD_LIBRARY_PATH`. The stock `bin/sherpa-onnx` CLI needs it too.
-     - **Open question, not chased (user wants to judge real use
-       first):** on jfk the stock CLI says "…FOR YOU **ASK WHAT** YOU
-       CAN DO…", the serve says "…**AS BUT**…". Ruled out: tail length
-       (0.3–1.0 s), endpointing + reset (CLI default `enable_endpoint=
-True`; also restarts timestamps per segment — would need
-       offsets), 100 ms chunked feeding. Same model and greedy decode.
-  3. `src/zipformer.mjs` mirroring `whisper.mjs`'s shape (paths, setup
-     steps, probe, port); switch the voice port's engine when ready;
-     `parakeet-serve`/whisper.cpp stays as fallback — untouched.
-  4. All-caps kept (user's explicit call — no normalizer yet); then a
-     real dictation on device with the sampler to confirm the duty fix
-     and the engine swap compound.
+     - **Raw-wav quirk, resolved for the real path:** on the raw jfk wav
+       the serve says "…FOR YOU **AS BUT** YOU CAN DO…" where the stock
+       CLI says "**ASK WHAT**" (tail length, endpointing, chunked feeding
+       all ruled out). Through the port — `transcribeFile` squeezes long
+       pauses first — the serve says "ASK WHAT" too. Not chased further.
+  3. **DONE, LIVE** `src/zipformer.mjs` — `zipformerPaths(home)`
+     (`~/sherpa-onnx`: `lib`, `include`, `model`, `models[4]`, `serve` =
+     `bin/zipformer-serve`), `zipformerStatus` (same `{cli, model,
+ready}` shape: `cli` = built serve, `model` = c-api lib + all four
+     model files), `zipformerSetupSteps` (pkg clang+curl only if missing
+     → `bash tools/fetch-sherpa.sh <dir>` → clang++ `serveBuildArgs`),
+     `serveBuildArgs` / `serveEnv` (one source — the step-2 spec builds
+     and spawns with them), `createZipformerPort` (same face as
+     `createVoicePort`; passes go through `transcribeFile`, so a serve
+     failure falls back to a parakeet-cli spawn when whisper.cpp is
+     installed). `whisper.mjs` gained exports, no behaviour change:
+     `createSetupRun({plan, runner})` (`createVoiceSetup` delegates),
+     `toolsOnPath(env, tools)`, `createServeSession({serve, args, env})`.
+     **Fixed on the way (pre-existing):** the serve child had no `error`
+     listener — a serve binary that exists but cannot exec crashed
+     pi-serve; now the pass rejects and falls back to the cli (spec in
+     whisper.test.mjs). `src/main.mjs` wires `createZipformerPort`;
+     swapping Parakeet back is that one call → `createVoicePort` with
+     `tools/parakeet-serve.cpp`.
+     - Live 2026-12-10 07:23: setup flow run for real (download step
+       verified, serve compiled in ~1 s), `just restart` after checking
+       no run/dictation in flight; `/api/voice` → ready; a jfk pass via
+       `/api/voice/audio` + `/transcribe` → correct text, 22 words,
+       2.1 s first pass incl. load (~260 ms for a 6 s window warm);
+       `zipformer-serve` **146 MB RSS** (Parakeet 765 MB).
+     - Correction to the heat notes above: nothing in the code stops the
+       serve child after a dictation — it lives until pi-serve restarts
+       (`createServeSession` has no idle timer). Fine at 146 MB idle.
+  4. **Next:** all-caps kept (user's explicit call — no normalizer
+     yet). A real dictation on device with the 1 Hz sampler (recreate
+     `$TMPDIR/voice-watch/sample.sh`: thermal zones, cpu freqs, per-process
+     utime+stime and VmRSS) to confirm the duty fix and the engine swap
+     compound — compare against the Parakeet run: 95–96 °C within 2 s,
+     128.5 CPU-s for ~3.8 min.
 
 ## Status snapshot (2026-12-09)
 

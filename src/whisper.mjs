@@ -403,21 +403,17 @@ export const runWhisperStep = (step) =>
  * time; a start while running joins it. After a failure the next start
  * replans from what is on disk then.
  *
- * @param {{ paths: WhisperPaths, runner?: StepRunner, probe: WhisperProbe, serveSrc?: string }} deps
- *   `serveSrc` compiles this repo's persistent transcriber into the build
+ * @param {{ plan: () => Promise<WhisperStep[]>, runner?: StepRunner }} deps
+ *   `plan` the steps from where the phone is now, asked afresh each start
  */
-export const createVoiceSetup = ({ paths, runner = runWhisperStep, probe, serveSrc }) => {
+export const createSetupRun = ({ plan, runner = runWhisperStep }) => {
   /** @type {string[]} */
   let lines = []
   /** @type {Promise<{ ok: boolean, error?: string }> | null} */
   let current = null
   const begin = async () => {
     lines = []
-    const steps = setupSteps(paths, {
-      tools: await probe.tools(),
-      cloned: probe.cloned(),
-      serveSrc,
-    })
+    const steps = await plan()
     for (const step of steps) {
       lines.push(step.label)
       const done = await runner(step)
@@ -449,6 +445,20 @@ export const createVoiceSetup = ({ paths, runner = runWhisperStep, probe, serveS
     running: () => current !== null,
   }
 }
+
+/**
+ * whisper.cpp's setup run: its plan from the build tools on PATH and
+ * whether the repo is cloned yet.
+ *
+ * @param {{ paths: WhisperPaths, runner?: StepRunner, probe: WhisperProbe, serveSrc?: string }} deps
+ *   `serveSrc` compiles this repo's persistent transcriber into the build
+ */
+export const createVoiceSetup = ({ paths, runner = runWhisperStep, probe, serveSrc }) =>
+  createSetupRun({
+    runner,
+    plan: async () =>
+      setupSteps(paths, { tools: await probe.tools(), cloned: probe.cloned(), serveSrc }),
+  })
 
 /**
  * Turn one uploaded recording into text: saved to a fresh temp dir,
@@ -515,13 +525,14 @@ export const transcribeFile = async (
 }
 
 /**
- * The build tools on this phone's PATH.
+ * Which of `tools` are on this phone's PATH.
  *
  * @param {NodeJS.ProcessEnv} env
+ * @param {readonly string[]} [tools] whisper.cpp's build tools unless named
  * @returns {string[]}
  */
-const toolsOnPath = (env) =>
-  BUILD_TOOLS.filter((tool) =>
+export const toolsOnPath = (env, tools = BUILD_TOOLS) =>
+  tools.filter((tool) =>
     (env.PATH ?? '').split(delimiter).some((dir) => dir !== '' && existsSync(join(dir, tool))),
   )
 
@@ -537,19 +548,23 @@ const toolsOnPath = (env) =>
  * request queues behind the previous one — the model context is single —
  * and a stuck child is killed so a later pass can start a fresh one.
  *
- * @param {{ serve: string, model: string }} paths the serve binary and model
+ * @param {{ serve: string, args: string[], env?: NodeJS.ProcessEnv }} deps
+ *   the serve binary, its arguments, and its environment (pi-serve's own
+ *   unless given)
  * @returns {{ request(path: string): Promise<string>, stop(): void }}
  */
-const createServeSession = ({ serve, model }) => {
+export const createServeSession = ({ serve, args, env = process.env }) => {
   let child = /** @type {import('node:child_process').ChildProcess | null} */ (null)
   let queue = Promise.resolve()
   /** @type {((line: string) => void) | null} */
   let onLine = null
+  /** @type {((error: Error) => void) | null} */
+  let onFail = null
   let buffer = ''
 
   const start = () => {
     if (!existsSync(serve)) return false
-    const spawned = spawn(serve, ['-m', model], { stdio: ['pipe', 'pipe', 'ignore'] })
+    const spawned = spawn(serve, args, { stdio: ['pipe', 'pipe', 'ignore'], env })
     spawned.stdout.setEncoding('utf8')
     spawned.stdout.on('data', (chunk) => {
       buffer += /** @type {string} */ (chunk)
@@ -560,6 +575,7 @@ const createServeSession = ({ serve, model }) => {
         buffer = buffer.slice(at + 1)
         const settle = onLine
         onLine = null
+        onFail = null
         settle?.(replyLine)
       }
     })
@@ -567,8 +583,19 @@ const createServeSession = ({ serve, model }) => {
       child = null
       const settle = onLine
       onLine = null
+      onFail = null
       settle?.('{"error":"the transcriber stopped"}')
     })
+    // a binary that cannot run: the waiting pass fails over to the cli
+    // instead of an unhandled error taking pi-serve down
+    spawned.on('error', (error) => {
+      if (child === spawned) child = null
+      const fail = onFail
+      onLine = null
+      onFail = null
+      fail?.(error)
+    })
+    spawned.stdin.on('error', () => {})
     child = spawned
     return true
   }
@@ -597,6 +624,10 @@ const createServeSession = ({ serve, model }) => {
           onLine = (line) => {
             clearTimeout(timer)
             resolve(line)
+          }
+          onFail = (error) => {
+            clearTimeout(timer)
+            reject(error)
           }
           active.stdin.write(`${wav}\n`, (error) => {
             if (error !== undefined && error !== null) {
@@ -651,7 +682,7 @@ export const createVoicePort = ({
       cloned: () => existsSync(paths.dir),
     },
   })
-  const serve = createServeSession({ serve: paths.serve, model: paths.model })
+  const serve = createServeSession({ serve: paths.serve, args: ['-m', paths.model] })
   return {
     paths,
     setup,
