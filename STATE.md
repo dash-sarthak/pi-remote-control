@@ -38,6 +38,21 @@ prettier, Java, APK).
   no session yet. After restart: verify the tool in a real chat, the
   "Watching a video…" labels, and link prewarm.
 
+**youtube_search landed (896d1cc) — search without any key.** YouTube's
+own `youtubei/v1/search` (same clients and session as a watch, no API
+key), yt-dlp's `ytsearch10` behind it when every client sends nothing.
+Up to ten hits, one per line: length, channel, views, publish time,
+link. The tool ships the conservative guideline (search when the user
+asks for videos on a topic; facts stay with web_search) — loosen only
+if it under-triggers. Live on this phone: `kashmir documentary` served
+10 full hits from the fast path in seconds. **Two live findings, both
+spec'd first:** the four mobile clients answer search with
+`compactVideoRenderer` (not `videoRenderer`) and carry length/views/
+published in `runs` form, not `simpleText`; when YouTube refused
+entirely, the yt-dlp fallback carried the query by itself. Restart
+pending to reach sessions; when live, check the guideline's trigger
+behaviour in a real chat ("find me a video about X").
+
 ## Status snapshot (2026-12-10)
 
 **Dictation heat: measured, root-caused, duty fix landed; zipformer
