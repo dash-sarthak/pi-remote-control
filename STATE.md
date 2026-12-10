@@ -30,6 +30,23 @@ elapsed, elapsed)` — a slow pass rests as long as it worked (duty
   ≤ ~50%), quick passes keep the 500 ms rhythm. Reaches the app on its
   next page load; **not yet verified with a real dictation on device**.
 
+**Zipformer REJECTED on real dictation (2026-12-10 07:26) — voice is back
+on Parakeet (9cc3016).** The user's first real take (25 s, natural speech
+with fillers, phone mic, healthy level: peak 18k, rms 1.3k) came out as
+"OKAM DASTING WHAT THE MORE DEARS PERFORM SLAKE ARE…"; Parakeet on the same
+pcm: "Okay, I'm testing what the model performs like. Uh I can already see
+there are some issues…" — near-perfect. The raw unsqueezed wav through the
+zipformer is just as bad, so the pipeline is not the cause. Cause: the
+model is **LibriSpeech-only** (960 h of read audiobooks; HF card → icefall
+`Zengwei/icefall-asr-librispeech-streaming-zipformer-2023-05-17`). The
+jfk smoke test that chose it was the wrong test. **Lesson: judge voice
+models on the user's own takes, not clean samples** (the take is kept at
+`$TMPDIR/user-take.pcm` — ephemeral). `src/zipformer.mjs`, the fetch
+script and `zipformer-serve` stay: the sherpa-onnx install, C API wiring,
+LD_LIBRARY_PATH fix and port are reusable for a better sherpa model. The
+duty-cycle fix (b6fa321) is live on Parakeet and still unmeasured on
+device.
+
 **Voice engine: streaming zipformer (sherpa-onnx) — user approved
 2026-12-10; all-caps accepted for now.** Q4 Parakeet was already tried in
 a previous session and measured slower than q8 on this phone — do not
