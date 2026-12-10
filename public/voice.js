@@ -333,13 +333,15 @@ export const heardPastCommit = (committedEndMs, heard) =>
   heard.some((timed) => timed.endMs > committedEndMs + OVERLAP_BAND_MS)
 
 /**
- * How long to wait before the next live pass: the rest of the rhythm after
- * a quick pass, nothing after one that overran it.
+ * How long the next live pass waits: the rest of the half-second rhythm
+ * for a quick pass — and for a slow one, as long as the pass itself took,
+ * so decoding rests as much as it works and the phone can cool between
+ * passes instead of pinning its thermal limit through a dictation.
  *
  * @param {number} elapsedMs how long the pass that just answered took
  * @returns {number}
  */
-export const nextPassDelayMs = (elapsedMs) => Math.max(0, PASS_EVERY_MS - elapsedMs)
+export const nextPassDelayMs = (elapsedMs) => Math.max(PASS_EVERY_MS - elapsedMs, elapsedMs)
 
 /**
  * The same word's time wobbles a little from pass to pass; anything that

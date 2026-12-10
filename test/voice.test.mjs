@@ -415,8 +415,12 @@ describe('the rhythm of the live passes', () => {
     assert.equal(nextPassDelayMs(200), 300)
   })
 
-  it('starts the next pass at once after a slow one', () => {
-    assert.equal(nextPassDelayMs(900), 0)
+  it('rests a slow pass as long as it worked, so the decode breathes', () => {
+    assert.equal(nextPassDelayMs(900), 900)
+  })
+
+  it('rests a long pass in proportion, whatever its cost', () => {
+    assert.equal(nextPassDelayMs(2000), 2000)
   })
 })
 
