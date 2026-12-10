@@ -239,6 +239,13 @@ describe('tool call summaries', () => {
     )
   })
 
+  it('shows a youtube search by its query', () => {
+    assert.equal(
+      toolSummary('youtube_search', { query: 'neural networks' }),
+      'youtube_search "neural networks"',
+    )
+  })
+
   it('shows file tools with their path', () => {
     assert.equal(toolSummary('read', { path: '~/a.txt' }), 'read ~/a.txt')
     assert.equal(toolSummary('edit', { path: 'src/x.mjs', edits: [] }), 'edit src/x.mjs')
@@ -502,6 +509,7 @@ describe('the live activity label', () => {
     assert.equal(liveLabel([tool('write', 'running')]), 'Editing a file…')
     assert.equal(liveLabel([tool('web_search', 'running')]), 'Running a command…')
     assert.equal(liveLabel([tool('watch_video', 'running')]), 'Watching a video…')
+    assert.equal(liveLabel([tool('youtube_search', 'running')]), 'Searching YouTube…')
   })
 })
 
@@ -645,6 +653,13 @@ describe('activity labels', () => {
 
   it('counts videos watched', () => {
     assert.equal(activityLabel([tool('watch_video'), tool('watch_video')]), 'Watched 2 videos')
+  })
+
+  it('says searched youtube, without a count', () => {
+    assert.equal(
+      activityLabel([tool('youtube_search'), tool('youtube_search')]),
+      'Searched YouTube',
+    )
   })
 
   it('says Thought when only thinking happened', () => {

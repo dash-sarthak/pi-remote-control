@@ -28,6 +28,9 @@ export const YTDLP_TIMEOUT_MS = 60_000
 /** A playlist is listed, not watched: this many of its entries are named. */
 export const LISTED_ENTRIES = 60
 
+/** A search lists this many videos at most. */
+export const SEARCH_HITS = 10
+
 const CHROME =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36'
 
@@ -287,6 +290,51 @@ export const createYtdlp = ({ run = runYtdlp, fetch, timeoutMs = YTDLP_TIMEOUT_M
 
   return {
     lookup,
+
+    /**
+     * Videos a query finds on YouTube, through yt-dlp's own search: slower
+     * than YouTube's API, and the path when the API refuses.
+     *
+     * @param {string} query
+     * @param {AbortSignal | undefined} [signal]
+     * @returns {Promise<import('./youtube.mjs').SearchHit[]>}
+     * @throws {Error} when yt-dlp finds nothing
+     */
+    async search(query, signal = undefined) {
+      const answer = await run(
+        [
+          '-j',
+          '--no-warnings',
+          '--no-progress',
+          '--flat-playlist',
+          `ytsearch${SEARCH_HITS}:${query}`,
+        ],
+        { signal, timeoutMs },
+      )
+      const hits = infoLines(answer.stdout)
+        .map(record)
+        .flatMap((info) => {
+          const id = text(info.id)
+          const url = text(info.webpage_url) || text(info.url)
+          if (id === '' || url === '') return []
+          return [
+            {
+              id,
+              url,
+              title: text(info.title),
+              channel: text(info.uploader) || text(info.channel) || text(info.creator),
+              durationSeconds: count(info.duration),
+              views: count(info.view_count),
+              published: null,
+            },
+          ]
+        })
+      if (hits.length === 0)
+        throw new Error(
+          answer.stderr.trim().split('\n').at(-1) || `yt-dlp exited with ${answer.code}`,
+        )
+      return hits.slice(0, SEARCH_HITS)
+    },
 
     /**
      * One caption track as timed lines: from the data yt-dlp carried, else

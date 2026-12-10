@@ -52,12 +52,13 @@ class FakeResponse {
 /**
  * YouTube as the tests need it: the embed page always answers with a
  * session, the player API answers per client, captions come from
- * `captions`.
+ * `captions`, the search API from `search` in order.
  *
  * @param {{
  *   players?: Record<string, unknown | ((body: any) => unknown)>,
  *   captions?: Array<() => { status: number, text: () => Promise<string> }>,
  *   embed?: () => { status: number, text: () => Promise<string> },
+ *   search?: unknown[],
  * }} [script]
  * @returns {Fake}
  */
@@ -87,6 +88,10 @@ const fakeYouTube = (script = {}) => {
         ),
       )
     }
+    if (url.startsWith('https://www.youtube.com/youtubei/v1/search')) {
+      const next = script.search?.shift()
+      return new FakeResponse(200, JSON.stringify(next ?? SEARCH))
+    }
     if (url.startsWith('https://www.youtube.com/api/timedtext')) {
       const next = script.captions?.shift()
       const scripted = next?.()
@@ -109,6 +114,118 @@ const CAPTIONS = {
     { tStartMs: 18640, dDurationMs: 3240, segs: [{ utf8: "♪ We're no strangers to love ♪" }] },
   ],
 }
+
+/** What the search API answers: two videos among the section renderers. */
+const SEARCH = {
+  contents: {
+    twoColumnSearchResultsRenderer: {
+      primaryContents: {
+        sectionListRenderer: {
+          contents: [
+            {
+              itemSectionRenderer: {
+                contents: [
+                  {
+                    videoRenderer: {
+                      videoId: 'aircAruvnKk',
+                      title: { runs: [{ text: 'But what is a neural network?' }] },
+                      ownerText: { runs: [{ text: '3Blue1Brown' }] },
+                      lengthText: { simpleText: '18:40' },
+                      viewCountText: { simpleText: '19,313,056 views' },
+                      publishedTimeText: { simpleText: '8 years ago' },
+                    },
+                  },
+                  {
+                    compactVideoRenderer: {
+                      videoId: 'dQw4w9WgXcQ',
+                      title: { simpleText: 'Rick Astley - Never Gonna Give You Up' },
+                      longBylineText: { runs: [{ text: 'Rick Astley' }] },
+                      lengthText: { runs: [{ text: '3:33' }] },
+                      viewCountText: { runs: [{ text: '1,699,929,059 views' }] },
+                      publishedTimeText: { runs: [{ text: '17 years ago' }] },
+                    },
+                  },
+                ],
+              },
+            },
+            { itemSectionRenderer: { contents: [{ continuationItemRenderer: {} }] } },
+          ],
+        },
+      },
+    },
+  },
+}
+
+describe('the search', () => {
+  it('finds videos for a query, each with its link, length and reach', async () => {
+    const youtube = fakeYouTube()
+    const yt = createYouTube({
+      fetch: youtube.fetch,
+      now: youtube.clock.now,
+      sleep: youtube.clock.sleep,
+    })
+    assert.deepEqual(await yt.search('neural networks'), [
+      {
+        id: 'aircAruvnKk',
+        url: 'https://www.youtube.com/watch?v=aircAruvnKk',
+        title: 'But what is a neural network?',
+        channel: '3Blue1Brown',
+        durationSeconds: 1120,
+        views: 19_313_056,
+        published: '8 years ago',
+      },
+      {
+        id: 'dQw4w9WgXcQ',
+        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        title: 'Rick Astley - Never Gonna Give You Up',
+        channel: 'Rick Astley',
+        durationSeconds: 213,
+        views: 1_699_929_059,
+        published: '17 years ago',
+      },
+    ])
+  })
+
+  it('asks the search API with the query and the session YouTube trusts', async () => {
+    const youtube = fakeYouTube()
+    const yt = createYouTube({
+      fetch: youtube.fetch,
+      now: youtube.clock.now,
+      sleep: youtube.clock.sleep,
+    })
+    await yt.search('neural networks')
+    const [, search] = youtube.calls
+    assert.equal(search?.init?.headers?.['x-goog-visitor-id'], 'VISITOR-abc')
+    assert.equal(JSON.parse(search?.init?.body ?? '{}').query, 'neural networks')
+    assert.match(search?.url ?? '', /youtubei\/v1\/search/)
+    assert.deepEqual(route(youtube.calls), ['embed', 'search'])
+  })
+
+  it('asks the next client when one sends no videos', async () => {
+    const youtube = fakeYouTube({ search: [{ contents: {} }, undefined] })
+    const yt = createYouTube({
+      fetch: youtube.fetch,
+      now: youtube.clock.now,
+      sleep: youtube.clock.sleep,
+    })
+    const hits = await yt.search('neural networks')
+    assert.deepEqual(route(youtube.calls), ['embed', 'search', 'search'])
+    assert.equal(hits.length, 2)
+  })
+
+  it('gives up when no client sends a video', async () => {
+    const youtube = fakeYouTube({ search: [{}, {}, {}, {}] })
+    const yt = createYouTube({
+      fetch: youtube.fetch,
+      now: youtube.clock.now,
+      sleep: youtube.clock.sleep,
+    })
+    await assert.rejects(
+      yt.search('neural networks'),
+      (/** @type {unknown} */ error) => error instanceof VideoError && error.code === 'network',
+    )
+  })
+})
 
 const VIDEO_DETAILS = {
   videoId: 'aircAruvnKk',
@@ -198,6 +315,7 @@ const route = (calls) =>
     if (call.url.includes('/embed/')) return 'embed'
     if (call.url.includes('/youtubei/v1/player'))
       return `player:${call.init?.headers?.['x-youtube-client-name']}`
+    if (call.url.includes('/youtubei/v1/search')) return 'search'
     if (call.url.includes('/api/timedtext')) return 'captions'
     return call.url
   })

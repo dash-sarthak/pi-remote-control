@@ -29,6 +29,7 @@ import { createVoicePort } from './whisper.mjs'
 import { createWatchTool, videoPrewarmExtension } from './watch-tool.mjs'
 import { createYtdlp, runYtdlp } from './yt-dlp.mjs'
 import { createYouTube } from './youtube.mjs'
+import { createSearchTool } from './search-tool.mjs'
 
 const PORT = 7777
 const HOST = '127.0.0.1'
@@ -89,18 +90,21 @@ const main = async () => {
   const installs = createInstallDecisions()
   const install = createInstallTool({ type: pi.Type, apt: runApt, decisions: installs })
   const fetcher = globalThis.fetch
+  const youtube = createYouTube({ fetch: fetcher })
+  const ytdlp = createYtdlp({ run: runYtdlp, fetch: fetcher })
   const watch = createWatchTool({
     type: pi.Type,
-    youtube: createYouTube({ fetch: fetcher }),
-    ytdlp: createYtdlp({ run: runYtdlp, fetch: fetcher }),
+    youtube,
+    ytdlp,
     root: join(PICHAT_DIR, 'videos'),
   })
+  const search = createSearchTool({ type: pi.Type, youtube, ytdlp })
   const index = createSessionIndex({ root: join(pi.getAgentDir(), 'sessions') })
   const rules = [...defaultRules(), ...(await loadRuleFiles([userRulesDir(HOME)]))]
   const quotaBook = createQuotaBook()
   const sessions = {
     ...createPiSessions(pi, {
-      customTools: [webSearch, screenshot, bench, install, watch],
+      customTools: [webSearch, screenshot, bench, install, watch, search],
       extensions: [
         chatContextExtension({ conversationsDir: DEFAULT_WORKSPACE, home: HOME }),
         createEditExtension({ type: pi.Type, rules }),

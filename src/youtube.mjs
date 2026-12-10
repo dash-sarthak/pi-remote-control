@@ -24,6 +24,7 @@
  *   views: number | null, likes: number | null, publishedAt: string | null, description: string,
  *   live: boolean, tracks: import('./captions.mjs').Track[]
  * }} VideoInfo
+ * @typedef {{ id: string, url: string, title: string, channel: string, durationSeconds: number | null, views: number | null, published: string | null }} SearchHit
  */
 
 import { cuesOfJson3 } from './captions.mjs'
@@ -34,7 +35,14 @@ const ID = /^[A-Za-z0-9_-]{11}$/
 /** The innertube key every web player sends; it is public, and in the page source. */
 const API_KEY = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8'
 const PLAYER_URL = 'https://www.youtube.com/youtubei/v1/player'
+const SEARCH_URL = 'https://www.youtube.com/youtubei/v1/search'
 const EMBED_URL = 'https://www.youtube.com/embed/'
+
+/** The oldest video on YouTube, stable as the ground: the embed page a search mints its session from. */
+const SEED_VIDEO = 'jNQXAC9IVRw'
+
+/** A search lists this many videos at most, whichever client answered. */
+const SEARCH_HITS = 10
 
 const CHROME =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36'
@@ -274,6 +282,72 @@ export const withFormat = (url, format) =>
   /[?&]fmt=/.test(url)
     ? url.replace(/([?&])fmt=[^&]*/, `$1fmt=${format}`)
     : `${url}${url.includes('?') ? '&' : '?'}fmt=${format}`
+
+/**
+ * The text of a renderer's first run, else its simple text.
+ *
+ * @param {Record<string, unknown>} node
+ * @returns {string}
+ */
+const runText = (node) => {
+  const self = record(node)
+  return text(record(array(self.runs)[0]).text) || text(self.simpleText)
+}
+
+/**
+ * Seconds in a clock YouTube prints as `3:53` or `1:02:03`.
+ *
+ * @param {string} clockText
+ * @returns {number | null}
+ */
+const secondsOf = (clockText) => {
+  const parts = clockText.split(':').map(Number)
+  if (parts.length < 2 || parts.length > 3 || parts.some((part) => !Number.isFinite(part)))
+    return null
+  const [hours = 0, minutes, seconds] = parts.length === 3 ? parts : [0, ...parts]
+  if (minutes === undefined || seconds === undefined) return null
+  return (hours * 60 + minutes) * 60 + seconds
+}
+
+/**
+ * Every video in an answer, wherever the sections hide it: the desktop
+ * client answers with `videoRenderer`, the mobile ones with
+ * `compactVideoRenderer`.
+ *
+ * @param {unknown} node
+ * @param {Record<string, unknown>[]} [into]
+ * @returns {Record<string, unknown>[]}
+ */
+const videoRenderers = (node, into = []) => {
+  const self = record(node)
+  const renderer = record(self.videoRenderer ?? self.compactVideoRenderer)
+  if (text(renderer.videoId) !== '') into.push(renderer)
+  for (const value of Object.values(self)) {
+    if (Array.isArray(value)) for (const entry of value) videoRenderers(entry, into)
+    else if (value !== null && typeof value === 'object') videoRenderers(value, into)
+  }
+  return into
+}
+
+/**
+ * A search hit out of a videoRenderer.
+ *
+ * @param {Record<string, unknown>} renderer
+ * @returns {SearchHit | null}
+ */
+const hitFrom = (renderer) => {
+  const id = text(renderer.videoId)
+  if (id === '') return null
+  return {
+    id,
+    url: `https://www.youtube.com/watch?v=${id}`,
+    title: runText(record(renderer.title)),
+    channel: runText(record(renderer.ownerText)) || runText(record(renderer.longBylineText)),
+    durationSeconds: secondsOf(runText(record(renderer.lengthText))),
+    views: count(runText(record(renderer.viewCountText)).replace(/\D/g, '')),
+    published: runText(record(renderer.publishedTimeText)) || null,
+  }
+}
 
 /**
  * @returns {DOMException}
@@ -554,6 +628,70 @@ export const createYouTube = ({
         answers.some((each) => each.status === 'LOGIN_REQUIRED') ? 'blocked' : 'unavailable',
         reason,
       )
+    },
+
+    /**
+     * Videos YouTube's own search serves for a query, the clients asked in
+     * the same order as a watch's and the same session trusted. The first
+     * client whose answer holds videos wins.
+     *
+     * @param {string} query
+     * @param {AbortSignal | undefined} [signal]
+     * @returns {Promise<SearchHit[]>}
+     * @throws {VideoError} `network` when no client sends a video
+     */
+    async search(query, signal = undefined) {
+      const visitor = await sessionFor(SEED_VIDEO, signal)
+      /** @type {string[]} */
+      const reasons = []
+      for (const client of CLIENTS) {
+        const response = await request(
+          `${SEARCH_URL}?key=${API_KEY}&prettyPrint=false`,
+          {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'x-youtube-client-name': String(client.number),
+              'x-youtube-client-version': String(client.client.clientVersion),
+              origin: 'https://www.youtube.com',
+              'user-agent': client.userAgent,
+              'x-goog-visitor-id': visitor,
+              'accept-language': 'en-US,en;q=0.9',
+            },
+            body: JSON.stringify({
+              context: {
+                client: {
+                  ...client.client,
+                  hl: 'en',
+                  timeZone: 'UTC',
+                  utcOffsetMinutes: 0,
+                  visitorData: visitor,
+                },
+              },
+              query,
+            }),
+          },
+          signal,
+        )
+        if (response.status !== 200) {
+          reasons.push(`client ${client.number} answered ${response.status}`)
+          continue
+        }
+        let answer
+        try {
+          answer = JSON.parse(await response.text())
+        } catch {
+          reasons.push(`client ${client.number} sent something that is not JSON`)
+          continue
+        }
+        const hits = videoRenderers(answer).flatMap((renderer) => {
+          const one = hitFrom(renderer)
+          return one === null ? [] : [one]
+        })
+        if (hits.length > 0) return hits.slice(0, SEARCH_HITS)
+        reasons.push(`client ${client.number} sent no videos`)
+      }
+      throw new VideoError('network', `YouTube's search sent nothing: ${reasons.join('; ')}`)
     },
 
     /**

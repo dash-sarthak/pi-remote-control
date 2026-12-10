@@ -254,6 +254,64 @@ describe('yt-dlp as a source', () => {
   })
 })
 
+describe('searching', () => {
+  it('lists what ytsearch found, each with its link', async () => {
+    const ytdlp = fakeYtdlp([
+      {
+        code: 0,
+        stdout: [
+          {
+            _type: 'url',
+            id: 'aircAruvnKk',
+            url: 'https://www.youtube.com/watch?v=aircAruvnKk',
+            title: 'But what is a neural network?',
+            uploader: '3Blue1Brown',
+            duration: 1120,
+            view_count: 19_313_056,
+          },
+          {
+            _type: 'url',
+            id: 'dQw4w9WgXcQ',
+            url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            title: 'Rick Astley - Never Gonna Give You Up',
+          },
+        ]
+          .map((entry) => JSON.stringify(entry))
+          .join('\n'),
+        stderr: '',
+      },
+    ])
+    const hits = await ytdlp.source.search('neural networks')
+    assert.equal(ytdlp.calls[0]?.args.at(-1), 'ytsearch10:neural networks')
+    assert.equal(ytdlp.calls[0]?.args.includes('--flat-playlist'), true)
+    assert.deepEqual(hits, [
+      {
+        id: 'aircAruvnKk',
+        url: 'https://www.youtube.com/watch?v=aircAruvnKk',
+        title: 'But what is a neural network?',
+        channel: '3Blue1Brown',
+        durationSeconds: 1120,
+        views: 19_313_056,
+        published: null,
+      },
+      {
+        id: 'dQw4w9WgXcQ',
+        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        title: 'Rick Astley - Never Gonna Give You Up',
+        channel: '',
+        durationSeconds: null,
+        views: null,
+        published: null,
+      },
+    ])
+  })
+
+  it('says what yt-dlp said when it finds nothing', async () => {
+    const ytdlp = fakeYtdlp([{ code: 1, stdout: '', stderr: 'ERROR: no results' }])
+    await assert.rejects(ytdlp.source.search('nothing at all'), /no results/)
+  })
+})
+
 describe('running a command', () => {
   it('runs it to the end and collects what it printed', async () => {
     const run = await runCommand(process.execPath, [

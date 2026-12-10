@@ -462,6 +462,8 @@ export const toolSummary = (name, args) => {
   if (name === 'web_search' && typeof args.query === 'string') return `web_search "${args.query}"`
   if (name === 'install' && typeof args.packages === 'string') return `install ${args.packages}`
   if (name === 'watch_video' && typeof args.url === 'string') return `watch_video ${args.url}`
+  if (name === 'youtube_search' && typeof args.query === 'string')
+    return `youtube_search "${args.query}"`
   if (typeof args.path === 'string') return `${name} ${args.path}`
   const json = JSON.stringify(args)
   return json === '{}' ? name : `${name} ${json}`
@@ -701,6 +703,7 @@ export const liveLabel = (steps) => {
   if (last.name === 'read') return 'Reading a file…'
   if (last.name === 'edit' || last.name === 'write') return 'Editing a file…'
   if (last.name === 'watch_video') return 'Watching a video…'
+  if (last.name === 'youtube_search') return 'Searching YouTube…'
   return 'Running a command…'
 }
 
@@ -752,7 +755,9 @@ export const activityLabel = (steps) => {
             ? `edited ${count(total, 'file')}`
             : name === 'watch_video'
               ? `watched ${count(total, 'video')}`
-              : `used ${name}`
+              : name === 'youtube_search'
+                ? 'searched YouTube'
+                : `used ${name}`
     return failed > 0 ? `${phrase} (${failed} failed)` : phrase
   })
   const text = parts.join(', ')
