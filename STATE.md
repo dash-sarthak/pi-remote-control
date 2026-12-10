@@ -1517,6 +1517,15 @@ smoke.
 
 ## Decisions made (don't relitigate without cause)
 
+1. **No Instagram/reels support — DECLINED by the user, 2026-12-10.** The
+   probe showed it workable (yt-dlp reads public reels without login;
+   audio download + local Parakeet transcription took ~2 s for an
+   18 s reel), but the user's reels are mostly **Hindi and Parakeet is
+   English/European-only**, so transcription would be word-salad where
+   it matters. YouTube-only is the scope; its caption tracks cover
+   Hindi. If video transcription in Hindi ever matters, that is a
+   Whisper-sized decision, not a Parakeet bolt-on.
+
 - **Brand mark = the pi logo** the user supplied (white 4×4 pixel grid
   `###. / #.#. / ##.# / #..#`, transparent bg). Drawn as one even-odd
   path, `LOGO_PATH` in `public/icons.js`, shared by the web logo (home +
