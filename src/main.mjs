@@ -25,7 +25,7 @@ import { createScreenshotTool } from './screenshot-tool.mjs'
 import { createServer } from './server.mjs'
 import { createSessionIndex } from './session-index.mjs'
 import { createWebSearchTool } from './web-search.mjs'
-import { createZipformerPort } from './zipformer.mjs'
+import { createVoicePort } from './whisper.mjs'
 
 const PORT = 7777
 const HOST = '127.0.0.1'
@@ -119,12 +119,11 @@ const main = async () => {
     fixturesDir: FIXTURES_DIR,
     files: createFileStore(join(PICHAT_DIR, 'files')),
     installs,
-    // the zipformer, a sixth of Parakeet's CPU per pass; whisper.mjs's
-    // createVoicePort (with tools/parakeet-serve.cpp) swaps Parakeet back in
-    voice: createZipformerPort({
+    // Parakeet: the LibriSpeech-only zipformer (zipformer.mjs) misheard
+    // real dictation badly; it stays as the sherpa-onnx port for a better model
+    voice: createVoicePort({
       home: HOME,
-      fetchScript: join(import.meta.dirname, '..', 'tools', 'fetch-sherpa.sh'),
-      serveSrc: join(import.meta.dirname, '..', 'tools', 'zipformer-serve.cpp'),
+      serveSrc: join(import.meta.dirname, '..', 'tools', 'parakeet-serve.cpp'),
     }),
     quotaBook,
   })
