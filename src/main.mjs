@@ -26,6 +26,9 @@ import { createServer } from './server.mjs'
 import { createSessionIndex } from './session-index.mjs'
 import { createWebSearchTool } from './web-search.mjs'
 import { createVoicePort } from './whisper.mjs'
+import { createWatchTool, videoPrewarmExtension } from './watch-tool.mjs'
+import { createYtdlp, runYtdlp } from './yt-dlp.mjs'
+import { createYouTube } from './youtube.mjs'
 
 const PORT = 7777
 const HOST = '127.0.0.1'
@@ -85,18 +88,26 @@ const main = async () => {
   const bench = createBenchTool({ type: pi.Type, captures })
   const installs = createInstallDecisions()
   const install = createInstallTool({ type: pi.Type, apt: runApt, decisions: installs })
+  const fetcher = globalThis.fetch
+  const watch = createWatchTool({
+    type: pi.Type,
+    youtube: createYouTube({ fetch: fetcher }),
+    ytdlp: createYtdlp({ run: runYtdlp, fetch: fetcher }),
+    root: join(PICHAT_DIR, 'videos'),
+  })
   const index = createSessionIndex({ root: join(pi.getAgentDir(), 'sessions') })
   const rules = [...defaultRules(), ...(await loadRuleFiles([userRulesDir(HOME)]))]
   const quotaBook = createQuotaBook()
   const sessions = {
     ...createPiSessions(pi, {
-      customTools: [webSearch, screenshot, bench, install],
+      customTools: [webSearch, screenshot, bench, install, watch],
       extensions: [
         chatContextExtension({ conversationsDir: DEFAULT_WORKSPACE, home: HOME }),
         createEditExtension({ type: pi.Type, rules }),
         createBashEditGuard(),
         createInstallGuard(),
         quotaWatchExtension({ book: quotaBook }),
+        videoPrewarmExtension({ warm: watch.warm }),
       ],
       visionTools: [screenshot.name, bench.name],
       trashDir: join(PICHAT_DIR, 'trash'),
