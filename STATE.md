@@ -4,6 +4,85 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
+## Status snapshot (2026-12-10)
+
+**Dictation heat: measured, root-caused, duty fix landed; zipformer
+chosen (2026-12-10).** Complaint: the phone heats whenever the voice
+model runs; an earlier session blamed screen brightness — wrong. A 1 Hz
+sampler (thermal zones, cpu freqs, per-process utime+stime and VmRSS;
+script lives only in `$TMPDIR/voice-watch/sample.sh` — recreate, don't
+look for it) caught a full ~3.8 min dictation:
+
+- `parakeet-serve` (Parakeet TDT 0.6B v3 q8, 668 MB model, CPU-only,
+  2 threads, spawned per dictation, gone ~10 s after the last pass)
+  peaked at 765 MB RSS. Hottest CPU zone 50 °C at mic-open → **95–96 °C
+  within 2 s of the first decode pass**, pinned there for the whole
+  dictation, prime cluster throttling 3.3 → 2.4 GHz; ~58 °C again within
+  seconds of decode stopping. Heat tracks decode, not the screen.
+  pi-serve's node: ~15 s CPU in the window — noise. MemAvailable min
+  2.37 GB — no memory pressure. **128.5 CPU-seconds** for the recording.
+- Root cause: `nextPassDelayMs` (public/voice.js) gave a pass slower
+  than the 500 ms rhythm a delay of 0 — back-to-back passes, decode duty
+  ~100% while speaking. The 15 s window cap + 1.2 s overlap bound each
+  pass; nothing made the phone cool between them.
+- **Fix committed (b6fa321)**: `nextPassDelayMs = max(PASS_EVERY_MS −
+elapsed, elapsed)` — a slow pass rests as long as it worked (duty
+  ≤ ~50%), quick passes keep the 500 ms rhythm. Reaches the app on its
+  next page load; **not yet verified with a real dictation on device**.
+
+**Voice engine: streaming zipformer (sherpa-onnx) — user approved
+2026-12-10; all-caps accepted for now.** Q4 Parakeet was already tried in
+a previous session and measured slower than q8 on this phone — do not
+retry (dequant overhead; decode is compute-bound). Streaming whisper
+tiny/base rejected as a half-step (autoregressive + per-chunk re-encode,
+worse accuracy). Chosen: **sherpa-onnx v2.0.4 streaming zipformer English
+int8**, drop-in for the live pass; the user wants to see how it performs
+before any polish.
+
+- Smoke-tested on this phone with the official prebuilt Termux binaries
+  (`sherpa-onnx-v2.0.4-android-aarch64-termux-shared.tar.bz2`, 25.5 MB —
+  CLI + shared libs + headers, no build): 11 s jfk.wav, 2 threads —
+  **RTF 0.051** (Parakeet ≈ 0.3, per the comment in
+  `tools/parakeet-serve.cpp` — ~6× less CPU), **peak RSS 144 MB**
+  (Parakeet 765 MB), model 73 MB on disk, recognizer load 1.6 s,
+  transcript near-perfect (2 slips in 20 words) but ALL CAPS, no
+  punctuation; results and per-token timestamps print to stderr.
+- Pins (sha256; probe artifacts sit in `$TMPDIR/sherpa-probe` —
+  ephemeral, the setup step re-fetches): libs tarball
+  `3f4332795bed6fccc0984fc19f715bf6858f0155d285148aa6a3158d6a0a6c31`;
+  `encoder-epoch-99-avg-1-chunk-16-left-64.int8.onnx`
+  `0d072fd4ef956294ba9db9e9a71a541ac70659095ec4934c8453d8b2fe740187`;
+  `decoder…left-64.int8.onnx`
+  `98da299f471e38bb4e1a8df579b8cc9122d6039576a77e357b3c60f17dd83b02`;
+  `joiner…left-64.int8.onnx`
+  `d944208d660d67c8d72cd2acaeac971fa5ceb8c80e76c1968148846fedd6e297`;
+  `tokens.txt`
+  `49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb`.
+  Model files from HF `csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26`
+  (resolve/main); tarball from the GitHub v2.0.4 release.
+- Next session's build order:
+  1. **DONE** `tools/fetch-sherpa.sh [dir]` (default `~/sherpa-onnx`,
+     142 MB installed): libs tarball unpacked to `bin/ lib/ include/`
+     (a `.libs.sha256` stamp records the verified archive; tarball not
+     kept), model as `models/streaming-zipformer-en-2023-06-26/
+{encoder,decoder,joiner}.int8.onnx` + `tokens.txt`. A wrong hash
+     fails the run, nothing half-installed (spec'd in
+     `test/toolchain.test.mjs` with a fake curl). Re-run verifies only.
+     Installed on this phone; installed copy re-smoked: jfk RTF 0.050.
+     Not in `just setup` — `src/zipformer.mjs`'s setup step will run it.
+  2. `tools/zipformer-serve.cpp` — persistent transcriber, **same line
+     protocol as `parakeet-serve`** (wav path per stdin line → one JSON
+     `{text, words:[{word,endMs}]}` line on stdout; `endMs` from token
+     timestamps ×1000), linked against `libsherpa-onnx-c-api.so` +
+     `libonnxruntime.so`, rpath `$ORIGIN`, repo's clang pattern.
+     OnlineRecognizer, wav fed in chunks, state reset per window.
+  3. `src/zipformer.mjs` mirroring `whisper.mjs`'s shape (paths, setup
+     steps, probe, port); switch the voice port's engine when ready;
+     `parakeet-serve`/whisper.cpp stays as fallback — untouched.
+  4. All-caps kept (user's explicit call — no normalizer yet); then a
+     real dictation on device with the sampler to confirm the duty fix
+     and the engine swap compound.
+
 ## Status snapshot (2026-12-09)
 
 **One plan — GLM Coding Pro; Kimi gone (2026-12-09).** The user dropped the
@@ -1361,8 +1440,30 @@ smoke.
 - Restart-proof server: session ids re-open from disk on demand; the UI
   reattaches and replays the persisted transcript after any restart.
   `just restart` is the only supported restart path.
+- Voice engine (2026-12-10): streaming zipformer English int8 via
+  sherpa-onnx v2.0.4 becomes the dictation engine — ~6× less CPU and
+  ~5× less RAM than Parakeet q8 on this phone, English-only, all-caps
+  no-punctuation output accepted until judged on device. Parakeet q4 is
+  dead (slower than q8 here — tried in a previous session). Parakeet q8
+  stays as the fallback engine; whisper.cpp is not dropped.
+- Dictation pass rhythm (2026-12-10): a pass that overruns the 500 ms
+  cadence rests as long as it ran (`nextPassDelayMs`) — decode duty is
+  capped at ~50% so a fanless phone never pins its thermal wall through
+  a dictation. Word-settle latency yields to thermals.
 
 ## Gotchas learned (these bit us)
+
+- **Android renames process main threads**: `/proc/<pid>/comm` reads
+  "MainThread" for pi-serve's node (and any child that renames) — a
+  process filter on comm silently misses them. Enumerate by the first
+  token of `/proc/<pid>/cmdline` instead (bit the 2026-12-10 monitor).
+
+- **Thermals and cpu freqs are readable without root on this phone**:
+  `/sys/class/thermal/thermal_zone*/{type,temp}` (hottest zones under
+  load: `cpu-1-2-*`, the prime cluster) and
+  `/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq`. A 1 Hz sampler
+  over these plus `/proc/<pid>/stat` utime+stime and `status` VmRSS
+  attributes heat and CPU precisely (the 2026-12-10 dictation trace).
 
 - **Found by the test bench on device (2026-12-04)** — the first bench run
   (`test_app` / `POST /api/bench`) caught three bugs no headless check had:
