@@ -70,12 +70,32 @@ before any polish.
      `test/toolchain.test.mjs` with a fake curl). Re-run verifies only.
      Installed on this phone; installed copy re-smoked: jfk RTF 0.050.
      Not in `just setup` — `src/zipformer.mjs`'s setup step will run it.
-  2. `tools/zipformer-serve.cpp` — persistent transcriber, **same line
-     protocol as `parakeet-serve`** (wav path per stdin line → one JSON
-     `{text, words:[{word,endMs}]}` line on stdout; `endMs` from token
-     timestamps ×1000), linked against `libsherpa-onnx-c-api.so` +
-     `libonnxruntime.so`, rpath `$ORIGIN`, repo's clang pattern.
-     OnlineRecognizer, wav fed in chunks, state reset per window.
+  2. **DONE** `tools/zipformer-serve.cpp` — `zipformer-serve -m
+<model-dir>`, same line protocol as `parakeet-serve` (wav path per
+     line → `{text, words:[{word,endMs}]}`; unreadable → `{error}`; empty
+     wav → no words; blank line ignored). Fresh stream per wav, whole wav
+     then 0.3 s silent tail + InputFinished, greedy, 2 threads, no
+     endpointing. Word = tokens from a leading-space (or ▁) token on;
+     `endMs` = last token's emission time ×1000. Spec
+     `test/zipformer-serve.test.mjs` compiles it into
+     `build/zipformer-serve-test/` (rebuilt when the source is newer) and
+     drives the real binary on whisper.cpp's `samples/jfk.wav`; skips
+     with "run tools/fetch-sherpa.sh" when the install or sample is
+     missing. ~480 ms per 11 s pass after a 1.6 s load.
+     - **Gotcha — must run with `LD_LIBRARY_PATH=~/sherpa-onnx/lib`.**
+       Termux's clang driver hard-codes `-rpath=$PREFIX/lib` ahead of any
+       `-rpath` given, and Termux's `onnxruntime` package (1.32, in
+       `$PREFIX/lib`) shadows the bundled 1.28.2 → "cannot locate symbol
+       OrtGetApiBase". No `patchelf` on the phone. So link
+       `-lsherpa-onnx-c-api -lonnxruntime` (both, so the exe pins the
+       soname) with no rpath, and the spawner (step 3 below) sets
+       `LD_LIBRARY_PATH`. The stock `bin/sherpa-onnx` CLI needs it too.
+     - **Open question, not chased (user wants to judge real use
+       first):** on jfk the stock CLI says "…FOR YOU **ASK WHAT** YOU
+       CAN DO…", the serve says "…**AS BUT**…". Ruled out: tail length
+       (0.3–1.0 s), endpointing + reset (CLI default `enable_endpoint=
+True`; also restarts timestamps per segment — would need
+       offsets), 100 ms chunked feeding. Same model and greedy decode.
   3. `src/zipformer.mjs` mirroring `whisper.mjs`'s shape (paths, setup
      steps, probe, port); switch the voice port's engine when ready;
      `parakeet-serve`/whisper.cpp stays as fallback — untouched.
