@@ -1745,12 +1745,18 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 ## Next (in rough order)
 
-1. **watch_video goes live** (2026-12-10): user runs `just restart` in
-   Termux; then verify in a real chat — a YouTube URL watches, long
-   transcripts page by range, a non-YouTube URL goes through yt-dlp,
-   labels show "Watching a video…". Then the open user question: build
-   `youtube_search` into `youtube.mjs` (needs a Data API v3 key from the
-   user, `YOUTUBE_API_KEY`)? See the 2026-12-10 later snapshot.
+1. **watch_video goes live — VERIFIED 2026-12-10** (b17d515 + restart): a
+   real chat call on `cvhddK3tWNY` through the user's VPN returned full
+   metadata, the en track, 41 stamped paragraphs, kept under
+   `~/.pichat/videos/`. Without the VPN the same video is blocked by a
+   government removal order — both paths answered with the same
+   readable reason, so the error path is verified too (environment
+   fact: video availability follows the phone's exit country). Not yet
+   exercised: range paging (needs a transcript over one message),
+   chapters (this video has none), the "Watching a video…" label (user
+   to eyeball). Then the open user question: build `youtube_search`
+   into `youtube.mjs` (needs a Data API v3 key from the user,
+   `YOUTUBE_API_KEY`)? See the 2026-12-10 later snapshot.
 2. **Header + photo viewer — BUILT 2026-12-04** (see Done). Device checks: header keyboard
    open/close, scroll feel, error banner placement; photo dismiss slide + tap-chrome feel.
    Optional / blocked: model sheet could show
