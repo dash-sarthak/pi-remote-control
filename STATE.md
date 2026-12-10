@@ -4,6 +4,40 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
+## Status snapshot (2026-12-10, later)
+
+**watch_video landed (b17d515); pi-youtube-tools evaluated, not installed.**
+The previous session's in-flight YouTube stack (`youtube.mjs` innertube
+client, `yt-dlp.mjs` fallback, `captions.mjs`, `watch-tool.mjs`, UI
+labels) is committed; `just check` green end to end (80 JS tests, tsc,
+prettier, Java, APK).
+
+- Live probe on this phone caught a bug every offline fixture missed:
+  all three request sites destructured `text` off the undici Response
+  and called it without a receiver — `TypeError: Illegal invocation`.
+  Red first: the youtube fixture now returns `FakeResponse`s that
+  brand-check like undici; the fix keeps the response and calls
+  `.text()` on it. **Lesson: a fake must honor the platform contract,
+  not just the happy shape** — closures survive destructuring, real
+  undici does not.
+- Verified live after the fix: `dQw4w9WgXcQ` → full metadata, 6 caption
+  tracks, 61 cues, from the phone's own network.
+- **pi-youtube-tools (eiei114, npm) rejected**: two of its three tools
+  (video details, transcript) duplicate strictly worse versions of ours
+  — 8,000-char transcript cap vs our 160K inline + file-backed range
+  reads, 300-char description, needs a Data API key + quota, one
+  transitive dep (`youtube-transcript-plus`), peer-pinned to pi 1.6.0
+  (we run 1.8.0), and `/youtube:login` is a pi-TUI surface PiChat does
+  not have. Its additive third, `youtube_search` (Data API v3, 100
+  quota units per search → ~100/day free), is one GET — if the user
+  wants search it gets built into `youtube.mjs` (BDD, no deps), key via
+  `YOUTUBE_API_KEY`. **Awaiting the user: search wanted? API key
+  creatable?**
+- **Not live yet**: pi-serve was not restarted (never from inside a
+  hosted session — `just restart` from Termux), so `watch_video` is in
+  no session yet. After restart: verify the tool in a real chat, the
+  "Watching a video…" labels, and link prewarm.
+
 ## Status snapshot (2026-12-10)
 
 **Dictation heat: measured, root-caused, duty fix landed; zipformer
@@ -1711,7 +1745,13 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 ## Next (in rough order)
 
-1. **Header + photo viewer — BUILT 2026-12-04** (see Done). Device checks: header keyboard
+1. **watch_video goes live** (2026-12-10): user runs `just restart` in
+   Termux; then verify in a real chat — a YouTube URL watches, long
+   transcripts page by range, a non-YouTube URL goes through yt-dlp,
+   labels show "Watching a video…". Then the open user question: build
+   `youtube_search` into `youtube.mjs` (needs a Data API v3 key from the
+   user, `YOUTUBE_API_KEY`)? See the 2026-12-10 later snapshot.
+2. **Header + photo viewer — BUILT 2026-12-04** (see Done). Device checks: header keyboard
    open/close, scroll feel, error banner placement; photo dismiss slide + tap-chrome feel.
    Optional / blocked: model sheet could show
    provider grouping once more than one provider exists; collapse
@@ -1729,7 +1769,7 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
    (AGENTS.md "settle once"). What goes in the pieces, and whether a
    shared personality piece is used at all, is the user's later call —
    do not draft one.
-2. **Memory — conversations only** (`~/conversations` cwd; never projects).
+3. **Memory — conversations only** (`~/conversations` cwd; never projects).
    Agreed design (2026-12-04), not built:
    - Core facts, Claude Code style: one file per fact + `MEMORY.md` index
      in `~/.pichat/memory/`, small (~1–2K tokens), kept stable in the
@@ -1750,7 +1790,7 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
      most turns); attach best sentences only (~100–250 tokens), in the
      user turn, never the system prompt. Terse `recall` tool for explicit
      asks. Rejected: MiniCPM / Gemma 4 / hosted "System 1" models.
-3. **Incognito — conversations only** (DECIDED 2026-12-04: build it,
+4. **Incognito — conversations only** (DECIDED 2026-12-04: build it,
    limitations accepted). Pseudonymous,
    not anonymous: in-memory pi session (`SessionManager.inMemory`), temp
    jail cwd + extension blocking file/bash access outside it, no context
@@ -1759,8 +1799,8 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
    Can't hide: the API key ties chats to the account (provider is
    `zai-coding-cn` → `open.bigmodel.cn`, mainland platform, terms unread);
    IP needs a VPN. Docker/VM rejected (no root, too heavy).
-4. **Mode awareness** — DONE 2026-12-04 (see Done).
-5. **Photos + documents** (DECIDED 2026-12-05, replaces the 2026-12-04
+5. **Mode awareness** — DONE 2026-12-04 (see Done).
+6. **Photos + documents** (DECIDED 2026-12-05, replaces the 2026-12-04
    "any file" sketch; goals: private, extremely fast, token-cheap).
    Scope is photos and documents only — no video/audio/other files.
    - **Why not "model pulls detail via tools"**: every tool call is a
@@ -1902,12 +1942,12 @@ id>`. The card's state is read from the tool output's first line
      5b. **Photo analyzer** (user, 2026-12-05, later, separate project):
      extremely fast, token-cheap photo analysis that copes with
      low-quality photos; builds on the step-1 standard size.
-6. **Code-quality pass** (user, 2026-12-04, later): the app is in
+7. **Code-quality pass** (user, 2026-12-04, later): the app is in
    production and the user feels the code has grown bloated — review
    `public/` for size and clarity without new features.
-7. **M4 — voice**: whisper.cpp in Termux, mic in APK, POST audio → text.
+8. **M4 — voice**: whisper.cpp in Termux, mic in APK, POST audio → text.
 
-8. **User's queue, decided 2026-12-04** (after the drawer drag landed):
+9. **User's queue, decided 2026-12-04** (after the drawer drag landed):
    - **a. BUILT 2026-12-04, awaiting first device run** (needs the new APK +
      `just restart`). `test_app` pi tool and `POST /api/bench` (loopback;
      body `{page, steps}`, answers `{log, sheet: base64 png | null}`):
@@ -1944,25 +1984,25 @@ id>`. The card's state is read from the tool output's first line
      instead of installing from `~/shared/outbox` by hand; confirm
      before building).
 
-9. **Tapping a reply notification opens that chat** (user, 2026-12-05;
-   todo, not started — user said not now). Today pi-serve posts it
-   through `termux-notification` (src/notify.mjs) with no tap action, so
-   a tap opens nothing. Decided direction: the APK owns notifications.
-   pi-serve sends an explicit `am broadcast` to an exported receiver in
-   `local.pichat`, carrying the chat's id, cwd and name (checked:
-   Termux's `am broadcast` works on this phone);
-   it posts a per-chat notification whose PendingIntent opens
-   ShellActivity (singleTask → onNewIntent) and the web UI opens that
-   chat (`openSession(cwd, id)` + `resumeSession`); opening the chat
-   cancels its notification. Needs POST_NOTIFICATIONS (targetSdk 34,
-   runtime ask), a channel, keep the quiet-while-watching rule. Rejected:
-   `termux-notification --action "am start …"` — Android blocks
-   background activity starts from Termux here (termux-open never raised
-   the installer) unless Termux gets "display over other apps". Caveats:
-   a force-stopped app gets no broadcasts until opened once; OnePlus may
-   need PiChat exempted from battery optimisation. Proof is on device.
+10. **Tapping a reply notification opens that chat** (user, 2026-12-05;
+    todo, not started — user said not now). Today pi-serve posts it
+    through `termux-notification` (src/notify.mjs) with no tap action, so
+    a tap opens nothing. Decided direction: the APK owns notifications.
+    pi-serve sends an explicit `am broadcast` to an exported receiver in
+    `local.pichat`, carrying the chat's id, cwd and name (checked:
+    Termux's `am broadcast` works on this phone);
+    it posts a per-chat notification whose PendingIntent opens
+    ShellActivity (singleTask → onNewIntent) and the web UI opens that
+    chat (`openSession(cwd, id)` + `resumeSession`); opening the chat
+    cancels its notification. Needs POST_NOTIFICATIONS (targetSdk 34,
+    runtime ask), a channel, keep the quiet-while-watching rule. Rejected:
+    `termux-notification --action "am start …"` — Android blocks
+    background activity starts from Termux here (termux-open never raised
+    the installer) unless Termux gets "display over other apps". Caveats:
+    a force-stopped app gets no broadcasts until opened once; OnePlus may
+    need PiChat exempted from battery optimisation. Proof is on device.
 
-10. **Filed 2026-12-07 (user: not priority, agent picks when)**:
+11. **Filed 2026-12-07 (user: not priority, agent picks when)**:
 
 - **Sent photos missing from the transcript.** A user message sent
   with photos shows only its text bubble; the gallery above it never
