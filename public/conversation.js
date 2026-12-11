@@ -37,6 +37,32 @@ import { splitDocuments } from './documents.js'
  */
 
 /**
+ * The line an artifact tool result ends with, naming the artifact to open:
+ * the transcript is the only thing that survives a restart, so the card
+ * the app draws is keyed off this marker rather than in-memory details.
+ */
+export const ARTIFACT_MARKER = 'pichat-artifact'
+
+/**
+ * The artifact an `artifact` tool step produced, from its result text;
+ * null for anything that is not a finished artifact result.
+ *
+ * @param {ThinkingBlock | TextBlock | WireBlock | any} step
+ * @returns {{ id: string, title: string, language: string } | null}
+ */
+export const artifactOf = (step) => {
+  if (step?.type !== 'tool' || step.name !== 'artifact' || step.status !== 'done') return null
+  const id = /** @type {RegExpMatchArray | null} */ (
+    step.output.match(new RegExp(`${ARTIFACT_MARKER} ([0-9a-f-]{36})`))
+  )?.[1]
+  const named = /** @type {RegExpMatchArray | null} */ (
+    step.output.match(/Artifact “(.+?)” \((\w+)\) saved/)
+  )
+  if (id === undefined || id === null || named === null) return null
+  return { id, title: named[1] ?? '', language: named[2] ?? '' }
+}
+
+/**
  * @param {WireBlock} block
  * @returns {Block}
  */

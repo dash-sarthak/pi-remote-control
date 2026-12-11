@@ -10,6 +10,8 @@ import {
   closePreview,
   openMessagePhoto,
   openPreview,
+  openArtifact,
+  closeViewer,
   showPreviewPhoto,
   applyWire,
   backToHome,
@@ -1462,5 +1464,33 @@ describe('voice input', () => {
     const done = finishVoice(transcribing, null)
     assert.equal(done.voice.phase, 'idle')
     assert.equal(done.voice.error, null)
+  })
+})
+
+describe('the artifact viewer', () => {
+  const leaf = { id: 'a1', title: 'Leaf', language: 'react' }
+
+  it('opens an artifact over the chat and closes back', () => {
+    const opened = openArtifact(initialState(), leaf)
+    assert.deepEqual(opened.viewer, leaf)
+    assert.equal(closeViewer(opened).viewer, null)
+    assert.equal(initialState().viewer, null)
+  })
+
+  it('dismisses as the topmost overlay, above the photo preview', () => {
+    const withPreview = openPreview(initialState(), [{ data: 'aGk', mimeType: 'image/png' }], 0)
+    const opened = openArtifact(withPreview, leaf)
+    const dismissed = dismissTop(opened)
+    assert.equal(dismissed.viewer, null)
+    assert.notEqual(dismissed.preview, null, 'the preview underneath stays')
+  })
+
+  it('keeps the drawer swipe deferred while it is open', () => {
+    assert.equal(overlayAboveDrawer(openArtifact(initialState(), leaf)), true)
+    assert.equal(overlayAboveDrawer(initialState()), false)
+  })
+
+  it('leaves home when Back goes home', () => {
+    assert.equal(backToHome(openArtifact(initialState(), leaf)).viewer, null)
   })
 })

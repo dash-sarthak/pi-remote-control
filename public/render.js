@@ -2,6 +2,7 @@ import * as md from './markdown.js'
 import {
   activityChanges,
   activityLabel,
+  artifactOf,
   commandOf,
   editDiff,
   liveLabel,
@@ -96,6 +97,8 @@ import {
  *   preview: HTMLElement, previewTrack: HTMLElement, previewCount: HTMLElement,
  *   previewClose: HTMLButtonElement,
  *   shownPreview: { value: import('./conversation.js').WireImage[] | null },
+ *   viewer: HTMLElement, viewerTitle: HTMLElement, viewerClose: HTMLButtonElement,
+ *   viewerHost: HTMLElement, shownViewer: { value: string | null },
  *   entrances: ReturnType<typeof createEntrances>, disclosures: ReturnType<typeof createDisclosures>,
  *   recentTitles: ReturnType<typeof createEntrances>,
  *   shownTitle: { value: import('./motion.js').ShownTitle | null },
@@ -521,7 +524,45 @@ const activityView = (steps, index, live, disclose) => {
       step.type === 'tool' && step.name === 'install' ? [installView(step, disclose)] : [],
     ),
   )
+  wrap.append(...steps.flatMap((step) => artifactCardsOf(artifactOf(step))))
   return wrap
+}
+
+/**
+ * The artifact card a finished `artifact` step shows: tap it to open the
+ * artifact in the viewer; an empty list for a step that made none.
+ *
+ * @param {ReturnType<typeof artifactOf>} artifact
+ * @returns {HTMLElement[]}
+ */
+const artifactCardsOf = (artifact) => (artifact === null ? [] : [artifactCard(artifact)])
+
+/**
+ * A tappable card for one artifact: its tile, its name and what it is.
+ *
+ * @param {{ id: string, title: string, language: string }} artifact
+ * @returns {HTMLElement}
+ */
+const artifactCard = (artifact) => {
+  const card = button(
+    'document-card artifact-card',
+    `Open ${artifact.title}`,
+    el('span', 'document-tile', icon('file')),
+    el(
+      'span',
+      'document-text',
+      el('span', 'document-name', artifact.title),
+      el(
+        'span',
+        'document-detail',
+        `${artifact.language === 'react' ? 'React' : 'HTML'} — tap to open and interact`,
+      ),
+    ),
+  )
+  card.setAttribute('data-artifact', artifact.id)
+  card.setAttribute('data-artifact-title', artifact.title)
+  card.setAttribute('data-artifact-lang', artifact.language)
+  return card
 }
 
 /**
@@ -1489,6 +1530,12 @@ export const buildSkeleton = (root) => {
   )
   preview.hidden = true
 
+  const viewerTitle = el('span', 'viewer-title')
+  const viewerClose = button('icon-button outlined', 'Close artifact', icon('x'))
+  const viewerHost = el('div', 'viewer-host')
+  const viewer = el('div', 'viewer', el('div', 'viewer-head', viewerTitle, viewerClose), viewerHost)
+  viewer.hidden = true
+
   scrim.hidden = true
   root.replaceChildren(
     header,
@@ -1507,6 +1554,7 @@ export const buildSkeleton = (root) => {
     contextSheet,
     voiceSheet,
     preview,
+    viewer,
   )
   homePane.append(composer)
   /** The bench's named surfaces: every place a test can point a gesture at. */
@@ -1535,6 +1583,7 @@ export const buildSkeleton = (root) => {
     'pick-strip': pickStrip,
     'voice-sheet': voiceSheet,
     preview,
+    viewer,
   }
   for (const [name, node] of Object.entries(components)) {
     node.setAttribute('data-component', name)
@@ -1545,6 +1594,11 @@ export const buildSkeleton = (root) => {
     previewCount,
     previewClose,
     shownPreview: { value: null },
+    viewer,
+    viewerTitle,
+    viewerClose,
+    viewerHost,
+    shownViewer: { value: null },
     header,
     menu,
     title,
@@ -1799,6 +1853,35 @@ const renderPreview = (refs, preview) => {
   refs.previewTrack.style.setProperty('--index', String(preview.index))
   const many = preview.photos.length > 1
   refs.previewCount.textContent = many ? `${preview.index + 1} / ${preview.photos.length}` : ''
+}
+
+/**
+ * The full-screen artifact viewer: a sandboxed frame over `/view/<id>`,
+ * rebuilt only when a different artifact opens and emptied on close so a
+ * closed artifact stops running.
+ *
+ * @param {Refs} refs
+ * @param {import('./state.js').ArtifactView | null} viewer
+ */
+const renderViewer = (refs, viewer) => {
+  setPresence(refs.viewer, viewer !== null)
+  if (viewer === null) {
+    if (refs.shownViewer.value !== null) {
+      refs.shownViewer.value = null
+      refs.viewerHost.replaceChildren()
+    }
+    return
+  }
+  if (refs.shownViewer.value !== viewer.id) {
+    refs.shownViewer.value = viewer.id
+    refs.viewerTitle.textContent = viewer.title
+    const frame = document.createElement('iframe')
+    frame.className = 'viewer-frame'
+    frame.setAttribute('sandbox', 'allow-scripts')
+    frame.setAttribute('title', viewer.title)
+    frame.src = `view/${viewer.id}`
+    refs.viewerHost.replaceChildren(frame)
+  }
 }
 
 /**
@@ -2153,6 +2236,7 @@ export const renderApp = (
   const focusChanged = state.composer.focused !== refs.composerFocus.value
   refs.composerFocus.value = state.composer.focused
   renderPreview(refs, state.preview)
+  renderViewer(refs, state.viewer)
   refs.menuDirectory.hidden = inChat
   const stops = sendButtonMode(state) === 'stop'
   refs.sendButton.replaceChildren(icon(stops ? 'stop' : 'arrowUp'))

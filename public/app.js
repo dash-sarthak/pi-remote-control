@@ -71,6 +71,7 @@ import {
   closeMenu,
   closeModels,
   closePreview,
+  closeViewer,
   closeSearch,
   forgetTrashed,
   pickTrashed,
@@ -99,6 +100,7 @@ import {
   endTextPick,
   openMessagePhoto,
   openPreview,
+  openArtifact,
   openModels,
   pickChoice,
   choicesFor,
@@ -1348,6 +1350,17 @@ const boot = async () => {
       apply(openMessagePhoto(state, photo.index, photo.photo))
       return
     }
+    const artifact = /** @type {HTMLElement} */ (event.target).closest('[data-artifact]')
+    if (artifact !== null) {
+      apply(
+        openArtifact(state, {
+          id: artifact.getAttribute('data-artifact') ?? '',
+          title: artifact.getAttribute('data-artifact-title') ?? 'Artifact',
+          language: artifact.getAttribute('data-artifact-lang') ?? '',
+        }),
+      )
+      return
+    }
     const tapped = /** @type {HTMLElement} */ (event.target).closest('[data-install]')
     if (tapped !== null) {
       tapped.closest('.install-card')?.classList.add('answered')
@@ -2355,6 +2368,8 @@ const boot = async () => {
   }
 
   refs.previewClose.addEventListener('click', closePhotoPreview)
+
+  refs.viewerClose.addEventListener('click', () => apply(closeViewer(state)))
   refs.preview.addEventListener('contextmenu', (event) => event.preventDefault())
   refs.preview.addEventListener('touchstart', (event) => {
     if (/** @type {Element} */ (event.target).closest('button') !== null) return

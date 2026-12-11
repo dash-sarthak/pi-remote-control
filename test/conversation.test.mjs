@@ -4,6 +4,7 @@ import {
   activityChanges,
   activityLabel,
   applyEvent,
+  artifactOf,
   editDiff,
   fromWire,
   liveLabel,
@@ -1092,5 +1093,63 @@ describe('a command card', () => {
       transcriptPrint([agentCommand], showing(...steps)),
       transcriptPrint([agentCommand], showing(...steps, 'c0:0')),
     )
+  })
+})
+
+describe('artifact results', () => {
+  const ARTIFACT_ID = '3f2c7a52-8fd1-4a44-9d31-8e08a416b1f5'
+  /** A finished artifact tool step, as the tool writes its output. */
+  const artifactBlock = (/** @type {Record<string, unknown>} */ overrides = {}) => ({
+    type: 'tool',
+    id: 't1',
+    name: 'artifact',
+    args: { title: 'Leaf', language: 'react' },
+    status: 'done',
+    durationMs: 420,
+    output: `Artifact “Leaf” (react) saved — open it from the card in the chat.\npichat-artifact ${ARTIFACT_ID}`,
+    ...overrides,
+  })
+
+  it('reads an artifact card from a finished artifact step', () => {
+    assert.deepEqual(artifactOf(/** @type {any} */ (artifactBlock())), {
+      id: ARTIFACT_ID,
+      title: 'Leaf',
+      language: 'react',
+    })
+  })
+
+  it('reads an html artifact and its title', () => {
+    const block = artifactBlock({
+      output: `Artifact “Clock” (html) saved — open it from the card in the chat.\npichat-artifact ${ARTIFACT_ID}`,
+    })
+    assert.deepEqual(artifactOf(/** @type {any} */ (block)), {
+      id: ARTIFACT_ID,
+      title: 'Clock',
+      language: 'html',
+    })
+  })
+
+  it('reads nothing from a step still running, failed, or another tool', () => {
+    assert.equal(
+      artifactOf(/** @type {any} */ (artifactBlock({ status: 'running', output: '' }))),
+      null,
+    )
+    assert.equal(
+      artifactOf(/** @type {any} */ (artifactBlock({ status: 'pending', output: '' }))),
+      null,
+    )
+    assert.equal(
+      artifactOf(/** @type {any} */ (artifactBlock({ status: 'error', output: 'nope' }))),
+      null,
+    )
+    assert.equal(artifactOf(/** @type {any} */ (artifactBlock({ name: 'bash' }))), null)
+    assert.equal(
+      artifactOf(/** @type {any} */ ({ type: 'thinking', text: `pichat-artifact ${ARTIFACT_ID}` })),
+      null,
+    )
+  })
+
+  it('reads nothing from a result without the marker', () => {
+    assert.equal(artifactOf(/** @type {any} */ (artifactBlock({ output: 'saved somehow' }))), null)
   })
 })

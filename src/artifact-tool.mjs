@@ -3,16 +3,10 @@
  * or a self-contained HTML page — under the session it is talking in, for
  * the app to open in the viewer.
  */
+import { ARTIFACT_MARKER } from '../public/conversation.js'
 
 /** @typedef {{ type: 'text', text: string }} ToolContent */
 /** @typedef {{ content: ToolContent[], details: { id: string, title: string, language: 'react' | 'html' } | null, isError?: boolean }} ArtifactResult */
-
-/**
- * The marker the tool puts at the end of its result text. The transcript
- * is the only thing that survives a restart, so the card the app draws is
- * keyed off this line rather than in-memory details.
- */
-export const ARTIFACT_MARKER = 'pichat-artifact'
 
 /**
  * @param {string} text

@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
-import { createArtifactTool, ARTIFACT_MARKER } from '../src/artifact-tool.mjs'
+import { createArtifactTool } from '../src/artifact-tool.mjs'
+import { ARTIFACT_MARKER } from '../public/conversation.js'
 import { createArtifactStore } from '../src/artifacts.mjs'
 
 /** A minimal stand-in for the TypeBox module. */

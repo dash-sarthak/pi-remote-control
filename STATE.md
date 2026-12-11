@@ -4,6 +4,63 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
+## Status snapshot (2026-12-11)
+
+**Artifacts landed server-side and end to end in a throwaway-server probe; the
+app card + viewer are wired and spec'd, phone-side tap check + live probe
+remain.** Commit series on top of 6fba2b3.
+
+- **What an artifact is**: a component the model writes inline in an
+  `artifact` tool call (React JSX or a self-contained HTML page), saved under
+  `~/.pi/agent/sessions/<session-id>/artifacts/<artifact-id>/` (`artifact.json`
+  - `main.jsx` / `index.html`, entry map in `src/artifacts.mjs`). User-requested
+    layout: keyed by session id under .pi; trash/restore move the whole
+    `artifacts/` folder along (pi-sessions `trash`/`restore`, spec'd with the
+    fake pi over real files).
+- **Serving**: `GET /view/<id>` composes a page — react artifacts get the
+  vendored react+react-dom+babel script tags, their code embedded as JSON with
+  every `<` escaped (`\u003c`), and `ARTIFACT_BOOTSTRAP` which babel-transforms
+  (presets env[esmodules]+react), runs with React/ReactDOM/require shims, and
+  renders the **default export** via `createRoot`; failures land on the page,
+  never blank. html artifacts serve verbatim. Every response carries
+  `ARTIFACT_CSP = sandbox allow-scripts; default-src 'none'; script-src 'self'
+'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src 'self'
+data:; connect-src 'none'; base-uri 'none'` — opaque origin, no fetch to
+  `/api` even though pi-serve listens on the LAN IP; the iframe adds
+  `sandbox="allow-scripts"` (no allow-same-origin) as the second layer.
+  `'unsafe-eval'` is required: babel-standalone transforms with eval.
+- **Vendor**: `tools/fetch-artifact-vendor.sh` pins react@18.3.1 UMD,
+  react-dom@18.3.1 UMD (UMD died with 18), @babel/standalone@7.26.4 by sha256
+  into `public/vendor/artifact/` (gitignored, in `just setup`, toolchain specs
+  pin the pins). ~3 MB disk, no CDNs at runtime, works offline. Verified in a
+  vm sandbox: UMD needs `self` in the context; react-dom's CJS branch
+  `require`s react, so browser-style (self→global) is the way to test.
+- **Wire contract**: the tool's result text ends with
+  `pichat-artifact <uuid>` (ARTIFACT_MARKER, lives in `public/conversation.js`
+  — the transcript is what survives restarts, so the card parses it from
+  `artifactOf(step)`, never from runtime details). Tool ctx gives the session:
+  `ctx.sessionManager.getSessionId()`.
+- **App**: artifact card (document-card styling) under the activity row;
+  tap → `openArtifact` → full-screen `.viewer` sheet (z-index above preview,
+  in `dismissTop`, `overlayAboveDrawer`, `tabSwipeBlocked`, `pickerBackPath`,
+  `backToHome`, both state resets) with `view/<id>` in a sandboxed iframe,
+  rebuilt per artifact, emptied on close so a closed artifact stops running.
+  Fixture `tools/visual/artifact.html` (in the visual recipe);
+  `just visual` + ui-smoke green; fixture shot shows the card under "Used
+  artifact".
+- **Proven live**: throwaway server on :7778 + ff-shot — a real photosynthesis
+  React demo (JSX, useState, buttons) rendered correctly from `/view/<id>`,
+  CSP header exact. **Not yet live in the real app**: pi-serve needs
+  `just restart` from Termux (never from inside a hosted session), then ask
+  "show me an interactive demo of photosynthesis" in a real chat, tap the
+  card, interact — and run the fixture tap check with the app foregrounded
+  (test_app page `artifact`; failed earlier only because the app was
+  backgrounded).
+- **Gotchas hit**: tsc caught the store taking a loose language string (the
+  boundary is the model — validate, don't trust types); backticks inside the
+  bootstrap template literal needed escaping; the vm spec's helper returned
+  `{ page }` while tests destructured `rendered` (saw red, fixed the shape).
+
 ## Status snapshot (2026-12-10, later)
 
 **watch_video landed (b17d515); pi-youtube-tools evaluated, not installed.**

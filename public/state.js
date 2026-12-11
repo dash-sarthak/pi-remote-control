@@ -58,10 +58,12 @@ import { idleVoice } from './voice.js'
  *   usage: ChatUsage | null,
  *   usageOpen: boolean,
  *   preview: PhotoPreview | null,
+ *   viewer: ArtifactView | null,
  *   composer: { focused: boolean, empty: boolean, shell: 'shared' | 'private' | null },
  *   voice: import('./voice.js').VoiceState,
  * }} ChatState
  * @typedef {{ photos: import('./conversation.js').WireImage[], index: number }} PhotoPreview
+ * @typedef {{ id: string, title: string, language: string }} ArtifactView the artifact the viewer has open
  * @typedef {{ key: string, url: string }} PhotoJob a picked photo still being shrunk; `url` shows the original meanwhile
  * @typedef {{ key: string, name: string, kind: string, size: string }} PickedDocument
  * @typedef {PickedDocument & { status: 'uploading' | 'ready', progress: number, id: string | null }} ComposerDocument
@@ -123,6 +125,7 @@ export const initialState = () => ({
   usage: null,
   usageOpen: false,
   preview: null,
+  viewer: null,
   composer: { focused: false, empty: true, shell: null },
   voice: idleVoice(),
 })
@@ -275,6 +278,7 @@ export const pickerBackPath = (state) => {
     return null
   }
   if (
+    state.viewer !== null ||
     state.preview !== null ||
     state.textPick !== null ||
     state.contextMenu !== null ||
@@ -643,6 +647,7 @@ export const newSession = (state, sessionId, cwd, model) => ({
   usage: sessionId === state.sessionId ? state.usage : null,
   usageOpen: false,
   preview: null,
+  viewer: null,
   textPick: null,
   turns: [],
   expanded: [],
@@ -1197,6 +1202,7 @@ export const activeTab = (state) => {
  * @returns {boolean}
  */
 export const tabSwipeBlocked = (state) =>
+  state.viewer !== null ||
   state.preview !== null ||
   state.textPick !== null ||
   state.contextMenu !== null ||
@@ -1355,6 +1361,21 @@ export const openMessagePhoto = (state, index, photo) => {
 export const closePreview = (state) => ({ ...state, preview: null })
 
 /**
+ * Open the viewer on an artifact the model made; it sits over everything.
+ *
+ * @param {ChatState} state
+ * @param {ArtifactView} artifact
+ * @returns {ChatState}
+ */
+export const openArtifact = (state, artifact) => ({ ...state, viewer: artifact })
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const closeViewer = (state) => ({ ...state, viewer: null })
+
+/**
  * Close the topmost open overlay, as Android's Back does: photo preview, text being picked,
  * context menu, picking in search, search, picking in the trash, trash, usage, model sheet, directory picker, + menu,
  * then the drawer. The directory picker first closes its new-folder field, then leaves its folder
@@ -1409,6 +1430,7 @@ export const finishVoice = (state, error) => setVoice(state, { phase: 'idle', er
  * @returns {ChatState}
  */
 export const dismissTop = (state) => {
+  if (state.viewer !== null) return closeViewer(state)
   if (state.preview !== null) return closePreview(state)
   if (state.textPick !== null) return endTextPick(state)
   if (state.contextMenu !== null) return closeContextMenu(state)
@@ -1438,6 +1460,7 @@ export const dismissTop = (state) => {
  * @returns {boolean}
  */
 export const overlayAboveDrawer = (state) =>
+  state.viewer !== null ||
   state.preview !== null ||
   state.textPick !== null ||
   state.contextMenu !== null ||
@@ -1546,6 +1569,7 @@ export const backToHome = (state) => ({
   usage: null,
   usageOpen: false,
   preview: null,
+  viewer: null,
   textPick: null,
   turns: [],
   expanded: [],

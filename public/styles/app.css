@@ -2575,6 +2575,49 @@ ol {
   color: var(--foreground);
 }
 
+/* The artifact viewer: the one surface allowed over the photo preview,
+   a full-screen sheet with the artifact's own page in the frame. */
+.viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 41;
+  display: flex;
+  flex-direction: column;
+  background: var(--frame);
+  animation: fade-in var(--dur-enter) var(--ease-standard) both;
+}
+
+.viewer-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: calc(var(--space-3) + var(--inset-top)) var(--space-4) var(--space-3);
+}
+
+.viewer-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+
+.viewer-host {
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--screen-line);
+}
+
+.viewer-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: #fff; /* the artifact document's own paper, outside the theme */
+}
+
 .action-sheet {
   gap: var(--space-1);
 }
