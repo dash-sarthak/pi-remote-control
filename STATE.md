@@ -50,12 +50,14 @@ data:; connect-src 'none'; base-uri 'none'` — opaque origin, no fetch to
   artifact".
 - **Proven live**: throwaway server on :7778 + ff-shot — a real photosynthesis
   React demo (JSX, useState, buttons) rendered correctly from `/view/<id>`,
-  CSP header exact. **Not yet live in the real app**: pi-serve needs
-  `just restart` from Termux (never from inside a hosted session), then ask
-  "show me an interactive demo of photosynthesis" in a real chat, tap the
-  card, interact — and run the fixture tap check with the app foregrounded
-  (test_app page `artifact`; failed earlier only because the app was
-  backgrounded).
+  CSP header exact. **Proven live in the real app (2026-12-11)**: asked
+  "show me a small interactive demo of Kubernetes" in this chat; the tool
+  answered with the marker format (pi-serve had been restarted — the tool is
+  registered), the card opened into the viewer, and the phone screenshot
+  shows the artifact running in the sandbox: user scaled desired replicas
+  3→4→5, the events log shows ReplicaSet scheduling and container starts.
+  The full chain — tool call → card → tap → viewer sheet → `/view/<id>` →
+  babel+React → interaction — works on-device.
 - **Gotchas hit**: tsc caught the store taking a loose language string (the
   boundary is the model — validate, don't trust types); backticks inside the
   bootstrap template literal needed escaping; the vm spec's helper returned
