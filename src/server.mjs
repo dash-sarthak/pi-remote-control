@@ -6,6 +6,7 @@ import { isAbsolute, join } from 'node:path'
 import { MAX_DOCUMENTS, formatSize } from '../public/documents.js'
 import { CHOICES, defaultChoice } from '../public/model-plan.js'
 import { MAX_PHOTOS } from '../public/photo-size.js'
+import { ARTIFACT_CSP, artifactDocument } from './artifact-page.mjs'
 import { chatMode } from './chat-context.mjs'
 import { createQuotaBook } from './quota-book.mjs'
 import { resolveStatic } from './static-files.mjs'
@@ -279,12 +280,14 @@ const resolveWorkspaceDir = async (raw) => {
  *   installs?: { answer(id: string, install: boolean): boolean },
  *   voice?: VoicePort,
  *   quotaBook?: import('./quota-book.mjs').QuotaBook,
+ *   artifacts?: ReturnType<typeof import('./artifacts.mjs').createArtifactStore>,
  * }} deps `captures` relays app screenshots; `fixturesDir` serves the UI
  *   fixture pages (with the app files they import) that captures can show;
  *   `files` stores the documents the app uploads; `installs` takes the
  *   user's tap on an Install card; `voice` transcribes recordings and sets
  *   whisper.cpp up; `quotaBook` knows which plans are out of quota, so new
- *   chats start on one that is not
+ *   chats start on one that is not; `artifacts` serves the interactive
+ *   components the model writes under /view
  * @returns {import('node:http').Server}
  */
 export const createServer = ({
@@ -299,6 +302,7 @@ export const createServer = ({
   installs,
   voice,
   quotaBook = createQuotaBook(),
+  artifacts,
 }) => {
   /**
    * Put a session on a choice: its model, then its effort. A model the
@@ -748,6 +752,18 @@ export const createServer = ({
 
       if (url.pathname.startsWith('/api/')) {
         return sendJson(res, 404, { error: `no route for ${req.method} ${url.pathname}` })
+      }
+
+      const viewRoute = url.pathname.match(/^\/view\/([^/]+)$/)
+      if (viewRoute !== null && artifacts !== undefined) {
+        const found = await artifacts.find(decodeURIComponent(viewRoute[1] ?? ''))
+        if (found === null) return sendJson(res, 404, { error: 'no such artifact' })
+        res.writeHead(200, {
+          'content-type': 'text/html; charset=utf-8',
+          'content-security-policy': ARTIFACT_CSP,
+          'cache-control': 'no-store',
+        })
+        return res.end(Buffer.from(artifactDocument(found), 'utf8'))
       }
 
       const file =

@@ -14,6 +14,7 @@ setup:
     npm ci --no-fund --no-audit
     bash tools/fetch-java-tools.sh
     bash tools/fetch-fonts.sh
+    bash tools/fetch-artifact-vendor.sh
 
 audit:
     npm audit

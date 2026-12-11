@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, rename, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { editorlessOperations } from './editorless.mjs'
 import { TITLE_PROMPT, cleanTitle, pickTitleModel, titleRequest } from './titles.mjs'
 import { messageTitle, withoutDocumentContent } from '../public/documents.js'
@@ -656,6 +656,8 @@ export const createPiSessions = (pi, options = {}) => {
       if (options.trashDir === undefined) throw new Error('no trash directory configured')
       await mkdir(options.trashDir, { recursive: true })
       await rename(info.path, freePath(options.trashDir, basename(info.path)))
+      const artifacts = join(dirname(dirname(info.path)), id)
+      if (existsSync(artifacts)) await rename(artifacts, freePath(options.trashDir, id))
       return true
     },
     async listTrash() {
@@ -682,6 +684,10 @@ export const createPiSessions = (pi, options = {}) => {
       const home = /** @type {string} */ (manager.getSessionDir())
       await mkdir(home, { recursive: true })
       await rename(info.path, freePath(home, basename(info.path)))
+      const trashedArtifacts = join(dirname(info.path), id)
+      if (existsSync(trashedArtifacts)) {
+        await rename(trashedArtifacts, join(dirname(home), id))
+      }
       return true
     },
     async recent(/** @type {number} */ limit) {

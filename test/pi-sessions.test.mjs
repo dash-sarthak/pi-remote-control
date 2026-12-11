@@ -635,6 +635,24 @@ describe('trashing sessions through the pi adapter', () => {
     assert.equal(await port.trash('nope'), false)
     assert.equal(existsSync(join(root, 'unused')), false)
   })
+
+  it("moves the session's artifact folder into the trash with its file", async () => {
+    const sessionsRoot = join(root, 'four-sessions')
+    const slug = join(sessionsRoot, '--home--')
+    mkdirSync(slug, { recursive: true })
+    const file = join(slug, '2026-12-01_doomed.jsonl')
+    writeFileSync(file, '{"type":"session"}\n')
+    const artifacts = join(sessionsRoot, 'doomed', 'artifacts', 'a1')
+    mkdirSync(artifacts, { recursive: true })
+    writeFileSync(join(artifacts, 'index.html'), '<p>hi</p>')
+    const trashDir = join(root, 'four-trash')
+    assert.equal(await createPiSessions(piWithSessionAt(file), { trashDir }).trash('doomed'), true)
+    assert.equal(existsSync(join(sessionsRoot, 'doomed')), false)
+    assert.equal(
+      readFileSync(join(trashDir, 'doomed', 'artifacts', 'a1', 'index.html'), 'utf8'),
+      '<p>hi</p>',
+    )
+  })
 })
 
 describe('the trash through the pi adapter', () => {
@@ -648,17 +666,19 @@ describe('the trash through the pi adapter', () => {
    */
   const infosIn = (dir) =>
     existsSync(dir)
-      ? readdirSync(dir).map((name) => {
-          const header = JSON.parse(readFileSync(join(dir, name), 'utf8'))
-          return {
-            id: header.id,
-            path: join(dir, name),
-            name: header.name,
-            firstMessage: header.first,
-            modified: new Date(header.modified),
-            cwd: header.cwd,
-          }
-        })
+      ? readdirSync(dir, { withFileTypes: true })
+          .filter((entry) => entry.isFile())
+          .map((entry) => {
+            const header = JSON.parse(readFileSync(join(dir, entry.name), 'utf8'))
+            return {
+              id: header.id,
+              path: join(dir, entry.name),
+              name: header.name,
+              firstMessage: header.first,
+              modified: new Date(header.modified),
+              cwd: header.cwd,
+            }
+          })
       : []
 
   /**
@@ -760,6 +780,27 @@ describe('the trash through the pi adapter', () => {
     const { pi } = piOver(join(root, 'none'))
     const port = createPiSessions(pi, { trashDir: join(root, 'none', 'trash') })
     assert.equal(await port.restore('nope'), false)
+  })
+
+  it("brings the session's artifacts back when the chat is restored", async () => {
+    const base = join(root, 'restore-artifacts')
+    const { pi, store, dirFor } = piOver(base)
+    const file = store('painted', '/w/project')
+    const sessions = join(base, 'sessions')
+    const artifacts = join(sessions, 'painted', 'artifacts', 'a1')
+    mkdirSync(artifacts, { recursive: true })
+    writeFileSync(join(artifacts, 'index.html'), '<p>hi</p>')
+    const port = createPiSessions(pi, { trashDir: join(base, 'trash') })
+    await port.trash('painted')
+    assert.equal(existsSync(join(sessions, 'painted')), false)
+    assert.equal(existsSync(file), false)
+    rmSync(dirFor('/w/project'), { recursive: true })
+    assert.equal(await port.restore('painted'), true)
+    assert.equal(
+      readFileSync(join(sessions, 'painted', 'artifacts', 'a1', 'index.html'), 'utf8'),
+      '<p>hi</p>',
+    )
+    assert.deepEqual(readdirSync(join(base, 'trash')), [])
   })
 })
 

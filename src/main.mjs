@@ -23,6 +23,8 @@ import { loadSearchConfig } from './search-config.mjs'
 import { createBenchTool } from './bench-tool.mjs'
 import { createScreenshotTool } from './screenshot-tool.mjs'
 import { createServer } from './server.mjs'
+import { createArtifactStore } from './artifacts.mjs'
+import { createArtifactTool } from './artifact-tool.mjs'
 import { createSessionIndex } from './session-index.mjs'
 import { createWebSearchTool } from './web-search.mjs'
 import { createVoicePort } from './whisper.mjs'
@@ -100,11 +102,13 @@ const main = async () => {
   })
   const search = createSearchTool({ type: pi.Type, youtube, ytdlp })
   const index = createSessionIndex({ root: join(pi.getAgentDir(), 'sessions') })
+  const artifacts = createArtifactStore(join(pi.getAgentDir(), 'sessions'))
+  const artifact = createArtifactTool({ type: pi.Type, artifacts })
   const rules = [...defaultRules(), ...(await loadRuleFiles([userRulesDir(HOME)]))]
   const quotaBook = createQuotaBook()
   const sessions = {
     ...createPiSessions(pi, {
-      customTools: [webSearch, screenshot, bench, install, watch, search],
+      customTools: [webSearch, screenshot, bench, install, watch, search, artifact],
       extensions: [
         chatContextExtension({ conversationsDir: DEFAULT_WORKSPACE, home: HOME }),
         createEditExtension({ type: pi.Type, rules }),
@@ -134,6 +138,7 @@ const main = async () => {
     fixturesDir: FIXTURES_DIR,
     files: createFileStore(join(PICHAT_DIR, 'files')),
     installs,
+    artifacts,
     // Parakeet: the LibriSpeech-only zipformer (zipformer.mjs) misheard
     // real dictation badly; it stays as the sherpa-onnx port for a better model
     voice: createVoicePort({

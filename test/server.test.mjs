@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { readSse } from '../public/sse-reader.js'
+import { createArtifactStore } from '../src/artifacts.mjs'
+import { ARTIFACT_CSP } from '../src/artifact-page.mjs'
 import { createCaptureBroker } from '../src/captures.mjs'
 import { createInstallDecisions } from '../src/installs.mjs'
 import { createQuotaBook } from '../src/quota-book.mjs'
@@ -1208,5 +1210,65 @@ describe('voice input over HTTP', () => {
     const res = await fetch(`${at}/api/voice/transcribe`, { method: 'POST' })
     assert.equal(res.status, 409)
     voice.ready = true
+  })
+})
+
+describe('the artifact view route', () => {
+  const sessionsRoot = mkdtempSync(join(tmpdir(), 'pichat-view-spec-'))
+  after(() => rmSync(sessionsRoot, { recursive: true, force: true }))
+  const artifacts = createArtifactStore(sessionsRoot)
+  const server = createServer({
+    sessions: fakeSessions,
+    publicDir,
+    workspacesFile,
+    defaultWorkspace,
+    quotaBook,
+    artifacts,
+  })
+  /** @type {string} */
+  let at = ''
+  before(async () => {
+    await new Promise((resolveListen) => {
+      server.listen({ host: '127.0.0.1', port: 0 }, () => resolveListen(null))
+    })
+    at = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`
+  })
+  after(() => server.close())
+
+  it('serves a saved html artifact by id behind the sandbox policy', async () => {
+    const saved = await artifacts.save({
+      sessionId: 'viewing',
+      title: 'Clock',
+      language: 'html',
+      code: '<p>12:00</p>',
+    })
+    assert.ok(saved.status === 'ok')
+    if (saved.status !== 'ok') return
+    const res = await fetch(`${at}/view/${saved.artifact.id}`)
+    assert.equal(res.status, 200)
+    assert.match(res.headers.get('content-type') ?? '', /^text\/html/)
+    assert.equal(res.headers.get('content-security-policy'), ARTIFACT_CSP)
+    assert.equal(await res.text(), '<p>12:00</p>')
+  })
+
+  it('serves a react artifact with the vendored builds and its code as data', async () => {
+    const saved = await artifacts.save({
+      sessionId: 'viewing',
+      title: 'Leaf',
+      language: 'react',
+      code: 'export default () => <p>leaf</p>',
+    })
+    assert.ok(saved.status === 'ok')
+    if (saved.status !== 'ok') return
+    const res = await fetch(`${at}/view/${saved.artifact.id}`)
+    const body = await res.text()
+    assert.ok(body.includes('/vendor/artifact/babel.min.js'), 'loads babel')
+    assert.ok(body.includes('\\u003cp>leaf\\u003c/p>'), 'code embedded as data')
+  })
+
+  it('answers 404 for an artifact id nothing saved', async () => {
+    const res = await fetch(`${at}/view/no-such-id`)
+    assert.equal(res.status, 404)
+    assert.ok('error' in (await res.json()))
   })
 })

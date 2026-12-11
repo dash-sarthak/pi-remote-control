@@ -91,6 +91,57 @@ describe('the java tool fetcher', () => {
   })
 })
 
+describe('the artifact vendor fetcher', () => {
+  /** Every `https://…` URL the fetcher downloads from, paired with the
+   * sha256 pins that follow it in the same call.
+   * @returns {Promise<{url: string, pins: string[]}[]>} */
+  const pinnedFetches = async () => {
+    const script = await readFile(
+      new URL('../tools/fetch-artifact-vendor.sh', import.meta.url),
+      'utf8',
+    )
+    return [...script.matchAll(/^fetch_pinned \\\n((?:[ \t]+.*\n?)*)/gm)].map(([, call = '']) => ({
+      url: call.match(/https:\/\/\S+/)?.[0]?.replace(/"$/, '') ?? '',
+      pins: call.match(/\b[0-9a-f]{64}\b/g) ?? [],
+    }))
+  }
+
+  it('pins every download by an https url and a sha256', async () => {
+    const fetches = await pinnedFetches()
+    assert.equal(fetches.length, 3, 'react, react-dom and babel-standalone')
+    for (const { url, pins } of fetches) {
+      assert.match(url, /^https:\/\//, 'every fetch needs an https url')
+      assert.equal(pins.length, 1, `${url} must carry a sha256 pin`)
+    }
+  })
+
+  it('vendors the umd react builds and babel standalone from the npm cdn', async () => {
+    const urls = (await pinnedFetches()).map(({ url }) => url)
+    assert.ok(
+      urls.some((url) =>
+        /^https:\/\/cdn\.jsdelivr\.net\/npm\/react@18\..+\/umd\/react\.production\.min\.js$/.test(
+          url,
+        ),
+      ),
+      'react umd',
+    )
+    assert.ok(
+      urls.some((url) =>
+        /^https:\/\/cdn\.jsdelivr\.net\/npm\/react-dom@18\..+\/umd\/react-dom\.production\.min\.js$/.test(
+          url,
+        ),
+      ),
+      'react-dom umd',
+    )
+    assert.ok(
+      urls.some((url) =>
+        /^https:\/\/cdn\.jsdelivr\.net\/npm\/@babel\/standalone@7\..+\/babel\.min\.js$/.test(url),
+      ),
+      'babel standalone',
+    )
+  })
+})
+
 describe('the sherpa-onnx fetcher', () => {
   const scriptUrl = new URL('../tools/fetch-sherpa.sh', import.meta.url)
 
