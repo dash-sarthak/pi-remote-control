@@ -725,6 +725,32 @@ estimate. Add a phase in the CLI whenever the edit tool changes. Baseline:
 edit turn, ~50k context per change, edit turns 24% of context. Check-ins
 scheduled for 2026-12-12 and 2026-12-19.
 
+**One-week check-in 2026-12-12** (grouped phase, 1,589 edit calls, five
+models): success 94.6% overall — glm-5.3-flash 95.8%, glm-5.4 96.6%,
+kimi-for-coding 98.7%, k3.1-pro 100% (10), k3 83.3%. Not-found misses
+recover 31/31 (29 on the very next call) and ambiguity 3/3 — the
+nearest-text error works. What failed to recover: bad arguments, 22 of
+39 — all 24 path-only calls are k3 (it says it will fill the values in,
+then sends path alone again; loops of 4, 3 and 17, the 17 in a chat also
+run in the pi CLI, whose built-in edit takes an `edits` array, so its
+history held two edit schemas). Also: newText without oldText meaning a
+new file (every traced case — the next call created it), one glm-5.4
+response writing four whole files that hit the output limit (pi ran none
+of them), and 2 pi-CLI sessions on pi's built-in edit. Tokens: per change
+~102k context vs ~50k — edit turns now sit in longer chats (181k vs 109k
+context), and glm-5.3-flash groups little (1.30 changes per edit turn;
+40% of its edit turns are followed straight by another edit-only turn;
+glm-5.4 2.48). The $84 cost estimate is mostly glm-5.4 ($35.60) and k3
+($26.02), not the tool. Fixes (phase "plus grouping tip…", from 14:00Z,
+needs `just restart`): a broken call gets both call shapes filled in for
+its path, and from the 2nd in a row a plain "the text did not reach the
+tool — do not resend the same call"; newText alone creates a missing
+file (an existing one is refused, not wiped); after two edit-only
+responses in a row the result tips once per prompt to group edits; a
+guideline puts long whole files one per response. Checked in real pi
+with the faux model. Open, for the user: pi CLI sessions still get pi's
+built-in edit.
+
 **Done 2026-12-05 — edits grouped per response to save turns (live since 06:49):**
 Token check (logs): edit turns are ~20% of turns and ~24% of input
 tokens; a turn re-sends ~109k context tokens (mostly cached). Old batches

@@ -45,6 +45,11 @@ commit. If a gate is red, the change is not done.
   nearby line in oldText and that line plus the new lines in newText.
   Keep it flat: nested arguments are where GLM's calls broke, and
   multi-change batches failed about three times as often (logs).
+  Broken calls are answered with the right call filled in for that
+  path (and more firmly when they repeat); `newText` alone creates a
+  missing file. After two responses in a row that only edited files,
+  the result tips the model to group its edits — every response
+  re-sends the whole chat.
 - **Text is the anchor.** A change applies wherever oldText uniquely
   matches the file as it is now — no read-first or staleness refusals.
   Whitespace, indentation, line breaks and trailing commas a formatter
