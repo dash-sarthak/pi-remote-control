@@ -4,6 +4,64 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
+## Status snapshot (2026-12-14, evening) — security holes
+
+**Built and committed, `just check` green; device check pending (new APK in
+~/shared/outbox + `just restart` from Termux):**
+
+- **Hole 2 closed** (3409ace): `ShellCapability` — every main-frame page
+  start mints a token; only the app page (`https://127.0.0.1:7777/`, path
+  `/`) may claim it, once; every `PiChatShell` method takes it first and
+  refuses without it. `public/bridge.js` claims at boot and fills it in;
+  `held()` claims late if the boot claim raced the page start. Old APK +
+  new page ⇒ no bridge (mic, haptics) until the new APK is installed.
+- **Agent tools see fixtures only** (0c03f31, user's pick "never real"):
+  found while tracing hole 2 — `test_app` ran model scripts inside the real
+  app (`/?bench`, same origin) and returned what they read, and
+  `screenshot_app` captured the live screen. Now refused at tool, broker
+  (`FIXTURES_ONLY`) and page; bench mode, `act` steps and `api.js`'s
+  read-only guard are gone. Fixtures open sealed: iframe
+  `sandbox="allow-scripts"` + pi-serve's `FIXTURE_CSP` (sandbox, connect-src
+  'none', frame-src 'none', 'unsafe-eval' for the runner), CORS `*` without
+  credentials on fixture-route files only (opaque origins need it for
+  modules/fonts), `public/fixture-agent.js` injected before `</head>`,
+  answering `ready`/`insets`/`locate`/`evaluate` by postMessage. The app is
+  `visibility: hidden` under a fixture (`.fixture-up`). Frames (fixtures,
+  artifacts) open only once `shell.held()`.
+- **Cross-site refusal**: `/api/*` and `/view/*` answer 403 `cross-site`
+  when `Sec-Fetch-Site` is present and not `same-origin`/`none` — stops a
+  sealed fixture navigating itself to `/view/<id>`, and websites.
+- **New hole found**: `~/.pichat/identity/clients.json` is writable by any
+  Termux process — rogue code can add its own "paired" hash and is let in
+  after the next restart. The vault below replaces it.
+
+**Vault — designed, not built (next).** User decisions 2026-12-14:
+fingerprint unlock, tools-token removed, GLM key moves into the vault
+(terminal `pi` loses it).
+
+- **Boot locked**: pi-serve starts knowing no secret. The app, after a
+  BiometricPrompt, unwraps the vault key (VK, 32 random bytes, wrapped by
+  an Android Keystore AES-GCM key that needs strong auth per use) and posts
+  it over the pinned TLS link. pi-serve checks it against a check blob;
+  then mints a **per-boot session token in memory** — the cookie/bearer
+  for everything after. Impostor (stolen key.pem, pi-serve killed) gets
+  nothing without the fingerprint; an unexpected prompt is the tell.
+  Pairing becomes "create the vault" (still behind the notified code).
+- **Non-dumpable**: `native/nodump.c` (N-API, `prctl(PR_SET_DUMPABLE, 0)`)
+  built by Termux clang with
+  `-shared -fPIC -I$PREFIX/include/node -Wl,--unresolved-symbols=ignore-all`;
+  spiked in ~/tmp/sbx: loads via `process.dlopen`, seals, and a child
+  shell then cannot read the parent's `/proc/<pid>/environ`.
+- **At rest, AES-256-GCM under VK**: transcripts (pi's
+  `SessionManager.inMemory(cwd, options, entries)` fed decrypted entries;
+  pi-serve persists appended entries encrypted itself — no pi patching),
+  trash, artifacts, `~/.pichat/files`, videos; GLM key via
+  `AuthStorage.inMemory()`; auth.json removed after migration. Existing
+  plaintext migrated on first unlock. key.pem stays plaintext (TLS must run
+  before unlock; stealing it only allows impersonation, see above).
+- Order: nodump → tools-token removal → vault core + app unlock → GLM key
+  → transcripts → files/artifacts/videos.
+
 ## Status snapshot (2026-12-14)
 
 **pi-serve answers only the paired app — live and proven on the phone.**
