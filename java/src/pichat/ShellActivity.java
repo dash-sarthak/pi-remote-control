@@ -87,6 +87,11 @@ public final class ShellActivity extends Activity {
   private final ExecutorService uploads = Executors.newSingleThreadExecutor();
   private final Mic mic = new Mic();
 
+  /**
+   * The token the app page claims and every bridge call must carry; see {@link ShellCapability}.
+   */
+  private final ShellCapability capability = new ShellCapability(new SecureRandom());
+
   /** When the test run's current finger went down; MotionEvents of one touch share it. */
   private long benchDownTime;
 
@@ -432,6 +437,11 @@ public final class ShellActivity extends Activity {
     }
 
     @Override
+    public void onPageStarted(WebView view, String url, Bitmap favicon) {
+      capability.pageStarted(url);
+    }
+
+    @Override
     public void onPageFinished(WebView view, String url) {
       view.evaluateJavascript(insetScript, null);
     }
@@ -473,18 +483,35 @@ public final class ShellActivity extends Activity {
 
   /**
    * Native services for the web layer, exposed as {@code window.PiChatShell}. Only pi-serve pages
-   * load in this WebView; every other url is handed to the system by {@link ShellClient}.
+   * load in this WebView; every other url is handed to the system by {@link ShellClient}. Android
+   * injects the object into every frame, so each method but {@link #claim} answers only calls that
+   * carry the app page's capability ({@link ShellCapability}).
    */
   private final class ShellBridge {
+    /**
+     * Hands the app page its capability token, once per page load; called from the WebView's binder
+     * thread. Every other method refuses a call that does not carry it.
+     *
+     * @return the token for the app page's first call; null for any later call or other page
+     */
+    @JavascriptInterface
+    public String claim() {
+      return capability.claim();
+    }
+
     /**
      * Puts text on the system clipboard; called from the WebView's binder thread. The page's own
      * clipboard refuses writes that do not follow a tap, and a long press copies its pick while the
      * finger is still down.
      *
+     * @param token the app page's capability, from {@link #claim}
      * @param text what to copy; null copies nothing
      */
     @JavascriptInterface
-    public void copy(String text) {
+    public void copy(String token, String text) {
+      if (!capability.admits(token)) {
+        return;
+      }
       if (text == null) {
         return;
       }
@@ -500,10 +527,14 @@ public final class ShellActivity extends Activity {
     /**
      * Plays system haptic feedback; called from the WebView's binder thread.
      *
+     * @param token the app page's capability, from {@link #claim}
      * @param kind a {@link Haptics} kind; unknown kinds are ignored
      */
     @JavascriptInterface
-    public void haptic(String kind) {
+    public void haptic(String token, String kind) {
+      if (!capability.admits(token)) {
+        return;
+      }
       Haptics.Pulse pulse = Haptics.pulseFor(kind);
       if (pulse != null) {
         pulseMotor(pulse);
@@ -519,10 +550,14 @@ public final class ShellActivity extends Activity {
      * Hides or shows the status bar for the full-screen photo viewer; called from the WebView's
      * binder thread. Swiping from the top still reveals the shade transiently.
      *
+     * @param token the app page's capability, from {@link #claim}
      * @param on true to hide the status bar
      */
     @JavascriptInterface
-    public void immersive(boolean on) {
+    public void immersive(String token, boolean on) {
+      if (!capability.admits(token)) {
+        return;
+      }
       web.post(
           () -> {
             if (Build.VERSION.SDK_INT < 30) {
@@ -546,10 +581,14 @@ public final class ShellActivity extends Activity {
      * Captures the app's window and posts the PNG to pi-serve's capture {@code id}, then calls
      * {@code window.piChatCaptured(id)}; called from the WebView's binder thread.
      *
+     * @param token the app page's capability, from {@link #claim}
      * @param id the capture request's id; anything but a pi-serve id is ignored
      */
     @JavascriptInterface
-    public void capture(String id) {
+    public void capture(String token, String id) {
+      if (!capability.admits(token)) {
+        return;
+      }
       if (ScreenCapture.isCaptureId(id)) {
         web.post(() -> copyWindow(id));
       }
@@ -561,18 +600,27 @@ public final class ShellActivity extends Activity {
      *
      * @return why the mic refused ({@code "denied"} without the runtime permission, {@code "busy"}
      *     when the device would not open), or {@code null} when it is recording
+     * @param token the app page's capability, from {@link #claim}
      */
     @JavascriptInterface
-    public String micStart() {
+    public String micStart(String token) {
+      if (!capability.admits(token)) {
+        return "refused";
+      }
       return mic.start(ShellPolicy.HOME + "api/voice/audio", link);
     }
 
     /**
      * Stops dictation and blocks until the recording's tail has reached pi-serve; called from the
      * WebView's binder thread.
+     *
+     * @param token the app page's capability, from {@link #claim}
      */
     @JavascriptInterface
-    public void micStop() {
+    public void micStop(String token) {
+      if (!capability.admits(token)) {
+        return;
+      }
       mic.stop();
     }
 
@@ -581,9 +629,13 @@ public final class ShellActivity extends Activity {
      * binder thread.
      *
      * @return the last chunk's loudness, or 0 when not recording
+     * @param token the app page's capability, from {@link #claim}
      */
     @JavascriptInterface
-    public double micLevel() {
+    public double micLevel(String token) {
+      if (!capability.admits(token)) {
+        return 0;
+      }
       return mic.level();
     }
 
@@ -592,12 +644,16 @@ public final class ShellActivity extends Activity {
      * MotionEvent through Android's input path to the page; called from the WebView's binder
      * thread.
      *
+     * @param token the app page's capability, from {@link #claim}
      * @param kind {@code down}, {@code move} or {@code up}; anything else is ignored
      * @param x css px from the WebView's left
      * @param y css px from the WebView's top
      */
     @JavascriptInterface
-    public void touch(String kind, float x, float y) {
+    public void touch(String token, String kind, float x, float y) {
+      if (!capability.admits(token)) {
+        return;
+      }
       int action = Bench.actionFor(kind);
       if (action != Bench.NO_ACTION) {
         web.post(() -> dispatchFinger(action, x, y));
@@ -608,10 +664,14 @@ public final class ShellActivity extends Activity {
      * Keeps a frame of the window for the test run's contact sheet; called from the WebView's
      * binder thread.
      *
+     * @param token the app page's capability, from {@link #claim}
      * @param label what the sheet prints under the frame
      */
     @JavascriptInterface
-    public void frame(String label) {
+    public void frame(String token, String label) {
+      if (!capability.admits(token)) {
+        return;
+      }
       web.post(() -> keepFrame(label == null ? "" : label));
     }
 
@@ -619,10 +679,14 @@ public final class ShellActivity extends Activity {
      * Posts the test run's contact sheet to pi-serve once every frame is in, then calls {@code
      * window.piChatBenchDone(id)}; called from the WebView's binder thread.
      *
+     * @param token the app page's capability, from {@link #claim}
      * @param id the run's id; anything but a pi-serve id is ignored
      */
     @JavascriptInterface
-    public void benchDone(String id) {
+    public void benchDone(String token, String id) {
+      if (!capability.admits(token)) {
+        return;
+      }
       if (ScreenCapture.isCaptureId(id)) {
         web.post(
             () -> {

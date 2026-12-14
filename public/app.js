@@ -171,6 +171,7 @@ import {
 } from './voice.js'
 import { checkDocument, formatSize } from './documents.js'
 import { shrinkPhoto } from './photo-shrink.js'
+import { bridgeOf } from './bridge.js'
 
 /**
  * @typedef {import('./state.js').ChatState} ChatState
@@ -210,6 +211,9 @@ const PICK_LINE_PX = 22
 const boot = async () => {
   const root = /** @type {HTMLElement | null} */ (document.querySelector('#app'))
   if (root === null) return
+  const shell = bridgeOf(
+    /** @type {{ PiChatShell?: unknown }} */ (/** @type {unknown} */ (window)).PiChatShell,
+  )
   const inBench = new URLSearchParams(location.search).has('bench')
   if (inBench) enterBench()
   else await pairIfNeeded(root)
@@ -315,15 +319,11 @@ const boot = async () => {
   }
 
   const haptic = createHaptics({
-    shell: /** @type {{ PiChatShell?: { haptic?: (kind: string) => void } }} */ (
-      /** @type {unknown} */ (window)
-    ).PiChatShell,
+    shell,
     vibrate: (ms) => navigator.vibrate?.(ms) ?? false,
   })
   const copyText = createClipboard({
-    shell: /** @type {{ PiChatShell?: { copy?: (text: string) => void } }} */ (
-      /** @type {unknown} */ (window)
-    ).PiChatShell,
+    shell,
     writeText: (text) => navigator.clipboard.writeText(text),
   })
 
@@ -1258,12 +1258,8 @@ const boot = async () => {
     apply((current) => finishVoice(current, null))
   }
 
-  /** The shell's mic bridge: null when the installed shell predates dictation. */
-  const shellWindow =
-    /** @type {{ PiChatShell?: { micStart?: () => string | null, micStop?: () => void, micLevel?: () => number } } | undefined} */ (
-      /** @type {unknown} */ (window)
-    )
-  const shellMic = shellWindow?.PiChatShell
+  /** The shell's mic bridge: absent when the installed shell predates dictation. */
+  const shellMic = shell
 
   /** Stop the shell's mic, swallowing an old shell's missing bridge. */
   const shellMicStop = () => shellMic?.micStop?.()
@@ -2424,12 +2420,7 @@ const boot = async () => {
    *
    * @param {boolean} on
    */
-  const immersive = (on) =>
-    inBench
-      ? undefined
-      : /** @type {{ PiChatShell?: { immersive?: (on: boolean) => void } }} */ (
-          /** @type {unknown} */ (window)
-        ).PiChatShell?.immersive?.(on)
+  const immersive = (on) => (inBench ? undefined : shell?.immersive?.(on))
 
   /** @param {import('./photogesture.js').Frame} frame */
   const paintPreview = (frame) => {
@@ -2525,11 +2516,7 @@ const boot = async () => {
   })
 
   if (!inBench) {
-    startCaptures(
-      /** @type {{ PiChatShell?: import('./capture.js').CaptureShell }} */ (
-        /** @type {unknown} */ (window)
-      ).PiChatShell,
-    )
+    startCaptures(shell)
   }
 
   new ResizeObserver(() => {
