@@ -35,9 +35,29 @@ _decisions_, _gotchas_, and _next_.
   Termux process — rogue code can add its own "paired" hash and is let in
   after the next restart. The vault below replaces it.
 
+- **Non-dumpable pi-serve** (e502811): `native/nodump.c` built by
+  `just native` (in setup, check, restart); `sealProcess()` is main's first
+  act and fails closed. A sealed process is hidden from pgrep, so pi-serve
+  writes `build/pi-serve.pid` and `tools/pi-serve-pid` finds it (signalable
+  but invisible = ours; a visible pid is a reused one). restart/stop keep a
+  pkill fallback for a pre-seal server. **Re-run `just lifecycle`** so the
+  boot script in ~/.termux/boot picks up the pidfile check.
+- **tools-token removed** (f7f6e26): pi-serve deletes the old file at
+  start; ff-shot shoots fixtures only; ui-smoke retired; `just visual` is
+  fixture-only (no live server).
+
 **Vault — designed, not built (next).** User decisions 2026-12-14:
 fingerprint unlock, tools-token removed, GLM key moves into the vault
-(terminal `pi` loses it).
+(terminal `pi` loses it), **recovery key**: setup shows a 24-word key once;
+typing it reopens the vault on a fresh install (Keystore keys die with an
+uninstall, cleared data or a removed screen lock).
+
+- **UI split**: the web page shows the unlock / setup views (like today's
+  pairing view, reached via open `GET /api/vault` → none/locked/unlocked);
+  Java does the crypto through bridge calls (`vaultCreate(code)`,
+  `vaultUnlock()`): BiometricPrompt, Keystore wrap/unwrap, native POST of
+  VK over `PiServeLink`, then sets the session cookie and reloads. VK never
+  enters page JS.
 
 - **Boot locked**: pi-serve starts knowing no secret. The app, after a
   BiometricPrompt, unwraps the vault key (VK, 32 random bytes, wrapped by
