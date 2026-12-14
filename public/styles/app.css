@@ -3166,6 +3166,11 @@ ol {
   background: var(--background);
 }
 
+/* a fixture frame is up: the app under it is hidden, so no frame of a run can show a conversation */
+.fixture-up #app {
+  visibility: hidden;
+}
+
 .message.user.queued .bubble {
   background: transparent;
   border: 1px dashed var(--border-strong);

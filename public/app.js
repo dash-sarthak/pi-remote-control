@@ -5,7 +5,6 @@ import {
   createSession,
   createWorkspace,
   deleteSession,
-  enterBench,
   fetchTrash,
   restoreSession,
   fetchOutOfQuota,
@@ -214,9 +213,7 @@ const boot = async () => {
   const shell = bridgeOf(
     /** @type {{ PiChatShell?: unknown }} */ (/** @type {unknown} */ (window)).PiChatShell,
   )
-  const inBench = new URLSearchParams(location.search).has('bench')
-  if (inBench) enterBench()
-  else await pairIfNeeded(root)
+  await pairIfNeeded(root)
 
   let state = initialState()
   const refs = buildSkeleton(root)
@@ -647,40 +644,6 @@ const boot = async () => {
     if (item !== null)
       openStored(item.getAttribute('data-id') ?? '', item.getAttribute('data-cwd') ?? '')
   })
-
-  // the bench drives setup through here, not through touches; navigation
-  // only — a bench page stays read-only
-  if (inBench) {
-    ;/** @type {any} */ (window).__bench = {
-      /**
-       * @param {string} idOrTitle a recent chat's id or exact title
-       * @returns {string}
-       */
-      openChat: (idOrTitle) => {
-        const recent = state.recents.find(
-          (each) => each.id === idOrTitle || each.title === idOrTitle,
-        )
-        if (recent === undefined) throw new Error(`no chat "${idOrTitle}" among the recents`)
-        openStored(recent.id, recent.cwd ?? '')
-        return `opening "${recent.title}"`
-      },
-      /**
-       * @returns {string}
-       */
-      home: () => {
-        apply(backToHome(state))
-        return 'home'
-      },
-      /**
-       * @param {boolean} open
-       * @returns {string}
-       */
-      drawer: (open) => {
-        apply(open ? openDrawer(state) : closeDrawer(state))
-        return open ? 'drawer open' : 'drawer closed'
-      },
-    }
-  }
 
   /** @type {AbortController | null} */
   let searching = null
@@ -1441,6 +1404,10 @@ const boot = async () => {
     }
     const artifact = /** @type {HTMLElement} */ (event.target).closest('[data-artifact]')
     if (artifact !== null) {
+      if (shell !== undefined && !shell.held()) {
+        apply(fail(state, 'artifact: the app does not hold its bridge token; reopen PiChat'))
+        return
+      }
       apply(
         openArtifact(state, {
           id: artifact.getAttribute('data-artifact') ?? '',
@@ -2420,7 +2387,7 @@ const boot = async () => {
    *
    * @param {boolean} on
    */
-  const immersive = (on) => (inBench ? undefined : shell?.immersive?.(on))
+  const immersive = (on) => shell?.immersive?.(on)
 
   /** @param {import('./photogesture.js').Frame} frame */
   const paintPreview = (frame) => {
@@ -2515,9 +2482,7 @@ const boot = async () => {
     },
   })
 
-  if (!inBench) {
-    startCaptures(shell)
-  }
+  startCaptures(shell)
 
   new ResizeObserver(() => {
     refs.transcript.scrollTop = keepPinned(refs.transcript, followsBottom(), holding)

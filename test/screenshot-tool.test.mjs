@@ -60,15 +60,23 @@ const textOf = (result) =>
   result.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(' ')
 
 describe('the screenshot_app tool', () => {
-  it('hands the model the app as it is on screen', async () => {
+  it('refuses the real app before asking it: the model sees fixtures only, never conversations', async () => {
+    const { requests, run } = toolWith(async () => pngOf(1264, 2780))
+    const result = await run({})
+    assert.equal(result.isError, true)
+    assert.match(textOf(result), /fixture/)
+    assert.deepEqual(requests, [])
+  })
+
+  it('hands the model a fixture as the phone renders it', async () => {
     const png = pngOf(1264, 2780)
     const { requests, run } = toolWith(async () => png)
-    const result = await run({})
-    assert.deepEqual(requests, [{ fixture: null }])
+    const result = await run({ fixture: 'models' })
+    assert.deepEqual(requests, [{ fixture: 'models' }])
     assert.equal(result.isError, undefined)
     const image = result.content.find((part) => part.type === 'image')
     assert.deepEqual(image, { type: 'image', data: png.toString('base64'), mimeType: 'image/png' })
-    assert.match(textOf(result), /on screen.*1264×2780/)
+    assert.match(textOf(result), /1264×2780/)
   })
 
   it('shows and captures a named fixture page', async () => {
@@ -92,7 +100,7 @@ describe('the screenshot_app tool', () => {
     const { run } = toolWith(async () => {
       throw new Error('PiChat is not open on the phone')
     })
-    const result = await run({})
+    const result = await run({ fixture: 'models' })
     assert.equal(result.isError, true)
     assert.match(textOf(result), /not open on the phone/)
   })

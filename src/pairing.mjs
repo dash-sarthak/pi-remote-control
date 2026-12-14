@@ -71,6 +71,21 @@ export const presentedSecret = (caller) => {
 }
 
 /**
+ * Whether a browser marked the request as started by another site or by a
+ * sealed frame (an opaque origin counts as cross-site). The app's own
+ * requests say `same-origin`, a typed url `none`; native clients send no
+ * such header. Turns the paired cookie away from anything a page that is
+ * not the app starts: a website, a fixture frame, an artifact.
+ *
+ * @param {{ headers: Record<string, string | string[] | undefined> }} caller
+ * @returns {boolean}
+ */
+export const crossSite = (caller) => {
+  const site = caller.headers['sec-fetch-site']
+  return site !== undefined && site !== 'same-origin' && site !== 'none'
+}
+
+/**
  * The pairing state of pi-serve, loaded from `file` (created on first pairing, 0600).
  *
  * @param {{

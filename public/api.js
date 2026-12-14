@@ -1,24 +1,5 @@
 import { readSse } from './sse-reader.js'
 
-let readOnly = false
-
-/**
- * Put this page in the test bench's read-only mode: from then on every
- * request that would change something fails before it is sent, so an
- * agent's test run can open and scroll real chats but never alter them.
- */
-export const enterBench = () => {
-  readOnly = true
-}
-
-/**
- * @param {string} what the refused change, for the message
- * @throws {Error} in the test bench's read-only mode
- */
-const refuseInBench = (what) => {
-  if (readOnly) throw new Error(`the test screen is read-only: ${what} is refused`)
-}
-
 /**
  * @typedef {import('./conversation.js').WireMessage} WireMessage
  * @typedef {import('./conversation.js').WireEvent} WireEvent
@@ -32,7 +13,6 @@ const refuseInBench = (what) => {
  * @returns {Promise<string>} the session id
  */
 export const openSession = async (cwd, id = null) => {
-  if (id === null) refuseInBench('creating a chat')
   const res = await fetch('/api/sessions', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -51,7 +31,6 @@ export const openSession = async (cwd, id = null) => {
  * @returns {Promise<{ id: string, model: import('./state.js').ModelInfo | null, thinking: string | null }>}
  */
 export const createSession = async (cwd, choice) => {
-  refuseInBench('creating a chat')
   const res = await fetch('/api/sessions', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -112,7 +91,6 @@ export const fetchDirs = async (path) => {
  * @returns {Promise<string>} the resolved absolute path
  */
 export const createWorkspace = async (path) => {
-  refuseInBench('adding a directory')
   const res = await fetch('/api/workspaces', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -174,7 +152,6 @@ const chunksOf = (stream) => ({
  * @throws {Error} when the session is unknown, its model cannot see photos, or a document is gone
  */
 export const sendPrompt = async (sessionId, text, images = [], documents = []) => {
-  refuseInBench('sending')
   /** @type {Record<string, unknown>} */
   const body = { text }
   if (images.length > 0) body.images = images
@@ -204,7 +181,6 @@ export const sendPrompt = async (sessionId, text, images = [], documents = []) =
  * @throws {Error} with the server's reason when the document is refused, or when cancelled
  */
 export const uploadDocument = async (file, name, onProgress, signal) => {
-  refuseInBench('uploading')
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('PUT', `/api/files?name=${encodeURIComponent(name)}`)
@@ -243,7 +219,6 @@ export const uploadDocument = async (file, name, onProgress, signal) => {
  * @throws {Error} when the session or model is unknown
  */
 export const setSessionChoice = async (sessionId, choice) => {
-  refuseInBench('changing the model')
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/model`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -339,7 +314,6 @@ export const reportBench = async (id, report) => {
  * @returns {Promise<string[]>} the queued messages the stop handed back
  */
 export const abortSession = async (sessionId) => {
-  refuseInBench('stopping a reply')
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/abort`, {
     method: 'POST',
   })
@@ -355,7 +329,6 @@ export const abortSession = async (sessionId) => {
  * @returns {Promise<boolean>} false when the install is no longer waiting
  */
 export const answerInstall = async (toolCallId, install) => {
-  refuseInBench('answering an install')
   const res = await fetch(`/api/installs/${encodeURIComponent(toolCallId)}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -372,7 +345,6 @@ export const answerInstall = async (toolCallId, install) => {
  * @throws {Error} when the server refuses (409 while a run is in flight)
  */
 export const deleteSession = async (sessionId) => {
-  refuseInBench('deleting a chat')
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
   if (!res.ok) {
     const body = /** @type {{ error?: string }} */ (await res.json().catch(() => ({})))
@@ -398,7 +370,6 @@ export const fetchTrash = async () => {
  * @returns {Promise<void>}
  */
 export const restoreSession = async (sessionId) => {
-  refuseInBench('restoring a chat')
   const res = await fetch(`/api/trash/${encodeURIComponent(sessionId)}/restore`, {
     method: 'POST',
   })

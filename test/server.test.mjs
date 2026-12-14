@@ -897,7 +897,7 @@ describe('test bench runs over HTTP', () => {
       body: JSON.stringify(plan),
     })
 
-  const plan = { page: 'app', steps: [{ wait: 10 }] }
+  const plan = { page: 'drawer', steps: [{ wait: 10 }] }
 
   it("plays a posted plan through the app's stream and answers with the page's log and the sheet", async () => {
     const controller = new AbortController()
@@ -958,7 +958,7 @@ describe('test bench runs over HTTP', () => {
   })
 
   it('refuses a plan without a page or steps, and a run when the app is not open', async () => {
-    assert.equal((await start({ page: 'app', steps: [] })).status, 400)
+    assert.equal((await start({ page: 'drawer', steps: [] })).status, 400)
     assert.equal((await start({ steps: [{ wait: 1 }] })).status, 400)
     const closed = await start(plan)
     assert.equal(closed.status, 503)
@@ -1012,7 +1012,7 @@ describe('app captures over HTTP', () => {
     const controller = new AbortController()
     const app = await listen(controller)
     const asked = app.nextRequest()
-    const captured = captures.request({ fixture: null })
+    const captured = captures.request({ fixture: 'models' })
     const id = await asked
     const posted = await fetch(`${at}/api/captures/${id}`, {
       method: 'POST',
@@ -1028,7 +1028,7 @@ describe('app captures over HTTP', () => {
     const controller = new AbortController()
     const app = await listen(controller)
     const asked = app.nextRequest()
-    const captured = assert.rejects(captures.request({ fixture: null }), /PixelCopy failed/)
+    const captured = assert.rejects(captures.request({ fixture: 'models' }), /PixelCopy failed/)
     const id = await asked
     await fetch(`${at}/api/captures/${id}`, {
       method: 'POST',
@@ -1057,6 +1057,35 @@ describe('app captures over HTTP', () => {
     assert.match(module.headers.get('content-type') ?? '', /^text\/javascript/)
     const escape = await fetch(`${at}/tools/visual/%2e%2e%2f%2e%2e%2fpackage.json`)
     assert.equal(escape.status, 404)
+  })
+
+  it('seals a fixture page off from the app: its own opaque origin, no network, the bench agent inside', async () => {
+    const page = await fetch(`${at}/tools/visual/models.html`)
+    const policy = page.headers.get('content-security-policy') ?? ''
+    assert.match(policy, /^sandbox allow-scripts;/)
+    assert.doesNotMatch(policy, /allow-same-origin/)
+    assert.match(policy, /connect-src 'none'/)
+    assert.match(policy, /frame-src 'none'/)
+    const html = await page.text()
+    assert.match(
+      html,
+      /<script type="module" src="\/public\/fixture-agent\.js"><\/script>\s*<\/head>/,
+    )
+  })
+
+  it('lets a sealed fixture load its modules and fonts, which needs CORS from its opaque origin', async () => {
+    for (const path of ['/public/state.js', '/tools/visual/fixture.js']) {
+      const res = await fetch(`${at}${path}`, { headers: { origin: 'null' } })
+      assert.equal(res.headers.get('access-control-allow-origin'), '*', path)
+      assert.equal(res.headers.get('access-control-allow-credentials'), null, path)
+    }
+  })
+
+  it('gives no CORS to the app or its api: only fixture files are shared', async () => {
+    const app = await fetch(`${at}/`, { headers: { origin: 'null' } })
+    assert.equal(app.headers.get('access-control-allow-origin'), null)
+    const api = await fetch(`${at}/api/sessions`, { headers: { origin: 'null' } })
+    assert.equal(api.headers.get('access-control-allow-origin'), null)
   })
 
   it('serves no fixtures when the server has none configured', async () => {
@@ -1363,6 +1392,22 @@ describe('pi-serve answers only paired callers', () => {
       paired: true,
     })
     assert.equal((await fetch(`${at}/api/workspaces`, { headers: cookie })).status, 200)
+  })
+
+  it('refuses even a paired secret when the browser says the request came from another site or a sealed frame', async () => {
+    for (const site of ['cross-site', 'same-site']) {
+      const headers = { ...cookie, 'sec-fetch-site': site }
+      const api = await fetch(`${at}/api/workspaces`, { headers })
+      assert.equal(api.status, 403, site)
+      assert.deepEqual(await api.json(), { error: 'cross-site' })
+      assert.equal((await fetch(`${at}/view/some-id`, { headers })).status, 403, site)
+      const code = await fetch(`${at}/api/pair/code`, { method: 'POST', headers })
+      assert.equal(code.status, 403, site)
+    }
+    for (const site of ['same-origin', 'none']) {
+      const headers = { ...cookie, 'sec-fetch-site': site }
+      assert.equal((await fetch(`${at}/api/workspaces`, { headers })).status, 200, site)
+    }
   })
 
   it('answers a code tried when none is waiting with 410 expired', async () => {

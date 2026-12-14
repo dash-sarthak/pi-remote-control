@@ -59,14 +59,14 @@ describe('the test_app tool', () => {
       },
       { run: 'return 1' },
     ]
-    const result = await run({ page: 'app', steps })
-    assert.deepEqual(plans, [{ page: 'app', steps }])
+    const result = await run({ page: 'drawer', steps })
+    assert.deepEqual(plans, [{ page: 'drawer', steps }])
     assert.equal(result.isError, undefined)
     assert.deepEqual(result.content, [
       {
         type: 'text',
         text: [
-          'Test run on "app":',
+          'Test run on "drawer":',
           '1. touch 3 points over 36ms, filmed 5 frames',
           '2. run → {"open":true}',
           '3. run failed: TypeError: x is null',
@@ -90,23 +90,34 @@ describe('the test_app tool', () => {
     const { run } = toolWith(async () => {
       throw new Error('PiChat is not open on the phone')
     })
-    const result = await run({ page: 'app', steps: [{ wait: 1 }] })
+    const result = await run({ page: 'drawer', steps: [{ wait: 1 }] })
     assert.equal(result.isError, true)
     assert.match(JSON.stringify(result.content), /not open/)
   })
 
   it('refuses a plan without a page or steps before asking the app', async () => {
     const { plans, run } = toolWith(async () => ({ log: [], sheet: null }))
-    assert.equal((await run({ page: 'app', steps: [] })).isError, true)
+    assert.equal((await run({ page: 'drawer', steps: [] })).isError, true)
     assert.equal((await run({ steps: [{ wait: 1 }] })).isError, true)
+    assert.deepEqual(plans, [])
+  })
+
+  it('refuses the real app before asking it: the model tests fixtures only, never conversations', async () => {
+    const { plans, run } = toolWith(async () => ({ log: [], sheet: null }))
+    const result = await run({ page: 'app', steps: [{ wait: 1 }] })
+    assert.equal(result.isError, true)
+    assert.match(JSON.stringify(result.content), /fixture/)
     assert.deepEqual(plans, [])
   })
 
   it('teaches the plan format and when to reach for it', () => {
     const { tool } = toolWith(async () => ({ log: [], sheet: null }))
     assert.equal(tool.name, 'test_app')
-    for (const part of ['touch', 'film', 'wait', 'frame', 'run', 'read-only']) {
+    for (const part of ['touch', 'film', 'wait', 'frame', 'run', 'fixture']) {
       assert.match(tool.description, new RegExp(part))
+    }
+    for (const part of ['read-only', '"app"']) {
+      assert.doesNotMatch(tool.description, new RegExp(part))
     }
   })
 })

@@ -17,7 +17,11 @@
  *   touch?: (kind: string, x: number, y: number) => void,
  *   frame?: (label: string) => void,
  *   benchDone?: (id: string) => void,
+ *   held: () => boolean,
  * }} Shell
+ *   `held` says whether the app holds the token, claiming it if it can; a
+ *   frame that runs code not the app's (an artifact, a fixture) opens only
+ *   once it does, so that frame can never claim the token first
  */
 
 /** @type {ReadonlyArray<keyof Shell>} */
@@ -50,7 +54,7 @@ export const bridgeOf = (raw) => {
   let token = claim.call(shell)
   const current = () => (token ??= claim.call(shell))
   /** @type {Record<string, unknown>} */
-  const bridge = {}
+  const bridge = { held: () => current() !== null }
   for (const name of METHODS) {
     const method = shell[name]
     if (typeof method !== 'function') continue

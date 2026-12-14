@@ -74,6 +74,14 @@ describe('the shell bridge', () => {
     assert.equal(bridge?.benchDone, undefined)
   })
 
+  it('says whether it holds the token, claiming it if it can, so frames open only after the app has it', () => {
+    const late = bridgeOf(fakeShell([null, null, 't3']).shell)
+    assert.equal(late?.held(), false)
+    assert.equal(late?.held(), true)
+    const lost = bridgeOf(fakeShell([null]).shell)
+    assert.equal(lost?.held(), false)
+  })
+
   it('is absent in a browser tab and in an app that predates the capability', () => {
     assert.equal(bridgeOf(undefined), undefined)
     assert.equal(bridgeOf({ haptic: () => {} }), undefined)

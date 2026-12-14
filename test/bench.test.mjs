@@ -31,7 +31,7 @@ const fakeHands = (evaluate = async () => undefined) => {
 }
 
 describe('a test bench request', () => {
-  it('takes a plan for the real app or a named fixture', () => {
+  it('takes a plan for a named fixture', () => {
     const steps = [
       {
         touch: [
@@ -44,23 +44,27 @@ describe('a test bench request', () => {
       { frame: 'open' },
       { run: 'return 1' },
     ]
-    assert.deepEqual(benchRequestOf({ id: ID, page: 'app', steps }), { id: ID, page: 'app', steps })
-    assert.deepEqual(benchRequestOf({ id: ID, page: 'drawer', steps: [{ wait: 1 }] }), {
+    assert.deepEqual(benchRequestOf({ id: ID, page: 'drawer', steps }), {
       id: ID,
       page: 'drawer',
-      steps: [{ wait: 1 }],
+      steps,
     })
+  })
+
+  it('refuses a plan for the real app: the model tests fixtures only, never conversations', () => {
+    assert.equal(benchRequestOf({ id: ID, page: 'app', steps: [{ wait: 1 }] }), null)
   })
 
   it('refuses ids and page names that could reach past their place in a url or script', () => {
     const steps = [{ wait: 1 }]
-    assert.equal(benchRequestOf({ id: "x'); alert(1); ('", page: 'app', steps }), null)
+    assert.equal(benchRequestOf({ id: "x'); alert(1); ('", page: 'drawer', steps }), null)
     assert.equal(benchRequestOf({ id: ID, page: '../../index', steps }), null)
     assert.equal(benchRequestOf('nonsense'), null)
   })
 
   it('refuses steps it cannot play: unknown kinds, broken paths, out-of-range numbers, no steps', () => {
-    const plan = (/** @type {unknown[]} */ steps) => benchRequestOf({ id: ID, page: 'app', steps })
+    const plan = (/** @type {unknown[]} */ steps) =>
+      benchRequestOf({ id: ID, page: 'drawer', steps })
     assert.equal(plan([]), null)
     assert.equal(plan([{ swipe: 1 }]), null)
     assert.equal(plan([{ touch: [[10, 20, 0]] }]), null)
@@ -193,7 +197,7 @@ describe('playing a bench plan', () => {
 })
 
 describe('gesture and action steps in a bench request', () => {
-  const plan = (/** @type {unknown[]} */ steps) => benchRequestOf({ id: ID, page: 'app', steps })
+  const plan = (/** @type {unknown[]} */ steps) => benchRequestOf({ id: ID, page: 'drawer', steps })
 
   it('takes taps, holds, drags and swipes on named surfaces, segments and labelled controls', () => {
     const steps = [
@@ -203,12 +207,13 @@ describe('gesture and action steps in a bench request', () => {
       { drag: { on: { segment: 3 }, dx: 120, dy: 0, ms: 300, holdMs: 450 }, film: true },
       { swipe: { on: 'drawer', dir: 'left' } },
     ]
-    assert.deepEqual(plan(steps), { id: ID, page: 'app', steps })
+    assert.deepEqual(plan(steps), { id: ID, page: 'drawer', steps })
   })
 
-  it('takes setup actions: open a chat, go home, set the drawer', () => {
-    const steps = [{ act: { chat: 'r1' } }, { act: { home: true } }, { act: { drawer: 'open' } }]
-    assert.deepEqual(plan(steps), { id: ID, page: 'app', steps })
+  it('takes no setup actions: they opened real chats, and fixtures have none', () => {
+    assert.equal(plan([{ act: { chat: 'r1' } }]), null)
+    assert.equal(plan([{ act: { home: true } }]), null)
+    assert.equal(plan([{ act: { drawer: 'open' } }]), null)
   })
 
   it('refuses gestures and actions it cannot play', () => {
@@ -217,8 +222,6 @@ describe('gesture and action steps in a bench request', () => {
     assert.equal(plan([{ hold: 'transcript', ms: 60_000 }]), null)
     assert.equal(plan([{ drag: { on: 'transcript', dx: 1e9, dy: 0 } }]), null)
     assert.equal(plan([{ swipe: { on: 'drawer', dir: 'sideways' } }]), null)
-    assert.equal(plan([{ act: { send: 'hello' } }]), null, 'no sending from the bench')
-    assert.equal(plan([{ act: { drawer: 'ajar' } }]), null)
   })
 })
 
@@ -301,10 +304,6 @@ describe('playing gestures and actions', () => {
           return found ? { x: 100, y: 200, w: 200, h: 80 } : null
         },
         viewport: () => ({ w: 400, h: 800 }),
-        act: async (/** @type {unknown} */ what) => {
-          calls.push(`act ${JSON.stringify(what)}`)
-          return 'done'
-        },
       },
     }
   }
@@ -328,12 +327,5 @@ describe('playing gestures and actions', () => {
       { step: 1, did: 'tap pick-strip', error: 'no such surface on screen' },
       { step: 2, did: 'wait 1ms' },
     ])
-  })
-
-  it('plays an action through the page and logs what it did', async () => {
-    const { calls, deps } = gestureHands()
-    const log = await runBench([{ act: { chat: 'r1' } }], deps)
-    assert.deepEqual(calls, ['act {"chat":"r1"}'])
-    assert.deepEqual(log, [{ step: 1, did: 'act {"chat":"r1"}', value: 'done' }])
   })
 })

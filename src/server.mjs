@@ -1,8 +1,8 @@
 import { createReadStream } from 'node:fs'
-import { mkdir, readdir, stat } from 'node:fs/promises'
+import { mkdir, readFile, readdir, stat } from 'node:fs/promises'
 import { createServer as createHttpServer } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
-import { presentedSecret } from './pairing.mjs'
+import { crossSite, presentedSecret } from './pairing.mjs'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { MAX_DOCUMENTS, formatSize } from '../public/documents.js'
@@ -281,6 +281,54 @@ const resolveFixtureFile = (fixturesDir, publicDir, urlPath) => {
 }
 
 /**
+ * The policy every fixture page is served under. `sandbox allow-scripts`
+ * without `allow-same-origin` gives the page an opaque origin even if a
+ * frame forgets its sandbox attribute: it cannot reach the app's window,
+ * storage or cookies, and `connect-src 'none'` keeps it off the network —
+ * the model's test runs execute its scripts there (`'unsafe-eval'`: the
+ * bench agent runs them with the Function constructor).
+ */
+export const FIXTURE_CSP = [
+  'sandbox allow-scripts',
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' data: blob:",
+  "connect-src 'none'",
+  "frame-src 'none'",
+  "form-action 'none'",
+  "base-uri 'none'",
+].join('; ')
+
+/** The script that answers the app's test runner inside a sealed fixture (public/fixture-agent.js). */
+const FIXTURE_AGENT = '<script type="module" src="/public/fixture-agent.js"></script>\n'
+
+/**
+ * Serve a fixture page or a file it imports. Every response carries CORS
+ * for any origin, without credentials, because a sealed fixture's opaque
+ * origin needs it for module scripts and fonts; pages also get
+ * FIXTURE_CSP and the bench agent.
+ *
+ * @param {import('node:http').ServerResponse} res
+ * @param {{ absolutePath: string, contentType: string }} file
+ */
+const sendFixtureFile = async (res, file) => {
+  const shared = { 'content-type': file.contentType, 'access-control-allow-origin': '*' }
+  if (!file.contentType.startsWith('text/html')) {
+    res.writeHead(200, shared)
+    return createReadStream(file.absolutePath).pipe(res)
+  }
+  const html = await readFile(file.absolutePath, 'utf8')
+  res.writeHead(200, {
+    ...shared,
+    'content-security-policy': FIXTURE_CSP,
+    'cache-control': 'no-store',
+  })
+  return res.end(html.replace('</head>', `${FIXTURE_AGENT}</head>`))
+}
+
+/**
  * Expand a leading tilde to the home directory.
  *
  * @param {string} raw user-supplied path
@@ -414,6 +462,9 @@ export const createServer = ({
     /** @type {import('node:http').ServerResponse} */ res,
   ) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
+    if (/^\/(api|view)\//.test(url.pathname) && crossSite(req)) {
+      return sendJson(res, 403, { error: 'cross-site' })
+    }
     if (pairing !== undefined) {
       if (url.pathname === '/api/pair' || url.pathname === '/api/pair/code') {
         return answerPairing(pairing, req, res, url.pathname)
@@ -821,11 +872,12 @@ export const createServer = ({
       return res.end(Buffer.from(artifactDocument(found), 'utf8'))
     }
 
-    const file =
-      (fixturesDir === undefined
+    const fixtureFile =
+      fixturesDir === undefined
         ? null
-        : await resolveFixtureFile(fixturesDir, publicDir, url.pathname)) ??
-      (await resolveStatic(publicDir, url.pathname))
+        : await resolveFixtureFile(fixturesDir, publicDir, url.pathname)
+    if (fixtureFile !== null) return sendFixtureFile(res, fixtureFile)
+    const file = await resolveStatic(publicDir, url.pathname)
     if (file === null) {
       res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
       return res.end('not found')
