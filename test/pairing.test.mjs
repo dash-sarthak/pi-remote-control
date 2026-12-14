@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
-import { CLIENT_COOKIE, loadPairing, loadToolsToken } from '../src/pairing.mjs'
+import { CLIENT_COOKIE, forgetToolsToken, loadPairing } from '../src/pairing.mjs'
 
 const scratch = mkdtempSync(join(tmpdir(), 'pichat-pairing-spec-'))
 after(() => rmSync(scratch, { recursive: true, force: true }))
@@ -15,7 +15,7 @@ let dirs = 0
 /**
  * A pairing over a fresh file, with a clock and code source the spec drives.
  *
- * @param {{ codes?: string[], toolsToken?: string }} [options]
+ * @param {{ codes?: string[] }} [options]
  */
 const setup = async (options = {}) => {
   const file = join(scratch, `clients-${dirs++}.json`)
@@ -33,7 +33,6 @@ const setup = async (options = {}) => {
     },
     now: () => clock.now,
     newCode: () => codes.shift() ?? '000000',
-    toolsToken: options.toolsToken,
   })
   return { pairing, file, clock, notices, copies }
 }
@@ -141,19 +140,21 @@ describe('pairing', () => {
     assert.deepEqual(await pairing.pair('short', '482913'), { ok: false, reason: 'no-secret' })
   })
 
-  it("trusts the dev tools' token without pairing", async () => {
-    const tools = 'c'.repeat(64)
-    const { pairing } = await setup({ toolsToken: tools })
-    assert.equal(pairing.authorized({ headers: { authorization: `Bearer ${tools}` } }), true)
+  it('trusts no bearer that was not paired, dev tools included', async () => {
+    const { pairing } = await setup()
+    assert.equal(
+      pairing.authorized({ headers: { authorization: `Bearer ${'c'.repeat(64)}` } }),
+      false,
+    )
   })
 })
 
-describe("the dev tools' token", () => {
-  it('is created once, readable only by its owner, and reused', async () => {
+describe("the old dev tools' token", () => {
+  it('is deleted from disk: a secret any Termux process could read let it past pairing', async () => {
     const file = join(scratch, 'tools-token')
-    const first = await loadToolsToken(file)
-    assert.match(first, /^[0-9a-f]{64}$/)
-    assert.equal(await loadToolsToken(file), first)
-    assert.equal(statSync(file).mode & 0o777, 0o600)
+    writeFileSync(file, `${'c'.repeat(64)}\n`)
+    await forgetToolsToken(scratch)
+    assert.equal(existsSync(file), false)
+    await forgetToolsToken(scratch)
   })
 })

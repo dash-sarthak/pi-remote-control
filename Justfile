@@ -133,37 +133,21 @@ edit-stats:
 visual-serve:
     node tools/visual/serve.mjs
 
-# Shoot fixture views and run the live UI smoke. Self-contained: starts
-# pi-serve and the fixture server itself, tears both down on exit.
+# Shoot every fixture view. Self-contained: starts the fixture server
+# itself and tears it down on exit. No live pi-serve: dev tools never hold
+# a secret for it, and live checks happen on the phone.
 visual:
     #!/usr/bin/env bash
     set -euo pipefail
     mkdir -p build/shots
-    export NODE_EXTRA_CA_CERTS="$HOME/.pichat/identity/cert.pem"
     node tools/visual/serve.mjs & FSERV=$!
-    if curl -sf -o /dev/null --cacert "$NODE_EXTRA_CA_CERTS" "https://127.0.0.1:7777/"; then
-        PSERV=''
-    else
-        node src/main.mjs & PSERV=$!
-    fi
-    cleanup() {
-        [ -n "$PSERV" ] && kill $PSERV 2>/dev/null || true
-        kill $FSERV 2>/dev/null || true
-    }
-    trap cleanup EXIT
-    wait_for() {
-        for _i in $(seq 1 40); do
-            if node -e "fetch('$1/').then(() => process.exit(0), () => process.exit(1))" 2>/dev/null; then return 0; fi
-            sleep 0.25
-        done
-        echo "server at $1 never came up" >&2; return 1
-    }
-    wait_for http://127.0.0.1:8899
-    wait_for https://127.0.0.1:7777
+    trap 'kill $FSERV 2>/dev/null || true' EXIT
+    for _i in $(seq 1 40); do
+        if node -e "fetch('http://127.0.0.1:8899/').then(() => process.exit(0), () => process.exit(1))" 2>/dev/null; then break; fi
+        sleep 0.25
+    done
     for view in chat queued jump home drawer browser menu photos documents preview screenshot models delete-confirm select search search-recents search-held search-picking search-pick-confirm thought edit usage artifact drawer-more drawer-expanded drawer-expanded-end trash trash-restore trash-picking stream pair pair-wrong; do
         node tools/visual/ff-shot.mjs "http://127.0.0.1:8899/tools/visual/${view}.html?fast" \
             "$PWD/build/shots/${view}-fixture.png" 2>/dev/null
     done
-    node tools/visual/ff-shot.mjs "https://127.0.0.1:7777/" "$PWD/build/shots/product-home.png" 2>/dev/null
-    node tools/visual/ui-smoke.mjs
     ls -la build/shots/

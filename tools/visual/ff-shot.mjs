@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
-import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -29,23 +29,6 @@ export async function seedProfile(dir) {
   ).join('\n')
   await writeFile(join(profile, 'user.js'), `${userJs}\n`)
   return profile
-}
-
-/**
- * The dev tools' token (`~/.pichat/identity/tools-token`) when `url` is the
- * live pi-serve, so a shot of the live app shows the app rather than its
- * pairing screen; null for any other page or when the token is missing.
- *
- * @param {string} url
- * @returns {Promise<string | null>}
- */
-async function toolsTokenFor(url) {
-  if (!url.startsWith('https://127.0.0.1:7777/')) return null
-  const file = join(homedir(), '.pichat', 'identity', 'tools-token')
-  return readFile(file, 'utf8').then(
-    (text) => text.trim(),
-    () => null,
-  )
 }
 
 /** How long a page's network must stay quiet before it counts as rendered. */
@@ -179,20 +162,6 @@ export async function shoot(url, out) {
         context,
         viewport: { width: 412, height: 915 },
       })
-      const token = await toolsTokenFor(url)
-      if (token !== null) {
-        await bidi.send('storage.setCookie', {
-          cookie: {
-            name: 'pichat_client',
-            value: { type: 'string', value: token },
-            domain: '127.0.0.1',
-            path: '/',
-            secure: true,
-            httpOnly: true,
-            sameSite: 'strict',
-          },
-        })
-      }
       await bidi.send('browsingContext.navigate', { context, url, wait: 'complete' })
       await bidi.send('script.callFunction', {
         functionDeclaration: SETTLE,

@@ -19,7 +19,7 @@ import {
 import { createPiSessions } from './pi-sessions.mjs'
 import { createQuotaBook, quotaWatchExtension } from './quota-book.mjs'
 import { notifyPairing, notifyReply } from './notify.mjs'
-import { loadPairing, loadToolsToken } from './pairing.mjs'
+import { forgetToolsToken, loadPairing } from './pairing.mjs'
 import { latestVersionDir } from './releases.mjs'
 import { loadSearchConfig } from './search-config.mjs'
 import { createBenchTool } from './bench-tool.mjs'
@@ -135,10 +135,10 @@ const main = async () => {
   await mkdir(PICHAT_DIR, { recursive: true })
   await mkdir(DEFAULT_WORKSPACE, { recursive: true })
   const identity = await loadIdentity(identityDir(HOME))
+  await forgetToolsToken(identityDir(HOME))
   const pairing = await loadPairing({
     file: join(identityDir(HOME), 'clients.json'),
     notify: notifyPairing,
-    toolsToken: await loadToolsToken(join(identityDir(HOME), 'tools-token')),
   })
   const server = createServer({
     tls: { key: identity.key, cert: identity.cert },

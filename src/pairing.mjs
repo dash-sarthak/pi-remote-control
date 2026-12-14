@@ -7,8 +7,9 @@
  * notification, so only the person holding the phone can complete it.
  * pi-serve keeps sha-256 hashes of paired secrets, never the secrets.
  */
-import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
-import { readFile, writeFile } from 'node:fs/promises'
+import { createHash, randomInt, timingSafeEqual } from 'node:crypto'
+import { readFile, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 /** The cookie the app's WebView carries its secret in. */
 export const CLIENT_COOKIE = 'pichat_client'
@@ -93,17 +94,9 @@ export const crossSite = (caller) => {
  *   notify: (text: string, copy?: string) => void,
  *   now?: () => number,
  *   newCode?: () => string,
- *   toolsToken?: string,
- * }} options `notify` posts a phone notification, with `copy` on a Copy button when given; `toolsToken` is the dev
- *   tools' secret (`~/.pichat/identity/tools-token`), trusted without pairing
+ * }} options `notify` posts a phone notification, with `copy` on a Copy button when given
  */
-export const loadPairing = async ({
-  file,
-  notify,
-  now = Date.now,
-  newCode = randomCode,
-  toolsToken,
-}) => {
+export const loadPairing = async ({ file, notify, now = Date.now, newCode = randomCode }) => {
   /** @type {{ hash: string, paired: string }[]} */
   const clients = await readFile(file, 'utf8')
     .then(
@@ -111,10 +104,7 @@ export const loadPairing = async ({
         /** @type {{ clients: { hash: string, paired: string }[] }} */ (JSON.parse(text)).clients,
     )
     .catch(() => [])
-  const trusted = () => [
-    ...clients.map((client) => Buffer.from(client.hash, 'hex')),
-    ...(toolsToken === undefined ? [] : [hashOf(toolsToken)]),
-  ]
+  const trusted = () => clients.map((client) => Buffer.from(client.hash, 'hex'))
   /** @type {{ value: string, expires: number } | null} */
   let code = null
   let lastIssued = -Infinity
@@ -186,17 +176,10 @@ export const loadPairing = async ({
 }
 
 /**
- * The dev tools' token in `file`, created (0600) on first use. Tools in
- * Termux send it as a bearer header; it is no secret from Termux itself,
- * which can read pi-serve's files anyway — it keeps other apps out.
+ * Delete the old dev tools' token (`tools-token` in the identity dir). It
+ * let any caller holding it past pairing, and any Termux process could
+ * read it; dev tools now run against throwaway servers only.
  *
- * @param {string} file `~/.pichat/identity/tools-token`
- * @returns {Promise<string>}
+ * @param {string} dir the identity dir
  */
-export const loadToolsToken = async (file) => {
-  const existing = await readFile(file, 'utf8').catch(() => null)
-  if (existing !== null && SECRET.test(existing.trim())) return existing.trim()
-  const token = randomBytes(32).toString('hex')
-  await writeFile(file, `${token}\n`, { mode: 0o600 })
-  return token
-}
+export const forgetToolsToken = (dir) => rm(join(dir, 'tools-token'), { force: true })
