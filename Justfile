@@ -15,6 +15,7 @@ setup:
     bash tools/fetch-java-tools.sh
     bash tools/fetch-fonts.sh
     bash tools/fetch-artifact-vendor.sh
+    just native
 
 audit:
     npm audit
@@ -39,7 +40,13 @@ test-java:
     javac -Xlint:all -Werror -cp {{junit-jar}}:{{android-jar}} -d build/java/test-classes java/src/pichat/*.java java/test/pichat/*.java
     java -jar {{junit-jar}} execute --class-path build/java/test-classes --scan-class-path
 
-check: fmt-check typecheck test test-java apk
+check: fmt-check typecheck native test test-java apk
+
+# Build pi-serve's seal (native/nodump.c): the N-API addon that makes the
+# server non-dumpable. napi symbols resolve against node at load time.
+native:
+    mkdir -p build/native
+    clang -O2 -Wall -Werror -shared -fPIC -I"$PREFIX/include/node" -Wl,--unresolved-symbols=ignore-all -o build/native/nodump.node native/nodump.c
 
 # Build and sign the shell APK into build/apk/pichat.apk (no Gradle).
 apk:
@@ -78,20 +85,23 @@ restart:
     #!/usr/bin/env bash
     set -euo pipefail
     mkdir -p build
+    just native
     export NODE_EXTRA_CA_CERTS="$HOME/.pichat/identity/cert.pem"
     pkill -f '^bash .*tools/pi-serve-daemon' 2>/dev/null || true
-    old=$(pgrep -f '^node src/main[.]mjs' || true)
+    old=$(bash tools/pi-serve-pid || true)
     if [ -n "$old" ]; then
         kill $old 2>/dev/null || true
         sleep 1
     fi
+    # a server from before the seal is still visible to pgrep
+    pkill -f '^node src/main[.]mjs' 2>/dev/null && sleep 1 || true
     termux-wake-lock
     for i in 4 3 2 1; do [ -f build/daemon.log.$i ] && mv -f build/daemon.log.$i build/daemon.log.$((i + 1)); done || true
     [ -f build/daemon.log ] && mv -f build/daemon.log build/daemon.log.1 || true
     setsid nohup bash tools/pi-serve-daemon > build/daemon.log 2>&1 < /dev/null &
     for _i in $(seq 1 40); do
         if node -e "fetch('https://127.0.0.1:7777/').then(() => process.exit(0), () => process.exit(1))" 2>/dev/null; then
-            echo "pi-serve up (pid $(pgrep -f '^node src/main[.]mjs' | head -1), supervisor $(pgrep -f '^bash .*tools/pi-serve-daemon' | head -1)); logs: build/daemon.log build/serve.log"
+            echo "pi-serve up (pid $(bash tools/pi-serve-pid || echo '?'), supervisor $(pgrep -f '^bash .*tools/pi-serve-daemon' | head -1)); logs: build/daemon.log build/serve.log"
             exit 0
         fi
         sleep 0.5

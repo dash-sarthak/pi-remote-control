@@ -118,9 +118,9 @@ describe('the boot script', () => {
   const boot = async () => readFile(join(root, 'tools/start-pichat'), 'utf8')
 
   it('is a no-op while the supervisor or a server is already running', async () => {
-    assert.ok(
-      (await boot()).includes("pgrep -f '^(bash .*tools/pi-serve-daemon|node src/main[.]mjs)'"),
-    )
+    const text = await boot()
+    assert.ok(text.includes("pgrep -f '^bash .*tools/pi-serve-daemon'"))
+    assert.match(text, /tools\/pi-serve-pid/)
   })
 
   it('holds a wake lock so Android cannot reap the server at boot', async () => {
@@ -139,7 +139,90 @@ describe('the boot script', () => {
   })
 })
 
+describe('finding the sealed server', () => {
+  /**
+   * Run tools/pi-serve-pid against a root holding `pid` in its pidfile.
+   *
+   * @param {number | null} pid
+   * @returns {Promise<{ code: number | null, out: string }>}
+   */
+  const find = async (pid) => {
+    const dir = await mkdtemp(join(tmpdir(), 'pichat-pid-'))
+    await mkdir(join(dir, 'build'))
+    if (pid !== null) await writeFile(join(dir, 'build/pi-serve.pid'), `${pid}\n`)
+    const proc = spawn('bash', [join(root, 'tools/pi-serve-pid')], {
+      env: { ...process.env, PICHAT_ROOT: dir },
+    })
+    let out = ''
+    proc.stdout.on('data', (chunk) => (out += chunk))
+    const code = await new Promise((resolve) => proc.on('close', resolve))
+    await rm(dir, { recursive: true, force: true })
+    return { code, out: out.trim() }
+  }
+
+  /** @param {boolean} seal */
+  const startChild = (seal) =>
+    new Promise((resolve) => {
+      const script = [
+        seal
+          ? `(await import(${JSON.stringify(new URL('../src/nodump.mjs', import.meta.url).href)})).sealProcess()`
+          : '',
+        'process.stdout.write(String(process.pid) + "\\n")',
+        'setInterval(() => {}, 1000)',
+      ].join(';')
+      const proc = spawn(process.execPath, ['--input-type=module', '-e', script])
+      proc.stdout.once('data', (chunk) =>
+        resolve({ pid: Number(String(chunk).trim()), stop: () => proc.kill() }),
+      )
+    })
+
+  it('finds the server by its pidfile: a sealed process is hidden from pgrep', async () => {
+    const { pid, stop } = /** @type {{ pid: number, stop: () => void }} */ (await startChild(true))
+    try {
+      assert.deepEqual(await find(pid), { code: 0, out: String(pid) })
+    } finally {
+      stop()
+    }
+  })
+
+  it('never takes a reused pid for the server: an unsealed process is someone else', async () => {
+    const { pid, stop } = /** @type {{ pid: number, stop: () => void }} */ (await startChild(false))
+    try {
+      assert.equal((await find(pid)).code, 1)
+    } finally {
+      stop()
+    }
+  })
+
+  it('finds nothing without a pidfile or with a dead pid', async () => {
+    assert.equal((await find(null)).code, 1)
+    assert.equal((await find(2 ** 22 + 7)).code, 1)
+  })
+
+  it('writes the pidfile from the server itself, and removes it as it exits', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'pichat-pidfile-'))
+    const file = join(dir, 'pi-serve.pid')
+    const script = `(await import(${JSON.stringify(new URL('../src/pidfile.mjs', import.meta.url).href)})).recordPid(${JSON.stringify(file)}); process.stdout.write('up\\n'); setInterval(() => {}, 1000)`
+    const proc = spawn(process.execPath, ['--input-type=module', '-e', script])
+    const started = await new Promise((resolve) => {
+      proc.stdout.once('data', () => resolve(true))
+      proc.once('close', () => resolve(false))
+    })
+    assert.ok(started, 'the server process must come up')
+    assert.equal((await readFile(file, 'utf8')).trim(), String(proc.pid))
+    proc.kill('SIGTERM')
+    await new Promise((resolve) => proc.on('close', resolve))
+    await assert.rejects(readFile(file, 'utf8'))
+    await rm(dir, { recursive: true, force: true })
+  })
+})
+
 describe('the shell helpers', () => {
+  it('stop and report the server through its pidfile', async () => {
+    const helpers = await readFile(join(root, 'tools/pi-serve-helpers.sh'), 'utf8')
+    assert.match(helpers, /tools\/pi-serve-pid/)
+  })
+
   it('exposes start, status, log and stop', async () => {
     const helpers = await readFile(join(root, 'tools/pi-serve-helpers.sh'), 'utf8')
     for (const name of ['pi-serve-start', 'pi-serve-status', 'pi-serve-log', 'pi-serve-stop']) {
@@ -155,6 +238,7 @@ describe('the restart recipe', () => {
     assert.ok(start >= 0, 'a restart recipe must exist')
     const end = justfile.indexOf('\nvisual-serve:', start)
     const restart = justfile.slice(start, end)
+    assert.match(restart, /tools\/pi-serve-pid/, 'restart finds the sealed server by its pidfile')
     const stop = restart.indexOf("pkill -f '^bash .*tools/pi-serve-daemon'")
     assert.ok(stop >= 0, 'restart must stop the supervisor first')
     const supervised = restart.indexOf('tools/pi-serve-daemon')

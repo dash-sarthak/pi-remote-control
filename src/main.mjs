@@ -34,6 +34,8 @@ import { createWatchTool, videoPrewarmExtension } from './watch-tool.mjs'
 import { createYtdlp, runYtdlp } from './yt-dlp.mjs'
 import { createYouTube } from './youtube.mjs'
 import { createSearchTool } from './search-tool.mjs'
+import { sealProcess } from './nodump.mjs'
+import { recordPid } from './pidfile.mjs'
 
 const PORT = 7777
 const HOST = '127.0.0.1'
@@ -73,6 +75,8 @@ const importPi = async () => {
 }
 
 const main = async () => {
+  sealProcess()
+  recordPid()
   const pi = await importPi()
   const searchConfig = await loadSearchConfig(PICHAT_DIR, process.env, PI_AUTH_FILE)
   const webSearch = createWebSearchTool({

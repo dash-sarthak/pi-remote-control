@@ -80,6 +80,7 @@ commit. If a gate is red, the change is not done.
 | `fixtures/`  | spec fixture files (outside `test/` so the runner ignores them) |
 | `java/src/`  | APK shell glue (M2) — no product logic                          |
 | `java/test/` | JUnit 5 specs                                                   |
+| `native/`    | pi-serve's seal (N-API C, `prctl` non-dumpable); `just native`  |
 | `tools/`     | pinned tool fetchers; downloaded jars are gitignored            |
 | `build/`     | all build output, gitignored                                    |
 
@@ -91,7 +92,9 @@ commit. If a gate is red, the change is not done.
   plus `tsc --checkJs --strict` with `noUnusedLocals`, `noUnusedParameters`,
   `noImplicitReturns`, `noFallthroughCasesInSwitch`, `noImplicitOverride` —
   there is no build step and no runtime deps; the server must stay runnable
-  by `node` alone.
+  by `node` alone, plus its own seal addon (`native/nodump.c`, built by
+  `just native` with Termux clang — the one thing Node cannot do: make the
+  process non-dumpable so same-user processes cannot read its memory).
 - Specs use `node:test` with `assert/strict`.
 - UI code separates pure modules (state, protocol — under test) from thin DOM
   rendering (kept minimal, not unit-tested).
