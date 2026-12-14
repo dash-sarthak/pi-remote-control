@@ -65,10 +65,11 @@ final class Mic {
    * dictation left there.
    *
    * @param url where the chunks go, on pi-serve
-   * @param pin pi-serve's pin; a server that cannot prove it holds the key gets no audio
+   * @param link the pinned way to pi-serve; a server that cannot prove it holds the key gets no
+   *     audio
    * @return why the mic refused, or {@code null} when it is recording
    */
-  String start(String url, String pin) {
+  String start(String url, PiServeLink link) {
     if (recording.get()) {
       return null; // already recording; the page's tap toggles, not doubles
     }
@@ -103,11 +104,11 @@ final class Mic {
                   int read = record.read(buffer, 0, buffer.length);
                   if (read > 0) {
                     level = levelFor(buffer, read);
-                    post(url, pin, buffer, read, first[0], false);
+                    post(url, link, buffer, read, first[0], false);
                   }
                   first[0] = false;
                 }
-                post(url, pin, buffer, 0, first[0], true);
+                post(url, link, buffer, 0, first[0], true);
               } catch (IOException ignored) {
                 // pi-serve is down; the pass answers nothing and the page shows why
               } finally {
@@ -143,15 +144,16 @@ final class Mic {
    * Posts one chunk of raw pcm to pi-serve.
    *
    * @param url where the chunks go
-   * @param pin pi-serve's pin
+   * @param link the pinned way to pi-serve
    * @param buffer the pcm bytes
    * @param length how many bytes of the buffer are audio
    * @param start whether this chunk begins a new recording
    * @param done whether this is the recording's last, empty chunk
    */
-  private void post(String url, String pin, byte[] buffer, int length, boolean start, boolean done)
+  private void post(
+      String url, PiServeLink link, byte[] buffer, int length, boolean start, boolean done)
       throws IOException {
-    HttpsURLConnection connection = ServerPin.open(url, pin);
+    HttpsURLConnection connection = link.open(url);
     connection.setRequestMethod("POST");
     connection.setDoOutput(true);
     connection.setRequestProperty("Content-Type", "application/octet-stream");

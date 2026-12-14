@@ -23,6 +23,7 @@ import {
   transcribeVoice,
   uploadDocument,
 } from './api.js'
+import { pairIfNeeded } from './pairing-view.js'
 import { greetingHolder } from './greeting.js'
 import { createDrawerDrag } from './drawerdrag.js'
 import { createFrameBatch } from './frame.js'
@@ -212,6 +213,7 @@ const boot = async () => {
   if (root === null) return
   const inBench = new URLSearchParams(location.search).has('bench')
   if (inBench) enterBench()
+  else await pairIfNeeded(root)
 
   let state = initialState()
   const refs = buildSkeleton(root)

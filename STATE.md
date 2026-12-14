@@ -4,6 +4,41 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
+## Status snapshot (2026-12-14)
+
+**pi-serve answers only the paired app — live and proven on the phone.**
+Builds on the pinned identity below (2026-12-13). Hole 1 is closed.
+
+- **Rules** (`src/pairing.mjs`): `/api/*` and `/view/*` answer 401
+  `unpaired` unless the caller presents a paired secret (cookie
+  `pichat_client` or `Authorization: Bearer`); static files and
+  `/api/pair*` stay open. `POST /api/pair/code` posts a six-digit code as a
+  high-priority notification with a **Copy** button (`notifyPairing`,
+  full paths: actions run under `dash -c` without PATH). Each code: one
+  attempt, five minutes. 10 s between codes only while one is still
+  waiting. Five wrong in a row lock pairing until restart (notified).
+  Paired secrets are kept as sha-256 in `~/.pichat/identity/clients.json`
+  (0600, newest five). Dev tools use `~/.pichat/identity/tools-token`
+  (bearer; ff-shot sets it as the cookie for live shots, ui-smoke sends
+  it). Health checks hit the open `/`.
+- **App**: `ClientSecret` — 32 random bytes in the app's private file
+  `client-secret`; set as an HttpOnly, Secure, SameSite=Strict cookie
+  before the first load (load waits for `setCookie`'s callback).
+  `PiServeLink` = pinned connection + bearer for mic, capture, bench.
+  Never baked into the APK: APKs are world-readable.
+- **Page**: `public/pairing-view.js` runs before boot when `GET /api/pair`
+  says unpaired: home layout, "Pair this app", six digit boxes mirroring a
+  transparent numeric input laid over them (taps raise the keyboard,
+  paste works, the sixth digit submits), refusal line, and a
+  "Send a new code" link. Pure logic in `public/pairing.js`. Fixtures
+  `pair`, `pair-wrong` are in `just visual`. Design: option B of
+  `~/shared/renders/pairing/` (user liked the Metro option most, but it
+  needs a full redesign).
+- **Proven on the phone**: paired by typed code, then again by Copy →
+  paste, "Send a new code" worked.
+- **Decision**: the app never runs Termux commands (no RUN_COMMAND,
+  no `allow-external-apps`); recovery stays `just restart` in Termux.
+
 ## Status snapshot (2026-12-13)
 
 **pi-serve has an identity the app checks: https only, pinned key.** Spec'd,
@@ -46,10 +81,8 @@ unknown`), no HTTP request reached the impostor, retries every 5 s (the
   identity page's cadence, not the offline page's 2 s). Real pi-serve
   back via `just restart`.
 - **Holes found, still open (next)**:
-  1. pi-serve authenticates no caller: any app on the phone can reach
-     127.0.0.1:7777 and drive the agent (prompts → bash). Next step:
-     the app proves itself to pi-serve (client key in Android Keystore,
-     paired once).
+  1. ~~pi-serve authenticates no caller~~ — closed 2026-12-14 by pairing
+     (snapshot above).
   2. `addJavascriptInterface` injects `PiChatShell` into every frame,
      artifact iframes included (per Android docs; not tested on-device) —
      model-written artifacts could call `micStart`/`copy`.

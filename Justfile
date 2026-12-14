@@ -90,7 +90,7 @@ restart:
     [ -f build/daemon.log ] && mv -f build/daemon.log build/daemon.log.1 || true
     setsid nohup bash tools/pi-serve-daemon > build/daemon.log 2>&1 < /dev/null &
     for _i in $(seq 1 40); do
-        if node -e "fetch('https://127.0.0.1:7777/api/workspaces').then(() => process.exit(0), () => process.exit(1))" 2>/dev/null; then
+        if node -e "fetch('https://127.0.0.1:7777/').then(() => process.exit(0), () => process.exit(1))" 2>/dev/null; then
             echo "pi-serve up (pid $(pgrep -f '^node src/main[.]mjs' | head -1), supervisor $(pgrep -f '^bash .*tools/pi-serve-daemon' | head -1)); logs: build/daemon.log build/serve.log"
             exit 0
         fi
@@ -131,7 +131,7 @@ visual:
     mkdir -p build/shots
     export NODE_EXTRA_CA_CERTS="$HOME/.pichat/identity/cert.pem"
     node tools/visual/serve.mjs & FSERV=$!
-    if curl -sf -o /dev/null --cacert "$NODE_EXTRA_CA_CERTS" "https://127.0.0.1:7777/api/workspaces"; then
+    if curl -sf -o /dev/null --cacert "$NODE_EXTRA_CA_CERTS" "https://127.0.0.1:7777/"; then
         PSERV=''
     else
         node src/main.mjs & PSERV=$!
@@ -150,7 +150,7 @@ visual:
     }
     wait_for http://127.0.0.1:8899
     wait_for https://127.0.0.1:7777
-    for view in chat queued jump home drawer browser menu photos documents preview screenshot models delete-confirm select search search-recents search-held search-picking search-pick-confirm thought edit usage artifact drawer-more drawer-expanded drawer-expanded-end trash trash-restore trash-picking stream; do
+    for view in chat queued jump home drawer browser menu photos documents preview screenshot models delete-confirm select search search-recents search-held search-picking search-pick-confirm thought edit usage artifact drawer-more drawer-expanded drawer-expanded-end trash trash-restore trash-picking stream pair pair-wrong; do
         node tools/visual/ff-shot.mjs "http://127.0.0.1:8899/tools/visual/${view}.html?fast" \
             "$PWD/build/shots/${view}-fixture.png" 2>/dev/null
     done

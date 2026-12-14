@@ -12,6 +12,7 @@ import { createCaptureBroker } from '../src/captures.mjs'
 import { createInstallDecisions } from '../src/installs.mjs'
 import { createQuotaBook } from '../src/quota-book.mjs'
 import { loadIdentity } from '../src/identity.mjs'
+import { CLIENT_COOKIE, loadPairing } from '../src/pairing.mjs'
 import { createServer } from '../src/server.mjs'
 
 const publicDir = new URL('../public', import.meta.url).pathname
@@ -1301,5 +1302,76 @@ describe('pi-serve over TLS', () => {
       tlsServer.closeAllConnections()
       tlsServer.close()
     }
+  })
+})
+
+describe('pi-serve answers only paired callers', () => {
+  const secret = 'd'.repeat(64)
+  /** @type {string[]} */
+  const notices = []
+  /** @type {import('node:http').Server} */
+  let gated
+  let at = ''
+  before(async () => {
+    const pairing = await loadPairing({
+      file: join(stateDir, 'paired-clients.json'),
+      notify: (text) => notices.push(text),
+      newCode: () => '482913',
+    })
+    gated = createServer({
+      sessions: fakeSessions,
+      publicDir,
+      workspacesFile,
+      defaultWorkspace,
+      pairing,
+    })
+    await new Promise((resolveListen) => {
+      gated.listen({ host: '127.0.0.1', port: 0 }, () => resolveListen(null))
+    })
+    at = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (gated.address()).port}`
+  })
+  after(() => gated.close())
+
+  const cookie = { cookie: `${CLIENT_COOKIE}=${secret}` }
+
+  it('refuses the API and artifacts to a caller that is not paired', async () => {
+    const api = await fetch(`${at}/api/workspaces`)
+    assert.equal(api.status, 401)
+    assert.deepEqual(await api.json(), { error: 'unpaired' })
+    assert.equal((await fetch(`${at}/view/some-id`)).status, 401)
+    assert.equal((await fetch(`${at}/api/workspaces`, { headers: cookie })).status, 401)
+  })
+
+  it('still serves the static page, so the app can show its pairing screen', async () => {
+    assert.equal((await fetch(`${at}/`)).status, 200)
+  })
+
+  it('pairs the caller whose cookie carries a secret, given the notified code', async () => {
+    assert.deepEqual(await (await fetch(`${at}/api/pair`, { headers: cookie })).json(), {
+      paired: false,
+    })
+    const sent = await fetch(`${at}/api/pair/code`, { method: 'POST' })
+    assert.equal(sent.status, 200)
+    assert.match(notices.at(-1) ?? '', /482 913/)
+    const paired = await fetch(`${at}/api/pair`, {
+      method: 'POST',
+      headers: { ...cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ code: '482913' }),
+    })
+    assert.equal(paired.status, 200)
+    assert.deepEqual(await (await fetch(`${at}/api/pair`, { headers: cookie })).json(), {
+      paired: true,
+    })
+    assert.equal((await fetch(`${at}/api/workspaces`, { headers: cookie })).status, 200)
+  })
+
+  it('answers a code tried when none is waiting with 410 expired', async () => {
+    const res = await fetch(`${at}/api/pair`, {
+      method: 'POST',
+      headers: { cookie: `${CLIENT_COOKIE}=${'e'.repeat(64)}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ code: '000000' }),
+    })
+    assert.equal(res.status, 410)
+    assert.deepEqual(await res.json(), { error: 'expired' })
   })
 })

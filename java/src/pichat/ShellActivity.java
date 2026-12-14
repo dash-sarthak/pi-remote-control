@@ -32,6 +32,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.SslErrorHandler;
@@ -44,9 +45,11 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import java.io.ByteArrayOutputStream;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.List;
@@ -66,6 +69,9 @@ public final class ShellActivity extends Activity {
    * Null when the build carried none — then no server is trusted.
    */
   private String pin;
+
+  /** Reaches pi-serve from native code, pinned and carrying the app's secret; set in onCreate. */
+  private PiServeLink link;
 
   /**
    * Set when a load was refused because the server could not prove it is pi-serve, so the load
@@ -116,7 +122,12 @@ public final class ShellActivity extends Activity {
     }
     voteForHighFrameRate();
     pin = builtInPin();
-    web.loadUrl(ShellPolicy.HOME);
+    String secret = clientSecret();
+    link = new PiServeLink(pin, secret);
+    CookieManager cookies = CookieManager.getInstance();
+    cookies.setAcceptCookie(true);
+    cookies.setCookie(
+        ShellPolicy.HOME, ClientSecret.cookie(secret), set -> web.loadUrl(ShellPolicy.HOME));
   }
 
   /**
@@ -128,6 +139,28 @@ public final class ShellActivity extends Activity {
     } catch (IOException e) {
       return null;
     }
+  }
+
+  /**
+   * @return the app's secret from its private storage, created and stored there on first use
+   */
+  private String clientSecret() {
+    String stored;
+    try {
+      stored = ClientSecret.read(openFileInput(ClientSecret.FILE));
+    } catch (FileNotFoundException e) {
+      stored = null;
+    }
+    if (stored != null) {
+      return stored;
+    }
+    String fresh = ClientSecret.create(new SecureRandom());
+    try (OutputStream out = openFileOutput(ClientSecret.FILE, MODE_PRIVATE)) {
+      out.write(fresh.getBytes(StandardCharsets.US_ASCII));
+    } catch (IOException e) {
+      // Unsaved, the secret lives for this run; the next start pairs again.
+    }
+    return fresh;
   }
 
   /**
@@ -531,7 +564,7 @@ public final class ShellActivity extends Activity {
      */
     @JavascriptInterface
     public String micStart() {
-      return mic.start(ShellPolicy.HOME + "api/voice/audio", pin);
+      return mic.start(ShellPolicy.HOME + "api/voice/audio", link);
     }
 
     /**
@@ -717,7 +750,7 @@ public final class ShellActivity extends Activity {
       body = png.toByteArray();
     }
     try {
-      HttpsURLConnection connection = ServerPin.open(Bench.framesUrl(id), pin);
+      HttpsURLConnection connection = link.open(Bench.framesUrl(id));
       connection.setRequestMethod("POST");
       connection.setDoOutput(true);
       connection.setRequestProperty("Content-Type", "image/png");
@@ -780,7 +813,7 @@ public final class ShellActivity extends Activity {
    */
   private void post(String id, String contentType, byte[] body) {
     try {
-      HttpsURLConnection connection = ServerPin.open(ScreenCapture.uploadUrl(id), pin);
+      HttpsURLConnection connection = link.open(ScreenCapture.uploadUrl(id));
       connection.setRequestMethod("POST");
       connection.setDoOutput(true);
       connection.setRequestProperty("Content-Type", contentType);

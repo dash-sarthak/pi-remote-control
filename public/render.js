@@ -114,7 +114,7 @@ import {
  * @param {...(Node | string)} children
  * @returns {HTMLElement}
  */
-const el = (tag, className, ...children) => {
+export const el = (tag, className, ...children) => {
   const node = document.createElement(tag)
   node.className = className
   for (const child of children) {
@@ -157,7 +157,7 @@ const button = (className, label, ...children) => {
 }
 
 /** @returns {HTMLElement} the inline π mark */
-const logo = () => {
+export const logo = () => {
   const span = el('span', 'logo')
   span.innerHTML = `<svg viewBox="0 0 4 4" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${LOGO_PATH}"/></svg>`
   return span

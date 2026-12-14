@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs'
 import { mkdir, readdir, stat } from 'node:fs/promises'
 import { createServer as createHttpServer } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
+import { presentedSecret } from './pairing.mjs'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { MAX_DOCUMENTS, formatSize } from '../public/documents.js'
@@ -162,6 +163,52 @@ const sendJson = (res, status, body) => {
 }
 
 /**
+ * @typedef {Awaited<ReturnType<typeof import('./pairing.mjs').loadPairing>>} Pairing
+ */
+
+/** The HTTP status each refused pairing step answers with. */
+const PAIR_STATUS = /** @type {const} */ ({
+  wait: 429,
+  locked: 423,
+  wrong: 403,
+  expired: 410,
+  'no-secret': 400,
+})
+
+/**
+ * The pairing endpoints, open to every caller: `GET /api/pair` says whether
+ * the caller is paired, `POST /api/pair/code` posts a code as a
+ * notification, `POST /api/pair` with `{ code }` pairs the secret in the
+ * caller's cookie. Refusals answer `{ error: reason }`.
+ *
+ * @param {Pairing} pairing
+ * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res
+ * @param {string} path `/api/pair` or `/api/pair/code`
+ */
+const answerPairing = async (pairing, req, res, path) => {
+  if (path === '/api/pair' && req.method === 'GET') {
+    return sendJson(res, 200, { paired: pairing.authorized(req) })
+  }
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
+  if (path === '/api/pair/code') {
+    const sent = pairing.requestCode()
+    return sent.ok
+      ? sendJson(res, 200, { ok: true })
+      : sendJson(res, PAIR_STATUS[sent.reason], { error: sent.reason })
+  }
+  const body = await readJson(req)
+  const code =
+    body !== null && typeof body === 'object' && 'code' in body && typeof body.code === 'string'
+      ? body.code
+      : ''
+  const paired = await pairing.pair(presentedSecret(req) ?? '', code)
+  return paired.ok
+    ? sendJson(res, 200, { paired: true })
+    : sendJson(res, PAIR_STATUS[paired.reason], { error: paired.reason })
+}
+
+/**
  * Read and parse a JSON request body.
  *
  * @param {import('node:http').IncomingMessage} req
@@ -283,6 +330,7 @@ const resolveWorkspaceDir = async (raw) => {
  *   quotaBook?: import('./quota-book.mjs').QuotaBook,
  *   artifacts?: ReturnType<typeof import('./artifacts.mjs').createArtifactStore>,
  *   tls?: { key: string, cert: string },
+ *   pairing?: Pairing,
  * }} deps `captures` relays app screenshots; `fixturesDir` serves the UI
  *   fixture pages (with the app files they import) that captures can show;
  *   `files` stores the documents the app uploads; `installs` takes the
@@ -290,7 +338,9 @@ const resolveWorkspaceDir = async (raw) => {
  *   whisper.cpp up; `quotaBook` knows which plans are out of quota, so new
  *   chats start on one that is not; `artifacts` serves the interactive
  *   components the model writes under /view; `tls` is pi-serve's identity
- *   (src/identity.mjs) — given, the server speaks only https with it
+ *   (src/identity.mjs) — given, the server speaks only https with it;
+ *   `pairing` (src/pairing.mjs) — given, /api and /view answer only paired
+ *   callers, and /api/pair is how the app pairs
  * @returns {import('node:http').Server}
  */
 export const createServer = ({
@@ -307,6 +357,7 @@ export const createServer = ({
   quotaBook = createQuotaBook(),
   artifacts,
   tls,
+  pairing,
 }) => {
   /**
    * Put a session on a choice: its model, then its effort. A model the
@@ -363,6 +414,14 @@ export const createServer = ({
     /** @type {import('node:http').ServerResponse} */ res,
   ) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
+    if (pairing !== undefined) {
+      if (url.pathname === '/api/pair' || url.pathname === '/api/pair/code') {
+        return answerPairing(pairing, req, res, url.pathname)
+      }
+      if (/^\/(api|view)\//.test(url.pathname) && !pairing.authorized(req)) {
+        return sendJson(res, 401, { error: 'unpaired' })
+      }
+    }
 
     if (url.pathname === '/api/files' && req.method === 'PUT' && files !== undefined) {
       const saved = await files

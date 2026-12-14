@@ -499,3 +499,54 @@ export const transcribeVoice = async (from = 0) => {
   if (!res.ok) throw new Error(found.error ?? `status ${res.status}`)
   return found
 }
+
+/**
+ * @typedef {{ ok: true } | { ok: false, reason: import('./pairing.js').PairRefusal }} PairStep
+ */
+
+/**
+ * @returns {Promise<boolean>} whether pi-serve already trusts this app
+ */
+export const pairStatus = async () => {
+  const res = await fetch('/api/pair')
+  return /** @type {{ paired?: boolean }} */ (await res.json()).paired === true
+}
+
+/**
+ * POST to a pairing endpoint and fold its answer into a step.
+ *
+ * @param {string} url
+ * @param {string | undefined} body JSON, when the step carries one
+ * @returns {Promise<PairStep>} refusals carry pi-serve's reason; a failed request is `offline`
+ */
+const pairStep = async (url, body) => {
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body }),
+    })
+    if (res.ok) return { ok: true }
+    const { error } = /** @type {{ error: import('./pairing.js').PairRefusal }} */ (
+      await res.json()
+    )
+    return { ok: false, reason: error }
+  } catch {
+    return { ok: false, reason: 'offline' }
+  }
+}
+
+/**
+ * Ask pi-serve to post a fresh pairing code as a notification.
+ *
+ * @returns {Promise<PairStep>}
+ */
+export const requestPairCode = () => pairStep('/api/pair/code', undefined)
+
+/**
+ * Pair this app with the code the person typed; the app's secret rides in
+ * its cookie, set by the shell.
+ *
+ * @param {string} code six digits
+ * @returns {Promise<PairStep>}
+ */
+export const submitPairCode = (code) => pairStep('/api/pair', JSON.stringify({ code }))

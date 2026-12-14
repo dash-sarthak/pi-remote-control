@@ -275,8 +275,9 @@ describe('the restart recipe', () => {
     assert.match(recipe('restart'), /termux-wake-lock/)
   })
 
-  it('waits for the health endpoint before declaring the restart done', () => {
-    assert.match(recipe('restart'), /api\/workspaces/)
+  it("waits for pi-serve's root over https, open to every caller, before declaring the restart done", () => {
+    assert.match(recipe('restart'), /fetch\('https:\/\/127\.0\.0\.1:7777\/'\)/)
+    assert.match(recipe('restart'), /NODE_EXTRA_CA_CERTS=.*identity\/cert\.pem/)
   })
 
   it('reports failure with the server log when the health endpoint never comes up', () => {

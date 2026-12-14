@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 const realFetch = globalThis.fetch
-globalThis.fetch = (input, init) => realFetch(new URL(input, 'https://127.0.0.1:7777'), init)
+const token = readFileSync(`${homedir()}/.pichat/identity/tools-token`, 'utf8').trim()
+globalThis.fetch = (input, init) =>
+  realFetch(new URL(input, 'https://127.0.0.1:7777'), {
+    ...init,
+    headers: { ...init?.headers, authorization: `Bearer ${token}` },
+  })
 const { attachStream, openSession, sendPrompt } = await import('../../public/api.js')
 const { applyWire, beginTurn, initialState, newSession } = await import('../../public/state.js')
 const { segments } = await import('../../public/conversation.js')
