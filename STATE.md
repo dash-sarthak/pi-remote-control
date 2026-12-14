@@ -1941,7 +1941,35 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 ## Next (in rough order)
 
-1. **watch_video goes live — VERIFIED 2026-12-10** (b17d515 + restart): a
+**Order set by the user, 2026-12-14** (overrides the numbering below):
+
+1. **Security holes 2–4, now** (2026-12-13 snapshot). Decided:
+   - Hole 2 — the shell bridge answers only the main frame: a per-load
+     capability the main frame alone receives; artifact frames get nothing.
+   - Holes 3 + 4 — a **vault**: transcripts, uploaded files, the GLM API
+     key and the server key encrypted at rest; the vault key lives in the
+     app (Android Keystore, another UID) and is handed to pi-serve after
+     every start over the pinned + paired link, kept only in memory.
+     pi-serve marks itself **non-dumpable** (`prctl(PR_SET_DUMPABLE, 0)`
+     via a ~20-line C addon built with Termux clang; verified on this
+     phone: other same-user processes then cannot read its
+     `/proc/<pid>/{mem,environ,maps}` and do not even see the pid).
+     No Landlock here (`landlock_create_ruleset` → ENOSYS), no root, no
+     proot — the agent's bash cannot be fenced off, so encryption +
+     non-dumpable is the boundary.
+   - **Unlock = fingerprint prompt** in the app after each pi-serve
+     start (user's pick). An unexpected prompt is the tell that something
+     restarted pi-serve.
+   - **tools-token removed** (user's pick): dev tools run only against
+     throwaway servers with fixture data; live shots come from the phone.
+   - Residual, not closable without root (told the user): code that
+     rewrites pi-serve itself, or kills and impersonates it.
+2. **Memory** (item 3 below) — after security.
+3. **Documents** (passage picker, `file` tool, tables) — later.
+4. **Dropped**: prompt pieces (1b, user: not required); voice (8 and the
+   low-heat model hunt — user: dictation is fixed, committed d5db8ee).
+
+5. **watch_video goes live — VERIFIED 2026-12-10** (b17d515 + restart): a
    real chat call on `cvhddK3tWNY` through the user's VPN returned full
    metadata, the en track, 41 stamped paragraphs, kept under
    `~/.pichat/videos/`. Without the VPN the same video is blocked by a
@@ -1953,12 +1981,12 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
    to eyeball). Then the open user question: build `youtube_search`
    into `youtube.mjs` (needs a Data API v3 key from the user,
    `YOUTUBE_API_KEY`)? See the 2026-12-10 later snapshot.
-2. **Header + photo viewer — BUILT 2026-12-04** (see Done). Device checks: header keyboard
+6. **Header + photo viewer — BUILT 2026-12-04** (see Done). Device checks: header keyboard
    open/close, scroll feel, error banner placement; photo dismiss slide + tap-chrome feel.
    Optional / blocked: model sheet could show
    provider grouping once more than one provider exists; collapse
    animations (rows snap shut) — polish, not asked for.
-   1b. **Prompt pieces: a mechanism, not new wording** (user, 2026-12-04).
+   1b. **DROPPED 2026-12-14 (user: not required).** **Prompt pieces: a mechanism, not new wording** (user, 2026-12-04).
    The user does not want a big gap between conversation and project
    behaviour, but explicitly wants NO prompt-text changes for now — only
    the mechanism. Split the framing in `src/chat-context.mjs` into named
@@ -1971,7 +1999,7 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
    (AGENTS.md "settle once"). What goes in the pieces, and whether a
    shared personality piece is used at all, is the user's later call —
    do not draft one.
-3. **Memory — conversations only** (`~/conversations` cwd; never projects).
+7. **Memory — conversations only** (`~/conversations` cwd; never projects).
    Agreed design (2026-12-04), not built:
    - Core facts, Claude Code style: one file per fact + `MEMORY.md` index
      in `~/.pichat/memory/`, small (~1–2K tokens), kept stable in the
@@ -1992,7 +2020,7 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
      most turns); attach best sentences only (~100–250 tokens), in the
      user turn, never the system prompt. Terse `recall` tool for explicit
      asks. Rejected: MiniCPM / Gemma 4 / hosted "System 1" models.
-4. **Incognito — conversations only** (DECIDED 2026-12-04: build it,
+8. **Incognito — conversations only** (DECIDED 2026-12-04: build it,
    limitations accepted). Pseudonymous,
    not anonymous: in-memory pi session (`SessionManager.inMemory`), temp
    jail cwd + extension blocking file/bash access outside it, no context
@@ -2001,192 +2029,192 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
    Can't hide: the API key ties chats to the account (provider is
    `zai-coding-cn` → `open.bigmodel.cn`, mainland platform, terms unread);
    IP needs a VPN. Docker/VM rejected (no root, too heavy).
-5. **Mode awareness** — DONE 2026-12-04 (see Done).
-6. **Photos + documents** (DECIDED 2026-12-05, replaces the 2026-12-04
-   "any file" sketch; goals: private, extremely fast, token-cheap).
-   Scope is photos and documents only — no video/audio/other files.
-   - **Why not "model pulls detail via tools"**: every tool call is a
-     whole turn that re-sends the context (~109k tokens measured), so a
-     PDF question cost ~3 turns. Instead pick what to send **locally,
-     before the turn**: small file (under ~4k tokens of text) → sent
-     whole; large → the best passages for the question (SQLite FTS5 via
-     `node:sqlite`, the engine memory recall will reuse) with page
-     numbers; weak match → outline + summary line and the `file` tool
-     (search, page/sheet range, page image) as the fallback only.
-   - **+ menu = Photo + Document.** Document opens the picker with all
-     files shown (Android tags .md/.py/.json as octet-stream, so a MIME
-     filter hides wanted files); the client sniffs the first bytes and
-     refuses unsupported kinds on the chip before uploading. Kinds:
-     **text** (valid UTF-8, no NUL — txt, md, json, code…), **table**
-     (xlsx via a small zip reader on `node:zlib`; csv/tsv — header
-     repeated in every row chunk), **PDF** (poppler). Not now: .xls,
-     .docx (cheap later — same zip reader), anything else.
-   - **Documents ≤ 20 MB, ≤ 4 per message.** Bigger → refused with "put
-     it in shared/inbox and tell me its name"; adapters work on any path,
-     so inbox files get the same handling. Uploads stream (no base64, no
-     buffering, progress) into `~/.pichat/files/<sha256>/`, private,
-     deduped, derived artifacts beside the file; processing starts the
-     moment the upload ends (while the user types). The message carries
-     one summary line (`[Document: x.pdf · PDF · 14 pages · 2.3 MB]`);
-     the transcript renders it as a file card.
-   - **Photos — step 1 BUILT 2026-12-05** (`public/photo-size.js`,
-     `public/photo-shrink.js`): longest edge **1568 px**, JPEG 0.9 on
-     white, high-quality smoothing, metadata dropped by the re-encode;
-     ≤ 10 per message (state + server share `MAX_PHOTOS`; the old four had
-     no recorded reason). pi's own resize (max 2000, q80) leaves these
-     untouched. Measured with synthetic images (scripts in
-     `~/tmp/photo-size/`): a 1081×2401 screenshot (14 refs + amounts +
-     9px footer) and a 3000×4000 simulated document photo (26 SKUs +
-     amounts + 7.5px fine print). Image tokens / what was read:
+9. **Mode awareness** — DONE 2026-12-04 (see Done).
+10. **Photos + documents** (DECIDED 2026-12-05, replaces the 2026-12-04
+    "any file" sketch; goals: private, extremely fast, token-cheap).
+    Scope is photos and documents only — no video/audio/other files.
+    - **Why not "model pulls detail via tools"**: every tool call is a
+      whole turn that re-sends the context (~109k tokens measured), so a
+      PDF question cost ~3 turns. Instead pick what to send **locally,
+      before the turn**: small file (under ~4k tokens of text) → sent
+      whole; large → the best passages for the question (SQLite FTS5 via
+      `node:sqlite`, the engine memory recall will reuse) with page
+      numbers; weak match → outline + summary line and the `file` tool
+      (search, page/sheet range, page image) as the fallback only.
+    - **+ menu = Photo + Document.** Document opens the picker with all
+      files shown (Android tags .md/.py/.json as octet-stream, so a MIME
+      filter hides wanted files); the client sniffs the first bytes and
+      refuses unsupported kinds on the chip before uploading. Kinds:
+      **text** (valid UTF-8, no NUL — txt, md, json, code…), **table**
+      (xlsx via a small zip reader on `node:zlib`; csv/tsv — header
+      repeated in every row chunk), **PDF** (poppler). Not now: .xls,
+      .docx (cheap later — same zip reader), anything else.
+    - **Documents ≤ 20 MB, ≤ 4 per message.** Bigger → refused with "put
+      it in shared/inbox and tell me its name"; adapters work on any path,
+      so inbox files get the same handling. Uploads stream (no base64, no
+      buffering, progress) into `~/.pichat/files/<sha256>/`, private,
+      deduped, derived artifacts beside the file; processing starts the
+      moment the upload ends (while the user types). The message carries
+      one summary line (`[Document: x.pdf · PDF · 14 pages · 2.3 MB]`);
+      the transcript renders it as a file card.
+    - **Photos — step 1 BUILT 2026-12-05** (`public/photo-size.js`,
+      `public/photo-shrink.js`): longest edge **1568 px**, JPEG 0.9 on
+      white, high-quality smoothing, metadata dropped by the re-encode;
+      ≤ 10 per message (state + server share `MAX_PHOTOS`; the old four had
+      no recorded reason). pi's own resize (max 2000, q80) leaves these
+      untouched. Measured with synthetic images (scripts in
+      `~/tmp/photo-size/`): a 1081×2401 screenshot (14 refs + amounts +
+      9px footer) and a 3000×4000 simulated document photo (26 SKUs +
+      amounts + 7.5px fine print). Image tokens / what was read:
 
-     | longest edge | screenshot        | document photo        |
-     | ------------ | ----------------- | --------------------- |
-     | original     | 3356 / all        | 7933 / all (41 s)     |
-     | 2048         | 2444 / all        | 4072 / all            |
-     | **1568**     | **1458 / all**    | **2354 / all**        |
-     | 1280         | 968 / 13–14 of 14 | 1612 / 24–26, no fine |
-     | 1024         | 631 / 11 of 14    | 1038 / 14 of 26       |
+      | longest edge | screenshot        | document photo        |
+      | ------------ | ----------------- | --------------------- |
+      | original     | 3356 / all        | 7933 / all (41 s)     |
+      | 2048         | 2444 / all        | 4072 / all            |
+      | **1568**     | **1458 / all**    | **2354 / all**        |
+      | 1280         | 968 / 13–14 of 14 | 1612 / 24–26, no fine |
+      | 1024         | 631 / 11 of 14    | 1038 / 14 of 26       |
 
-     1568 was perfect on 3 runs over GLM-5.3-Flash and GLM-5.4; tokens ≈
-     pixels / 784 (28 px patches). Quality 0.8 + bilinear at 1568 misread
-     a 7 as Z, hence 0.9 + smoothing.
+      1568 was perfect on 3 runs over GLM-5.3-Flash and GLM-5.4; tokens ≈
+      pixels / 784 (28 px patches). Quality 0.8 + bilinear at 1568 misread
+      a 7 as Z, hence 0.9 + smoothing.
 
-   - **Photos feel instant (user, 2026-12-05)**: a picked photo shows at
-     once from its object URL as a processing chip (dimmed + spinning
-     ring, `state.photoJobs`), and one module worker
-     (`public/photo-worker.js`, OffscreenCanvas) shrinks photos one at a
-     time in pick order (~170 ms per 12 MP photo in headless Firefox);
-     the page shrinks them itself if the worker cannot start. Sending
-     while photos process or documents upload shows a ring on the send
-     button and sends the moment the work ends (`waitForWork`). Ten
-     chips wrap to two rows (a sideways row would fight the drawer drag).
-   - **Documents — step 2 BUILT 2026-12-05**: + → Document (any file
-     shown; checked on the phone from its first 8 KB, refusals in the
-     banner), XHR upload with progress to `PUT /api/files`
-     (`src/files.mjs`), up to 4 per message as `{id, name}`. Cards:
-     built as look **A** (tile with extension, name, size; approved from the round-2 renders 2026-12-05: "Looks great"); in
-     the composer the × sits inside the card (the corner badge collided
-     with wide cards) and a 2px bar shows progress. The composer row is
-     rebuilt only when its items change; progress updates in place.
-     Fixture: `tools/visual/documents.html` (`?waiting` for the send
-     ring). **Device check pending** (needs `just restart`): pick
-     photos (instant chips), send while processing, attach + send a
-     text file, cancel an upload, a refused PDF.
-   - **Installs: app features only** (DECIDED by the user 2026-12-05,
-     replaces "anything else when the user asked in that chat"): PiChat
-     installs ONLY the packages its own features use
-     (`SCRIPTED_PACKAGES` in `public/installs.js`; today just poppler),
-     after the user taps Install. Nothing else, ever — every other
-     install, upgrade or removal the user runs in Termux themselves; GLM
-     only gives them the command. A new feature that needs a package
-     adds it to `SCRIPTED_PACKAGES`. System prompt wording ("Install
-     packages with `pkg`") left alone; the guard covers it.
-   - **Order**: 1 photo standard size (DONE) → 2 document upload + text
-     adapter (DONE, device-checked by the user 2026-12-05) → **3 in
-     progress**: installs (BUILT, 8427b60) → PDF reading (BUILT, b236cd9)
-     → passage picker → `file` tool → 4 table adapter.
-   - **PDF reading — BUILT 2026-12-05** (`src/pdf.mjs`, `src/files.mjs`
-     `prepare`/`pdfBlock`): upload → `files.prepare` runs `pdftotext
+    - **Photos feel instant (user, 2026-12-05)**: a picked photo shows at
+      once from its object URL as a processing chip (dimmed + spinning
+      ring, `state.photoJobs`), and one module worker
+      (`public/photo-worker.js`, OffscreenCanvas) shrinks photos one at a
+      time in pick order (~170 ms per 12 MP photo in headless Firefox);
+      the page shrinks them itself if the worker cannot start. Sending
+      while photos process or documents upload shows a ring on the send
+      button and sends the moment the work ends (`waitForWork`). Ten
+      chips wrap to two rows (a sideways row would fight the drawer drag).
+    - **Documents — step 2 BUILT 2026-12-05**: + → Document (any file
+      shown; checked on the phone from its first 8 KB, refusals in the
+      banner), XHR upload with progress to `PUT /api/files`
+      (`src/files.mjs`), up to 4 per message as `{id, name}`. Cards:
+      built as look **A** (tile with extension, name, size; approved from the round-2 renders 2026-12-05: "Looks great"); in
+      the composer the × sits inside the card (the corner badge collided
+      with wide cards) and a 2px bar shows progress. The composer row is
+      rebuilt only when its items change; progress updates in place.
+      Fixture: `tools/visual/documents.html` (`?waiting` for the send
+      ring). **Device check pending** (needs `just restart`): pick
+      photos (instant chips), send while processing, attach + send a
+      text file, cancel an upload, a refused PDF.
+    - **Installs: app features only** (DECIDED by the user 2026-12-05,
+      replaces "anything else when the user asked in that chat"): PiChat
+      installs ONLY the packages its own features use
+      (`SCRIPTED_PACKAGES` in `public/installs.js`; today just poppler),
+      after the user taps Install. Nothing else, ever — every other
+      install, upgrade or removal the user runs in Termux themselves; GLM
+      only gives them the command. A new feature that needs a package
+      adds it to `SCRIPTED_PACKAGES`. System prompt wording ("Install
+      packages with `pkg`") left alone; the guard covers it.
+    - **Order**: 1 photo standard size (DONE) → 2 document upload + text
+      adapter (DONE, device-checked by the user 2026-12-05) → **3 in
+      progress**: installs (BUILT, 8427b60) → PDF reading (BUILT, b236cd9)
+      → passage picker → `file` tool → 4 table adapter.
+    - **PDF reading — BUILT 2026-12-05** (`src/pdf.mjs`, `src/files.mjs`
+      `prepare`/`pdfBlock`): upload → `files.prepare` runs `pdftotext
 -layout` at once (memoised per sha; a missing poppler is retried next
-     time) → `<sha>/.pages.txt` with `--- page N of M ---` lines. Block:
-     ≤ `INLINE_TEXT_CHARS` → pages inline; longer → `pages`/`text` attrs
-     - note to read/rg the text file; scanned (no page ≥ 16 visible
-       chars) → pdftoppm note; poppler missing → install-tool note.
-     - **First real run 2026-12-05** (user installed poppler through the
-       card, then sent a 10-page dossier): install 4 turns / 12.4k input
-       (2 wasted on GLM checking before + verifying after); PDF over the
-       old 16k limit → 3 `read` calls, 4 turns, 26k input, $0.004;
-       summary accurate (spot-checked). Fixes (decided same day, aaca131):
-       PDFs inline up to `INLINE_PDF_CHARS` 45k (~10k tokens — whole is
-       never worse when a summary reads it all; only narrow questions on
-       big PDFs lose, which is the picker's job); long-PDF note says the
-       text was extracted fine; install tool says no checking before or
-       verifying after, and Installed says attached PDFs now work (GLM had
-       said "drop PDFs in shared/inbox"); tapping an Install card lists
-       every package (renders round2). Real store run: dossier inline
-       (76 ms), 101-page manual long path (225 ms), 469 MB repertory
-       refused (> 20 MB).
-     - **Passage picker — BUILT 2026-12-05** (`src/passages.mjs`,
-       bb9fc0a): PDFs over 45k chars are cut into ≤ 800-char passages and
-       indexed at upload in `<sha>/.passages.sqlite` (FTS5, porter
-       unicode61). `blockFor(file, question)` gets what the user typed;
-       passages must hold ≥ half the question's words and ≥ best − 1 (all
-       of a 1–2 word question); stop/meta words ("summarise", "manual",
-       "pdf"…) dropped; best first up to `PICKED_CHARS` 12k (~3k tokens),
-       page order. No match → opening pages (contents). Note names the
-       pages and points at `.pages.txt` for more. Manual check (101 pages):
-       index 0.25 s, picks 2–7 ms; off-topic → contents; "polar analysis" →
-       5 pages / 1.2k tokens. Known gap: only the first message's question
-       picks; follow-ups rely on GLM reading/rg-ing `.pages.txt`. Open
-       question for the user: is the `file` tool still needed (rg + read
-       cover search and page ranges; pdftoppm note covers page images)?
-   - **Installs — BUILT 2026-12-05** (`src/installs.mjs`,
-     `public/installs.js`): `install` tool (flat `packages`; anything off the list refused before apt runs):
-     `apt-get update` → `apt-get -s install` → card waits for the tap
-     (10 min, Stop = no) → `apt-get install -y`. Refused before asking
-     when the dry run upgrades/removes anything. Install guard: pkg/apt/
-     dpkg installs → "use install"; upgrades, removals, pip, `npm -g` →
-     refused, give the user the command. Tap: `POST /api/installs/<call
+      time) → `<sha>/.pages.txt` with `--- page N of M ---` lines. Block:
+      ≤ `INLINE_TEXT_CHARS` → pages inline; longer → `pages`/`text` attrs
+      - note to read/rg the text file; scanned (no page ≥ 16 visible
+        chars) → pdftoppm note; poppler missing → install-tool note.
+      - **First real run 2026-12-05** (user installed poppler through the
+        card, then sent a 10-page dossier): install 4 turns / 12.4k input
+        (2 wasted on GLM checking before + verifying after); PDF over the
+        old 16k limit → 3 `read` calls, 4 turns, 26k input, $0.004;
+        summary accurate (spot-checked). Fixes (decided same day, aaca131):
+        PDFs inline up to `INLINE_PDF_CHARS` 45k (~10k tokens — whole is
+        never worse when a summary reads it all; only narrow questions on
+        big PDFs lose, which is the picker's job); long-PDF note says the
+        text was extracted fine; install tool says no checking before or
+        verifying after, and Installed says attached PDFs now work (GLM had
+        said "drop PDFs in shared/inbox"); tapping an Install card lists
+        every package (renders round2). Real store run: dossier inline
+        (76 ms), 101-page manual long path (225 ms), 469 MB repertory
+        refused (> 20 MB).
+      - **Passage picker — BUILT 2026-12-05** (`src/passages.mjs`,
+        bb9fc0a): PDFs over 45k chars are cut into ≤ 800-char passages and
+        indexed at upload in `<sha>/.passages.sqlite` (FTS5, porter
+        unicode61). `blockFor(file, question)` gets what the user typed;
+        passages must hold ≥ half the question's words and ≥ best − 1 (all
+        of a 1–2 word question); stop/meta words ("summarise", "manual",
+        "pdf"…) dropped; best first up to `PICKED_CHARS` 12k (~3k tokens),
+        page order. No match → opening pages (contents). Note names the
+        pages and points at `.pages.txt` for more. Manual check (101 pages):
+        index 0.25 s, picks 2–7 ms; off-topic → contents; "polar analysis" →
+        5 pages / 1.2k tokens. Known gap: only the first message's question
+        picks; follow-ups rely on GLM reading/rg-ing `.pages.txt`. Open
+        question for the user: is the `file` tool still needed (rg + read
+        cover search and page ranges; pdftoppm note covers page images)?
+    - **Installs — BUILT 2026-12-05** (`src/installs.mjs`,
+      `public/installs.js`): `install` tool (flat `packages`; anything off the list refused before apt runs):
+      `apt-get update` → `apt-get -s install` → card waits for the tap
+      (10 min, Stop = no) → `apt-get install -y`. Refused before asking
+      when the dry run upgrades/removes anything. Install guard: pkg/apt/
+      dpkg installs → "use install"; upgrades, removals, pip, `npm -g` →
+      refused, give the user the command. Tap: `POST /api/installs/<call
 id>`. The card's state is read from the tool output's first line
-     (`INSTALL_HEADLINES`, shared). Real apt run checked (declined; ~3.4 s
-     to the card). Look **A approved 2026-12-05** ("A looks good"; renders in `~/shared/renders/pichat-install/round1/`). Not live until `just restart`.
-   - **Step 3 starting points**: PDFs are already recognised
-     (`%PDF-`) and refused by `READY` in `public/documents.js` —
-     add 'pdf' there once the adapter exists. `src/files.mjs`
-     `blockFor` is where a kind's adapter decides what the model gets
-     (today: text whole up to `INLINE_TEXT_CHARS`, else details + path).
-     Derived artifacts (extracted text, FTS index) go beside the file in
-     its `<sha256>/` folder, started right after upload (see
-     instant-feel rule: work begins on pick, while the user types).
-     poppler is not installed; the Install card (scripted list, user's
-     tap, dry run refuses if it would upgrade installed packages) and the
-     bash guard for install commands are part of this step. Later: "save big file to shared" from the app.
-     5b. **Photo analyzer** (user, 2026-12-05, later, separate project):
-     extremely fast, token-cheap photo analysis that copes with
-     low-quality photos; builds on the step-1 standard size.
-7. **Code-quality pass** (user, 2026-12-04, later): the app is in
-   production and the user feels the code has grown bloated — review
-   `public/` for size and clarity without new features.
-8. **M4 — voice**: whisper.cpp in Termux, mic in APK, POST audio → text.
+      (`INSTALL_HEADLINES`, shared). Real apt run checked (declined; ~3.4 s
+      to the card). Look **A approved 2026-12-05** ("A looks good"; renders in `~/shared/renders/pichat-install/round1/`). Not live until `just restart`.
+    - **Step 3 starting points**: PDFs are already recognised
+      (`%PDF-`) and refused by `READY` in `public/documents.js` —
+      add 'pdf' there once the adapter exists. `src/files.mjs`
+      `blockFor` is where a kind's adapter decides what the model gets
+      (today: text whole up to `INLINE_TEXT_CHARS`, else details + path).
+      Derived artifacts (extracted text, FTS index) go beside the file in
+      its `<sha256>/` folder, started right after upload (see
+      instant-feel rule: work begins on pick, while the user types).
+      poppler is not installed; the Install card (scripted list, user's
+      tap, dry run refuses if it would upgrade installed packages) and the
+      bash guard for install commands are part of this step. Later: "save big file to shared" from the app.
+      5b. **Photo analyzer** (user, 2026-12-05, later, separate project):
+      extremely fast, token-cheap photo analysis that copes with
+      low-quality photos; builds on the step-1 standard size.
+11. **Code-quality pass** (user, 2026-12-04, later): the app is in
+    production and the user feels the code has grown bloated — review
+    `public/` for size and clarity without new features.
+12. **M4 — voice — DONE** (user, 2026-12-14: dictation is fixed; d5db8ee).
 
-9. **User's queue, decided 2026-12-04** (after the drawer drag landed):
-   - **a. BUILT 2026-12-04, awaiting first device run** (needs the new APK +
-     `just restart`). `test_app` pi tool and `POST /api/bench` (loopback;
-     body `{page, steps}`, answers `{log, sheet: base64 png | null}`):
-     `curl -s 127.0.0.1:7777/api/bench -d '{"page":"app","steps":[...]}'`.
-     Steps: `{touch: [[x,y,ms]...], film?}` / `{wait}` / `{frame}` /
-     `{run: "<async fn body>"}` (public/bench.js). Flow: broker sends
-     `bench` on the app's capture stream → capture.js lays the test
-     screen (iframe: `/?bench` = real app with api.js read-only via
-     `enterBench`, or a fixture) → runBench plays it: Java
-     `PiChatShell.touch` = MotionEvent (TOOL_TYPE_FINGER, touchscreen)
-     into the WebView, `frame` = PixelCopy kept as a 270 px cell (≤48),
-     scripts via the iframe's own `Function` → page posts its log to
-     `/api/bench/<id>/log` → `benchDone` → Java draws the contact sheet
-     (Bench/BenchSheet, specced) and posts `/api/bench/<id>/frames` →
-     `piChatBenchDone` removes the screen. The bench app skips captures
-     and immersive. Decided design below.
-   - **a (design). In-app agent testing (no Firefox)** — a pi tool alongside
-     `screenshot_app` that drives the REAL WebView: Java injects
-     MotionEvents into its own WebView (Chrome's real touch path —
-     scroll claims, touch-action, pointercancel; no adb needed), runs a
-     script in the page and returns JSON, and records (PixelCopy frames
-     at ~10–20 fps + a JS timeline of events/scroll/state). Runs on a
-     separate **test screen** that pops over the app with a fixture or a
-     copy of a chat, then closes — never the user's live screen (user's
-     pick). Cannot reach Android system gestures (edge back).
-   - **b. Text selection = thumb trackpad** (user's pick over tap-tap and
-     native+magnifier): long-press picks the word under the finger; a
-     bottom strip slides the active end word by word with a haptic tick
-     per word; start/end swap; chips word/sentence/paragraph/all; tap a
-     word to jump the active end; Copy. Text never under the thumb.
-   - **c. Java extras**: share into PiChat (text/links/screenshots → new
-     chat), share out (reply, code block, photo via the share sheet), and
-     "handling updates" (user's words — read as in-app APK self-update
-     instead of installing from `~/shared/outbox` by hand; confirm
-     before building).
+13. **User's queue, decided 2026-12-04** (after the drawer drag landed):
+    - **a. BUILT 2026-12-04, awaiting first device run** (needs the new APK +
+      `just restart`). `test_app` pi tool and `POST /api/bench` (loopback;
+      body `{page, steps}`, answers `{log, sheet: base64 png | null}`):
+      `curl -s 127.0.0.1:7777/api/bench -d '{"page":"app","steps":[...]}'`.
+      Steps: `{touch: [[x,y,ms]...], film?}` / `{wait}` / `{frame}` /
+      `{run: "<async fn body>"}` (public/bench.js). Flow: broker sends
+      `bench` on the app's capture stream → capture.js lays the test
+      screen (iframe: `/?bench` = real app with api.js read-only via
+      `enterBench`, or a fixture) → runBench plays it: Java
+      `PiChatShell.touch` = MotionEvent (TOOL_TYPE_FINGER, touchscreen)
+      into the WebView, `frame` = PixelCopy kept as a 270 px cell (≤48),
+      scripts via the iframe's own `Function` → page posts its log to
+      `/api/bench/<id>/log` → `benchDone` → Java draws the contact sheet
+      (Bench/BenchSheet, specced) and posts `/api/bench/<id>/frames` →
+      `piChatBenchDone` removes the screen. The bench app skips captures
+      and immersive. Decided design below.
+    - **a (design). In-app agent testing (no Firefox)** — a pi tool alongside
+      `screenshot_app` that drives the REAL WebView: Java injects
+      MotionEvents into its own WebView (Chrome's real touch path —
+      scroll claims, touch-action, pointercancel; no adb needed), runs a
+      script in the page and returns JSON, and records (PixelCopy frames
+      at ~10–20 fps + a JS timeline of events/scroll/state). Runs on a
+      separate **test screen** that pops over the app with a fixture or a
+      copy of a chat, then closes — never the user's live screen (user's
+      pick). Cannot reach Android system gestures (edge back).
+    - **b. Text selection = thumb trackpad** (user's pick over tap-tap and
+      native+magnifier): long-press picks the word under the finger; a
+      bottom strip slides the active end word by word with a haptic tick
+      per word; start/end swap; chips word/sentence/paragraph/all; tap a
+      word to jump the active end; Copy. Text never under the thumb.
+    - **c. Java extras**: share into PiChat (text/links/screenshots → new
+      chat), share out (reply, code block, photo via the share sheet), and
+      "handling updates" (user's words — read as in-app APK self-update
+      instead of installing from `~/shared/outbox` by hand; confirm
+      before building).
 
-10. **Tapping a reply notification opens that chat** (user, 2026-12-05;
+14. **Tapping a reply notification opens that chat** (user, 2026-12-05;
     todo, not started — user said not now). Today pi-serve posts it
     through `termux-notification` (src/notify.mjs) with no tap action, so
     a tap opens nothing. Decided direction: the APK owns notifications.
@@ -2204,7 +2232,7 @@ id>`. The card's state is read from the tool output's first line
     a force-stopped app gets no broadcasts until opened once; OnePlus may
     need PiChat exempted from battery optimisation. Proof is on device.
 
-11. **Filed 2026-12-07 (user: not priority, agent picks when)**:
+15. **Filed 2026-12-07 (user: not priority, agent picks when)**:
 
 - **Sent photos missing from the transcript.** A user message sent
   with photos shows only its text bubble; the gallery above it never
