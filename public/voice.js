@@ -44,6 +44,21 @@ export const voiceFromStatus = (voice, reply) => ({
 })
 
 /**
+ * What a moment of a dictation feels like in the hand: a firm click as
+ * the mic opens and as it closes (the silence stop too — the hand is
+ * off the screen then), the system's confirm when words land in the
+ * draft, nothing when none came.
+ *
+ * @param {'start' | 'stop' | 'landed' | 'nothing'} moment
+ * @returns {import('./haptics.js').HapticKind | null}
+ */
+export const voiceHaptic = (moment) => {
+  if (moment === 'start' || moment === 'stop') return 'sentence'
+  if (moment === 'landed') return 'confirm'
+  return null
+}
+
+/**
  * What tapping the mic button should do.
  *
  * @param {VoiceState} voice
@@ -190,276 +205,119 @@ export const tidyTranscript = (text) => {
   return kept.join(' ').trim()
 }
 
-/**
- * One transcribed word, timed from the start of the window it was
- * decoded from.
- *
- * @typedef {{ word: string, endMs: number }} WordTiming
- */
-
-/**
- * Tidy a pass's timed words the way dictation reads them: spoken fillers
- * go, a stuttered word becomes one, words in another alphabet than the
- * transcript's own go (the multilingual model flickering languages), real
- * speech passes untouched, and the times ride along. whisper and parakeet
- * are verbatim by design — pauses and hesitations come through as words —
- * so dictation cleans up here.
- *
- * @param {WordTiming[]} words one pass's words, in speaking order
- * @returns {WordTiming[]}
- */
-export const tidyWords = (words) => {
-  const dominant = dominantScript(words.map((timed) => timed.word))
-  /** @type {WordTiming[]} */
-  const kept = []
-  for (const timed of words) {
-    if (!inScript(timed.word, dominant)) continue
-    const last = kept[kept.length - 1]
-    if (isFiller(bare(timed.word))) continue
-    if (last !== undefined && bare(timed.word) === bare(last.word)) continue
-    kept.push(timed)
-  }
-  return kept
-}
-
-/**
- * Grow the committed text with what a pass settled on. Everything before
- * the committed point is overlap the window decoded again — dropped; the
- * last words of a pass are still shifting — held back; what remains is
- * new and stable. Times are absolute, in the recording's own timeline.
- *
- * @param {string} committed what the draft already shows
- * @param {number} committedEndMs when the last committed word's sound ends
- * @param {WordTiming[]} heard the pass's words, timed absolutely
- * @param {WordTiming[]} previous the previous pass's words, timed absolutely
- * @returns {{ text: string, endMs: number }}
- */
-export const commitWords = (committed, committedEndMs, heard, previous = []) => {
-  const vouches = (/** @type {WordTiming} */ timed) =>
-    previous.some(
-      (was) => bare(was.word) === bare(timed.word) && Math.abs(was.endMs - timed.endMs) <= 80,
-    )
-  /** @type {WordTiming[]} */
-  const fresh = []
-  for (let at = 0; at < heard.length; at++) {
-    const timed = /** @type {WordTiming} */ (heard[at])
-    if (timed.endMs <= committedEndMs + OVERLAP_BAND_MS) continue
-    if (vouches(timed) || at + 1 < heard.length) fresh.push(timed)
-  }
-  return appended(committed, committedEndMs, withoutRepeat(committed, fresh))
-}
-
-/**
- * What the final pass adds once the recording is over: everything past
- * the commit point is fixed audio now — no confirmations, nothing held
- * back — so stopping costs one short window, never a whole re-listen.
- *
- * @param {string} committed what the draft already shows
- * @param {number} committedEndMs when the last committed word's sound ends
- * @param {WordTiming[]} heard the final window's words, timed absolutely
- * @returns {{ text: string, endMs: number }}
- */
-export const finalCommit = (committed, committedEndMs, heard) => {
-  const fresh = heard.filter((timed) => timed.endMs > committedEndMs + OVERLAP_BAND_MS)
-  return appended(committed, committedEndMs, withoutRepeat(committed, fresh))
-}
-
-/**
- * Everything dictation has heard so far, as the words to show: the
- * committed text and, straight after it, the pass's words past the commit
- * point — the still-shifting tail included, since a later pass may revise
- * it but the screen should not wait for that.
- *
- * @param {string} committed the settled text
- * @param {number} committedEndMs when the last committed word's sound ends
- * @param {WordTiming[]} heard the latest pass's words, timed absolutely
- * @returns {string[]}
- */
-export const heardSoFar = (committed, committedEndMs, heard) =>
-  finalCommit(committed, committedEndMs, heard).text.split(' ').filter(Boolean)
-
-/**
- * How many leading words two versions of the shown transcript share —
- * the words a revision leaves standing on the page.
- *
- * @param {string[]} shown the words on the page
- * @param {string[]} next the words to show now
- * @returns {number}
- */
-export const sharedLead = (shown, next) => {
-  let at = 0
-  while (at < shown.length && at < next.length && shown[at] === next[at]) at++
-  return at
-}
-
-/**
- * The rhythm live passes keep while the mic listens.
- */
-const PASS_EVERY_MS = 500
-
 /** A pause this long ends the recording by itself: the mic is down, the passes stop. */
 const SILENT_STOP_MS = 5000
 
+/** The loudness, on the waveform's 0..1 ear scale, above which the mic
+ * counts as hearing someone talk: a floor well above a busy room, well
+ * below a quiet voice. */
+const SPEECH_LEVEL = 0.15
+
+/**
+ * Whether this loudness is someone talking — the signal that keeps a
+ * recording alive. With decoding moved to the stop, no one knows the
+ * words until the recording ends, so speech is what the level says it
+ * is: ordinary speech reads ~0.5 on this scale, room noise reads 0.
+ *
+ * @param {number} level the mic's loudness, 0..1 as the ear hears it
+ * @returns {boolean}
+ */
+export const soundsLikeSpeech = (level) => level >= SPEECH_LEVEL
+
 /**
  * Whether a recording still running has been quiet long enough to stop:
- * five seconds without a new word end it, so a think-pause never leaves
- * a mic running and a pass loop burning battery. Words decide, not
- * loudness — ambient noise crosses any loudness bar in a busy room, but
- * it does not become words, and a whisper across the room still does.
- * `lastSpeechMs` rides the same clock as `nowMs` (the app uses
- * wall-clock), and starts at the tap — a mic opened to silence stops
- * itself too.
+ * five seconds without sound like speech ends it, so a think-pause never
+ * leaves a mic running and burning battery. `lastSpeechMs` rides the
+ * same clock as `nowMs` (the app uses wall-clock), and starts at the tap
+ * — a mic opened to silence stops itself too.
  *
- * @param {number} lastSpeechMs when the transcript last grew
+ * @param {number} lastSpeechMs when speech was last heard
  * @param {number} nowMs now
  * @returns {boolean}
  */
 export const speechTimedOut = (lastSpeechMs, nowMs) => nowMs - lastSpeechMs >= SILENT_STOP_MS
-
-/**
- * Whether a pass heard anything not already committed: words whose sound
- * ends past the commit point, the unsettled tail included. During slow
- * speech the word in progress lives here, so it keeps the recording
- * alive however long a single word takes; after speech stops, the tail
- * drains within a pass — the held word commits and the overlap re-hears
- * sit behind the commit point — and the silence clock starts. Ambient
- * noise mints no timed words here.
- *
- * @param {number} committedEndMs when the last committed word's sound ends
- * @param {WordTiming[]} heard one pass's tidied words, timed absolutely
- * @returns {boolean}
- */
-export const heardPastCommit = (committedEndMs, heard) =>
-  heard.some((timed) => timed.endMs > committedEndMs + OVERLAP_BAND_MS)
-
-/**
- * How long the next live pass waits: the rest of the half-second rhythm
- * for a quick pass — and for a slow one, as long as the pass itself took,
- * so decoding rests as much as it works and the phone can cool between
- * passes instead of pinning its thermal limit through a dictation.
- *
- * @param {number} elapsedMs how long the pass that just answered took
- * @returns {number}
- */
-export const nextPassDelayMs = (elapsedMs) => Math.max(PASS_EVERY_MS - elapsedMs, elapsedMs)
-
-/**
- * The same word's time wobbles a little from pass to pass; anything that
- * ends inside this band of the commit point is the committed text again.
- */
-const OVERLAP_BAND_MS = 120
-
-/** The longest run of committed words a window's overlap can decode again. */
-const LONGEST_REPEAT = 4
-
-/**
- * Drop the head of the fresh words that repeats the committed tail — a
- * window's overlap decodes the last committed words again, and their times
- * can drift past the band, so the words themselves decide.
- *
- * @param {string} committed the settled text
- * @param {WordTiming[]} fresh the words timed past the commit point
- * @returns {WordTiming[]}
- */
-const withoutRepeat = (committed, fresh) => {
-  const tail = committed.split(' ').filter(Boolean).map(bare)
-  for (let run = Math.min(LONGEST_REPEAT, tail.length, fresh.length); run > 0; run--) {
-    const repeats = fresh
-      .slice(0, run)
-      .every((timed, at) => bare(timed.word) === tail[tail.length - run + at])
-    if (repeats) return fresh.slice(run)
-  }
-  return fresh
-}
-
-/**
- * The committed text grown by the fresh words, the commit point moved to
- * the last one's end.
- *
- * @param {string} committed
- * @param {number} committedEndMs
- * @param {WordTiming[]} fresh
- * @returns {{ text: string, endMs: number }}
- */
-const appended = (committed, committedEndMs, fresh) => {
-  const last = fresh[fresh.length - 1]
-  if (last === undefined) return { text: committed, endMs: committedEndMs }
-  const added = fresh.map((timed) => timed.word).join(' ')
-  return { text: committed === '' ? added : `${committed} ${added}`, endMs: last.endMs }
-}
-
-/** Context each pass re-hears before the commit point, so windows start between words. */
-const OVERLAP_MS = 1200
-
-/** The longest window a pass decodes, bounding its cost on long dictations. */
-const WINDOW_MS = 15000
-
-/**
- * Where a pass's window starts, in recording milliseconds: just before
- * the commit point for context — but never further back than a bounded
- * window from the recording's edge, so a pass never re-hears a whole
- * long dictation.
- *
- * @param {number} committedEndMs when the last committed word's sound ends
- * @param {number} durationMs how long the recording is so far
- * @returns {number} the window's start in milliseconds
- */
-export const windowFromMs = (committedEndMs, durationMs) =>
-  Math.max(0, Math.min(committedEndMs - OVERLAP_MS, durationMs - WINDOW_MS))
-
-/** How many bars the composer's waveform draws. */
-export const WAVE_BARS = 36
 
 /** The waveform's bar heights in silence and at full voice, in pixels. */
 const WAVE_FLOOR_PX = 3
 const WAVE_PEAK_PX = 24
 
 /**
- * The fractional part of a sine-scrambled number: a fixed pseudo-random
- * 0..1 per bar, so each bar keeps its own character from frame to frame.
+ * How tall a bar of the tape stands for a loudness, in pixels. A bar's
+ * height is set once, when it is laid, so its round caps stay round;
+ * it moves by transform alone. Silence is a round dot.
  *
- * @param {number} seed
- * @returns {number}
+ * @param {number} level the 0..1 loudness
+ * @returns {number} `WAVE_FLOOR_PX` to `WAVE_PEAK_PX`
  */
-const scramble = (seed) => {
-  const wide = Math.sin(seed) * 43758.5453
-  return wide - Math.floor(wide)
-}
-
-/**
- * The waveform's bar heights for one moment. Bars stay where they are:
- * the loudness lifts them all, an arch makes the middle stand tallest,
- * and each bar sways on its own slow phase so sound reads as a live
- * shimmer, not a scroll. Silence is a row of dots.
- *
- * @param {number} level the eased 0..1 loudness
- * @param {number} count how many bars the waveform draws
- * @param {number} timeMs a clock in milliseconds, driving the sway
- * @returns {number[]} heights in pixels, left to right
- */
-export const waveHeights = (level, count, timeMs) => {
+export const barHeight = (level) => {
   const loud = Math.min(1, Math.max(0, level))
-  return Array.from({ length: count }, (_, at) => {
-    const arch = 0.25 + 0.75 * Math.sin((Math.PI * (at + 0.5)) / count)
-    const phase = scramble(at * 12.9898) * 2 * Math.PI
-    const speed = 0.004 + 0.006 * scramble(at * 78.233)
-    const sway = 0.6 + 0.4 * Math.sin(timeMs * speed + phase)
-    return WAVE_FLOOR_PX + (WAVE_PEAK_PX - WAVE_FLOOR_PX) * loud * arch * sway
-  })
+  return WAVE_FLOOR_PX + (WAVE_PEAK_PX - WAVE_FLOOR_PX) * loud
 }
 
 /**
- * The mic's loudness eased for drawing, clamped to 0..1: a sound lifts
- * the bars almost at once, and they sink back over a few samples rather
- * than dropping flat between syllables.
+ * The loudness one bar of the tape stands for: the loudest of the mic's
+ * readings since the bar before, so a sound between two bars still shows.
  *
- * @param {number} previous the last eased level
- * @param {number} level the mic's latest loudness
+ * @param {number[]} readings the mic's loudness since the last bar
  * @returns {number}
  */
-export const easeLevel = (previous, level) => {
-  const clamped = Math.min(1, Math.max(0, level))
-  return previous + (clamped - previous) * (clamped > previous ? 0.8 : 0.25)
+export const peakLevel = (readings) => Math.max(0, ...readings)
+
+/**
+ * The whole recording drawn on `count` bars: a short one stretched over
+ * all of them, a long one with each bar keeping the loudest moment of
+ * its stretch, so no word goes missing from the picture.
+ *
+ * @param {number[]} levels the loudness the mic gave, oldest first
+ * @param {number} count how many bars the tape has
+ * @returns {number[]} one loudness per bar, left to right
+ */
+export const tapeBars = (levels, count) =>
+  Array.from({ length: count }, (_, at) => {
+    if (levels.length === 0) return 0
+    const start = Math.floor((at * levels.length) / count)
+    const end = Math.max(start + 1, Math.floor(((at + 1) * levels.length) / count))
+    return Math.max(...levels.slice(start, end))
+  })
+
+/** The longest stretch of speech pi-serve decodes at once (whisper.mjs `CHUNK_TARGET_MS`). */
+const CHUNK_MS = 30000
+
+/** How many times faster than real time Parakeet decodes on this phone. */
+const DECODE_SPEED = 5
+
+/** What every chunk costs beyond its audio: the request, the squeeze, the model's start. */
+const CHUNK_OVERHEAD_MS = 800
+
+/** How much of its own stretch a chunk may claim before its answer lands. */
+const CHUNK_REACH = 0.95
+
+/**
+ * How many chunks a recording this long decodes in, until chunk 0's
+ * answer says how many it really is.
+ *
+ * @param {number} recordedMs how long the mic ran
+ * @returns {number}
+ */
+export const guessChunks = (recordedMs) => Math.max(1, Math.ceil(recordedMs / CHUNK_MS))
+
+/**
+ * How far the transcript has come, 0..1, for the tape to fill. Each
+ * answered chunk is its share of the whole; the chunk in flight creeps
+ * toward the end of its share on a curve that slows but never stops, so
+ * the tape is always moving and never claims words not decoded yet.
+ *
+ * @param {{ recordedMs: number, chunks: number, answered: number, sinceAnswerMs: number }} decode
+ *   `answered` chunks have landed, the last `sinceAnswerMs` ago (since the
+ *   stop for the first)
+ * @returns {number}
+ */
+export const decodeProgress = ({ recordedMs, chunks, answered, sinceAnswerMs }) => {
+  if (answered >= chunks) return 1
+  const expectedMs = recordedMs / chunks / DECODE_SPEED + CHUNK_OVERHEAD_MS
+  const elapsed = Math.max(0, sinceAnswerMs)
+  const within = (CHUNK_REACH * elapsed) / (elapsed + expectedMs / 2)
+  return (answered + within) / chunks
 }
 
 /** The quietest sound the waveform shows and the loudness that fills it, in dBFS. */
@@ -493,16 +351,70 @@ export const loudness = (rms) => {
  */
 export const pendingWords = (settled, typed, tail) => [...settled.slice(typed), ...tail]
 
-/** How long a backlog of waiting characters may take to type itself in. */
-const CHAR_BUDGET_MS = 700
+/**
+ * Wrap what the spoken markers quote: from a spoken `quote` to its
+ * `end quote` (or `unquote`), the words between gain double quotes and
+ * the markers go. A marker may carry its own punctuation (`"quote,"`),
+ * a quote still open at the end of the text stays open on the page, and
+ * a second `quote` while one is open types as a word — no nesting.
+ *
+ * @param {string} queue the dictated text, markers and all
+ * @returns {{ text: string, open: boolean }} `open` whether a quote
+ *   never heard its closer
+ */
+export const spokenQuotes = (queue) => {
+  const tokens = queue.split(/\s+/).filter(Boolean)
+  let text = ''
+  let pending = false
+  let attach = false
+  for (;;) {
+    const word = tokens.shift()
+    if (word === undefined) break
+    const token = bare(word)
+    if (!pending && token === 'quote') {
+      pending = true
+      text = text === '' ? '"' : `${text} "`
+      attach = true
+      continue
+    }
+    if (pending && token === 'unquote') {
+      text += '"'
+      pending = false
+      attach = false
+      continue
+    }
+    if (pending && token === 'end' && tokens[0] !== undefined && bare(tokens[0]) === 'quote') {
+      tokens.shift()
+      text += '"'
+      pending = false
+      attach = false
+      continue
+    }
+    text = attach ? text + word : text === '' ? word : `${text} ${word}`
+    attach = false
+  }
+  return { text, open: pending }
+}
 
 /**
- * The gap before the next dictated character starts its fade: slow
- * enough to watch a few characters land one by one, quicker when a
- * backlog has to drain before the next pass.
+ * Split decoded text into its finished sentences: everything through a
+ * sentence-ending mark is ready to show, and whatever trails without one
+ * — a sentence still being spoken, or the transcription's last words —
+ * waits for a mark of its own.
  *
- * @param {number} waiting how many characters are waiting, at least 1
- * @returns {number} milliseconds
+ * @param {string} text the decoded text so far
+ * @returns {{ done: string[], rest: string }} the finished sentences and
+ *   the tail that has not ended yet
  */
-export const charGapMs = (waiting) =>
-  Math.round(Math.min(28, Math.max(8, CHAR_BUDGET_MS / Math.max(1, waiting))))
+export const splitSentences = (text) => {
+  /** @type {string[]} */
+  const done = []
+  const sentence = /[^.!?…]+[.!?…]+["'”’)»]*/g
+  let cut = 0
+  for (let found = sentence.exec(text); found !== null; found = sentence.exec(text)) {
+    const piece = found[0].trim()
+    if (piece !== '') done.push(piece)
+    cut = found.index + found[0].length
+  }
+  return { done, rest: text.slice(cut).trim() }
+}

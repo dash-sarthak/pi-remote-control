@@ -8,7 +8,9 @@ import {
   createVoiceSetup,
   parakeetWords,
   recordingMs,
+  planChunks,
   squeezeSilence,
+  transcribeChunkFile,
   setupSteps,
   transcribeCommand,
   transcribeFile,
@@ -271,7 +273,48 @@ const pcmOf = (parts) =>
     }),
   )
 
-describe('squeezing the pauses out of a window', () => {
+describe('chunking the recording for decode', () => {
+  it('groups spans into chunks no longer than the target', () => {
+    const chunks = planChunks(
+      [
+        { fromMs: 0, toMs: 10000 },
+        { fromMs: 12000, toMs: 22000 },
+        { fromMs: 24000, toMs: 28000 },
+      ],
+      30000,
+    )
+    assert.deepEqual(chunks, [{ fromMs: 0, toMs: 28000 }])
+  })
+
+  it('opens a new chunk at a pause rather than crossing it', () => {
+    const chunks = planChunks(
+      [
+        { fromMs: 0, toMs: 20000 },
+        { fromMs: 25000, toMs: 45000 },
+      ],
+      30000,
+    )
+    assert.deepEqual(chunks, [
+      { fromMs: 0, toMs: 20000 },
+      { fromMs: 25000, toMs: 45000 },
+    ])
+  })
+
+  it('splits a span longer than the target at even marks', () => {
+    const chunks = planChunks([{ fromMs: 0, toMs: 75000 }], 30000)
+    assert.deepEqual(chunks, [
+      { fromMs: 0, toMs: 30000 },
+      { fromMs: 30000, toMs: 60000 },
+      { fromMs: 60000, toMs: 75000 },
+    ])
+  })
+
+  it('plans nothing when nothing was kept', () => {
+    assert.deepEqual(planChunks([], 30000), [])
+  })
+})
+
+describe('capping the silence in a window', () => {
   it('leaves speech with only short pauses as it is', () => {
     const pcm = pcmOf([
       ['speech', 1000],
@@ -283,7 +326,7 @@ describe('squeezing the pauses out of a window', () => {
     assert.deepEqual(squeezed.kept, [{ fromMs: 0, toMs: 2300 }])
   })
 
-  it('shortens a long pause to a breath on each side, so the model never hears long silence', () => {
+  it('caps a very long pause at two seconds, so the model never hears unbroken silence', () => {
     const squeezed = squeezeSilence(
       pcmOf([
         ['speech', 1000],
@@ -292,10 +335,21 @@ describe('squeezing the pauses out of a window', () => {
       ]),
     )
     assert.deepEqual(squeezed.kept, [
-      { fromMs: 0, toMs: 1200 },
-      { fromMs: 15800, toMs: 17000 },
+      { fromMs: 0, toMs: 2000 },
+      { fromMs: 15000, toMs: 17000 },
     ])
-    assert.equal(squeezed.pcm.length, 2400 * 32)
+    assert.equal(squeezed.pcm.length, 4000 * 32)
+  })
+
+  it('keeps a sentence-sized pause at its true length, so the model can hear how big it was', () => {
+    const pcm = pcmOf([
+      ['speech', 1000],
+      ['hush', 900],
+      ['speech', 1000],
+    ])
+    const squeezed = squeezeSilence(pcm)
+    assert.deepEqual(squeezed.kept, [{ fromMs: 0, toMs: 2900 }])
+    assert.equal(squeezed.pcm.length, pcm.length)
   })
 
   it('trims a long silence at either end of the window', () => {
@@ -323,6 +377,91 @@ describe('squeezing the pauses out of a window', () => {
     assert.equal(recordingMs(kept, 600), 600)
     assert.equal(recordingMs(kept, 1500), 16100)
     assert.equal(recordingMs(kept, 2500), 17100, 'a time just past the end extends the last span')
+  })
+})
+
+describe('decoding the recording in chunks', () => {
+  const dir = join(tmpdir(), 'pichat-whisper-chunks')
+
+  const recording = (/** @type {Array<['speech' | 'hush', number]>} */ parts) => {
+    const pcmPath = join(dir, 'recording.pcm')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(pcmPath, pcmOf(parts))
+    return pcmPath
+  }
+
+  it('answers chunk zero with its text and the chunk total', async () => {
+    const pcmPath = recording([
+      ['speech', 10000],
+      ['hush', 1500],
+      ['speech', 10000],
+    ])
+    const found = await transcribeChunkFile(
+      {
+        paths,
+        runner: fakeRunner().run,
+        dir,
+        pcm: pcmPath,
+        serve: () => Promise.resolve('{"text":"hello there","words":[]}'),
+      },
+      0,
+    )
+    assert.deepEqual(found, { text: 'hello there', chunks: 1 })
+  })
+
+  it('decodes a later chunk over just its own audio', async () => {
+    const pcmPath = recording([
+      ['speech', 20000],
+      ['hush', 12000],
+      ['speech', 20000],
+    ])
+    /** @type {number | null} */
+    let servedBytes = null
+    const found = await transcribeChunkFile(
+      {
+        paths,
+        runner: fakeRunner().run,
+        dir,
+        pcm: pcmPath,
+        serve: (wav) => {
+          servedBytes = readFileSync(wav).length
+          return Promise.resolve('{"text":"the rest","words":[]}')
+        },
+      },
+      1,
+    )
+    assert.deepEqual(found, { text: 'the rest', chunks: 2 })
+    assert.equal(servedBytes, 44 + 21000 * 32)
+  })
+
+  it('answers nothing when the recording is all room noise', async () => {
+    const pcmPath = recording([['hush', 5000]])
+    const found = await transcribeChunkFile(
+      {
+        paths,
+        runner: fakeRunner().run,
+        dir,
+        pcm: pcmPath,
+        serve: () => Promise.resolve('{"text":"x","words":[]}'),
+      },
+      0,
+    )
+    assert.deepEqual(found, { text: '', chunks: 0 })
+  })
+
+  it('answers an error for a chunk past the end', async () => {
+    const pcmPath = recording([['speech', 3000]])
+    const found = await transcribeChunkFile(
+      {
+        paths,
+        runner: fakeRunner().run,
+        dir,
+        pcm: pcmPath,
+        serve: () => Promise.resolve('{"text":"x","words":[]}'),
+      },
+      4,
+    )
+    assert.equal('error' in found, true)
   })
 })
 
@@ -424,7 +563,7 @@ describe('transcribing a recording', () => {
       text: 'one two',
       words: [
         { word: 'one', endMs: 900 },
-        { word: 'two', endMs: 16700 },
+        { word: 'two', endMs: 15100 },
       ],
     })
   })
@@ -458,11 +597,11 @@ describe('the persistent transcriber', () => {
     })
     const port = createVoicePort({ home, runner: run, tmp: home })
     await port.appendAudio(Buffer.alloc(32000, 7), true)
-    const first = await port.transcribe(0)
-    const second = await port.transcribe(500)
+    const first = await port.transcribeChunk(0)
+    const second = await port.transcribeChunk(0)
     port.stop()
     assert.equal('error' in first ? first.error : first.text, 'warm words')
-    assert.deepEqual('error' in second ? [] : second.words, [{ word: 'warm', endMs: 400 }])
+    assert.equal('error' in second ? second.error : second.text, 'warm words')
     assert.equal(readFileSync(marker, 'utf8'), 'boot\n', 'one process, two answers')
     assert.deepEqual(
       ran.map((step) => step.command),
@@ -480,7 +619,7 @@ describe('the persistent transcriber', () => {
     })
     const port = createVoicePort({ home, runner: run, tmp: home })
     await port.appendAudio(Buffer.alloc(32000, 7), true)
-    const found = await port.transcribe(0)
+    const found = await port.transcribeChunk(0)
     port.stop()
     assert.equal('error' in found ? found.error : found.text, 'cli words')
     assert.deepEqual(
@@ -501,13 +640,56 @@ describe('a persistent transcriber that cannot start', () => {
     const { ran, run } = fakeRunner({ [cli]: { code: 0, output: '', stdout: 'cli words' } })
     const port = createVoicePort({ home, runner: run, tmp: home })
     await port.appendAudio(Buffer.alloc(32000, 7), true)
-    const found = await port.transcribe(0)
+    const found = await port.transcribeChunk(0)
     port.stop()
     assert.equal('error' in found ? found.error : found.text, 'cli words')
     assert.deepEqual(
       ran.map((step) => step.command),
       [cli],
     )
+    rmSync(home, { recursive: true, force: true })
+  })
+})
+
+describe('retiring the transcriber when it goes idle', () => {
+  /** A phone whose transcriber marks every boot, for retirement specs. */
+  const bootedHome = () => {
+    const home = mkdtempSync(join(tmpdir(), 'pichat-retire-spec'))
+    const bin = join(home, 'whisper.cpp', 'build', 'bin')
+    mkdirSync(bin, { recursive: true })
+    const marker = join(home, 'boots')
+    writeFileSync(
+      join(bin, 'parakeet-serve'),
+      `#!/bin/sh\necho boot >> ${marker}\nwhile read line; do echo '{"text":"warm words","words":[]}'; done\n`,
+      { mode: 0o755 },
+    )
+    return { home, marker }
+  }
+
+  it('boots a fresh process when a request comes out of retirement', async () => {
+    const { home, marker } = bootedHome()
+    const port = createVoicePort({ home, runner: fakeRunner().run, tmp: home, idleMs: 50 })
+    await port.appendAudio(Buffer.alloc(32000, 7), true)
+    await port.transcribeChunk(0)
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    await port.transcribeChunk(0)
+    port.stop()
+    assert.equal(
+      readFileSync(marker, 'utf8'),
+      'boot\nboot\n',
+      'the retired transcriber boots again',
+    )
+    rmSync(home, { recursive: true, force: true })
+  })
+
+  it('keeps one process across back-to-back chunks', async () => {
+    const { home, marker } = bootedHome()
+    const port = createVoicePort({ home, runner: fakeRunner().run, tmp: home, idleMs: 500 })
+    await port.appendAudio(Buffer.alloc(32000, 7), true)
+    await port.transcribeChunk(0)
+    await port.transcribeChunk(0)
+    port.stop()
+    assert.equal(readFileSync(marker, 'utf8'), 'boot\n', 'no re-boot while the chunks keep coming')
     rmSync(home, { recursive: true, force: true })
   })
 })

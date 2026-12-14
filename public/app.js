@@ -20,7 +20,7 @@ import {
   runBash,
   setSessionChoice,
   startVoiceSetup,
-  transcribeVoice,
+  transcribeChunk,
   uploadDocument,
 } from './api.js'
 import { pairIfNeeded } from './pairing-view.js'
@@ -126,6 +126,7 @@ import {
   setVoice,
   openVoiceSheet,
   beginRecording,
+  beginTranscribing,
   finishVoice,
   setOut,
   setPicker,
@@ -151,23 +152,21 @@ import {
   waitForWork,
 } from './state.js'
 import {
-  commitWords,
   micTap,
-  charGapMs,
-  easeLevel,
-  waveHeights,
-  tidyWords,
+  voiceHaptic,
+  barHeight,
+  decodeProgress,
+  peakLevel,
+  guessChunks,
+  tapeBars,
+  tidyTranscript,
   voiceError,
   voiceFromStatus,
-  WAVE_BARS,
-  heardPastCommit,
-  heardSoFar,
   loudness,
-  pendingWords,
-  nextPassDelayMs,
-  sharedLead,
+  soundsLikeSpeech,
+  splitSentences,
   speechTimedOut,
-  windowFromMs,
+  spokenQuotes,
   withTranscript,
 } from './voice.js'
 import { checkDocument, formatSize } from './documents.js'
@@ -262,6 +261,7 @@ const boot = async () => {
         now: Date.now(),
         frozen: transcriptHeld || next.textPick !== null,
       })
+      fitPendingField()
       fitComposerClearance()
       observeRows()
       pinned = pinnedAfterRender(refs.transcript, pinned, holding)
@@ -285,9 +285,24 @@ const boot = async () => {
     state = batch.push(next)
   }
 
+  /**
+   * Set when the field must be fitted by the next render: a field the
+   * render is about to show measures no height while it is hidden.
+   */
+  let fitAfterRender = false
+
+  /** Size the field to its text, up to its cap; a hidden field keeps its size. */
   const fitTextarea = () => {
+    if (refs.textarea.getClientRects().length === 0) return
     refs.textarea.style.height = 'auto'
     refs.textarea.style.height = `${Math.min(refs.textarea.scrollHeight, 160)}px`
+  }
+
+  /** Fit the field a render has just shown, when one asked for it. */
+  const fitPendingField = () => {
+    if (!fitAfterRender) return
+    fitAfterRender = false
+    fitTextarea()
   }
 
   const refreshRecents = async () => {
@@ -760,7 +775,7 @@ const boot = async () => {
   refs.composer.addEventListener('submit', (event) => {
     event.preventDefault()
     if (state.voice.phase === 'recording') {
-      stopRecording(true)
+      stopRecording()
       return
     }
     const text = refs.textarea.value
@@ -802,7 +817,6 @@ const boot = async () => {
    * recording's length the window planner needs, without reading the
    * audio itself.
    */
-  let recordingStartedMs = 0
   let lastSpeechMs = 0
 
   /** Fold the server's whisper status into the state; a failed fetch changes nothing. */
@@ -822,183 +836,282 @@ const boot = async () => {
   }
 
   /**
-   * The dictated region of the draft, and the commit point inside the
-   * recording: where the committed words' sound ends, in milliseconds.
-   * Each pass transcribes a window from just before that point, so a pass
-   * costs the same however long the dictation runs.
+   * The dictated region of the draft, and the point in the draft where
+   * the transcript folds in. Chunks decode one after another at stop.
    */
   let dictatedAt = 0
   let dictationPass = 0
-  let dictationTicker = /** @type {ReturnType<typeof setTimeout> | null} */ (null)
-  let committed = ''
-  let committedEndMs = 0
-  /** The previous pass's words, for the cross-pass confirmation. */
-  let previousHeard = /** @type {import('./voice.js').WordTiming[]} */ ([])
-  /** The settled words the layer types in, one character at a time. */
-  let targetWords = /** @type {string[]} */ ([])
-  /** The words faded onto the page so far — a prefix-in-waiting of targetWords. */
-  let shownWords = /** @type {string[]} */ ([])
+  /** Everything decoded so far, tidied when it folds into the draft. */
+  let dictatedText = ''
+  /** How many of the decoded sentences are already on the page. */
+  let shownSentences = 0
+  /** The fade-beat the next sentence takes, so a chunk staggers in. */
+  let sentenceBeat = 0
   /** True from stop until the words fold into the draft. */
   let finalizing = false
-  /** True once the final window has answered, so the layer may fold in once it drains. */
-  let finalArrived = false
-  /** Whether the folded-in draft is sent straight away (send was tapped mid-dictation). */
-  let sendAfterDictation = false
-  /** The final window's failure, said once the landed words fold in. */
   let finalError = /** @type {string | null} */ (null)
   let revealTimer = /** @type {ReturnType<typeof setTimeout> | null} */ (null)
   /** Where the dictated words go inside the transcript layer, between the draft's two halves. */
   let dictationSlot = /** @type {HTMLElement | null} */ (null)
-  /** The translucent run after the typed words: what is heard but not typed or not settled yet. */
-  let dictationPending = /** @type {HTMLElement | null} */ (null)
-  /** The unsettled words heard after the committed ones, revised by every pass. */
-  let tailWords = /** @type {string[]} */ ([])
-  let waveLevel = 0
-  let waveTimer = /** @type {ReturnType<typeof setInterval> | null} */ (null)
+  /** Every bar's loudness since the mic tap, oldest first. */
+  let tapeLevels = /** @type {number[]} */ ([])
+  /** The mic's readings since the last bar was laid. */
+  let tapeReadings = /** @type {number[]} */ ([])
+  /** How many bars the decode's tape has, measured at stop. */
+  let tapeCount = 0
+  /** How many bars the decode has lit; it only grows. */
+  let litBars = 0
+  let tapeTimer = /** @type {ReturnType<typeof setInterval> | null} */ (null)
+  let tapeFrame = /** @type {number | null} */ (null)
+  /** When the tape began to scroll, on the document timeline. */
+  let tapeStartMs = 0
+  /** The waveform's width and the next bar's place in the recording, from the first tick. */
+  let tapeWidth = 0
+  let nextBar = 0
+  let recordStartMs = 0
+  let recordedMs = 0
+  /** The decode so far: the chunk total once chunk 0 says it, and the last answer's time. */
+  let decodeChunks = /** @type {number | null} */ (null)
+  let answeredChunks = 0
+  let lastAnswerMs = 0
 
-  /** How long one character's fade-in runs; matches `.dictation-char` in app.css. */
-  const CHAR_FADE_MS = 220
+  /** A bar per this much recording; the mic is read four times a bar. */
+  const TAPE_SAMPLE_MS = 100
+  const TAPE_READ_MS = 25
+  /** A bar's width, and the distance from one bar to the next (Claude's 3 and 5.4). */
+  const TAPE_BAR_PX = 3
+  const TAPE_PITCH_PX = 5.5
+  /** How long a new bar takes to rise, and an old one to sink as it leaves. */
+  const TAPE_GROW_MS = 120
+  const TAPE_SHRINK_MS = 240
+  /** The scroll's length: an hour, far past any dictation the silence stop allows. */
+  const TAPE_SCROLL_MS = 3_600_000
+  /** How long the full tape holds before the words fold into the draft. */
+  const MERGE_BEAT_MS = 600
+
+  /** The strip of bars, pinned to the waveform's right edge. */
+  const tape = () => /** @type {HTMLElement} */ (refs.waveform.firstElementChild)
+
+  /**
+   * Make one bar: its loudness sets its height (once — so its caps stay
+   * round) and whether it is quiet; it sits `x` from the strip's origin.
+   *
+   * @param {number} level 0..1
+   * @param {number} x pixels from the strip's origin
+   * @returns {HTMLElement}
+   */
+  const makeBar = (level, x) => {
+    const bar = document.createElement('i')
+    bar.style.height = `${barHeight(level)}px`
+    bar.style.translate = `${x}px -50%`
+    bar.classList.toggle('quiet', !soundsLikeSpeech(level))
+    return bar
+  }
+
+  /**
+   * Lay the bar for recording moment `index` on the scrolling strip. It
+   * rises as it enters on the right, rides the scroll and sinks as it
+   * leaves on the left, then goes. Its life is pinned to the strip's
+   * clock, so a bar laid late still stands where the scroll put it.
+   *
+   * @param {number} index the bar's place, 0 at the mic tap
+   * @param {number} level 0..1
+   */
+  const layBar = (index, level) => {
+    const bar = makeBar(level, index * TAPE_PITCH_PX - TAPE_BAR_PX)
+    tape().querySelector('.head')?.classList.remove('head')
+    bar.classList.add('head')
+    tape().append(bar)
+    const life = Math.max(
+      ((tapeWidth - TAPE_BAR_PX) / TAPE_PITCH_PX + 1) * TAPE_SAMPLE_MS,
+      TAPE_GROW_MS + TAPE_SHRINK_MS,
+    )
+    const ride = bar.animate(
+      [
+        { scale: '1 0.2', offset: 0 },
+        { scale: '1 1', offset: TAPE_GROW_MS / life },
+        { scale: '1 1', offset: 1 - TAPE_SHRINK_MS / life },
+        { scale: '1 0.3', offset: 1 },
+      ],
+      { duration: life, fill: 'both' },
+    )
+    ride.startTime = tapeStartMs + index * TAPE_SAMPLE_MS
+    ride.finished.then(
+      () => bar.remove(),
+      () => {},
+    )
+  }
+
+  /**
+   * Start the tape: the strip scrolls left on the compositor, a bar's
+   * pitch per sample, and the waveform fills with silent dots that were
+   * already riding it, so it opens full.
+   */
+  const startTape = () => {
+    const strip = tape()
+    strip.getAnimations({ subtree: true }).forEach((running) => running.cancel())
+    strip.replaceChildren()
+    tapeWidth = refs.waveform.clientWidth
+    tapeStartMs = document.timeline.currentTime === null ? 0 : Number(document.timeline.currentTime)
+    const scroll = strip.animate(
+      [
+        { transform: 'translateX(0)' },
+        { transform: `translateX(${(-TAPE_SCROLL_MS / TAPE_SAMPLE_MS) * TAPE_PITCH_PX}px)` },
+      ],
+      { duration: TAPE_SCROLL_MS, easing: 'linear' },
+    )
+    scroll.startTime = tapeStartMs
+    const before = Math.ceil(tapeWidth / TAPE_PITCH_PX)
+    for (let index = -before; index < 0; index++) layBar(index, 0)
+    nextBar = 0
+  }
+
+  /**
+   * One read of the mic while recording: the reading counts toward the
+   * next bar, speech keeps the recording alive, and each bar falls due a
+   * sample apart on the strip's clock.
+   */
+  const tapeTick = () => {
+    if (tapeWidth === 0) {
+      if (refs.waveform.clientWidth === 0) return
+      startTape()
+    }
+    const level = loudness(shellMic?.micLevel?.() ?? 0)
+    if (soundsLikeSpeech(level)) lastSpeechMs = Date.now()
+    if (speechTimedOut(lastSpeechMs, Date.now())) {
+      stopRecording()
+      return
+    }
+    tapeReadings.push(level)
+    const now = document.timeline.currentTime === null ? 0 : Number(document.timeline.currentTime)
+    const due = Math.floor((now - tapeStartMs) / TAPE_SAMPLE_MS)
+    while (nextBar <= due) {
+      const peak = peakLevel(tapeReadings)
+      tapeReadings = []
+      tapeLevels.push(peak)
+      layBar(nextBar, peak)
+      nextBar += 1
+    }
+  }
+
+  /**
+   * Light the bars, left to right, up to this much of the recording.
+   *
+   * @param {number} progress 0..1
+   */
+  const lightTape = (progress) => {
+    const bars = tape().children
+    const lit = Math.min(tapeCount, Math.round(progress * tapeCount))
+    for (let at = litBars; at < lit; at++) bars[at]?.classList.add('lit')
+    litBars = Math.max(litBars, lit)
+  }
+
+  /**
+   * One frame of the decode: the tape fills as far as the chunks have
+   * come, creeping on through the chunk in flight.
+   *
+   * @param {number} now the frame's time
+   */
+  const decodeFrame = (now) => {
+    tapeFrame = requestAnimationFrame(decodeFrame)
+    lightTape(
+      decodeProgress({
+        recordedMs,
+        chunks: decodeChunks ?? guessChunks(recordedMs),
+        answered: answeredChunks,
+        sinceAnswerMs: now - lastAnswerMs,
+      }),
+    )
+  }
+
+  /** Stop the mic reads and the decode's frames, whichever phase runs. */
+  const stopTapeFrames = () => {
+    if (tapeTimer !== null) clearInterval(tapeTimer)
+    tapeTimer = null
+    if (tapeFrame !== null) cancelAnimationFrame(tapeFrame)
+    tapeFrame = null
+  }
+
+  /**
+   * At stop: the scroll ends and the whole recording rises in its place,
+   * left to right, one bar per stretch of it, ready to light as it
+   * decodes.
+   */
+  const settleTape = () => {
+    const strip = tape()
+    strip.getAnimations({ subtree: true }).forEach((running) => running.cancel())
+    const width = refs.waveform.clientWidth
+    tapeCount = Math.max(1, Math.floor((width - TAPE_BAR_PX) / TAPE_PITCH_PX) + 1)
+    const bars = tapeBars(tapeLevels, tapeCount).map((level, at) =>
+      makeBar(level, -TAPE_BAR_PX - (tapeCount - 1 - at) * TAPE_PITCH_PX),
+    )
+    strip.replaceChildren(...bars)
+    bars.forEach((bar, at) =>
+      bar.animate([{ scale: '1 0.2' }, { scale: '1 1' }], {
+        duration: 220,
+        delay: at * 4,
+        easing: 'cubic-bezier(0.2, 0, 0, 1)',
+        fill: 'backwards',
+      }),
+    )
+    litBars = 0
+  }
+
+  /** Pin the caption over the field's exact box, wherever the page put it now. */
+  const pinLayer = () => {
+    const field = refs.textarea.getBoundingClientRect()
+    const layer = refs.dictationText
+    layer.style.top = `${field.top}px`
+    layer.style.left = `${field.left}px`
+    layer.style.width = `${field.width}px`
+    layer.style.height = `${field.height}px`
+  }
 
   /**
    * Lay the draft into the transcript layer with an empty slot at the
-   * dictation point, so the field's text stays put while it listens and
-   * the words fade in where they will land.
+   * reveal point: the layer takes the field's exact size from the mic
+   * tap and never grows, so the page holds still while the sentences
+   * fade in where they will land. The tape says the decode is running.
    */
   const openDictationLayer = () => {
     const draft = refs.textarea.value
     const head = draft.slice(0, dictatedAt)
     const tail = draft.slice(dictatedAt)
     const slot = document.createElement('span')
-    const pending = document.createElement('span')
-    pending.className = 'dictation-pending waiting'
     dictationSlot = slot
-    dictationPending = pending
     refs.dictationText.replaceChildren()
     if (head !== '') refs.dictationText.append(/\s$/.test(head) ? head : `${head} `)
-    refs.dictationText.append(slot, pending)
+    refs.dictationText.append(slot)
     const rest = tail.replace(/^\s+/, '')
     if (rest !== '') refs.dictationText.append(` ${rest}`)
     refs.dictationText.hidden = false
-    refs.textarea.hidden = true
+    pinLayer()
   }
 
   /**
-   * Apply a change to the transcript layer, easing its height when the
-   * change opens or closes a line and gliding to the end once the layer
-   * is at its cap.
+   * Fade one finished sentence in where it will land, a beat after the
+   * one before it, and keep the newest words in view — the layer clips,
+   * so the read position rides its end.
    *
-   * @param {() => void} change
+   * @param {string} sentence the finished sentence
+   * @param {number} beat its place in the run, for the stagger
    */
-  const reflow = (change) => {
-    const layer = refs.dictationText
-    const before = layer.offsetHeight
-    change()
-    const after = layer.offsetHeight
-    if (after !== before) {
-      layer.animate([{ height: `${before}px` }, { height: `${after}px` }], {
-        duration: 260,
-        easing: 'cubic-bezier(0.2, 0, 0, 1)',
-      })
-    } else if (layer.scrollHeight > layer.clientHeight) {
-      layer.scrollTo({ top: layer.scrollHeight, behavior: 'smooth' })
-    }
-  }
-
-  /**
-   * Type one settled word into the slot, its characters fading in one
-   * after another a gap apart, and take it off the translucent run. The
-   * separating space rides inside the word, so a revision removes both.
-   *
-   * @param {string} text the word
-   * @param {number} gapMs the gap between two characters starting their fades
-   */
-  const showWord = (text, gapMs) => {
+  const showSentence = (sentence, beat) => {
     const slot = dictationSlot
     if (slot === null) return
-    const word = document.createElement('span')
-    word.className = 'dictation-word'
-    if (slot.childElementCount > 0) word.append(' ')
-    Array.from(text).forEach((character, at) => {
-      const typed = document.createElement('span')
-      typed.className = 'dictation-char'
-      typed.textContent = character
-      typed.style.animationDelay = `${at * gapMs}ms`
-      word.append(typed)
-    })
-    reflow(() => {
-      slot.append(word)
-      writePending()
-    })
+    const block = document.createElement('span')
+    block.className = 'dictation-sentence'
+    block.style.animationDelay = `${Math.min(beat * 90, 450)}ms`
+    block.textContent = `${sentence} `
+    slot.append(block)
+    const layer = refs.dictationText
+    pinLayer()
+    layer.scrollTop = layer.scrollHeight
   }
 
-  /**
-   * Write the translucent run: the settled words the typing has not
-   * reached, then the unsettled tail. It changes in place, never typed,
-   * so a word the passes still argue about pulses instead of flickering.
-   */
-  const writePending = () => {
-    const pending = dictationPending
-    if (pending === null) return
-    const words = pendingWords(targetWords, shownWords.length, tailWords)
-    const typedAny = (dictationSlot?.childElementCount ?? 0) > 0
-    const text = words.join(' ')
-    pending.textContent = text === '' ? '' : `${typedAny ? ' ' : ''}${text}`
-    pending.classList.toggle('waiting', !typedAny && text === '')
-  }
-
-  /**
-   * Point the layer at what was heard: settled words type in after the
-   * ones already on the page (a revised one is taken down first), and the
-   * unsettled tail goes to the translucent run.
-   *
-   * @param {string[]} words everything heard so far
-   * @param {number} settled how many of them are committed
-   */
-  const showHeard = (words, settled) => {
-    const settledWords = words.slice(0, settled)
-    const keep = sharedLead(shownWords, settledWords)
-    const slot = dictationSlot
-    if (slot !== null) while (slot.childElementCount > keep) slot.lastElementChild?.remove()
-    shownWords = shownWords.slice(0, keep)
-    targetWords = settledWords
-    tailWords = words.slice(settled)
-    reflow(writePending)
-    pace()
-  }
-
-  /**
-   * Type the waiting words in one after another, character by character,
-   * at a pace set by how many characters wait; once a stopped dictation's
-   * last character has faded in, fold the words into the draft.
-   */
-  const pace = () => {
-    if (revealTimer !== null) return
-    const next = targetWords[shownWords.length]
-    if (next === undefined) {
-      if (finalArrived) revealTimer = setTimeout(mergeDictation, CHAR_FADE_MS)
-      return
-    }
-    const waiting = targetWords
-      .slice(shownWords.length)
-      .reduce((sum, word) => sum + word.length + 1, 0)
-    const gapMs = charGapMs(waiting)
-    showWord(next, gapMs)
-    shownWords = [...shownWords, next]
-    revealTimer = setTimeout(
-      () => {
-        revealTimer = null
-        pace()
-      },
-      (next.length + 1) * gapMs,
-    )
-  }
-
-  /** Halt the passes, the waveform and the reveal, and void any answer in flight. */
+  /** Halt the chunks, the waveform and the reveal, and void any answer in flight. */
   const haltDictation = () => {
-    if (dictationTicker !== null) clearTimeout(dictationTicker)
-    dictationTicker = null
-    if (waveTimer !== null) clearInterval(waveTimer)
-    waveTimer = null
+    stopTapeFrames()
     if (revealTimer !== null) clearTimeout(revealTimer)
     revealTimer = null
     dictationPass += 1
@@ -1007,14 +1120,15 @@ const boot = async () => {
   /** Give the field back and drop the transcript layer. */
   const closeDictationLayer = () => {
     dictationSlot = null
-    dictationPending = null
-    tailWords = []
+    dictatedText = ''
+    shownSentences = 0
+    sentenceBeat = 0
     finalizing = false
-    finalArrived = false
     refs.textarea.hidden = false
     refs.dictationText.hidden = true
+    refs.dictationText.style.height = ''
     refs.dictationText.replaceChildren()
-    fitTextarea()
+    fitAfterRender = true
   }
 
   /**
@@ -1024,7 +1138,7 @@ const boot = async () => {
    */
   const mergeDictation = () => {
     revealTimer = null
-    const dictated = targetWords.join(' ')
+    const dictated = spokenQuotes(tidyTranscript(dictatedText)).text
     const next = withTranscript(refs.textarea.value, dictatedAt, dictatedAt, dictated)
     const draft = dictated === '' ? refs.textarea.value : next.draft
     refs.textarea.value = draft
@@ -1036,66 +1150,56 @@ const boot = async () => {
     const error = finalError
     finalError = null
     apply((current) => setDraft(finishVoice(current, error), draft))
-    if (sendAfterDictation && error === null) refs.composer.requestSubmit()
-    sendAfterDictation = false
+    feelVoice(dictated === '' ? 'nothing' : 'landed')
   }
 
   /**
-   * Transcribe the window after the commit point, grow the committed text
-   * with the words that settled, and show everything heard — the unsettled
-   * tail too, revised in place by later passes. The next pass follows on
-   * the live rhythm.
+   * Play what this moment of a dictation feels like, if anything.
    *
-   * @param {number} pass the dictation's pass number, voided by stop
+   * @param {Parameters<typeof voiceHaptic>[0]} moment
    */
-  const runPass = (pass) => {
-    dictationTicker = null
-    const began = Date.now()
-    const windowStartMs = windowFromMs(committedEndMs, began - recordingStartedMs)
-    transcribeVoice(windowStartMs)
-      .then((reply) => {
-        if (pass !== dictationPass) return
-        const heard = tidyWords(
-          (reply.words ?? []).map((timed) => ({
-            word: timed.word,
-            endMs: windowStartMs + timed.endMs,
-          })),
-        )
-        const next = commitWords(committed, committedEndMs, heard, previousHeard)
-        previousHeard = heard
-        if (next.text !== committed || heardPastCommit(committedEndMs, heard)) {
-          lastSpeechMs = Date.now()
-        }
-        committed = next.text
-        committedEndMs = next.endMs
-        showHeard(
-          heardSoFar(committed, committedEndMs, heard),
-          committed.split(' ').filter(Boolean).length,
-        )
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (pass !== dictationPass) return
-        dictationTicker = setTimeout(() => runPass(pass), nextPassDelayMs(Date.now() - began))
-      })
+  const feelVoice = (moment) => {
+    const kind = voiceHaptic(moment)
+    if (kind !== null) haptic(kind)
   }
 
-  /** Ease the mic's latest loudness into the bars, which rise and sway in place. */
-  const drawWave = () => {
-    if (speechTimedOut(lastSpeechMs, Date.now())) {
-      stopRecording(false)
-      return
+  /**
+   * Decode the recording in chunks, one after another, and hand each
+   * chunk's words to the layer as it lands. `pass` voids a run a later
+   * tap replaced.
+   *
+   * @param {number} pass the dictation's run number, voided by stop
+   */
+  const runChunks = async (pass) => {
+    for (let chunk = 0; ; chunk++) {
+      let reply
+      try {
+        reply = await transcribeChunk(chunk)
+      } catch (error) {
+        if (pass !== dictationPass) return
+        finalError = error instanceof Error ? error.message : String(error)
+        break
+      }
+      if (pass !== dictationPass) return
+      decodeChunks = reply.chunks
+      answeredChunks = chunk + 1
+      lastAnswerMs = performance.now()
+      dictatedText = dictatedText === '' ? reply.text : `${dictatedText} ${reply.text}`
+      if (dictationSlot === null) openDictationLayer()
+      const { done } = splitSentences(dictatedText)
+      for (const sentence of done.slice(shownSentences)) showSentence(sentence, sentenceBeat++)
+      shownSentences = done.length
+      if (chunk + 1 >= reply.chunks) break
     }
-    waveLevel = easeLevel(waveLevel, loudness(shellMic?.micLevel?.() ?? 0))
-    const heights = waveHeights(waveLevel, WAVE_BARS, performance.now())
-    const bars = refs.waveform.children
-    for (let at = 0; at < bars.length; at++) {
-      const bar = /** @type {HTMLElement} */ (bars[at])
-      bar.style.height = `${heights[at] ?? 3}px`
-    }
+    if (pass !== dictationPass) return
+    stopTapeFrames()
+    lightTape(1)
+    const { rest } = splitSentences(dictatedText)
+    if (rest !== '') showSentence(rest, sentenceBeat++)
+    revealTimer = setTimeout(mergeDictation, MERGE_BEAT_MS)
   }
 
-  /** Record through the shell's mic while the words fade into the transcript. */
+  /** Record through the shell's mic; the tape scrolls with its loudness. */
   const startRecording = () => {
     const refused = shellMic?.micStart === undefined ? 'missing' : shellMic.micStart()
     if (refused !== null && refused !== undefined && refused !== '') {
@@ -1103,65 +1207,52 @@ const boot = async () => {
       return
     }
     dictatedAt = refs.textarea.selectionStart
-    committed = ''
-    committedEndMs = 0
-    targetWords = []
-    tailWords = []
-    shownWords = []
+    dictatedText = ''
+    shownSentences = 0
+    sentenceBeat = 0
     finalizing = false
-    finalArrived = false
-    sendAfterDictation = false
     finalError = null
-    previousHeard = []
-    recordingStartedMs = Date.now()
-    lastSpeechMs = recordingStartedMs
-    openDictationLayer()
+    lastSpeechMs = Date.now()
     apply((current) => beginRecording(current))
-    waveLevel = 0
-    waveTimer = setInterval(drawWave, 60)
-    const pass = dictationPass
-    dictationTicker = setTimeout(() => runPass(pass), nextPassDelayMs(0))
+    feelVoice('start')
+    tape()
+      .getAnimations({ subtree: true })
+      .forEach((running) => running.cancel())
+    tape().replaceChildren()
+    tapeWidth = 0
+    tapeLevels = []
+    tapeReadings = []
+    recordStartMs = performance.now()
+    tapeTimer = setInterval(tapeTick, TAPE_READ_MS)
   }
 
   /**
-   * Stop the shell's mic, then settle with one short window — what was
-   * heard is already on the page, so the final pass only firms up the
-   * tail. The transcript folds into the draft once its last words land.
-   *
-   * @param {boolean} send whether the draft is sent once the words land
+   * Stop the shell's mic, then decode what it kept: the tape settles into
+   * the whole recording and lights up as the chunks answer, the layer
+   * shows each finished sentence as it lands, and the transcript folds
+   * into the draft once the last one is in.
    */
-  const stopRecording = (send) => {
-    sendAfterDictation = sendAfterDictation || send
+  const stopRecording = () => {
     if (finalizing) return
     finalizing = true
     haltDictation()
     shellMicStop()
-    const from = windowFromMs(committedEndMs, Date.now() - recordingStartedMs)
-    transcribeVoice(from).then(
-      (reply) => {
-        const heard = tidyWords(
-          (reply.words ?? []).map((timed) => ({
-            word: timed.word,
-            endMs: from + timed.endMs,
-          })),
-        )
-        finalArrived = true
-        const words = heardSoFar(committed, committedEndMs, heard)
-        showHeard(words, words.length)
-      },
-      (error) => {
-        finalError = error instanceof Error ? error.message : String(error)
-        finalArrived = true
-        pace()
-      },
-    )
+    feelVoice('stop')
+    recordedMs = performance.now() - recordStartMs
+    decodeChunks = null
+    answeredChunks = 0
+    lastAnswerMs = performance.now()
+    settleTape()
+    apply((current) => beginTranscribing(current))
+    openDictationLayer()
+    tapeFrame = requestAnimationFrame(decodeFrame)
+    void runChunks(dictationPass)
   }
 
   /** Throw the recording away: the mic stops and the draft is as it was before. */
   const discardRecording = () => {
     haltDictation()
     shellMicStop()
-    sendAfterDictation = false
     finalError = null
     closeDictationLayer()
     apply((current) => finishVoice(current, null))
@@ -1185,7 +1276,7 @@ const boot = async () => {
       return
     }
     if (action === 'start') startRecording()
-    if (action === 'stop') stopRecording(false)
+    if (action === 'stop') stopRecording()
   })
 
   refs.dictationCancel.addEventListener('click', discardRecording)

@@ -1,25 +1,22 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
-  commitWords,
-  finalCommit,
+  barHeight,
+  peakLevel,
+  voiceHaptic,
+  decodeProgress,
+  guessChunks,
+  tapeBars,
   idleVoice,
   micTap,
-  charGapMs,
-  easeLevel,
-  waveHeights,
-  heardPastCommit,
-  heardSoFar,
   loudness,
-  pendingWords,
-  nextPassDelayMs,
-  sharedLead,
   speechTimedOut,
+  soundsLikeSpeech,
+  splitSentences,
+  spokenQuotes,
   tidyTranscript,
-  tidyWords,
   voiceError,
   voiceFromStatus,
-  windowFromMs,
   withTranscript,
 } from '../public/voice.js'
 
@@ -61,6 +58,18 @@ describe('the voice status from the server', () => {
     })
     assert.equal(voice.settingUp, true)
     assert.deepEqual(voice.log, ['Downloading whisper.cpp'])
+  })
+})
+
+describe('what a dictation feels like', () => {
+  it('clicks firmly when the mic opens and again when it closes, tapped or timed out', () => {
+    assert.equal(voiceHaptic('start'), 'sentence')
+    assert.equal(voiceHaptic('stop'), 'sentence')
+  })
+
+  it('confirms when words land in the draft, and stays still when none came', () => {
+    assert.equal(voiceHaptic('landed'), 'confirm')
+    assert.equal(voiceHaptic('nothing'), null)
   })
 })
 
@@ -125,228 +134,75 @@ describe('what a failed mic access says', () => {
   })
 })
 
-describe('tidying what the transcriber heard', () => {
-  /** @param {string} word @param {number} endMs */
-  const w = (word, endMs) => ({ word, endMs })
-
-  it('drops the filler words dictation picks up, punctuation and all', () => {
-    assert.deepEqual(
-      tidyWords([
-        w('uh', 300),
-        w('okay,', 600),
-        w('and', 900),
-        w('um', 1200),
-        w('we', 1500),
-        w('ship', 1800),
-        w('it!', 2100),
-      ]),
-      [w('and', 900), w('we', 1500), w('ship', 1800), w('it!', 2100)],
-    )
-    assert.deepEqual(tidyWords([w('hello', 300), w('—', 400), w('um,', 600), w('world', 1000)]), [
-      w('hello', 300),
-      w('—', 400),
-      w('world', 1000),
-    ])
-    assert.deepEqual(
-      tidyWords([
-        w('I', 300),
-        w('had', 400),
-        w('edited', 700),
-        w('it,', 1000),
-        w('okay,', 1200),
-        w('already', 1600),
-      ]),
-      [w('I', 300), w('had', 400), w('edited', 700), w('it,', 1000), w('already', 1600)],
-    )
+describe('the recording tape', () => {
+  it('draws silence as a round dot, as tall as a bar is wide, and full voice 24px tall', () => {
+    assert.equal(barHeight(0), 3)
+    assert.equal(barHeight(1), 24)
+    assert.equal(barHeight(7), 24)
+    assert.equal(barHeight(-1), 3)
   })
 
-  it('collapses a stuttered word into one', () => {
-    assert.deepEqual(
-      tidyWords([
-        w('like', 300),
-        w('like', 500),
-        w('a', 800),
-        w('lot', 1100),
-        w('of', 1400),
-        w('pausing', 1800),
-      ]),
-      [w('like', 300), w('a', 800), w('lot', 1100), w('of', 1400), w('pausing', 1800)],
-    )
-    assert.deepEqual(tidyWords([w('the', 300), w('the', 400), w('The', 700), w('test', 1100)]), [
-      w('the', 300),
-      w('test', 1100),
-    ])
+  it('keeps the loudest moment heard since the last bar, so no sound slips between bars', () => {
+    assert.equal(peakLevel([0.1, 0.7, 0.2]), 0.7)
+    assert.equal(peakLevel([]), 0)
   })
 
-  it('leaves real speech alone', () => {
-    const speech = [
-      w('say', 300),
-      w('hello', 600),
-      w('to', 900),
-      w('my', 1200),
-      w('little', 1500),
-      w('friend', 1900),
-    ]
-    assert.deepEqual(tidyWords(speech), speech)
-    assert.deepEqual(tidyWords([w('hello', 300), w('—', 400), w('world!', 800)]), [
-      w('hello', 300),
-      w('—', 400),
-      w('world!', 800),
-    ])
+  it('spreads a short recording across every bar', () => {
+    assert.deepEqual(tapeBars([0.2, 0.8], 4), [0.2, 0.2, 0.8, 0.8])
   })
 
-  it('keeps an empty transcript empty', () => {
-    assert.deepEqual(tidyWords([]), [])
-    assert.deepEqual(tidyWords([w('uh', 300)]), [])
+  it('keeps the loudest moment of each stretch of a long recording', () => {
+    assert.deepEqual(tapeBars([0.1, 0.9, 0.3, 0.2, 0, 0.6], 3), [0.9, 0.3, 0.6])
+  })
+
+  it('lies silent when nothing was heard', () => {
+    assert.deepEqual(tapeBars([], 3), [0, 0, 0])
   })
 })
 
-describe('settling the live transcript', () => {
-  /** @param {string} word @param {number} endMs */
-  const w = (word, endMs) => ({ word, endMs })
+describe('how far the transcript has come', () => {
+  const minute = { recordedMs: 60_000, chunks: 2 }
 
-  it('commits words past the committed point, minus the still-shifting tail', () => {
-    assert.deepEqual(
-      commitWords('', 0, [w('the', 600), w('test', 1100), w('passes', 1800), w('now', 2400)]),
-      { text: 'the test passes', endMs: 1800 },
-    )
+  it('starts empty', () => {
+    assert.equal(decodeProgress({ ...minute, answered: 0, sinceAnswerMs: 0 }), 0)
   })
 
-  it('drops the overlap the window decoded again', () => {
-    assert.deepEqual(
-      commitWords(
-        'the test',
-        900,
-        [w('test', 400), w('passes', 1100), w('now', 1700), w('too', 2300)],
-        [w('test', 400)],
-      ),
-      { text: 'the test passes now', endMs: 1700 },
-    )
+  it('keeps moving while a chunk decodes, however long it takes', () => {
+    const at = (/** @type {number} */ ms) =>
+      decodeProgress({ ...minute, answered: 0, sinceAnswerMs: ms })
+    assert.ok(at(1000) > at(0))
+    assert.ok(at(60_000) > at(30_000))
+    assert.ok(at(600_000) > at(300_000))
   })
 
-  it('a paused last word settles when the previous pass heard it at the same time', () => {
-    assert.deepEqual(
-      commitWords(
-        'hello',
-        500,
-        [w('hello', 600), w('world', 1200)],
-        [w('hello', 600), w('world', 1200)],
-      ),
-      { text: 'hello world', endMs: 1200 },
-    )
+  it('never claims a chunk before its answer came', () => {
+    assert.ok(decodeProgress({ ...minute, answered: 0, sinceAnswerMs: 3_600_000 }) < 0.5)
+    assert.ok(decodeProgress({ ...minute, answered: 1, sinceAnswerMs: 3_600_000 }) < 1)
   })
 
-  it('a word the previous pass heard elsewhere stays back', () => {
-    assert.deepEqual(
-      commitWords('hello', 500, [w('hello', 600), w('world?', 1200)], [w('hello', 1200)]),
-      { text: 'hello', endMs: 500 },
-    )
+  it('stands at a chunk boundary the moment its answer lands', () => {
+    assert.equal(decodeProgress({ ...minute, answered: 1, sinceAnswerMs: 0 }), 0.5)
   })
 
-  it('the final pass keeps every word past the commit point — nothing is held', () => {
-    assert.deepEqual(finalCommit('the test', 900, [w('test', 400), w('passes', 1100)]), {
-      text: 'the test passes',
-      endMs: 1100,
+  it('fills a longer recording more slowly', () => {
+    const short = decodeProgress({
+      recordedMs: 10_000,
+      chunks: 1,
+      answered: 0,
+      sinceAnswerMs: 2000,
     })
+    const long = decodeProgress({ recordedMs: 28_000, chunks: 1, answered: 0, sinceAnswerMs: 2000 })
+    assert.ok(long < short)
   })
 
-  it('the final pass adds nothing new when the window is all overlap', () => {
-    assert.deepEqual(finalCommit('the test', 900, [w('test', 400)]), {
-      text: 'the test',
-      endMs: 900,
-    })
+  it('is whole once every chunk answered', () => {
+    assert.equal(decodeProgress({ ...minute, answered: 2, sinceAnswerMs: 0 }), 1)
   })
 
-  it('never appends a word the committed text already ends with', () => {
-    assert.deepEqual(
-      commitWords('the is', 900, [w('is', 1150), w('fine', 1600), w('now', 2100)], [w('is', 1150)]),
-      { text: 'the is fine', endMs: 1600 },
-    )
-  })
-
-  it('drops a repeated run of committed words whose times drifted past the band', () => {
-    assert.deepEqual(
-      commitWords('a steady flow', 3000, [
-        w('steady', 3200),
-        w('flow', 3500),
-        w('of', 4000),
-        w('more', 4500),
-      ]),
-      { text: 'a steady flow of', endMs: 4000 },
-    )
-  })
-
-  it('the final pass never repeats the committed tail it decoded again', () => {
-    assert.deepEqual(
-      finalCommit('a steady flow of animation', 5000, [
-        w('flow', 5150),
-        w('of', 5300),
-        w('animation', 5800),
-      ]),
-      { text: 'a steady flow of animation', endMs: 5000 },
-    )
-  })
-
-  it('the final pass keeps the new words after a repeated tail', () => {
-    assert.deepEqual(finalCommit('flow of', 5000, [w('of', 5200), w('animation', 5800)]), {
-      text: 'flow of animation',
-      endMs: 5800,
-    })
-  })
-
-  it('commits nothing when everything new is still in the tail', () => {
-    assert.deepEqual(commitWords('the test', 900, [w('one', 1200)]), {
-      text: 'the test',
-      endMs: 900,
-    })
-  })
-
-  it('tidies timed words the way it tidies a transcript', () => {
-    const heard = [w('uh', 300), w('like', 700), w('like', 1000), w('this', 1500), w('works', 2000)]
-    assert.deepEqual(tidyWords(heard), [w('like', 700), w('this', 1500), w('works', 2000)])
-  })
-
-  it('places the window just before the commit point, for context', () => {
-    assert.equal(windowFromMs(9000, 40000), 7800)
-    assert.equal(windowFromMs(900, 40000), 0)
-  })
-
-  it('keeps a long recordings window bounded, whatever the commit point', () => {
-    assert.equal(windowFromMs(400000, 410000), 395000)
-    assert.equal(windowFromMs(400000, 403000), 388000)
-  })
-})
-
-describe('the composer waveform', () => {
-  it('lies flat as a row of dots in silence', () => {
-    assert.ok(waveHeights(0, 12, 1000).every((height) => height === 3))
-  })
-
-  it('stands taller in the middle than at the edges when there is sound', () => {
-    const heights = waveHeights(1, 12, 1000)
-    const middle = heights.slice(4, 8).reduce((sum, h) => sum + h, 0) / 4
-    const edges = [...heights.slice(0, 2), ...heights.slice(10)].reduce((sum, h) => sum + h, 0) / 4
-    assert.ok(middle > edges)
-  })
-
-  it('never draws a bar past the waveform height', () => {
-    assert.ok(waveHeights(1, 48, 777).every((height) => height <= 24))
-  })
-
-  it('shimmers in place as time passes, bars staying where they are', () => {
-    assert.equal(waveHeights(0.6, 12, 1000).length, 12)
-    assert.notDeepEqual(waveHeights(0.6, 12, 1000), waveHeights(0.6, 12, 1180))
-    assert.deepEqual(waveHeights(0.6, 12, 1000), waveHeights(0.6, 12, 1000))
-  })
-
-  it('rises with a sound at once and settles back slowly', () => {
-    assert.ok(easeLevel(0, 1) >= 0.7)
-    assert.ok(easeLevel(1, 0) >= 0.7)
-  })
-
-  it('clamps levels into 0..1 so a loud spike cannot overshoot the bars', () => {
-    assert.equal(easeLevel(1, 7), 1)
-    assert.equal(easeLevel(0, -3), 0)
+  it('guesses the chunk count from the length until the first answer says', () => {
+    assert.equal(guessChunks(0), 1)
+    assert.equal(guessChunks(29_000), 1)
+    assert.equal(guessChunks(75_000), 3)
   })
 })
 
@@ -366,61 +222,27 @@ describe('how loud the mic sounds to the waveform', () => {
   })
 })
 
-describe('the pace the dictated characters appear at', () => {
-  it('types a few waiting characters slowly enough to see each land', () => {
-    assert.equal(charGapMs(8), 28)
+describe('spoken quotes', () => {
+  it('wraps what is between quote and end quote, markers gone', () => {
+    assert.deepEqual(spokenQuotes('he said quote nobody buys that end quote and left'), {
+      text: 'he said "nobody buys that" and left',
+      open: false,
+    })
   })
 
-  it('catches up on a long backlog, never faster than a frame-ish beat', () => {
-    assert.ok(charGapMs(60) < 28)
-    assert.equal(charGapMs(500), 8)
-  })
-})
-
-describe('the words dictation shows while it listens', () => {
-  /** @param {string} word @param {number} endMs */
-  const w = (word, endMs) => ({ word, endMs })
-
-  it('shows the still-shifting last word at once, after the committed ones', () => {
-    assert.deepEqual(heardSoFar('the test', 900, [w('test', 400), w('passes', 1100)]), [
-      'the',
-      'test',
-      'passes',
-    ])
+  it('accepts unquote as the closer', () => {
+    assert.deepEqual(spokenQuotes('quote one unquote two'), { text: '"one" two', open: false })
   })
 
-  it('shows nothing before the first word is heard', () => {
-    assert.deepEqual(heardSoFar('', 0, []), [])
+  it('wraps a span across punctuation riding on the markers', () => {
+    assert.deepEqual(spokenQuotes('quote, well, end quote.'), { text: '"well,"', open: false })
   })
 
-  it('counts the words a revision leaves standing, so only the rest are redrawn', () => {
-    assert.equal(sharedLead(['the', 'anim'], ['the', 'animation', 'flows']), 1)
-    assert.equal(sharedLead(['the', 'test'], ['the', 'test', 'passes']), 2)
-    assert.equal(sharedLead([], ['the']), 0)
-  })
-})
-
-describe('the words still waiting to settle', () => {
-  it('shows the settled words not yet typed, then the unsettled tail', () => {
-    assert.deepEqual(pendingWords(['a', 'b', 'c'], 1, ['d']), ['b', 'c', 'd'])
-  })
-
-  it('is empty once everything heard is typed and settled', () => {
-    assert.deepEqual(pendingWords(['a', 'b'], 2, []), [])
-  })
-})
-
-describe('the rhythm of the live passes', () => {
-  it('waits out the rest of the half second after a quick pass', () => {
-    assert.equal(nextPassDelayMs(200), 300)
-  })
-
-  it('rests a slow pass as long as it worked, so the decode breathes', () => {
-    assert.equal(nextPassDelayMs(900), 900)
-  })
-
-  it('rests a long pass in proportion, whatever its cost', () => {
-    assert.equal(nextPassDelayMs(2000), 2000)
+  it('holds an open quote open when no closer ever came', () => {
+    assert.deepEqual(spokenQuotes('she began quote once upon a time'), {
+      text: 'she began "once upon a time',
+      open: true,
+    })
   })
 })
 
@@ -436,52 +258,53 @@ describe('the recording left without words', () => {
   })
 })
 
-describe('words in a script the dictation is not speaking', () => {
-  /** @param {string} word @param {number} endMs */
-  const w = (word, endMs) => ({ word, endMs })
-
-  it('drops the words the model answered in another alphabet', () => {
-    assert.deepEqual(
-      tidyWords([w("C's", 300), w('Си', 500), w('Лейк', 700), w('the', 1000), w('rest', 1400)]),
-      [w("C's", 300), w('the', 1000), w('rest', 1400)],
-    )
+describe('the silence that ends a recording', () => {
+  it('speech of any real loudness keeps the recording alive', () => {
+    assert.equal(soundsLikeSpeech(loudness(0.03)), true)
+    assert.equal(soundsLikeSpeech(loudness(0.1)), true)
   })
 
-  it('keeps a transcript written entirely in another alphabet', () => {
-    const russian = [w('привет', 300), w('мир', 700)]
-    assert.deepEqual(tidyWords(russian), russian)
-  })
-
-  it('keeps words without letters, whatever the script around them', () => {
-    assert.deepEqual(tidyWords([w('Hi!', 300), w('5', 500), w('there', 900)]), [
-      w('Hi!', 300),
-      w('5', 500),
-      w('there', 900),
-    ])
-  })
-
-  it('tidies the plain transcript the same way', () => {
-    assert.equal(tidyTranscript("C's Си Лейк the rest"), "C's the rest")
-    assert.equal(tidyTranscript('привет мир'), 'привет мир')
+  it('room noise does not, whatever the clock', () => {
+    assert.equal(soundsLikeSpeech(loudness(0)), false)
+    assert.equal(soundsLikeSpeech(loudness(0.002)), false)
   })
 })
 
-describe('the words a pass heard past the commit point', () => {
-  /** @param {string} word @param {number} endMs */
-  const w = (word, endMs) => ({ word, endMs })
-
-  it('keeps the recording alive while an unsettled word is still sounding', () => {
-    assert.equal(heardPastCommit(900, [w('slow', 1400)]), true)
-    assert.equal(heardPastCommit(0, [w('whisper', 300)]), true)
+describe('splitting decoded text into sentences', () => {
+  it('holds a sentence back until it ends with a mark', () => {
+    assert.deepEqual(splitSentences('still talking'), { done: [], rest: 'still talking' })
+    assert.deepEqual(splitSentences('one came. two went'), {
+      done: ['one came.'],
+      rest: 'two went',
+    })
   })
 
-  it('lets the silence clock run once every word has committed', () => {
-    assert.equal(heardPastCommit(1500, [w('slow', 1400)]), false)
-    assert.equal(heardPastCommit(900, []), false)
+  it('keeps the ending mark and any closing quote with the sentence', () => {
+    assert.deepEqual(splitSentences('he said "go." then'), {
+      done: ['he said "go."'],
+      rest: 'then',
+    })
   })
 
-  it('ignores the overlap re-heard just around the commit point', () => {
-    assert.equal(heardPastCommit(1000, [w('the', 1080), w('word', 1120)]), false)
-    assert.equal(heardPastCommit(1000, [w('the', 1080), w('word', 1121)]), true)
+  it('accepts exclamation and question marks too', () => {
+    assert.deepEqual(splitSentences('run! hide? ok'), { done: ['run!', 'hide?'], rest: 'ok' })
+  })
+
+  it('hands the tail back whole when no mark ever came', () => {
+    assert.deepEqual(splitSentences('no marks at all'), { done: [], rest: 'no marks at all' })
+  })
+})
+
+describe('words in a script the dictation is not speaking', () => {
+  it('drops the words the model answered in another alphabet', () => {
+    assert.equal(tidyTranscript("C's Си Лейк the rest"), "C's the rest")
+  })
+
+  it('keeps a transcript written entirely in another alphabet', () => {
+    assert.equal(tidyTranscript('привет мир'), 'привет мир')
+  })
+
+  it('keeps words without letters, whatever the script around them', () => {
+    assert.equal(tidyTranscript('Hi! 5 there'), 'Hi! 5 there')
   })
 })

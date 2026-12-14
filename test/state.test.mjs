@@ -342,8 +342,11 @@ describe('the + menu and the folder picker', () => {
     assert.equal(composerMode(openPicker(booted())), 'compact')
   })
 
-  it('expands while dictating, so the words sit over the waveform bar', () => {
-    assert.equal(composerMode(beginRecording(booted())), 'expanded')
+  it('keeps its layout through a dictation: tapping record never resizes it', () => {
+    assert.equal(composerMode(beginRecording(booted())), 'compact')
+    assert.equal(composerMode(beginTranscribing(beginRecording(booted()))), 'compact')
+    const drafted = setDraft(booted(), 'half a thought')
+    assert.equal(composerMode(beginRecording(drafted)), 'expanded')
   })
 })
 

@@ -1119,7 +1119,7 @@ describe('voice input over HTTP', () => {
     ready: false,
     heard: /** @type {string} */ (''),
     started: false,
-    askedFrom: /** @type {number | null} */ (null),
+    askedChunk: /** @type {number | null} */ (null),
     setupStarts: 0,
     status() {
       return { cli: this.ready, model: this.ready, ready: this.ready }
@@ -1144,11 +1144,11 @@ describe('voice input over HTTP', () => {
       return Promise.resolve()
     },
     /**
-     * @param {number} from
+     * @param {number} chunk
      */
-    transcribe(from = 0) {
-      voice.askedFrom = from
-      return Promise.resolve({ text: 'send this message', words: [] })
+    transcribeChunk(chunk = 0) {
+      voice.askedChunk = chunk
+      return Promise.resolve({ text: 'send this message', chunks: 1 })
     },
   }
   const voiceServer = createServer({
@@ -1201,11 +1201,11 @@ describe('voice input over HTTP', () => {
     assert.equal(voice.heard, 'one two')
   })
 
-  it('transcribes a window of the kept recording, without a body', async () => {
-    const res = await fetch(`${at}/api/voice/transcribe?from=2500`, { method: 'POST' })
+  it('transcribes one chunk of the kept recording, without a body', async () => {
+    const res = await fetch(`${at}/api/voice/transcribe?chunk=1`, { method: 'POST' })
     assert.equal(res.status, 200)
-    assert.deepEqual(await res.json(), { text: 'send this message', words: [] })
-    assert.equal(voice.askedFrom, 2500)
+    assert.deepEqual(await res.json(), { text: 'send this message', chunks: 1 })
+    assert.equal(voice.askedChunk, 1)
   })
 
   it('refuses to transcribe before whisper is ready', async () => {

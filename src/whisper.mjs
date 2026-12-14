@@ -186,11 +186,17 @@ export const wavWindow = (pcm, fromMs) => {
 /** The frame the silence detector judges, in milliseconds (640 bytes of pcm). */
 const FRAME_MS = 20
 
-/** A pause at least this long is squeezed; a shorter one is part of speech. */
+/** A pause at least this long is silence the trimmer acts on; a shorter one is part of speech. */
 const LONG_PAUSE_MS = 600
 
-/** How much of a squeezed pause stays on each side of it, as a breath. */
-const BREATH_MS = 200
+/** An interior pause at or under this keeps its true length — its size is punctuation's signal. */
+const PAUSE_CAP_MS = 2000
+
+/** How much of a longer interior pause stays on each side when it is capped. */
+const PAUSE_BREATH_MS = 1000
+
+/** How much of a long silence at either window edge stays inside the kept audio. */
+const EDGE_BREATH_MS = 200
 
 /**
  * The loudness below which a frame is silence: three times the window's
@@ -224,10 +230,13 @@ const frameLevel = (frame) => {
 }
 
 /**
- * A window's pcm with every long pause cut down to a breath on each side
- * — and a long silence at either end to one breath — because Parakeet
- * fed seconds of room noise invents speech in it. The kept spans, in the
- * window's own milliseconds, map the squeezed audio's times back.
+ * A window's pcm with its dead air bounded: interior pauses keep their
+ * true length up to the cap — how long a pause was is what tells the
+ * model comma from period — a longer one is capped so the model never
+ * hears unbroken silence (Parakeet fed seconds of room noise invents
+ * speech in it), and a long silence at either window edge is trimmed to
+ * a breath, the edges being arbitrary cuts. The kept spans, in the
+ * window's own milliseconds, map the capped audio's times back.
  *
  * @param {Buffer} pcm the window, mono sixteen-bit at 16 kHz
  * @returns {{ pcm: Buffer, kept: Array<{ fromMs: number, toMs: number }> }}
@@ -254,9 +263,17 @@ export const squeezeSilence = (pcm) => {
     const toMs = Math.min(totalMs, at * FRAME_MS)
     runStart = -1
     if (toMs - fromMs < LONG_PAUSE_MS) continue
-    const cutFrom = fromMs === 0 ? 0 : fromMs + BREATH_MS
-    const cutTo = toMs === totalMs ? totalMs : toMs - BREATH_MS
-    dropped.push({ fromMs: cutFrom, toMs: cutTo })
+    if (fromMs === 0) {
+      dropped.push({ fromMs: 0, toMs: toMs - EDGE_BREATH_MS })
+      continue
+    }
+    if (toMs === totalMs) {
+      dropped.push({ fromMs: fromMs + EDGE_BREATH_MS, toMs: totalMs })
+      continue
+    }
+    if (toMs - fromMs > PAUSE_CAP_MS) {
+      dropped.push({ fromMs: fromMs + PAUSE_BREATH_MS, toMs: toMs - PAUSE_BREATH_MS })
+    }
   }
   /** @type {Array<{ fromMs: number, toMs: number }>} */
   const kept = []
@@ -290,6 +307,46 @@ export const recordingMs = (kept, ms) => {
   }
   const last = kept.at(-1)
   return last === undefined ? ms : last.toMs + (ms - before)
+}
+
+/** The audio one decode chunk covers, so the first text is never far behind the stop. */
+const CHUNK_TARGET_MS = 30000
+
+/**
+ * Group the squeeze's kept spans into the chunks a stop decodes one by
+ * one: boundaries land on pauses and no chunk crosses one, and a span of
+ * unbroken speech longer than the target is split at even marks so a
+ * long monologue still starts arriving fast.
+ *
+ * @param {Array<{ fromMs: number, toMs: number }>} kept the spans squeezeSilence kept
+ * @param {number} [targetMs] the audio a chunk may cover
+ * @returns {Array<{ fromMs: number, toMs: number }>} the chunks, in order
+ */
+export const planChunks = (kept, targetMs = CHUNK_TARGET_MS) => {
+  /** @type {Array<{ fromMs: number, toMs: number }>} */
+  const chunks = []
+  /** @type {{ fromMs: number, toMs: number } | null} */
+  let open = null
+  for (const span of kept) {
+    if (span.toMs - span.fromMs > targetMs) {
+      if (open !== null) chunks.push(open)
+      let at = span.fromMs
+      while (span.toMs - at > targetMs) {
+        chunks.push({ fromMs: at, toMs: at + targetMs })
+        at += targetMs
+      }
+      chunks.push({ fromMs: at, toMs: span.toMs })
+      open = null
+      continue
+    }
+    if (open !== null && span.toMs - open.fromMs > targetMs) {
+      chunks.push(open)
+      open = null
+    }
+    open = open === null ? { ...span } : { fromMs: open.fromMs, toMs: span.toMs }
+  }
+  if (open !== null) chunks.push(open)
+  return chunks
 }
 
 /**
@@ -525,6 +582,77 @@ export const transcribeFile = async (
 }
 
 /**
+ * Decode chunk `chunk` of the held recording: the squeeze runs over the
+ * whole recording once, planChunks names the chunks at pauses, and the
+ * answer carries the total, so a caller walks chunk 0…chunks-1. No word
+ * timings come back — the paced reveal reads the text alone.
+ *
+ * @param {{ paths: WhisperPaths, runner?: StepRunner, dir: string, pcm: string, serve?: ((wav: string) => Promise<string>) | null }} deps
+ *   `pcm` the recording file the shell's chunks landed in; `serve`, when
+ *   given, transcribes through the persistent transcriber — a failing
+ *   serve falls back to one cli spawn
+ * @param {number} chunk the chunk to decode, in plan order
+ * @returns {Promise<{ text: string, chunks: number } | { error: string }>}
+ */
+export const transcribeChunkFile = async (
+  { paths, runner = runWhisperStep, dir, pcm, serve },
+  chunk = 0,
+) => {
+  let audio
+  try {
+    audio = await readFile(pcm)
+  } catch {
+    return { error: 'no recording was kept' }
+  }
+  if (audio.length === 0) return { error: 'no recording was kept' }
+  const squeezed = squeezeSilence(audio)
+  const plan = planChunks(squeezed.kept)
+  if (plan.length === 0) return { text: '', chunks: 0 }
+  const bounds = plan[chunk]
+  if (bounds === undefined) return { error: 'no such chunk' }
+  /** The chunk's spans, clipped to it and retimed from its own start. */
+  const local = squeezed.kept
+    .map((span) => ({
+      fromMs: Math.max(span.fromMs, bounds.fromMs),
+      toMs: Math.min(span.toMs, bounds.toMs),
+    }))
+    .filter((span) => span.toMs > span.fromMs)
+  await mkdir(dir, { recursive: true })
+  const work = await mkdtemp(join(dir, 'voice-'))
+  try {
+    const wav = join(work, 'chunk.wav')
+    const body = Buffer.concat(
+      local.map((span) => audio.subarray(span.fromMs * 32, span.toMs * 32)),
+    )
+    await writeFile(wav, wavWindow(body, 0))
+    let answered = false
+    let text = ''
+    if (serve !== undefined && serve !== null) {
+      try {
+        const reply = /** @type {{ error?: string, text?: string, words?: WordTiming[] }} */ (
+          JSON.parse(await serve(wav))
+        )
+        if (typeof reply.error === 'string') return { error: reply.error }
+        text = reply.text ?? ''
+        answered = true
+      } catch {
+        // the persistent transcriber failed — one per-pass spawn answers instead
+      }
+    }
+    if (!answered) {
+      const heard = await runner(transcribeCommand(paths, wav))
+      if (heard.code !== 0) {
+        return { error: `transcription failed: ${heard.output.trim()}` }
+      }
+      text = transcriptText(heard.stdout)
+    }
+    return { text, chunks: plan.length }
+  } finally {
+    await rm(work, { recursive: true, force: true })
+  }
+}
+
+/**
  * Which of `tools` are on this phone's PATH.
  *
  * @param {NodeJS.ProcessEnv} env
@@ -542,25 +670,43 @@ export const toolsOnPath = (env, tools = BUILD_TOOLS) =>
  *
  * @param {{ home: string, env?: NodeJS.ProcessEnv, tmp?: string }} deps
  */
+/** How long the loaded transcriber waits after its last answer before it
+ * retires — the model is ~700 MB of RAM a phone pays for only while it
+ * dictates. */
+const SERVE_IDLE_MS = 180000
+
 /**
  * The persistent transcriber session: the serve binary loads the model
  * once and answers one wav path per line, one JSON reply per line. A
  * request queues behind the previous one — the model context is single —
- * and a stuck child is killed so a later pass can start a fresh one.
+ * a stuck child is killed so a later pass can start a fresh one, and a
+ * quiet gap retires the child so the model is not resident all day.
  *
- * @param {{ serve: string, args: string[], env?: NodeJS.ProcessEnv }} deps
- *   the serve binary, its arguments, and its environment (pi-serve's own
- *   unless given)
+ * @param {{ serve: string, args: string[], env?: NodeJS.ProcessEnv, idleMs?: number }} deps
+ *   the serve binary, its arguments, its environment (pi-serve's own
+ *   unless given), and how long it stays loaded after its last answer
  * @returns {{ request(path: string): Promise<string>, stop(): void }}
  */
-export const createServeSession = ({ serve, args, env = process.env }) => {
+export const createServeSession = ({ serve, args, env = process.env, idleMs = SERVE_IDLE_MS }) => {
   let child = /** @type {import('node:child_process').ChildProcess | null} */ (null)
   let queue = Promise.resolve()
+  /** @type {NodeJS.Timeout | null} */
+  let retire = null
   /** @type {((line: string) => void) | null} */
   let onLine = null
   /** @type {((error: Error) => void) | null} */
   let onFail = null
   let buffer = ''
+
+  /** Hold the child to its idle limit, freeing the model once quiet settles. */
+  const armRetire = () => {
+    if (retire !== null) clearTimeout(retire)
+    retire = setTimeout(() => {
+      retire = null
+      child?.kill()
+      child = null
+    }, idleMs)
+  }
 
   const start = () => {
     if (!existsSync(serve)) return false
@@ -577,6 +723,7 @@ export const createServeSession = ({ serve, args, env = process.env }) => {
         onLine = null
         onFail = null
         settle?.(replyLine)
+        armRetire()
       }
     })
     spawned.on('exit', () => {
@@ -608,6 +755,8 @@ export const createServeSession = ({ serve, args, env = process.env }) => {
     request: (wav) =>
       new Promise((resolve, reject) => {
         queue = queue.then(async () => {
+          if (retire !== null) clearTimeout(retire)
+          retire = null
           if (child === null && !start()) {
             reject(new Error('the persistent transcriber is not built'))
             return
@@ -639,7 +788,11 @@ export const createServeSession = ({ serve, args, env = process.env }) => {
       }),
 
     /** Close the child, if one is up. */
-    stop: () => child?.kill(),
+    stop: () => {
+      if (retire !== null) clearTimeout(retire)
+      retire = null
+      child?.kill()
+    },
   }
 }
 
@@ -653,15 +806,17 @@ export const createServeSession = ({ serve, args, env = process.env }) => {
  *   runner?: StepRunner,
  *   env?: NodeJS.ProcessEnv,
  *   tmp?: string,
+ *   idleMs?: number,
  * }} deps
  *   `home` the Termux home; `serveSrc` this repo's transcriber service
  *   source, so the setup builds it; `runner` stands in for processes in
- *   tests; `tmp` the parent of the recording and transcription scratch
+ *   tests; `tmp` the parent of the recording and transcription scratch;
+ *   `idleMs` how long the transcriber stays loaded after its last answer
  * @returns {{ paths: WhisperPaths, setup: ReturnType<typeof createVoiceSetup>,
  *   status(): { cli: boolean, model: boolean, ready: boolean },
  *   stop(): void,
  *   appendAudio(chunk: Buffer, start: boolean): Promise<void>,
- *   transcribe(from?: number): Promise<{ text: string, words: WordTiming[] } | { error: string }>,
+ *   transcribeChunk(chunk?: number): Promise<{ text: string, chunks: number } | { error: string }>,
  * }}
  */
 export const createVoicePort = ({
@@ -670,6 +825,7 @@ export const createVoicePort = ({
   runner = runWhisperStep,
   env = process.env,
   tmp = tmpdir(),
+  idleMs,
 }) => {
   const paths = whisperPaths(home)
   const voiceDir = join(tmp, 'pichat-voice')
@@ -682,7 +838,7 @@ export const createVoicePort = ({
       cloned: () => existsSync(paths.dir),
     },
   })
-  const serve = createServeSession({ serve: paths.serve, args: ['-m', paths.model] })
+  const serve = createServeSession({ serve: paths.serve, args: ['-m', paths.model], idleMs })
   return {
     paths,
     setup,
@@ -708,9 +864,12 @@ export const createVoicePort = ({
       else await appendFile(pcmPath, chunk)
     },
     /**
-     * @param {number} from
+     * @param {number} chunk
      */
-    transcribe: (from = 0) =>
-      transcribeFile({ paths, runner, dir: voiceDir, pcm: pcmPath, serve: serve.request }, from),
+    transcribeChunk: (chunk = 0) =>
+      transcribeChunkFile(
+        { paths, runner, dir: voiceDir, pcm: pcmPath, serve: serve.request },
+        chunk,
+      ),
   }
 }

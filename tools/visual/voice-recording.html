@@ -11,48 +11,53 @@
     <link rel="stylesheet" href="../../public/styles/app.css" />
     <script type="module">
       import { booted, show, s, transcript, HOME } from './fixture.js'
+      import { barHeight, soundsLikeSpeech, tapeBars } from '../../public/voice.js'
       const params = new URLSearchParams(location.search)
-      // ?streaming: dictating into a chat whose reply is still streaming
-      let state = booted()
-      if (params.has('streaming')) {
-        state = s.beginTurn(
-          s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, transcript),
-          'go',
-        )
+      // ?chat: dictating in a chat with a transcript above
+      // ?draft: dictating over text already in the composer
+      // ?idle: the same composer before the mic tap, to compare sizes
+      // ?decoding=0.35: after stop, the tape lit this far by the decode
+      let state = s.setVoice(booted(), { status: 'ready' })
+      if (params.has('chat')) {
+        state = s.resumeSession(state, 'r1', `${HOME}/projects/pichat`, transcript)
       }
-      show(s.beginRecording(s.setVoice(state, { status: 'ready' })))
-      // the app fades these in one at a time as words commit; a still
-      // needs some on the page, mid-fade at the tail
-      const words = ['the', 'waveform', 'listens', 'while', 'each', 'word', 'fades', 'in']
-      const layer = document.querySelector('.dictation-text')
-      const slot = document.createElement('span')
-      layer.replaceChildren(slot)
-      layer.hidden = false
-      words.forEach((word, at) => {
-        const span = document.createElement('span')
-        span.className = 'dictation-word'
-        if (at > 0) span.append(' ')
-        Array.from(word).forEach((character, index) => {
-          const typed = document.createElement('span')
-          typed.className = 'dictation-char'
-          typed.textContent = character
-          typed.style.animationDelay = `${(at * 6 + index) * 28}ms`
-          span.append(typed)
-        })
-        slot.append(span)
+      const draft =
+        'First take: the build goes red after the rename, and the typecheck names server.mjs.'
+      if (params.has('draft')) state = s.setDraft(state, draft)
+      const decoding = params.get('decoding')
+      if (!params.has('idle')) state = s.beginRecording(state)
+      if (decoding !== null) state = s.beginTranscribing(state)
+      show(state)
+      if (params.has('draft')) {
+        const field = document.querySelector('.composer textarea')
+        field.value = draft
+        field.style.height = 'auto'
+        field.style.height = `${Math.min(field.scrollHeight, 160)}px`
+      }
+      // the app lays the tape from the mic's loudness as it records; a
+      // still needs invented speech: words, breaths, one pause
+      const waveform = document.querySelector('.waveform')
+      const tape = waveform.firstElementChild
+      const count = Math.floor((waveform.clientWidth - 3) / 5.5) + 1
+      const speech = Array.from({ length: 120 }, (_, at) => {
+        const words = Math.abs(Math.sin(at * 0.9) * Math.sin(at * 0.21 + 1))
+        const pause = (at > 70 && at < 84) || at > 108 ? 0 : 1
+        return Math.min(1, (0.2 + 0.8 * words) * pause)
       })
-      // heard but not settled: the app keeps these translucent until they settle
-      const pending = document.createElement('span')
-      pending.className = 'dictation-pending'
-      pending.textContent = ' as it settles'
-      layer.append(pending)
-      // the app sways these from the shell's live loudness; a still needs
-      // one moment of invented sound to show the shape
-      const { waveHeights } = await import('../../public/voice.js')
-      const heights = waveHeights(0.7, document.querySelectorAll('.waveform i').length, 1000)
-      document.querySelectorAll('.waveform i').forEach((bar, at) => {
-        bar.style.height = `${heights[at]}px`
+      const levels = decoding === null ? speech.slice(-count) : tapeBars(speech, count)
+      const bars = levels.map((level, at) => {
+        const bar = document.createElement('i')
+        bar.style.height = `${barHeight(level)}px`
+        bar.style.translate = `${-3 - (count - 1 - at) * 5.5}px -50%`
+        bar.classList.toggle('quiet', !soundsLikeSpeech(level))
+        return bar
       })
+      tape.replaceChildren(...bars)
+      if (decoding === null) bars.at(-1).classList.add('head')
+      else {
+        const lit = Math.round(Number(decoding) * count)
+        bars.forEach((bar, at) => bar.classList.toggle('lit', at < lit))
+      }
     </script>
   </head>
   <body>

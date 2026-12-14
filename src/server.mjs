@@ -83,7 +83,7 @@ import { addWorkspacePath, loadWorkspaces, writeWorkspacesFile } from './workspa
  *   status(): { cli: boolean, model: boolean, ready: boolean },
  *   setup: { start(): Promise<{ ok: boolean, error?: string }>, log(): string[], running(): boolean },
  *   appendAudio(chunk: Buffer, start: boolean): Promise<void>,
- *   transcribe(from?: number): Promise<{ text: string, words?: import('./whisper.mjs').WordTiming[] } | { error: string }>,
+ *   transcribeChunk(chunk?: number): Promise<{ text: string, chunks: number } | { error: string }>,
  * }} VoicePort the voice engine's install (zipformer.mjs, or whisper.mjs's
  *   Parakeet): its status, its setup, transcription
  */
@@ -460,8 +460,8 @@ export const createServer = ({
       if (!voice.status().ready) {
         return sendJson(res, 409, { error: 'voice input is not set up yet' })
       }
-      const from = Number(url.searchParams.get('from') ?? 0) || 0
-      const found = await voice.transcribe(from)
+      const chunk = Number(url.searchParams.get('chunk') ?? 0) || 0
+      const found = await voice.transcribeChunk(chunk)
       if ('error' in found) return sendJson(res, 422, found)
       return sendJson(res, 200, found)
     }

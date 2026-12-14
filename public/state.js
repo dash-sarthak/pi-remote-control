@@ -441,14 +441,14 @@ export const beginShell = (state) => ({
 
 /**
  * How the composer lays out: one compact row at rest, two rows (text over
- * the + / model / send bar) while the user is engaged — focused,
- * dictating, or holding a draft or photos.
+ * the + / model / send bar) while the user is engaged — focused, or
+ * holding a draft or photos. Dictation never changes it: the waveform
+ * takes the row the composer already has.
  *
  * @param {ChatState} state
  * @returns {'compact' | 'expanded'}
  */
 export const composerMode = (state) =>
-  state.voice.phase !== 'recording' &&
   !state.composer.focused &&
   state.composer.empty &&
   state.attachments.length === 0 &&

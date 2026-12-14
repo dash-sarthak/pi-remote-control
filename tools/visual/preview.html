@@ -1,34 +1,26 @@
 <!doctype html>
-<html lang="en">
+<html>
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>preview fixture</title>
-    <link rel="stylesheet" href="../../public/styles/tokens.css" />
-    <link rel="stylesheet" href="../../public/styles/app.css" />
-    <script type="module">
-      import { booted, show, s, HOME, PHOTO, TALL, WIDE, MODEL } from './fixture.js'
-      const NOTE =
-        '[Image: original 1264x2780, displayed at 909x2000. Multiply coordinates by 1.39 to map to original image.]'
-      let state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, [
-        {
-          role: 'user',
-          text: `layout check\n\n${NOTE}`,
-          images: [TALL],
-        },
-        {
-          role: 'assistant',
-          content: [{ type: 'text', text: 'One photo, height-capped — the size note stays invisible.' }],
-        },
-        { role: 'user', text: 'three more', images: [WIDE, TALL, TALL] },
-        { role: 'user', text: '', images: [WIDE] },
-      ])
-      state = s.chooseModel(state, MODEL)
-      state = s.openMessagePhoto(state, 2, 1)
-      show(state)
-    </script>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #000;
+      }
+      iframe {
+        border: 0;
+        width: 100%;
+        height: 100%;
+      }
+    </style>
   </head>
   <body>
-    <main id="app"></main>
+    <iframe
+      src="http://127.0.0.1:7780/pair?token=axuPCMKms5Vhmbwuy_0p9n17hltTkMsC5hX8hv68q1Y&next=/a/20261209-070100"
+    ></iframe>
   </body>
 </html>

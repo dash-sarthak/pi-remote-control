@@ -19,7 +19,6 @@ import { highlightRanges } from './fuzzy.js'
 import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
 import { installCard } from './installs.js'
-import { WAVE_BARS } from './voice.js'
 import { PLAN, sameChoice } from './model-plan.js'
 import { buildTextMap, pickedMarkdown, rangeOf } from './textmap.js'
 import { wordAt } from './textpick.js'
@@ -1312,7 +1311,7 @@ export const buildSkeleton = (root) => {
   sendButton.type = 'submit'
   const mic = button('round ghost mic', 'Dictate', icon('mic'))
   mic.type = 'button'
-  const waveform = el('div', 'waveform', ...Array.from({ length: WAVE_BARS }, () => el('i', '')))
+  const waveform = el('div', 'waveform', el('div', 'tape'))
   waveform.hidden = true
   const dictationCancel = button('round ghost dictation-cancel', 'Discard dictation', icon('x'))
   dictationCancel.type = 'button'
@@ -2243,7 +2242,8 @@ export const renderApp = (
   refs.sendButton.setAttribute('aria-label', stops ? 'Stop' : 'Send')
   refs.sendButton.classList.toggle('stop', stops)
   refs.sendButton.classList.toggle('waiting', state.sendWaiting)
-  refs.sendButton.disabled = state.sendWaiting
+  refs.sendButton.classList.toggle('held', state.voice.phase !== 'idle')
+  refs.sendButton.disabled = state.sendWaiting || state.voice.phase !== 'idle'
 
   if (!state.drawerOpen) {
     refs.drawerPane.classList.remove('held')
@@ -2284,15 +2284,17 @@ export const renderApp = (
   setPresence(refs.modelSheet, state.modelSheet.open)
   if (state.modelSheet.open) refs.modelList.replaceChildren(...choiceRows(state, now))
   const recording = state.voice.phase === 'recording'
+  const transcribing = state.voice.phase === 'transcribing'
+  const dictating = recording || transcribing
   refs.mic.replaceChildren(icon(recording ? 'stop' : 'mic'))
   refs.mic.setAttribute('aria-label', recording ? 'Stop dictation' : 'Dictate')
   refs.mic.classList.toggle('recording', recording)
-  refs.mic.classList.toggle('busy', state.voice.phase === 'transcribing')
-  refs.composer.classList.toggle('dictating', recording)
-  refs.waveform.hidden = !recording
-  refs.dictationCancel.hidden = !recording
-  refs.dictationText.hidden = !recording
-  refs.textarea.hidden = recording
+  refs.mic.classList.toggle('busy', transcribing)
+  refs.composer.classList.toggle('dictating', dictating)
+  refs.waveform.classList.toggle('decoding', transcribing)
+  refs.waveform.hidden = !dictating
+  refs.dictationCancel.hidden = !dictating
+  refs.textarea.readOnly = dictating
   refs.voiceNote.hidden = state.voice.error === null
   refs.voiceNote.textContent = state.voice.error ?? ''
   setPresence(refs.voiceSheet, state.voice.open)

@@ -478,24 +478,20 @@ export const startVoiceSetup = async () => {
 }
 
 /**
- * Turn the kept recording — or one window of it — into text. A live pass
- * names `from`, milliseconds into the recording, so the server decodes
- * only what is not committed yet, and answers with words timed from that
- * point. The recording itself never leaves the server: the shell streams
- * it there directly.
+ * Decode one chunk of the kept recording: chunk 0 first, its answer
+ * telling how many chunks the recording holds, so a caller walks 0…
+ * chunks-1. The recording never leaves the server: the shell streams it
+ * there directly.
  *
- * @param {number} from window start in milliseconds; 0 transcribes it all
- * @returns {Promise<{ text: string, words?: import('./voice.js').WordTiming[] }>}
- *   the window's transcript and its timed words
+ * @param {number} chunk the chunk to decode, in plan order
+ * @returns {Promise<{ text: string, chunks: number }>} the chunk's
+ *   transcript and the recording's chunk total
  * @throws the server's reason when it could not transcribe
  */
-export const transcribeVoice = async (from = 0) => {
-  const query = from > 0 ? `?from=${from}` : ''
+export const transcribeChunk = async (chunk = 0) => {
+  const query = chunk > 0 ? `?chunk=${chunk}` : ''
   const res = await fetch(`/api/voice/transcribe${query}`, { method: 'POST' })
-  const found =
-    /** @type {{ error?: string, text: string, words?: import('./voice.js').WordTiming[] }} */ (
-      await res.json()
-    )
+  const found = /** @type {{ error?: string, text: string, chunks: number }} */ (await res.json())
   if (!res.ok) throw new Error(found.error ?? `status ${res.status}`)
   return found
 }
