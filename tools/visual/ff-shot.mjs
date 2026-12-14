@@ -154,7 +154,9 @@ export async function shoot(url, out) {
     })
     const bidi = await connect(address)
     try {
-      await bidi.send('session.new', { capabilities: {} })
+      await bidi.send('session.new', {
+        capabilities: { alwaysMatch: { acceptInsecureCerts: true } },
+      })
       const { context } = await bidi.send('browsingContext.create', { type: 'tab' })
       await bidi.send('browsingContext.setViewport', {
         context,

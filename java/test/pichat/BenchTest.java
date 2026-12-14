@@ -37,7 +37,7 @@ class BenchTest {
   @Test
   @DisplayName("posts a run's frames to pi-serve on loopback and tells the page when they are in")
   void reports_frames() {
-    assertEquals("http://127.0.0.1:7777/api/bench/" + ID + "/frames", Bench.framesUrl(ID));
+    assertEquals("https://127.0.0.1:7777/api/bench/" + ID + "/frames", Bench.framesUrl(ID));
     assertEquals(
         "typeof window.piChatBenchDone === 'function' && window.piChatBenchDone('" + ID + "')",
         Bench.doneScript(ID));

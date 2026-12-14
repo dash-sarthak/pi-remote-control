@@ -6,12 +6,11 @@ import android.media.AudioRecord;
 import android.media.MediaRecorder;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URI;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
+import javax.net.ssl.HttpsURLConnection;
 
 /**
  * The dictation microphone: records raw pcm — mono, sixteen-bit, 16 kHz — and streams it to
@@ -65,10 +64,11 @@ final class Mic {
    * Starts recording and streaming to pi-serve; the first chunk truncates whatever an earlier
    * dictation left there.
    *
-   * @param url where the chunks go
+   * @param url where the chunks go, on pi-serve
+   * @param pin pi-serve's pin; a server that cannot prove it holds the key gets no audio
    * @return why the mic refused, or {@code null} when it is recording
    */
-  String start(String url) {
+  String start(String url, String pin) {
     if (recording.get()) {
       return null; // already recording; the page's tap toggles, not doubles
     }
@@ -103,11 +103,11 @@ final class Mic {
                   int read = record.read(buffer, 0, buffer.length);
                   if (read > 0) {
                     level = levelFor(buffer, read);
-                    post(url, buffer, read, first[0], false);
+                    post(url, pin, buffer, read, first[0], false);
                   }
                   first[0] = false;
                 }
-                post(url, buffer, 0, first[0], true);
+                post(url, pin, buffer, 0, first[0], true);
               } catch (IOException ignored) {
                 // pi-serve is down; the pass answers nothing and the page shows why
               } finally {
@@ -143,14 +143,15 @@ final class Mic {
    * Posts one chunk of raw pcm to pi-serve.
    *
    * @param url where the chunks go
+   * @param pin pi-serve's pin
    * @param buffer the pcm bytes
    * @param length how many bytes of the buffer are audio
    * @param start whether this chunk begins a new recording
    * @param done whether this is the recording's last, empty chunk
    */
-  private void post(String url, byte[] buffer, int length, boolean start, boolean done)
+  private void post(String url, String pin, byte[] buffer, int length, boolean start, boolean done)
       throws IOException {
-    HttpURLConnection connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
+    HttpsURLConnection connection = ServerPin.open(url, pin);
     connection.setRequestMethod("POST");
     connection.setDoOutput(true);
     connection.setRequestProperty("Content-Type", "application/octet-stream");

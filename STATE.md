@@ -4,6 +4,60 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
+## Status snapshot (2026-12-13)
+
+**pi-serve has an identity the app checks: https only, pinned key.** Spec'd,
+`just check` green, and **live and proven on the phone (2026-12-14)** — new
+APK installed, `just restart` run from a Termux shell, every first-check
+green (see the proof line below).
+
+- **Threat model (user, 2026-12-13)**: a prompt-injected agent or rogue
+  program must not read or send out the user's conversations or keys
+  (e.g. to z.ai or any server). Projects may be seen. Decision: keep pi for
+  now; build security around it.
+- **Identity**: `src/identity.mjs` makes a P-256 key + self-signed cert
+  (CN=pi-serve, SAN IP 127.0.0.1, ten years; written with a tiny DER
+  encoder because Termux has no openssl CLI) in `~/.pichat/identity/`
+  (dir 0700, files 0600; `.pem` is already edit-protected). The pin is
+  base64 sha-256 of the SPKI (curl `--pinnedpubkey` format).
+  `createServer({ tls })` serves https; `main.mjs` always passes it.
+- **App**: `tools/build-apk.sh` writes `node src/identity-cli.mjs` into
+  asset `server-pin`. `ServerPin` trusts only that key; the WebView's
+  `onReceivedSslError` proceeds only for a pi-serve url whose cert matches
+  (needs Android 10 for the cert; older phones refuse), else cancels and
+  shows `IdentityPage` (retries every 5 s). Mic, capture and bench uploads
+  use `ServerPin.open` (pinned `HttpsURLConnection`). Cleartext is off
+  app-wide. A new pi-serve key ⇒ rebuild + reinstall the APK.
+- **Tooling**: health checks and ui-smoke use `https://` with
+  `NODE_EXTRA_CA_CERTS=~/.pichat/identity/cert.pem` (curl: `--cacert`);
+  ff-shot opens its WebDriver session with `acceptInsecureCerts` (it only
+  renders). Fixture identity for specs: `fixtures/identity/` (test-only key).
+- **Proven on the phone (2026-12-14)**: the WebView pin path is green end
+  to end in a real chat — app loads over the pinned https (no IdentityPage),
+  streaming works (SSE through `onReceivedSslError`), dictation works
+  (user-dictated message), `web_search` ran, screenshot captured, and a
+  react artifact opened from its card into the viewer: rendered through
+  babel inside the sandboxed iframe over `/view/<id>`, and a real touch on
+  it fired React handlers (counter 0→1, hue shift, filmed frames).
+- **Refusal proven on the phone (2026-12-14)**: pi-serve stopped, an
+  impostor https server with a fresh key on 7777, app brought forward
+  with `am start`: every handshake aborted by the app (`alert certificate
+unknown`), no HTTP request reached the impostor, retries every 5 s (the
+  identity page's cadence, not the offline page's 2 s). Real pi-serve
+  back via `just restart`.
+- **Holes found, still open (next)**:
+  1. pi-serve authenticates no caller: any app on the phone can reach
+     127.0.0.1:7777 and drive the agent (prompts → bash). Next step:
+     the app proves itself to pi-serve (client key in Android Keystore,
+     paired once).
+  2. `addJavascriptInterface` injects `PiChatShell` into every frame,
+     artifact iframes included (per Android docs; not tested on-device) —
+     model-written artifacts could call `micStart`/`copy`.
+  3. Same-user Termux processes can read pi-serve's memory
+     (`/proc/<pid>/mem`, verified) and `~/.pichat/identity/key.pem`; TLS
+     pinning does not stop rogue code inside Termux.
+  4. Transcripts are plaintext `.jsonl` under `~/.pi/agent/sessions/`.
+
 ## Status snapshot (2026-12-11)
 
 **Artifacts landed server-side and end to end in a throwaway-server probe; the

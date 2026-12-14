@@ -16,7 +16,7 @@ pi-serve-status() {
   server=$(pgrep -f '^node src/main[.]mjs' | head -1)
   echo "supervisor: ${daemon:-stopped}"
   echo "server: ${server:-stopped}"
-  if curl -sf -o /dev/null --max-time 2 http://127.0.0.1:7777/api/workspaces; then
+  if curl -sf -o /dev/null --max-time 2 --cacert "$HOME/.pichat/identity/cert.pem" https://127.0.0.1:7777/api/workspaces; then
     echo "health: up"
   else
     echo "health: down"

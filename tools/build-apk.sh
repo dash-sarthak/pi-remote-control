@@ -3,6 +3,9 @@
 # javac -> D8 (pinned r8.jar) -> aapt2 -> zipalign -> apksigner.
 # Needs the jars from tools/fetch-java-tools.sh. The signing key is the local
 # .keystore (gitignored), created on first build; it never leaves the device.
+# The APK carries pi-serve's pin (asset server-pin, from src/identity-cli.mjs,
+# which creates ~/.pichat/identity on first use): the app trusts only the
+# server holding that key, so a new pi-serve key needs a rebuilt APK.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -16,7 +19,8 @@ for jar in "$android_jar" "$r8_jar"; do
 done
 
 rm -rf "$out"
-mkdir -p "$out/classes" "$out/dex"
+mkdir -p "$out/classes" "$out/dex" "$out/assets"
+node src/identity-cli.mjs > "$out/assets/server-pin"
 
 javac -Xlint:all -Werror --release 17 -cp "$android_jar" -d "$out/classes" java/src/pichat/*.java
 mapfile -t classes < <(find "$out/classes" -name '*.class')
@@ -25,7 +29,7 @@ java -cp "$r8_jar" com.android.tools.r8.D8 --release --min-api 26 \
 
 aapt2 compile --dir java/res -o "$out/res.zip"
 aapt2 link -o "$out/unaligned.apk" -I "$android_jar" \
-  --manifest java/AndroidManifest.xml "$out/res.zip"
+  --manifest java/AndroidManifest.xml -A "$out/assets" "$out/res.zip"
 (cd "$out/dex" && zip -q ../unaligned.apk classes.dex)
 
 zipalign -f -p 4 "$out/unaligned.apk" "$out/aligned.apk"

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { get as httpsGet } from 'node:https'
 import { homedir } from 'node:os'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,6 +11,7 @@ import { ARTIFACT_CSP } from '../src/artifact-page.mjs'
 import { createCaptureBroker } from '../src/captures.mjs'
 import { createInstallDecisions } from '../src/installs.mjs'
 import { createQuotaBook } from '../src/quota-book.mjs'
+import { loadIdentity } from '../src/identity.mjs'
 import { createServer } from '../src/server.mjs'
 
 const publicDir = new URL('../public', import.meta.url).pathname
@@ -1270,5 +1272,34 @@ describe('the artifact view route', () => {
     const res = await fetch(`${at}/view/no-such-id`)
     assert.equal(res.status, 404)
     assert.ok('error' in (await res.json()))
+  })
+})
+
+describe('pi-serve over TLS', () => {
+  it("serves its API over https with pi-serve's identity to a client that trusts only that identity", async () => {
+    const identity = await loadIdentity(join(stateDir, 'tls-identity'))
+    const tlsServer = createServer({
+      sessions: fakeSessions,
+      publicDir,
+      workspacesFile,
+      defaultWorkspace,
+      tls: { key: identity.key, cert: identity.cert },
+    })
+    await new Promise((resolveListen) => {
+      tlsServer.listen({ host: '127.0.0.1', port: 0 }, () => resolveListen(null))
+    })
+    const port = /** @type {import('node:net').AddressInfo} */ (tlsServer.address()).port
+    try {
+      const status = await new Promise((resolveGet, rejectGet) => {
+        httpsGet({ host: '127.0.0.1', port, path: '/api/workspaces', ca: identity.cert }, (res) => {
+          res.resume()
+          resolveGet(res.statusCode)
+        }).on('error', rejectGet)
+      })
+      assert.equal(status, 200)
+    } finally {
+      tlsServer.closeAllConnections()
+      tlsServer.close()
+    }
   })
 })

@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { createCaptureBroker } from './captures.mjs'
 import { createFileStore } from './files.mjs'
 import { chatContextExtension } from './chat-context.mjs'
+import { identityDir, loadIdentity } from './identity.mjs'
 import { createBashEditGuard } from './edit-bash-guard.mjs'
 import { defaultRules, loadRuleFiles, userRulesDir } from './edit-rules.mjs'
 import { createEditExtension } from './edit-tool.mjs'
@@ -128,7 +129,9 @@ const main = async () => {
   }
   await mkdir(PICHAT_DIR, { recursive: true })
   await mkdir(DEFAULT_WORKSPACE, { recursive: true })
+  const identity = await loadIdentity(identityDir(HOME))
   const server = createServer({
+    tls: { key: identity.key, cert: identity.cert },
     sessions,
     notify: notifyReply,
     publicDir: PUBLIC_DIR,
@@ -148,7 +151,7 @@ const main = async () => {
     quotaBook,
   })
   server.listen(PORT, HOST, () => {
-    console.log(`pi-serve listening on http://${HOST}:${PORT}`)
+    console.log(`pi-serve listening on https://${HOST}:${PORT} (pin sha256/${identity.pin})`)
     index.warm().catch((error) => console.error('search index warm-up failed', error))
   })
 }

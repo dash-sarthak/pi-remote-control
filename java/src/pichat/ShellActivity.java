@@ -14,6 +14,7 @@ import android.graphics.Insets;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -33,6 +34,7 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -44,13 +46,13 @@ import android.widget.FrameLayout;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import javax.net.ssl.HttpsURLConnection;
 
 /** Full-screen WebView onto pi-serve; all product behavior lives in the web layer. */
 public final class ShellActivity extends Activity {
@@ -58,6 +60,20 @@ public final class ShellActivity extends Activity {
   private static final int ASK_MIC = 2;
 
   private WebView web;
+
+  /**
+   * pi-serve's pin, built into the APK; set once in {@link #onCreate} before anything connects.
+   * Null when the build carried none — then no server is trusted.
+   */
+  private String pin;
+
+  /**
+   * Set when a load was refused because the server could not prove it is pi-serve, so the load
+   * error that refusal causes keeps the identity page up instead of the offline page; that error
+   * clears it again. Main thread only.
+   */
+  private boolean identityRefused;
+
   private ValueCallback<Uri[]> pendingFiles;
   private PermissionRequest pendingMic;
   private final KeyboardHeight keyboardHeight = new KeyboardHeight();
@@ -99,7 +115,19 @@ public final class ShellActivity extends Activity {
       askForFullRefreshRate();
     }
     voteForHighFrameRate();
+    pin = builtInPin();
     web.loadUrl(ShellPolicy.HOME);
+  }
+
+  /**
+   * @return the pin tools/build-apk.sh built into the APK, or null when it is missing or malformed
+   */
+  private String builtInPin() {
+    try {
+      return ServerPin.read(getAssets().open(ServerPin.ASSET));
+    } catch (IOException e) {
+      return null;
+    }
   }
 
   /**
@@ -375,11 +403,38 @@ public final class ShellActivity extends Activity {
       view.evaluateJavascript(insetScript, null);
     }
 
+    /**
+     * pi-serve's certificate is self-signed, so every load reaches here once per certificate. The
+     * load goes on only when the server's key matches the built-in pin; the TLS handshake already
+     * proved the server holds that key's private half. Anything else is refused and the identity
+     * page explains why. Reading the certificate needs Android 10; older phones refuse.
+     */
+    @Override
+    public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+      X509Certificate cert =
+          Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+              ? error.getCertificate().getX509Certificate()
+              : null;
+      if (ShellPolicy.staysInShell(error.getUrl()) && ServerPin.matches(cert, pin)) {
+        identityRefused = false;
+        handler.proceed();
+        return;
+      }
+      handler.cancel();
+      identityRefused = true;
+      view.loadDataWithBaseURL(null, IdentityPage.html(), "text/html", "utf-8", null);
+    }
+
     @Override
     public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-      if (request.isForMainFrame()) {
-        view.loadDataWithBaseURL(null, OfflinePage.html(), "text/html", "utf-8", null);
+      if (!request.isForMainFrame()) {
+        return;
       }
+      if (identityRefused) {
+        identityRefused = false;
+        return;
+      }
+      view.loadDataWithBaseURL(null, OfflinePage.html(), "text/html", "utf-8", null);
     }
   }
 
@@ -476,7 +531,7 @@ public final class ShellActivity extends Activity {
      */
     @JavascriptInterface
     public String micStart() {
-      return mic.start(ShellPolicy.HOME + "api/voice/audio");
+      return mic.start(ShellPolicy.HOME + "api/voice/audio", pin);
     }
 
     /**
@@ -662,8 +717,7 @@ public final class ShellActivity extends Activity {
       body = png.toByteArray();
     }
     try {
-      HttpURLConnection connection =
-          (HttpURLConnection) URI.create(Bench.framesUrl(id)).toURL().openConnection();
+      HttpsURLConnection connection = ServerPin.open(Bench.framesUrl(id), pin);
       connection.setRequestMethod("POST");
       connection.setDoOutput(true);
       connection.setRequestProperty("Content-Type", "image/png");
@@ -726,8 +780,7 @@ public final class ShellActivity extends Activity {
    */
   private void post(String id, String contentType, byte[] body) {
     try {
-      HttpURLConnection connection =
-          (HttpURLConnection) URI.create(ScreenCapture.uploadUrl(id)).toURL().openConnection();
+      HttpsURLConnection connection = ServerPin.open(ScreenCapture.uploadUrl(id), pin);
       connection.setRequestMethod("POST");
       connection.setDoOutput(true);
       connection.setRequestProperty("Content-Type", contentType);

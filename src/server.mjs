@@ -1,6 +1,7 @@
 import { createReadStream } from 'node:fs'
 import { mkdir, readdir, stat } from 'node:fs/promises'
 import { createServer as createHttpServer } from 'node:http'
+import { createServer as createHttpsServer } from 'node:https'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { MAX_DOCUMENTS, formatSize } from '../public/documents.js'
@@ -281,13 +282,15 @@ const resolveWorkspaceDir = async (raw) => {
  *   voice?: VoicePort,
  *   quotaBook?: import('./quota-book.mjs').QuotaBook,
  *   artifacts?: ReturnType<typeof import('./artifacts.mjs').createArtifactStore>,
+ *   tls?: { key: string, cert: string },
  * }} deps `captures` relays app screenshots; `fixturesDir` serves the UI
  *   fixture pages (with the app files they import) that captures can show;
  *   `files` stores the documents the app uploads; `installs` takes the
  *   user's tap on an Install card; `voice` transcribes recordings and sets
  *   whisper.cpp up; `quotaBook` knows which plans are out of quota, so new
  *   chats start on one that is not; `artifacts` serves the interactive
- *   components the model writes under /view
+ *   components the model writes under /view; `tls` is pi-serve's identity
+ *   (src/identity.mjs) — given, the server speaks only https with it
  * @returns {import('node:http').Server}
  */
 export const createServer = ({
@@ -303,6 +306,7 @@ export const createServer = ({
   voice,
   quotaBook = createQuotaBook(),
   artifacts,
+  tls,
 }) => {
   /**
    * Put a session on a choice: its model, then its effort. A model the
@@ -354,429 +358,421 @@ export const createServer = ({
     opening.set(id, pending)
     return (await pending) ?? undefined
   }
-  return createHttpServer(
-    async (
-      /** @type {import('node:http').IncomingMessage} */ req,
-      /** @type {import('node:http').ServerResponse} */ res,
-    ) => {
-      const url = new URL(req.url ?? '/', 'http://localhost')
+  const handle = async (
+    /** @type {import('node:http').IncomingMessage} */ req,
+    /** @type {import('node:http').ServerResponse} */ res,
+  ) => {
+    const url = new URL(req.url ?? '/', 'http://localhost')
 
-      if (url.pathname === '/api/files' && req.method === 'PUT' && files !== undefined) {
-        const saved = await files
-          .save(req, url.searchParams.get('name') ?? '')
-          .catch(() => ({ status: 400, error: 'the upload broke off' }))
-        if ('error' in saved) {
-          res.setHeader('connection', 'close')
-          return sendJson(res, saved.status, { error: saved.error })
-        }
-        files.prepare(saved.file)
-        const { id, name, kind, bytes } = saved.file
-        return sendJson(res, 201, { id, name, kind, bytes, size: formatSize(bytes) })
+    if (url.pathname === '/api/files' && req.method === 'PUT' && files !== undefined) {
+      const saved = await files
+        .save(req, url.searchParams.get('name') ?? '')
+        .catch(() => ({ status: 400, error: 'the upload broke off' }))
+      if ('error' in saved) {
+        res.setHeader('connection', 'close')
+        return sendJson(res, saved.status, { error: saved.error })
       }
+      files.prepare(saved.file)
+      const { id, name, kind, bytes } = saved.file
+      return sendJson(res, 201, { id, name, kind, bytes, size: formatSize(bytes) })
+    }
 
-      if (url.pathname === '/api/voice' && req.method === 'GET' && voice !== undefined) {
-        return sendJson(res, 200, {
-          ...voice.status(),
-          settingUp: voice.setup.running(),
-          log: voice.setup.log(),
-        })
+    if (url.pathname === '/api/voice' && req.method === 'GET' && voice !== undefined) {
+      return sendJson(res, 200, {
+        ...voice.status(),
+        settingUp: voice.setup.running(),
+        log: voice.setup.log(),
+      })
+    }
+
+    if (url.pathname === '/api/voice/setup' && req.method === 'POST' && voice !== undefined) {
+      void voice.setup.start()
+      return sendJson(res, 202, { settingUp: true })
+    }
+
+    if (url.pathname === '/api/voice/audio' && req.method === 'POST' && voice !== undefined) {
+      const chunk = await readBody(req)
+      await voice.appendAudio(chunk, req.headers['x-voice-start'] === '1')
+      res.writeHead(204)
+      return res.end()
+    }
+
+    if (url.pathname === '/api/voice/transcribe' && req.method === 'POST' && voice !== undefined) {
+      if (!voice.status().ready) {
+        return sendJson(res, 409, { error: 'voice input is not set up yet' })
       }
+      const from = Number(url.searchParams.get('from') ?? 0) || 0
+      const found = await voice.transcribe(from)
+      if ('error' in found) return sendJson(res, 422, found)
+      return sendJson(res, 200, found)
+    }
 
-      if (url.pathname === '/api/voice/setup' && req.method === 'POST' && voice !== undefined) {
-        void voice.setup.start()
-        return sendJson(res, 202, { settingUp: true })
+    if (url.pathname === '/api/workspaces' && req.method === 'GET') {
+      return sendJson(res, 200, {
+        home: homedir(),
+        defaultPath: defaultWorkspace,
+        workspaces: loadWorkspaces(workspacesFile, defaultWorkspace),
+      })
+    }
+
+    if (url.pathname === '/api/workspaces' && req.method === 'POST') {
+      const body = await readJson(req)
+      const raw = body !== null && typeof body === 'object' && 'path' in body ? body.path : null
+      if (typeof raw !== 'string') return sendJson(res, 400, { error: 'path is required' })
+      const result = await resolveWorkspaceDir(raw)
+      if (result.error !== undefined || result.path === undefined) {
+        return sendJson(res, result.status, { error: result.error ?? 'failed' })
       }
+      writeWorkspacesFile(
+        workspacesFile,
+        addWorkspacePath(loadWorkspaces(workspacesFile, defaultWorkspace), result.path),
+      )
+      return sendJson(res, result.status, { path: result.path })
+    }
 
-      if (url.pathname === '/api/voice/audio' && req.method === 'POST' && voice !== undefined) {
-        const chunk = await readBody(req)
-        await voice.appendAudio(chunk, req.headers['x-voice-start'] === '1')
-        res.writeHead(204)
-        return res.end()
-      }
-
-      if (
-        url.pathname === '/api/voice/transcribe' &&
-        req.method === 'POST' &&
-        voice !== undefined
-      ) {
-        if (!voice.status().ready) {
-          return sendJson(res, 409, { error: 'voice input is not set up yet' })
-        }
-        const from = Number(url.searchParams.get('from') ?? 0) || 0
-        const found = await voice.transcribe(from)
-        if ('error' in found) return sendJson(res, 422, found)
-        return sendJson(res, 200, found)
-      }
-
-      if (url.pathname === '/api/workspaces' && req.method === 'GET') {
-        return sendJson(res, 200, {
-          home: homedir(),
-          defaultPath: defaultWorkspace,
-          workspaces: loadWorkspaces(workspacesFile, defaultWorkspace),
-        })
-      }
-
-      if (url.pathname === '/api/workspaces' && req.method === 'POST') {
-        const body = await readJson(req)
-        const raw = body !== null && typeof body === 'object' && 'path' in body ? body.path : null
-        if (typeof raw !== 'string') return sendJson(res, 400, { error: 'path is required' })
-        const result = await resolveWorkspaceDir(raw)
-        if (result.error !== undefined || result.path === undefined) {
-          return sendJson(res, result.status, { error: result.error ?? 'failed' })
-        }
-        writeWorkspacesFile(
-          workspacesFile,
-          addWorkspacePath(loadWorkspaces(workspacesFile, defaultWorkspace), result.path),
+    if (url.pathname === '/api/dirs' && req.method === 'GET') {
+      const raw = url.searchParams.get('path')
+      if (raw === null) return sendJson(res, 400, { error: 'path query parameter is required' })
+      const path = expandTilde(raw)
+      const info = await stat(path).catch(() => null)
+      if (info === null || !info.isDirectory())
+        return sendJson(res, 400, { error: 'not a directory' })
+      const dirents = await readdir(path, { withFileTypes: true })
+      const dirs = dirents
+        .filter(
+          (/** @type {import('node:fs').Dirent} */ d) => d.isDirectory() && !d.name.startsWith('.'),
         )
-        return sendJson(res, result.status, { path: result.path })
-      }
+        .map((/** @type {import('node:fs').Dirent} */ d) => d.name)
+        .sort()
+      return sendJson(res, 200, { path, dirs })
+    }
 
-      if (url.pathname === '/api/dirs' && req.method === 'GET') {
-        const raw = url.searchParams.get('path')
-        if (raw === null) return sendJson(res, 400, { error: 'path query parameter is required' })
-        const path = expandTilde(raw)
-        const info = await stat(path).catch(() => null)
-        if (info === null || !info.isDirectory())
-          return sendJson(res, 400, { error: 'not a directory' })
-        const dirents = await readdir(path, { withFileTypes: true })
-        const dirs = dirents
-          .filter(
-            (/** @type {import('node:fs').Dirent} */ d) =>
-              d.isDirectory() && !d.name.startsWith('.'),
-          )
-          .map((/** @type {import('node:fs').Dirent} */ d) => d.name)
-          .sort()
-        return sendJson(res, 200, { path, dirs })
+    if (url.pathname === '/api/sessions/titles' && req.method === 'POST') {
+      const includeNamed = url.searchParams.get('all') === '1'
+      const untitled = await sessions.namingCandidates({ includeNamed })
+      const before = sessions.titleUsage()
+      let named = 0
+      for (const { id, firstMessage } of untitled) {
+        if (firstMessage.trim() === '') continue
+        const live = active.get(id)
+        if (!includeNamed && live !== undefined && (await live.handle.name()) !== null) continue
+        const title = await sessions.suggestTitle(firstMessage)
+        if (title === null) continue
+        if (live !== undefined) await live.handle.rename(title)
+        else await sessions.renameStored(id, title)
+        named += 1
       }
+      const after = sessions.titleUsage()
+      return sendJson(res, 200, {
+        named,
+        total: untitled.length,
+        usage: {
+          calls: after.calls - before.calls,
+          input: after.input - before.input,
+          output: after.output - before.output,
+          total: after.total - before.total,
+          cost: after.cost - before.cost,
+        },
+      })
+    }
 
-      if (url.pathname === '/api/sessions/titles' && req.method === 'POST') {
-        const includeNamed = url.searchParams.get('all') === '1'
-        const untitled = await sessions.namingCandidates({ includeNamed })
-        const before = sessions.titleUsage()
-        let named = 0
-        for (const { id, firstMessage } of untitled) {
-          if (firstMessage.trim() === '') continue
-          const live = active.get(id)
-          if (!includeNamed && live !== undefined && (await live.handle.name()) !== null) continue
-          const title = await sessions.suggestTitle(firstMessage)
-          if (title === null) continue
-          if (live !== undefined) await live.handle.rename(title)
-          else await sessions.renameStored(id, title)
-          named += 1
-        }
-        const after = sessions.titleUsage()
-        return sendJson(res, 200, {
-          named,
-          total: untitled.length,
-          usage: {
-            calls: after.calls - before.calls,
-            input: after.input - before.input,
-            output: after.output - before.output,
-            total: after.total - before.total,
-            cost: after.cost - before.cost,
-          },
-        })
-      }
+    if (url.pathname === '/api/sessions/search' && req.method === 'GET') {
+      const query = url.searchParams.get('q')
+      if (query === null) return sendJson(res, 400, { error: 'q query parameter is required' })
+      const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 30))
+      return sendJson(res, 200, { sessions: await sessions.search(query, limit) })
+    }
 
-      if (url.pathname === '/api/sessions/search' && req.method === 'GET') {
-        const query = url.searchParams.get('q')
-        if (query === null) return sendJson(res, 400, { error: 'q query parameter is required' })
-        const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 30))
-        return sendJson(res, 200, { sessions: await sessions.search(query, limit) })
-      }
+    if (url.pathname === '/api/sessions/recent' && req.method === 'GET') {
+      const limitParam = url.searchParams.get('limit')
+      const limit = limitParam === null ? 30 : Math.max(1, Number(limitParam) || 30)
+      return sendJson(res, 200, { sessions: await sessions.recent(limit) })
+    }
 
-      if (url.pathname === '/api/sessions/recent' && req.method === 'GET') {
-        const limitParam = url.searchParams.get('limit')
-        const limit = limitParam === null ? 30 : Math.max(1, Number(limitParam) || 30)
-        return sendJson(res, 200, { sessions: await sessions.recent(limit) })
-      }
+    if (url.pathname === '/api/sessions' && req.method === 'GET') {
+      const cwd = url.searchParams.get('cwd')
+      if (cwd === null) return sendJson(res, 400, { error: 'cwd query parameter is required' })
+      return sendJson(res, 200, { sessions: await sessions.list(cwd) })
+    }
 
-      if (url.pathname === '/api/sessions' && req.method === 'GET') {
-        const cwd = url.searchParams.get('cwd')
-        if (cwd === null) return sendJson(res, 400, { error: 'cwd query parameter is required' })
-        return sendJson(res, 200, { sessions: await sessions.list(cwd) })
-      }
-
-      if (url.pathname === '/api/sessions' && req.method === 'POST') {
-        const body = await readJson(req)
-        const cwd = body !== null && typeof body === 'object' && 'cwd' in body ? body.cwd : null
-        if (typeof cwd !== 'string') return sendJson(res, 400, { error: 'cwd is required' })
-        const id = typeof body === 'object' && body !== null && 'id' in body ? body.id : null
-        if (typeof id === 'string' && active.has(id)) {
-          const run = /** @type {ReturnType<typeof createRun>} */ (active.get(id))
-          return sendJson(res, 201, {
-            id,
-            model: await run.handle.model(),
-            thinking: await run.handle.thinkingLevel(),
-          })
-        }
-        const handle = typeof id === 'string' ? await sessions.open(id) : await sessions.create(cwd)
-        const model =
-          typeof body === 'object' && body !== null && 'model' in body ? body.model : null
-        const picked = typeof body === 'object' && body !== null ? choiceIn(body) : null
-        if (typeof id !== 'string' && typeof model === 'string') {
-          await handle.setModel(model).catch(() => {})
-        } else if (typeof id !== 'string') {
-          const choice = picked ?? defaultChoice(chatMode(cwd, defaultWorkspace))
-          await applyChoice(handle, choice).catch(() => {})
-        }
-        active.set(handle.id, runFor(handle))
+    if (url.pathname === '/api/sessions' && req.method === 'POST') {
+      const body = await readJson(req)
+      const cwd = body !== null && typeof body === 'object' && 'cwd' in body ? body.cwd : null
+      if (typeof cwd !== 'string') return sendJson(res, 400, { error: 'cwd is required' })
+      const id = typeof body === 'object' && body !== null && 'id' in body ? body.id : null
+      if (typeof id === 'string' && active.has(id)) {
+        const run = /** @type {ReturnType<typeof createRun>} */ (active.get(id))
         return sendJson(res, 201, {
-          id: handle.id,
-          model: await handle.model(),
-          thinking: await handle.thinkingLevel(),
+          id,
+          model: await run.handle.model(),
+          thinking: await run.handle.thinkingLevel(),
         })
       }
-
-      if (url.pathname === '/api/models/default' && req.method === 'GET') {
-        return sendJson(res, 200, { model: await sessions.defaultModel() })
+      const handle = typeof id === 'string' ? await sessions.open(id) : await sessions.create(cwd)
+      const model = typeof body === 'object' && body !== null && 'model' in body ? body.model : null
+      const picked = typeof body === 'object' && body !== null ? choiceIn(body) : null
+      if (typeof id !== 'string' && typeof model === 'string') {
+        await handle.setModel(model).catch(() => {})
+      } else if (typeof id !== 'string') {
+        const choice = picked ?? defaultChoice(chatMode(cwd, defaultWorkspace))
+        await applyChoice(handle, choice).catch(() => {})
       }
+      active.set(handle.id, runFor(handle))
+      return sendJson(res, 201, {
+        id: handle.id,
+        model: await handle.model(),
+        thinking: await handle.thinkingLevel(),
+      })
+    }
 
-      if (url.pathname === '/api/models/choices' && req.method === 'GET') {
-        const cwd = url.searchParams.get('cwd')
-        if (cwd === null) return sendJson(res, 400, { error: 'cwd query parameter is required' })
-        const mode = chatMode(cwd, defaultWorkspace)
+    if (url.pathname === '/api/models/default' && req.method === 'GET') {
+      return sendJson(res, 200, { model: await sessions.defaultModel() })
+    }
+
+    if (url.pathname === '/api/models/choices' && req.method === 'GET') {
+      const cwd = url.searchParams.get('cwd')
+      if (cwd === null) return sendJson(res, 400, { error: 'cwd query parameter is required' })
+      const mode = chatMode(cwd, defaultWorkspace)
+      return sendJson(res, 200, {
+        mode,
+        choices: CHOICES[mode],
+        default: defaultChoice(mode),
+        out: quotaBook.out(),
+      })
+    }
+
+    if (url.pathname === '/api/models' && req.method === 'GET') {
+      const provider = url.searchParams.get('provider')
+      if (provider === null)
+        return sendJson(res, 400, { error: 'provider query parameter is required' })
+      return sendJson(res, 200, { models: await sessions.listModels(provider) })
+    }
+
+    if (url.pathname === '/api/trash' && req.method === 'GET') {
+      return sendJson(res, 200, { sessions: await sessions.listTrash() })
+    }
+
+    const restoreRoute = url.pathname.match(/^\/api\/trash\/([^/]+)\/restore$/)
+    if (restoreRoute !== null && req.method === 'POST') {
+      const id = decodeURIComponent(restoreRoute[1] ?? '')
+      if (!(await sessions.restore(id))) return sendJson(res, 404, { error: 'not in the trash' })
+      return sendJson(res, 200, { ok: true })
+    }
+
+    const sessionRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)$/)
+    if (sessionRoute !== null && req.method === 'DELETE') {
+      const id = decodeURIComponent(sessionRoute[1] ?? '')
+      await opening.get(id)
+      if (active.get(id)?.isRunning() === true) {
+        return sendJson(res, 409, { error: 'a run is in flight; stop it first' })
+      }
+      active.delete(id)
+      if (!(await sessions.trash(id))) return sendJson(res, 404, { error: 'no such session' })
+      return sendJson(res, 200, { ok: true })
+    }
+
+    const messages = url.pathname.match(/^\/api\/sessions\/([^/]+)\/messages$/)
+    if (messages !== null && req.method === 'GET') {
+      const run = await liveRun(messages[1] ?? '')
+      if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
+      return sendJson(res, 200, { messages: await run.handle.transcript() })
+    }
+
+    if (messages !== null && req.method === 'POST') {
+      const run = await liveRun(messages[1] ?? '')
+      if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
+      const body = await readJson(req)
+      const text = body !== null && typeof body === 'object' && 'text' in body ? body.text : null
+      if (typeof text !== 'string') return sendJson(res, 400, { error: 'text is required' })
+      const result = imagesOf(body)
+      if (result.error !== null) return sendJson(res, 400, { error: result.error })
+      const images = result.images
+      const documents = await documentsOf(body, files, text)
+      if (documents.error !== null) return sendJson(res, 400, { error: documents.error })
+      const prompt = [...documents.blocks, text].join('\n\n')
+      const model = images.length > 0 ? await run.handle.model() : null
+      if (model !== null && !model.input.includes('image')) {
+        return sendJson(res, 422, {
+          error: `${model.name} cannot see photos; switch to a model that can`,
+          model,
+        })
+      }
+      if (await run.start(prompt, images)) return sendJson(res, 202, { ok: true })
+      await run.queue(prompt, images)
+      return sendJson(res, 202, { ok: true, queued: true })
+    }
+
+    const bashRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)\/bash$/)
+    if (bashRoute !== null && req.method === 'POST') {
+      const run = await liveRun(bashRoute[1] ?? '')
+      if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
+      const body = /** @type {{ command?: unknown, excluded?: unknown } | null} */ (
+        await readJson(req)
+      )
+      const command = typeof body?.command === 'string' ? body.command.trim() : ''
+      if (command === '') return sendJson(res, 400, { error: 'command is required' })
+      await run.bash(command, body?.excluded === true)
+      return sendJson(res, 202, { ok: true })
+    }
+
+    const modelRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)\/model$/)
+    if (modelRoute !== null && req.method === 'POST') {
+      const run = await liveRun(modelRoute[1] ?? '')
+      if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
+      const body = await readJson(req)
+      const id = body !== null && typeof body === 'object' && 'id' in body ? body.id : null
+      if (typeof id !== 'string') return sendJson(res, 400, { error: 'id is required' })
+      const fields = /** @type {{ provider?: unknown, thinking?: unknown }} */ (body)
+      const provider = typeof fields.provider === 'string' ? fields.provider : undefined
+      try {
+        await run.handle.setModel(id, provider)
+      } catch {
+        return sendJson(res, 400, { error: `no such model: ${id}` })
+      }
+      if (typeof fields.thinking !== 'string') {
+        return sendJson(res, 200, { model: await run.handle.model() })
+      }
+      const thinking = await run.handle.setThinkingLevel(fields.thinking)
+      return sendJson(res, 200, { model: await run.handle.model(), thinking })
+    }
+
+    const thinkingRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)\/thinking$/)
+    if (thinkingRoute !== null && req.method === 'POST') {
+      const run = await liveRun(thinkingRoute[1] ?? '')
+      if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
+      const body = await readJson(req)
+      const level = body !== null && typeof body === 'object' && 'level' in body ? body.level : null
+      if (typeof level !== 'string') return sendJson(res, 400, { error: 'level is required' })
+      const model = await run.handle.model()
+      if (model === null || !model.thinkingLevels.includes(level)) {
+        return sendJson(res, 400, { error: `no such thinking level: ${level}` })
+      }
+      return sendJson(res, 200, { level: await run.handle.setThinkingLevel(level) })
+    }
+
+    const usageRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)\/usage$/)
+    if (usageRoute !== null && req.method === 'GET') {
+      const run = await liveRun(usageRoute[1] ?? '')
+      if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
+      return sendJson(res, 200, await run.handle.usage())
+    }
+
+    const stream = url.pathname.match(/^\/api\/sessions\/([^/]+)\/stream$/)
+    if (stream !== null && req.method === 'GET') {
+      const run = await liveRun(stream[1] ?? '')
+      if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
+      return run.attach(res)
+    }
+
+    const abort = url.pathname.match(/^\/api\/sessions\/([^/]+)\/abort$/)
+    if (abort !== null && req.method === 'POST') {
+      const run = await liveRun(abort[1] ?? '')
+      if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
+      const restored = await run.handle.clearQueue()
+      run.handle.abortBash()
+      await run.handle.abort()
+      return sendJson(res, 200, restored.length > 0 ? { ok: true, restored } : { ok: true })
+    }
+
+    if (url.pathname === '/api/captures/stream' && req.method === 'GET' && captures) {
+      return captures.connect(res)
+    }
+
+    if (url.pathname === '/api/bench' && req.method === 'POST' && captures) {
+      const plan = /** @type {{ page?: unknown, steps?: unknown } | null} */ (await readJson(req))
+      if (
+        typeof plan?.page !== 'string' ||
+        !Array.isArray(plan?.steps) ||
+        plan.steps.length === 0
+      ) {
+        return sendJson(res, 400, { error: 'a test run needs a page and at least one step' })
+      }
+      try {
+        const { log, sheet } = await captures.bench({ page: plan.page, steps: plan.steps })
         return sendJson(res, 200, {
-          mode,
-          choices: CHOICES[mode],
-          default: defaultChoice(mode),
-          out: quotaBook.out(),
+          log,
+          sheet: sheet === null ? null : sheet.toString('base64'),
         })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        return sendJson(res, /not open/.test(message) ? 503 : 502, { error: message })
       }
+    }
 
-      if (url.pathname === '/api/models' && req.method === 'GET') {
-        const provider = url.searchParams.get('provider')
-        if (provider === null)
-          return sendJson(res, 400, { error: 'provider query parameter is required' })
-        return sendJson(res, 200, { models: await sessions.listModels(provider) })
+    const benchRoute = url.pathname.match(/^\/api\/bench\/([^/]+)\/(log|frames)$/)
+    if (benchRoute !== null && req.method === 'POST' && captures) {
+      const id = decodeURIComponent(benchRoute[1] ?? '')
+      const body = await readBody(req)
+      /** @returns {boolean} */
+      const answer = () => {
+        if (benchRoute[2] === 'frames')
+          return captures.benchFrames(id, body.length > 0 ? body : null)
+        const report = (() => {
+          try {
+            return JSON.parse(body.toString('utf8'))
+          } catch {
+            return null
+          }
+        })()
+        return typeof report?.error === 'string'
+          ? captures.fail(id, report.error)
+          : captures.benchLog(id, report?.log ?? null)
       }
+      return answer()
+        ? sendJson(res, 200, { ok: true })
+        : sendJson(res, 404, { error: 'no test run is waiting for that id' })
+    }
 
-      if (url.pathname === '/api/trash' && req.method === 'GET') {
-        return sendJson(res, 200, { sessions: await sessions.listTrash() })
+    const installRoute = url.pathname.match(/^\/api\/installs\/([^/]+)$/)
+    if (installRoute !== null && req.method === 'POST' && installs !== undefined) {
+      const body = await readJson(req)
+      const install = /** @type {{ install?: unknown } | null} */ (body)?.install
+      if (typeof install !== 'boolean') {
+        return sendJson(res, 400, { error: 'body must be { install: true | false }' })
       }
+      return installs.answer(decodeURIComponent(installRoute[1] ?? ''), install)
+        ? sendJson(res, 200, { ok: true })
+        : sendJson(res, 404, { error: 'no install is waiting for that id' })
+    }
 
-      const restoreRoute = url.pathname.match(/^\/api\/trash\/([^/]+)\/restore$/)
-      if (restoreRoute !== null && req.method === 'POST') {
-        const id = decodeURIComponent(restoreRoute[1] ?? '')
-        if (!(await sessions.restore(id))) return sendJson(res, 404, { error: 'not in the trash' })
-        return sendJson(res, 200, { ok: true })
-      }
+    const captureRoute = url.pathname.match(/^\/api\/captures\/([^/]+)$/)
+    if (captureRoute !== null && req.method === 'POST' && captures) {
+      const id = decodeURIComponent(captureRoute[1] ?? '')
+      const png = (req.headers['content-type'] ?? '').startsWith('image/png')
+      const body = await readBody(req)
+      const answered = png ? captures.deliver(id, body) : captures.fail(id, errorOf(body))
+      return answered
+        ? sendJson(res, 200, { ok: true })
+        : sendJson(res, 404, { error: 'no capture is waiting for that id' })
+    }
 
-      const sessionRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)$/)
-      if (sessionRoute !== null && req.method === 'DELETE') {
-        const id = decodeURIComponent(sessionRoute[1] ?? '')
-        await opening.get(id)
-        if (active.get(id)?.isRunning() === true) {
-          return sendJson(res, 409, { error: 'a run is in flight; stop it first' })
-        }
-        active.delete(id)
-        if (!(await sessions.trash(id))) return sendJson(res, 404, { error: 'no such session' })
-        return sendJson(res, 200, { ok: true })
-      }
+    if (url.pathname.startsWith('/api/')) {
+      return sendJson(res, 404, { error: `no route for ${req.method} ${url.pathname}` })
+    }
 
-      const messages = url.pathname.match(/^\/api\/sessions\/([^/]+)\/messages$/)
-      if (messages !== null && req.method === 'GET') {
-        const run = await liveRun(messages[1] ?? '')
-        if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
-        return sendJson(res, 200, { messages: await run.handle.transcript() })
-      }
+    const viewRoute = url.pathname.match(/^\/view\/([^/]+)$/)
+    if (viewRoute !== null && artifacts !== undefined) {
+      const found = await artifacts.find(decodeURIComponent(viewRoute[1] ?? ''))
+      if (found === null) return sendJson(res, 404, { error: 'no such artifact' })
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'content-security-policy': ARTIFACT_CSP,
+        'cache-control': 'no-store',
+      })
+      return res.end(Buffer.from(artifactDocument(found), 'utf8'))
+    }
 
-      if (messages !== null && req.method === 'POST') {
-        const run = await liveRun(messages[1] ?? '')
-        if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
-        const body = await readJson(req)
-        const text = body !== null && typeof body === 'object' && 'text' in body ? body.text : null
-        if (typeof text !== 'string') return sendJson(res, 400, { error: 'text is required' })
-        const result = imagesOf(body)
-        if (result.error !== null) return sendJson(res, 400, { error: result.error })
-        const images = result.images
-        const documents = await documentsOf(body, files, text)
-        if (documents.error !== null) return sendJson(res, 400, { error: documents.error })
-        const prompt = [...documents.blocks, text].join('\n\n')
-        const model = images.length > 0 ? await run.handle.model() : null
-        if (model !== null && !model.input.includes('image')) {
-          return sendJson(res, 422, {
-            error: `${model.name} cannot see photos; switch to a model that can`,
-            model,
-          })
-        }
-        if (await run.start(prompt, images)) return sendJson(res, 202, { ok: true })
-        await run.queue(prompt, images)
-        return sendJson(res, 202, { ok: true, queued: true })
-      }
-
-      const bashRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)\/bash$/)
-      if (bashRoute !== null && req.method === 'POST') {
-        const run = await liveRun(bashRoute[1] ?? '')
-        if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
-        const body = /** @type {{ command?: unknown, excluded?: unknown } | null} */ (
-          await readJson(req)
-        )
-        const command = typeof body?.command === 'string' ? body.command.trim() : ''
-        if (command === '') return sendJson(res, 400, { error: 'command is required' })
-        await run.bash(command, body?.excluded === true)
-        return sendJson(res, 202, { ok: true })
-      }
-
-      const modelRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)\/model$/)
-      if (modelRoute !== null && req.method === 'POST') {
-        const run = await liveRun(modelRoute[1] ?? '')
-        if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
-        const body = await readJson(req)
-        const id = body !== null && typeof body === 'object' && 'id' in body ? body.id : null
-        if (typeof id !== 'string') return sendJson(res, 400, { error: 'id is required' })
-        const fields = /** @type {{ provider?: unknown, thinking?: unknown }} */ (body)
-        const provider = typeof fields.provider === 'string' ? fields.provider : undefined
-        try {
-          await run.handle.setModel(id, provider)
-        } catch {
-          return sendJson(res, 400, { error: `no such model: ${id}` })
-        }
-        if (typeof fields.thinking !== 'string') {
-          return sendJson(res, 200, { model: await run.handle.model() })
-        }
-        const thinking = await run.handle.setThinkingLevel(fields.thinking)
-        return sendJson(res, 200, { model: await run.handle.model(), thinking })
-      }
-
-      const thinkingRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)\/thinking$/)
-      if (thinkingRoute !== null && req.method === 'POST') {
-        const run = await liveRun(thinkingRoute[1] ?? '')
-        if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
-        const body = await readJson(req)
-        const level =
-          body !== null && typeof body === 'object' && 'level' in body ? body.level : null
-        if (typeof level !== 'string') return sendJson(res, 400, { error: 'level is required' })
-        const model = await run.handle.model()
-        if (model === null || !model.thinkingLevels.includes(level)) {
-          return sendJson(res, 400, { error: `no such thinking level: ${level}` })
-        }
-        return sendJson(res, 200, { level: await run.handle.setThinkingLevel(level) })
-      }
-
-      const usageRoute = url.pathname.match(/^\/api\/sessions\/([^/]+)\/usage$/)
-      if (usageRoute !== null && req.method === 'GET') {
-        const run = await liveRun(usageRoute[1] ?? '')
-        if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
-        return sendJson(res, 200, await run.handle.usage())
-      }
-
-      const stream = url.pathname.match(/^\/api\/sessions\/([^/]+)\/stream$/)
-      if (stream !== null && req.method === 'GET') {
-        const run = await liveRun(stream[1] ?? '')
-        if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
-        return run.attach(res)
-      }
-
-      const abort = url.pathname.match(/^\/api\/sessions\/([^/]+)\/abort$/)
-      if (abort !== null && req.method === 'POST') {
-        const run = await liveRun(abort[1] ?? '')
-        if (run === undefined) return sendJson(res, 404, { error: 'no such session' })
-        const restored = await run.handle.clearQueue()
-        run.handle.abortBash()
-        await run.handle.abort()
-        return sendJson(res, 200, restored.length > 0 ? { ok: true, restored } : { ok: true })
-      }
-
-      if (url.pathname === '/api/captures/stream' && req.method === 'GET' && captures) {
-        return captures.connect(res)
-      }
-
-      if (url.pathname === '/api/bench' && req.method === 'POST' && captures) {
-        const plan = /** @type {{ page?: unknown, steps?: unknown } | null} */ (await readJson(req))
-        if (
-          typeof plan?.page !== 'string' ||
-          !Array.isArray(plan?.steps) ||
-          plan.steps.length === 0
-        ) {
-          return sendJson(res, 400, { error: 'a test run needs a page and at least one step' })
-        }
-        try {
-          const { log, sheet } = await captures.bench({ page: plan.page, steps: plan.steps })
-          return sendJson(res, 200, {
-            log,
-            sheet: sheet === null ? null : sheet.toString('base64'),
-          })
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
-          return sendJson(res, /not open/.test(message) ? 503 : 502, { error: message })
-        }
-      }
-
-      const benchRoute = url.pathname.match(/^\/api\/bench\/([^/]+)\/(log|frames)$/)
-      if (benchRoute !== null && req.method === 'POST' && captures) {
-        const id = decodeURIComponent(benchRoute[1] ?? '')
-        const body = await readBody(req)
-        /** @returns {boolean} */
-        const answer = () => {
-          if (benchRoute[2] === 'frames')
-            return captures.benchFrames(id, body.length > 0 ? body : null)
-          const report = (() => {
-            try {
-              return JSON.parse(body.toString('utf8'))
-            } catch {
-              return null
-            }
-          })()
-          return typeof report?.error === 'string'
-            ? captures.fail(id, report.error)
-            : captures.benchLog(id, report?.log ?? null)
-        }
-        return answer()
-          ? sendJson(res, 200, { ok: true })
-          : sendJson(res, 404, { error: 'no test run is waiting for that id' })
-      }
-
-      const installRoute = url.pathname.match(/^\/api\/installs\/([^/]+)$/)
-      if (installRoute !== null && req.method === 'POST' && installs !== undefined) {
-        const body = await readJson(req)
-        const install = /** @type {{ install?: unknown } | null} */ (body)?.install
-        if (typeof install !== 'boolean') {
-          return sendJson(res, 400, { error: 'body must be { install: true | false }' })
-        }
-        return installs.answer(decodeURIComponent(installRoute[1] ?? ''), install)
-          ? sendJson(res, 200, { ok: true })
-          : sendJson(res, 404, { error: 'no install is waiting for that id' })
-      }
-
-      const captureRoute = url.pathname.match(/^\/api\/captures\/([^/]+)$/)
-      if (captureRoute !== null && req.method === 'POST' && captures) {
-        const id = decodeURIComponent(captureRoute[1] ?? '')
-        const png = (req.headers['content-type'] ?? '').startsWith('image/png')
-        const body = await readBody(req)
-        const answered = png ? captures.deliver(id, body) : captures.fail(id, errorOf(body))
-        return answered
-          ? sendJson(res, 200, { ok: true })
-          : sendJson(res, 404, { error: 'no capture is waiting for that id' })
-      }
-
-      if (url.pathname.startsWith('/api/')) {
-        return sendJson(res, 404, { error: `no route for ${req.method} ${url.pathname}` })
-      }
-
-      const viewRoute = url.pathname.match(/^\/view\/([^/]+)$/)
-      if (viewRoute !== null && artifacts !== undefined) {
-        const found = await artifacts.find(decodeURIComponent(viewRoute[1] ?? ''))
-        if (found === null) return sendJson(res, 404, { error: 'no such artifact' })
-        res.writeHead(200, {
-          'content-type': 'text/html; charset=utf-8',
-          'content-security-policy': ARTIFACT_CSP,
-          'cache-control': 'no-store',
-        })
-        return res.end(Buffer.from(artifactDocument(found), 'utf8'))
-      }
-
-      const file =
-        (fixturesDir === undefined
-          ? null
-          : await resolveFixtureFile(fixturesDir, publicDir, url.pathname)) ??
-        (await resolveStatic(publicDir, url.pathname))
-      if (file === null) {
-        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
-        return res.end('not found')
-      }
-      res.writeHead(200, { 'content-type': file.contentType })
-      return createReadStream(file.absolutePath).pipe(res)
-    },
-  )
+    const file =
+      (fixturesDir === undefined
+        ? null
+        : await resolveFixtureFile(fixturesDir, publicDir, url.pathname)) ??
+      (await resolveStatic(publicDir, url.pathname))
+    if (file === null) {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+      return res.end('not found')
+    }
+    res.writeHead(200, { 'content-type': file.contentType })
+    return createReadStream(file.absolutePath).pipe(res)
+  }
+  return tls === undefined ? createHttpServer(handle) : createHttpsServer(tls, handle)
 }

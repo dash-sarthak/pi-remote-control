@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 const realFetch = globalThis.fetch
-globalThis.fetch = (input, init) => realFetch(new URL(input, 'http://127.0.0.1:7777'), init)
+globalThis.fetch = (input, init) => realFetch(new URL(input, 'https://127.0.0.1:7777'), init)
 const { attachStream, openSession, sendPrompt } = await import('../../public/api.js')
 const { applyWire, beginTurn, initialState, newSession } = await import('../../public/state.js')
 const { segments } = await import('../../public/conversation.js')

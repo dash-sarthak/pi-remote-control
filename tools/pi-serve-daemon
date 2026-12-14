@@ -20,7 +20,9 @@ ROOT="${PICHAT_ROOT:-$HOME/projects/pichat}"
 BACKOFF="${PICHAT_BACKOFF:-15}"
 LOG_MAX="${PICHAT_LOG_MAX:-10485760}"
 LOG="$ROOT/build/serve.log"
-HEALTH='fetch("http://127.0.0.1:7777/api/workspaces").then(() => process.exit(0), () => process.exit(1))'
+HEALTH='fetch("https://127.0.0.1:7777/api/workspaces").then(() => process.exit(0), () => process.exit(1))'
+# pi-serve speaks only https with its own identity; node trusts it through this.
+export NODE_EXTRA_CA_CERTS="$HOME/.pichat/identity/cert.pem"
 cd "$ROOT" || exit 1
 mkdir -p build
 waiting=false
