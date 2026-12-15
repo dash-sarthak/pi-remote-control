@@ -31,6 +31,7 @@ import { createSessionIndex } from './session-index.mjs'
 import { createWebSearchTool } from './web-search.mjs'
 import { createVoicePort } from './whisper.mjs'
 import { createWatchTool, videoPrewarmExtension } from './watch-tool.mjs'
+import { createFrameTool } from './frame-tool.mjs'
 import { createVideoIndex } from './video-index.mjs'
 import { createYtdlp, runYtdlp } from './yt-dlp.mjs'
 import { createYouTube } from './youtube.mjs'
@@ -55,7 +56,7 @@ const DEFAULT_WORKSPACE = join(HOME, 'conversations')
  * Import the pi SDK entry and its TypeBox schema builder from the newest
  * installed release.
  *
- * @returns {Promise<Parameters<typeof createPiSessions>[0] & { Type: Parameters<typeof createWebSearchTool>[0]['type'] & Parameters<typeof createBenchTool>[0]['type'], getAgentDir: () => string, SettingsManager: { create(cwd: string, agentDir: string): { getDefaultProvider(): string | undefined, getDefaultModel(): string | undefined, getShellPath(): string | undefined } } }>}
+ * @returns {Promise<Parameters<typeof createPiSessions>[0] & { Type: Parameters<typeof createWebSearchTool>[0]['type'] & Parameters<typeof createBenchTool>[0]['type'] & Parameters<typeof createFrameTool>[0]['type'], getAgentDir: () => string, SettingsManager: { create(cwd: string, agentDir: string): { getDefaultProvider(): string | undefined, getDefaultModel(): string | undefined, getShellPath(): string | undefined } } }>}
  */
 const importPi = async () => {
   const release = latestVersionDir(RELEASES)
@@ -112,6 +113,7 @@ const main = async () => {
     sponsorblock: createSponsorBlock({ fetch: fetcher }),
     index: videos,
   })
+  const frame = createFrameTool({ type: pi.Type, index: videos })
   const search = createSearchTool({ type: pi.Type, youtube, ytdlp })
   // pi finds bash with `which`, which this Termux lacks, and falls back to
   // dash; the shell is resolved once here, for every session's commands
@@ -124,7 +126,7 @@ const main = async () => {
   const quotaBook = createQuotaBook()
   const sessions = {
     ...createPiSessions(pi, {
-      customTools: [webSearch, screenshot, bench, install, watch, search, artifact],
+      customTools: [webSearch, screenshot, bench, install, watch, frame, search, artifact],
       extensions: [
         chatContextExtension({ conversationsDir: DEFAULT_WORKSPACE, home: HOME }),
         createEditExtension({ type: pi.Type, rules }),
@@ -133,7 +135,7 @@ const main = async () => {
         quotaWatchExtension({ book: quotaBook }),
         videoPrewarmExtension({ warm: watch.warm }),
       ],
-      visionTools: [screenshot.name, bench.name],
+      visionTools: [screenshot.name, bench.name, frame.name],
       trashDir: join(PICHAT_DIR, 'trash'),
       ...(shellPath === undefined ? {} : { shellPath }),
       settingsDefault: () => {

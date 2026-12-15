@@ -510,6 +510,7 @@ describe('the live activity label', () => {
     assert.equal(liveLabel([tool('write', 'running')]), 'Editing a file…')
     assert.equal(liveLabel([tool('web_search', 'running')]), 'Running a command…')
     assert.equal(liveLabel([tool('watch_video', 'running')]), 'Watching a video…')
+    assert.equal(liveLabel([tool('video_frame', 'running')]), 'Looking closely at the video…')
     assert.equal(liveLabel([tool('youtube_search', 'running')]), 'Searching YouTube…')
   })
 })
@@ -654,6 +655,14 @@ describe('activity labels', () => {
 
   it('counts videos watched', () => {
     assert.equal(activityLabel([tool('watch_video'), tool('watch_video')]), 'Watched 2 videos')
+  })
+
+  it('counts video moments looked at closely', () => {
+    assert.equal(
+      activityLabel([tool('video_frame'), tool('video_frame')]),
+      'Looked at 2 video moments',
+    )
+    assert.equal(activityLabel([tool('video_frame')]), 'Looked at 1 video moment')
   })
 
   it('says searched youtube, without a count', () => {

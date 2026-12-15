@@ -815,7 +815,8 @@ export const createWatchTool = ({
       'When a message carries a video link, YouTube above all, call watch_video before you say anything about the video, whatever the question: it returns the transcript with [m:ss] timestamps, usually in about a second.',
       'A message that is only a video link: watch it with watch_video, reply with a short overview of what it covers, then wait for the question.',
       'Quote the [m:ss] timestamps watch_video gives when you refer to a moment of a video, so the user can jump there. A very long video arrives in parts: read every part before describing it as a whole.',
-      'watch_video reads words, and shows the video coarse: the storyboard sheets that follow its header carry one tile every few seconds, stamped with its time. Read them for what is on screen, the transcript for what is said; a range asks for the sheets covering it.',
+      'watch_video reads words, and shows the video coarse: the sheets that follow its header carry one tile per shot (or every few seconds), stamped with its time. Read them for what is on screen, the transcript for what is said; a range asks for the sheets covering it.',
+      'For a detail the sheets cannot resolve — a crop, a face, text on screen, how something moves — call video_frame with the moment’s clock time; it looks at the video’s own frames sharply.',
     ],
     parameters: type.Object({
       url: type.String({

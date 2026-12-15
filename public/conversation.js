@@ -729,6 +729,7 @@ export const liveLabel = (steps) => {
   if (last.name === 'read') return 'Reading a file…'
   if (last.name === 'edit' || last.name === 'write') return 'Editing a file…'
   if (last.name === 'watch_video') return 'Watching a video…'
+  if (last.name === 'video_frame') return 'Looking closely at the video…'
   if (last.name === 'youtube_search') return 'Searching YouTube…'
   return 'Running a command…'
 }
@@ -781,9 +782,11 @@ export const activityLabel = (steps) => {
             ? `edited ${count(total, 'file')}`
             : name === 'watch_video'
               ? `watched ${count(total, 'video')}`
-              : name === 'youtube_search'
-                ? 'searched YouTube'
-                : `used ${name}`
+              : name === 'video_frame'
+                ? `looked at ${count(total, 'video moment')}`
+                : name === 'youtube_search'
+                  ? 'searched YouTube'
+                  : `used ${name}`
     return failed > 0 ? `${phrase} (${failed} failed)` : phrase
   })
   const text = parts.join(', ')
