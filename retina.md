@@ -1,12 +1,12 @@
 # retina.md — how PiChat agents watch video
 
-Status 2026-12-15, afternoon: **build order steps 1–5 built and
+Status 2026-12-15, evening: **all seven build-order steps built and
 committed** (shell fix, storyboard sheets + SponsorBlock in `watch_video`,
-the video index, `video_frame`, the pre-turn pick); steps 6–7 open.
-Measurements and open items: [STATE.md](STATE.md), top snapshot. Reopens
-the 2026-12-05 scope decision ("photos + documents only, no video").
-Binding standards: [AGENTS.md](AGENTS.md) (BDD first, `just check`, zero
-runtime deps).
+the video index, `video_frame`, the pre-turn pick, context eviction, local
+uploads). Measurements and open items: [STATE.md](STATE.md), top snapshot.
+Reopens the 2026-12-05 scope decision ("photos + documents only, no
+video"). Binding standards: [AGENTS.md](AGENTS.md) (BDD first, `just
+check`, zero runtime deps).
 
 Provenance tags: **[C]** Claude (Claude Code session), **[G]** GLM-5.3-Flash
 (PiChat chat `~/.pi/agent/sessions/--data-data-com.termux-files-home-conversations--/2026-12-15T02-11-54-774Z_*.jsonl`),
@@ -346,9 +346,14 @@ again]`.
    Done 2026-12-15 (`src/retina.mjs`; the conversation state is the window
    sent last plus the `[m:ss]` times parsed from the model's reply, per
    session in memory).
-6. Context eviction via pi `context` event.
-7. Local uploads (upload path, same index). Then optional OCR/captioner,
-   then live.
+6. ~~Context eviction via pi `context` event.~~ Done 2026-12-15
+   (`src/eviction.mjs`: at half the window, all but the two most recent
+   video tool results lose their pictures, once, for good).
+7. ~~Local uploads (upload path, same index).~~ Done 2026-12-15: a video
+   picked with + → Document rides the document path; `src/local-video.mjs`
+   indexes it in place and `src/asr.mjs` hears it with Parakeet. Still
+   open from §4.1: hearing a _linked_ video that has no captions. Then
+   optional OCR/captioner, then live.
 
 Every step: BDD spec first, fixtures that honor platform contracts (the
 undici `Illegal invocation` lesson in STATE.md), `just check` green, judged

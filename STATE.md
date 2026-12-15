@@ -4,12 +4,12 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
-## Status snapshot (2026-12-15, midday) — retina: agents watch video
+## Status snapshot (2026-12-15, evening) — retina: agents watch video
 
-**Built and committed, `just check` green; steps 1–4 live since the
-user's `just restart`, step 5 needs another one.** Design:
-[retina.md](retina.md) (binding; its §12 build order). Steps 1–5 of 7 done
-in one session:
+**All seven build-order steps built and committed, `just check` green;
+steps 1–4 live since the restarts, 5–7 need another `just restart`.**
+Design: [retina.md](retina.md) (binding; its §12 build order). Done in one
+session (two provider quota cut-offs aside):
 
 - **Shell fix** (073bc17, retina §9): root cause was pi's `which bash`
   — this Termux has no `which`, so pi fell back to dash. pi-serve
@@ -82,11 +82,47 @@ size?, span?}]` → one image each (JPEG, `format=yuvj420p`), named in a
   bones" → the wireframe-horse frame at 0:22 (231 ms first time, cached
   after); "now the horse's hocks" → 4 frames 3:19–4:31 + a 0:35 tile
   (1.4 s the first time).
-- **Next in retina's order**: 6 context eviction via pi's `context` event
-  (replace old video images with a stub, evict in batches), 7 local
-  uploads (upload path, same index). Not built: ASR when captions are
-  missing; a UI progress label for indexing (only the model reads the
-  status line today); `siti`/blurdetect upgrades; OCR/captioner.
+- **Context eviction** (3f8fde3, `src/eviction.mjs`): a pi `context`
+  extension; once the chat's context is half full (100k tokens when the
+  window is unknown) the pictures of every `watch_video`/`video_frame`
+  result but the two most recent become a line saying how to see them
+  again, and stay out; the user's photos are never touched. Not yet seen
+  live (needs a chat that reaches 50%).
+- **Local uploads** (093b2a1): a video picked with + → Document rides the
+  document path. `public/documents.js` knows mp4/mov (ftyp at byte 4),
+  WebM/Matroska (EBML) and AVI, limit 200 MB (`limitFor(head)`;
+  non-videos still stop at 20 MB); the store streams it in, then
+  `prepare` runs `src/local-video.mjs`: the index takes the file in place
+  (`ensure(watched, { source })`), `src/asr.mjs` reads the sound as a
+  16 kHz wav and has Parakeet hear it with word timings (`t0`/`t1`),
+  grouped into cues at pauses; the result is kept as a watched video
+  `<root>/<key>.json` with `upload: { id, path, heard, shots, sheets }`
+  (key = first 16 hex of the sha256, url `upload:<sha>`; a failed hearing
+  is retried next time). The message carries `<document kind="video" … key
+duration shots sheets heard>` with the heard lines; `blockFor` waits up
+  to 8 s for the work, else says it is still being indexed.
+  `watch_video` takes a key as `url`; `video_frame` takes a key as
+  `video` (indexes the file in place via the `kept` dep); the pick takes
+  `uploads` (the server collects video keys from the message's documents),
+  shows the video whole as its shot sheets when the message has no terms,
+  and finds an upload again from the message's `<document kind="video">`
+  block or the session's last video. Live on 20 s of the test video: save
+  12 ms, index + hear 3.3 s, 6 shots, 4 cues ("ThoroughBench" heard as
+  "Thorbench" — the name errors the design predicted); follow-up "gpt 6
+  astra" → frames at 0:04, 0:09.
+- **Gotcha (toolchain)**: a pi-serve started without `LD_PRELOAD`
+  (no termux-exec) cannot run npm's `.bin` shims (`#!/usr/bin/env`), so
+  `npx prettier`/`npx tsc` fail and `just check` dies with exit 127 —
+  fixed (8898d7f) by running the tools through `node` (paths named once
+  in the Justfile). Run `just restart` from a Termux login shell anyway.
+- **Gotcha (provider)**: the GLM plan's 5-hour cap (HTTP 429, code 1308,
+  "已达到 5 小时的使用上限") ends a hosted turn mid-work; the edits
+  before it are on disk. Long sessions re-send the whole chat every turn.
+- **Open**: ASR for _linked_ videos without captions (uploads are heard;
+  a YouTube video with no captions is still refused by watch_video); a UI
+  label for indexing progress; `siti`/blurdetect upgrades; OCR/captioner;
+  reading accuracy of storyboard vs shot sheets on GLM (§11.2); ingest
+  time on a 30–60 min video (§11.4); the eviction seen live.
 - **Gotcha**: `test/identity.test.mjs` "is refused by a client that
   trusts a different identity" is flaky (~1 in 20, before these changes);
   rerun when it bites `just check`.
