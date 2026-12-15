@@ -1544,6 +1544,72 @@ describe('the pre-turn pick in the message route', () => {
     await close()
   })
 
+  it('names the video a message uploads to the pick, by its key', async () => {
+    /** @type {any[]} */
+    const asked = []
+    const id = 'a'.repeat(64)
+    const handle = /** @type {any} */ (fakeHandle('r2'))
+    /** @type {Array<{ text: string, images: unknown }>} */
+    const prompts = []
+    handle.prompt = async (/** @type {string} */ text, /** @type {unknown} */ images) => {
+      prompts.push({ text, images })
+    }
+    handle.model = async () => ({ ...GLM, input: ['text', 'image'] })
+    const server = createServer({
+      sessions: /** @type {any} */ ({
+        ...fakeSessions,
+        create: async () => handle,
+        open: async () => handle,
+      }),
+      publicDir,
+      workspacesFile,
+      defaultWorkspace,
+      files: /** @type {any} */ ({
+        open: async (/** @type {string} */ openId, /** @type {string} */ name) => ({
+          id: openId,
+          name,
+          kind: 'video',
+          bytes: 1,
+          path: `/files/${name}`,
+        }),
+        blockFor: async () =>
+          '<document name="clip.mp4" kind="video" key="aaaaaaaaaaaaaaaa"></document>',
+      }),
+      retina: {
+        pick: (/** @type {any} */ ask) => {
+          asked.push(ask)
+          return Promise.resolve({
+            text: '[retina] the uploaded video "clip.mp4" → sent 0:00–0:45 (shot sheets 1 of 1)',
+            images: [],
+          })
+        },
+      },
+    })
+    await new Promise((resolveListen) => {
+      server.listen({ host: '127.0.0.1', port: 0 }, () => resolveListen(null))
+    })
+    const base = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`
+    const created = await (
+      await fetch(`${base}/api/sessions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cwd: '/tmp/demo' }),
+      })
+    ).json()
+    const res = await fetch(`${base}/api/sessions/${created.id}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'have a look', documents: [{ id, name: 'clip.mp4' }] }),
+    })
+    assert.equal(res.status, 202)
+    assert.deepEqual(asked[0]?.uploads, ['a'.repeat(16)])
+    assert.equal(
+      prompts[0]?.text,
+      '<document name="clip.mp4" kind="video" key="aaaaaaaaaaaaaaaa"></document>\n\nhave a look\n\n[retina] the uploaded video "clip.mp4" → sent 0:00–0:45 (shot sheets 1 of 1)',
+    )
+    await new Promise((resolve) => server.close(() => resolve(null)))
+  })
+
   it('keeps serving when the pick throws', async () => {
     const { prompts, send, close } = await wired({
       pick: async () => {

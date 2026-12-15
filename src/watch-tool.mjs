@@ -19,7 +19,8 @@
  *   source: 'youtube' | 'yt-dlp', tracks: KeptTrack[],
  *   transcripts: Record<string, { kind: 'manual' | 'auto', name: string, cues: import('./captions.mjs').Cue[] }>,
  *   storyboards: import('./storyboards.mjs').Storyboard[], segments: import('./sponsorblock.mjs').Segment[],
- * }} Watched one video as kept under `root`
+ *   upload?: { id: string, path: string, heard: string, shots: number, sheets: number },
+ * }} Watched one video as kept under `root`; `upload` marks one the user uploaded (`src/local-video.mjs`)
  * @typedef {{ title?: string, url?: string, lang?: string, path?: string, fromMs?: number, toMs?: number, chars?: number, part?: [number, number], sheets?: number }} WatchDetails
  * @typedef {{ type: 'text', text: string } | { type: 'image', data: string, mimeType: string }} ToolContent
  * @typedef {{ content: ToolContent[], details: WatchDetails, isError?: boolean }} ToolResult
@@ -38,6 +39,9 @@ import { videoReference, videoReferences } from './youtube.mjs'
 
 /** A transcript up to this many characters goes into one message: about three hours of speech. */
 export const INLINE_CHARS = 160_000
+
+/** An uploaded video goes by the first sixteen characters of its sha256 (`src/local-video.mjs`). */
+const UPLOAD_KEY = /^[0-9a-f]{16}$/
 
 /** A video watched this recently is not asked of the network again. */
 export const FRESH_MS = 24 * 60 * 60_000
@@ -588,9 +592,18 @@ export const createWatchTool = ({
    */
   const load = async (url, lang, signal) => {
     const reference = videoReference(url)
+    if (reference === null && UPLOAD_KEY.test(url)) {
+      const kept = await read(url)
+      if (kept !== null && kept.upload !== undefined) {
+        const { track, asked } = pickTrack(kept.tracks, lang)
+        if (track !== null && kept.transcripts[track.code] !== undefined) {
+          return { watched: kept, code: track.code, asked }
+        }
+      }
+    }
     if (reference === null && !/^https?:\/\/\S+$/i.test(url)) {
       throw new WatchError(
-        `"${url}" is not a video link. Pass the page address of one video: a YouTube link, or a video page on any other site.`,
+        `"${url}" is not a video link. Pass the page address of one video: a YouTube link, a video page on any other site, or the key of an uploaded video.`,
       )
     }
     const key =
@@ -808,7 +821,7 @@ export const createWatchTool = ({
     name: 'watch_video',
     label: 'Watch Video',
     description:
-      'Watch a video by reading its captions. Returns the transcript with [m:ss] timestamps plus the title, channel, length, publish date, description, chapters and the segments SponsorBlock marks, saves the transcript to a file, and — when you can see images — YouTube’s storyboard sheets: tiles every few seconds, each stamped with its time. For YouTube links (any form, or a bare video id); other sites go through yt-dlp, more slowly. Call it before answering anything about a video.',
+      'Watch a video by reading its captions. Returns the transcript with [m:ss] timestamps plus the title, channel, length, publish date, description, chapters and the segments SponsorBlock marks, saves the transcript to a file, and — when you can see images — the video’s sheets: tiles stamped with their time. For YouTube links (any form, or a bare video id); other sites go through yt-dlp, more slowly; an uploaded video by its key. Call it before answering anything about a video.',
     promptSnippet:
       'watch_video — read a video by its transcript: YouTube in about a second, with [m:ss] timestamps and storyboard sheets',
     promptGuidelines: [
@@ -818,6 +831,7 @@ export const createWatchTool = ({
       'watch_video reads words, and shows the video coarse: the sheets that follow its header carry one tile per shot (or every few seconds), stamped with its time. Read them for what is on screen, the transcript for what is said; a range asks for the sheets covering it.',
       'For a detail the sheets cannot resolve — a crop, a face, text on screen, how something moves — call video_frame with the moment’s clock time; it looks at the video’s own frames sharply.',
       'A user message may carry a line starting with [retina]: pictures of the video the message is about were attached with it, chosen on the phone by the message’s words — the line says which moments they show and what else was mentioned. Look at those pictures first; video_frame shows any other moment or crop.',
+      'An uploaded video arrives as a <document kind="video"> block with its key: what was heard in it is the transcript, its shots are indexed, and its key is what watch_video, video_frame and the [retina] line all go by.',
     ],
     parameters: type.Object({
       url: type.String({

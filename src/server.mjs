@@ -129,27 +129,30 @@ const imagesOf = (body) => {
  * @param {unknown} body the parsed request body
  * @param {ReturnType<typeof import('./files.mjs').createFileStore> | undefined} files
  * @param {string} question what the user typed, to pick passages of long documents by
- * @returns {Promise<{ blocks: string[], error: string | null }>}
+ * @returns {Promise<{ blocks: string[], videos: string[], error: string | null }>} `videos` are the uploaded videos' keys
  */
 const documentsOf = async (body, files, question) => {
   const value =
     body !== null && typeof body === 'object' && 'documents' in body ? body.documents : null
-  if (value === null || value === undefined) return { blocks: [], error: null }
-  if (!Array.isArray(value)) return { blocks: [], error: 'documents must be a list' }
+  if (value === null || value === undefined) return { blocks: [], videos: [], error: null }
+  if (!Array.isArray(value)) return { blocks: [], videos: [], error: 'documents must be a list' }
   if (value.length > MAX_DOCUMENTS) {
-    return { blocks: [], error: 'at most four documents are allowed' }
+    return { blocks: [], videos: [], error: 'at most four documents are allowed' }
   }
   const blocks = []
+  /** the videos among them, by the key the video tools know them by */
+  const videos = []
   for (const each of value) {
     const id = typeof each?.id === 'string' ? each.id : ''
     const name = typeof each?.name === 'string' ? each.name : ''
     const file = files === undefined ? null : await files.open(id, name)
     if (file === null || files === undefined) {
-      return { blocks: [], error: 'a document was not found; upload it again' }
+      return { blocks: [], videos: [], error: 'a document was not found; upload it again' }
     }
+    if (file.kind === 'video') videos.push(file.id.slice(0, 16))
     blocks.push(await files.blockFor(file, question))
   }
-  return { blocks, error: null }
+  return { blocks, videos, error: null }
 }
 
 /**
@@ -376,7 +379,7 @@ const resolveWorkspaceDir = async (raw) => {
  *   installs?: { answer(id: string, install: boolean): boolean },
  *   voice?: VoicePort,
  *   quotaBook?: import('./quota-book.mjs').QuotaBook,
- *   retina?: { pick(ask: { session: string, text: string, photos: number, transcript: import('../public/conversation.js').WireMessage[], context: { tokens: number | null } | null, sees: boolean }): Promise<{ text: string, images: WireImage[] } | null> },
+ *   retina?: { pick(ask: { session: string, text: string, photos: number, transcript: import('../public/conversation.js').WireMessage[], context: { tokens: number | null } | null, sees: boolean, uploads?: string[] }): Promise<{ text: string, images: WireImage[] } | null> },
  *   artifacts?: ReturnType<typeof import('./artifacts.mjs').createArtifactStore>,
  *   tls?: { key: string, cert: string },
  *   pairing?: Pairing,
@@ -724,6 +727,7 @@ export const createServer = ({
                 transcript: await run.handle.transcript(),
                 context: (await run.handle.usage()).context,
                 sees: model.input.includes('image'),
+                uploads: documents.videos,
               })
               .catch(() => null)
       const full = shown === null ? prompt : `${prompt}\n\n${shown.text}`

@@ -357,6 +357,36 @@ describe('the video index', () => {
     assert.equal((await index.status('zzz99999999')).state, 'none')
   })
 
+  it('indexes an uploaded file where it lies, without downloading anything', async () => {
+    const { file } = await clip()
+    const dir = await mkdtemp(join(tmpdir(), 'index-upload-'))
+    dirs.push(dir)
+    /** @type {string[]} */
+    const downloads = []
+    const index = createVideoIndex({
+      root: join(dir, 'videos'),
+      download: async (url) => {
+        downloads.push(url)
+        throw new Error('should not download')
+      },
+    })
+    const built = await index.ensure(
+      { key: 'fedcba98765432', url: 'upload:fedcba98765432', title: 'clip.mp4' },
+      { source: file },
+    )
+    assert.deepEqual(downloads, [])
+    assert.equal(built.source.file, file)
+    assert.equal(built.tiles.length, 3)
+    assert.equal(built.key, 'fedcba98765432')
+    assert.equal(built.url, 'upload:fedcba98765432')
+    assert.equal((await index.status('fedcba98765432')).state, 'ready')
+    assert.deepEqual(await readdir(join(dir, 'videos', 'fedcba98765432')), [
+      'index.json',
+      'sheets',
+      'tiles',
+    ])
+  })
+
   it('says why it could not index a video, and tries again when asked next', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'index-fail-'))
     dirs.push(dir)

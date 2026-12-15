@@ -298,8 +298,11 @@ describe('the video_frame tool', () => {
     /** @type {string[]} */
     const sections = []
     const port = {
-      ensure: async (/** @type {{ key: string }} */ watched) => {
-        ensured.push(watched.key)
+      ensure: async (
+        /** @type {{ key: string, url: string }} */ watched,
+        /** @type {{ source?: string } | undefined} */ options,
+      ) => {
+        ensured.push(`${watched.key}:${watched.url}:${options?.source ?? ''}`)
         return index
       },
       status: async () =>
@@ -451,6 +454,42 @@ describe('the video_frame tool', () => {
     const frames = await readdir(join(dir, 'videos', 'abc12345678', 'frames'))
     const jpeg = await readFile(join(dir, 'videos', 'abc12345678', 'frames', frames[0] ?? ''))
     assert.equal(jpeg.subarray(0, 2).toString('hex'), 'ffd8')
+  })
+
+  it('looks at an uploaded video by its key, indexing the file where it lies', async () => {
+    const { index } = await indexed()
+    /** @type {string[]} */
+    const ensured = []
+    const tool = createFrameTool({
+      type,
+      index: {
+        ensure: async (
+          /** @type {{ key: string, url: string }} */ watched,
+          /** @type {{ source?: string } | undefined} */ options,
+        ) => {
+          ensured.push(`${watched.key}:${watched.url}:${options?.source ?? ''}`)
+          return /** @type {any} */ (index)
+        },
+        status: async () =>
+          /** @type {import('../src/video-index.mjs').Status} */ ({ state: 'ready' }),
+        get: async () => /** @type {any} */ (index),
+      },
+      kept: async (/** @type {string} */ key) =>
+        key === 'abcdef0123456789'
+          ? { key, title: 'clip.mp4', upload: { id: 'abcdef0123456789', path: index.source.file } }
+          : null,
+    })
+    const result = await call(tool, { video: 'abcdef0123456789', looks: [{ t: 0.5 }] })
+    assert.equal(result.isError, undefined)
+    assert.deepEqual(ensured, [`abcdef0123456789:upload:abcdef0123456789:${index.source.file}`])
+    assert.equal(
+      /** @type {any[]} */ (result.content).filter((part) => part.type === 'image').length,
+      1,
+    )
+    assert.match(
+      /** @type {any} */ (result.content)[0].text,
+      /^1 look at Three colours \(abcdef0123456789\)/,
+    )
   })
 
   it('lays several moments side by side as one strip of stamped tiles, kept beside the video', async () => {

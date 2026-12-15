@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { clock, paragraphs } from './captions.mjs'
 import {
   INLINE_PDF_CHARS,
   INLINE_TEXT_CHARS,
@@ -10,6 +11,7 @@ import {
   countLines,
   documentBlock,
   formatSize,
+  limitFor,
 } from '../public/documents.js'
 import {
   openingPages,
@@ -39,6 +41,14 @@ const PDF_INDEX = '.passages.sqlite'
 const HEAD_BYTES = 8192
 const MAX_NAME = 120
 
+/** How long a message waits for a just-uploaded video to be indexed before it says the video is still being worked on. */
+export const VIDEO_WAIT_MS = 8000
+
+/**
+ * @typedef {{ keyOf(file: { id: string }): string, watch(file: { id: string, name: string, path: string }, options?: { onProgress?: (step: string, done: number, total: number) => void }): Promise<any> }} VideoAdapter
+ *   `src/local-video.mjs`: indexes and hears an uploaded video, and keeps it as a watched video
+ */
+
 /**
  * A file name that stays inside its folder: the last path segment, without
  * control characters or leading dots, at most 120 characters with its
@@ -65,12 +75,17 @@ export const safeName = (raw) => {
  * and anything derived from a file can sit beside it.
  *
  * @param {string} root
- * @param {{ pdftotext?: (path: string) => Promise<import('./pdf.mjs').PdftotextResult> }} [tools]
+ * @param {{ pdftotext?: (path: string) => Promise<import('./pdf.mjs').PdftotextResult>, video?: VideoAdapter, videoWaitMs?: number }} [tools]
  */
-export const createFileStore = (root, { pdftotext = runPdftotext } = {}) => {
+export const createFileStore = (
+  root,
+  { pdftotext = runPdftotext, video, videoWaitMs = VIDEO_WAIT_MS } = {},
+) => {
   const incoming = join(root, '.incoming')
   /** @type {Map<string, Promise<PdfText>>} */
   const reading = new Map()
+  /** @type {Map<string, Promise<any>>} */
+  const watching = new Map()
 
   /**
    * A PDF's text: kept from an earlier read, else read now and kept.
@@ -149,11 +164,13 @@ export const createFileStore = (root, { pdftotext = runPdftotext } = {}) => {
       try {
         for await (const chunk of source) {
           bytes += chunk.length
-          if (bytes > MAX_DOCUMENT_BYTES) {
+          const limit = headLength >= 12 ? limitFor(Buffer.concat(headChunks)) : MAX_DOCUMENT_BYTES
+          const megabytes = limit / 1024 / 1024
+          if (bytes > limit) {
             await discard()
             return {
               status: 413,
-              error: `${name} is over 20 MB — too big for the app. Put it in shared/inbox and tell me its name.`,
+              error: `${name} is over ${megabytes} MB — too big for the app (limit ${megabytes} MB). Put it in shared/inbox and tell me its name.`,
             }
           }
           if (headLength < HEAD_BYTES) {
@@ -210,16 +227,29 @@ export const createFileStore = (root, { pdftotext = runPdftotext } = {}) => {
      * @returns {Promise<PdfText | null>} null for kinds that need no work
      */
     prepare(file) {
-      if (file.kind !== 'pdf') return Promise.resolve(null)
-      const known = reading.get(file.id)
+      if (file.kind === 'pdf') {
+        const known = reading.get(file.id)
+        if (known !== undefined) return known
+        const started = readPdf(file).catch((/** @type {Error} */ error) => ({
+          status: /** @type {const} */ ('error'),
+          message: error.message,
+        }))
+        reading.set(file.id, started)
+        started.then((read) => {
+          if (read.status !== 'ok') reading.delete(file.id)
+        })
+        return started
+      }
+      if (file.kind !== 'video' || video === undefined) return Promise.resolve(null)
+      const known = watching.get(file.id)
       if (known !== undefined) return known
-      const started = readPdf(file).catch((/** @type {Error} */ error) => ({
-        status: /** @type {const} */ ('error'),
-        message: error.message,
+      const started = video.watch(file).catch((/** @type {Error} */ error) => ({
+        error: error.message,
+        upload: { heard: error.message },
       }))
-      reading.set(file.id, started)
-      started.then((read) => {
-        if (read.status !== 'ok') reading.delete(file.id)
+      watching.set(file.id, started)
+      started.then((watched) => {
+        if ('error' in watched) watching.delete(file.id)
       })
       return started
     },
@@ -227,7 +257,9 @@ export const createFileStore = (root, { pdftotext = runPdftotext } = {}) => {
     /**
      * The block the model reads for a stored file: short text or PDF whole;
      * a longer PDF as the passages that answer the question; longer text as
-     * its details and where to read it.
+     * its details and where to read it; a video as what was heard in it,
+     * with its key for the video tools — or, while it is still being
+     * indexed, how to come back to it.
      *
      * @param {StoredFile} file
      * @param {string} [question] what the user typed with it
@@ -236,6 +268,19 @@ export const createFileStore = (root, { pdftotext = runPdftotext } = {}) => {
     async blockFor(file, question = '') {
       if (file.kind === 'pdf') {
         return pdfBlock(file, /** @type {PdfText} */ (await this.prepare(file)), question)
+      }
+      if (file.kind === 'video') {
+        const key = video?.keyOf(file) ?? file.id.slice(0, 16)
+        const watched = await Promise.race([
+          this.prepare(file),
+          new Promise((resolve) => setTimeout(() => resolve(null), videoWaitMs)),
+        ])
+        return videoBlock(
+          file,
+          key,
+          watched === null || 'error' in watched ? null : watched,
+          video !== undefined,
+        )
       }
       const text = await readFile(file.path, 'utf8')
       const details = {
@@ -261,6 +306,66 @@ const pagesFromMarked = (marked) =>
     .split(/^--- page \d+ of \d+ ---\n/m)
     .slice(1)
     .map((page) => page.replace(/\n+$/, ''))
+
+/**
+ * The block the model reads for an uploaded video: what was heard in it,
+ * line by line with its times, and what the video tools can do with it by
+ * its key; or how it stands while it is still being indexed.
+ *
+ * @param {StoredFile} file
+ * @param {string} key what the video tools know it by
+ * @param {any} watched the upload adapter's record, null while it is still being made
+ * @param {boolean} indexed whether an adapter is there to index it at all
+ * @returns {string}
+ */
+const videoBlock = (file, key, watched, indexed) => {
+  const upload = watched?.upload ?? {}
+  const cues = watched?.transcripts?.en?.cues ?? []
+  const lines = paragraphs(cues).map(
+    (paragraph) => `[${clock(paragraph.startMs)}] ${paragraph.text}`,
+  )
+  const details = {
+    name: file.name,
+    kind: /** @type {const} */ ('video'),
+    size: formatSize(file.bytes),
+    lines: lines.length,
+    path: file.path,
+    extra: {
+      key,
+      duration: watched === null ? '' : clock((watched.durationSeconds ?? 0) * 1000),
+      shots: String(upload.shots ?? ''),
+      sheets: String(upload.sheets ?? ''),
+      heard: String(upload.heard ?? ''),
+    },
+  }
+  const tools = `video_frame with video "${key}" shows any moment or crop of it sharply`
+  if (!indexed) {
+    return documentBlock(
+      details,
+      null,
+      `Videos are not indexed on this install: only its file is here (${file.path}).`,
+    )
+  }
+  if (watched === null) {
+    return documentBlock(
+      details,
+      null,
+      `Still being indexed: its transcript and shots are not ready yet; ask again in a moment, or watch_video with url "${key}".`,
+    )
+  }
+  if (lines.length === 0) {
+    return documentBlock(
+      details,
+      null,
+      `Nothing was heard in it${upload.heard === 'ok' ? '' : ` (${upload.heard})`}; ${tools}.`,
+    )
+  }
+  return documentBlock(
+    details,
+    lines.join('\n'),
+    `An uploaded video, heard by the phone's speech model: ${lines.length} ${lines.length === 1 ? 'line' : 'lines'} with [m:ss] times. Its shots are indexed: ${tools}.`,
+  )
+}
 
 /**
  * The block the model reads for a PDF: its pages whole when short, else

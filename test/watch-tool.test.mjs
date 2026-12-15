@@ -517,6 +517,50 @@ describe('the watch_video tool', () => {
     assert.deepEqual(await readdir(root), [])
   })
 
+  it('watches an uploaded video by its key, as the file store keeps it', async () => {
+    const { tool, root } = await wired(fakeSource(), fakeSource())
+    await writeFile(
+      join(root, 'abcdef0123456789.json'),
+      JSON.stringify({
+        key: 'abcdef0123456789',
+        id: 'upload:abcdef0123456789',
+        url: 'upload:abcdef0123456789',
+        title: 'clip.mp4',
+        channel: '',
+        durationSeconds: 60,
+        views: null,
+        likes: null,
+        publishedAt: null,
+        description: '',
+        live: false,
+        fetchedAt: 1_000_000,
+        source: 'yt-dlp',
+        tracks: [{ code: 'en', kind: 'auto', name: 'English (heard)' }],
+        transcripts: {
+          en: { kind: 'auto', name: 'English (heard)', cues: CUES.slice(0, 12) },
+        },
+        storyboards: [],
+        segments: [],
+        upload: {
+          id: 'abcdef0123456789',
+          path: '/files/clip.mp4',
+          heard: 'ok',
+          shots: 3,
+          sheets: 1,
+        },
+      }),
+    )
+    const result = await watch(tool, { url: 'abcdef0123456789' }, BLIND)
+    assert.equal(result.isError, undefined)
+    const text = textOf(result)
+    assert.match(
+      text,
+      /^clip\.mp4 — \nupload:abcdef0123456789 · 1:00\nCaptions: English \(heard\)\.\n/,
+    )
+    assert.match(text, /\[0:00\] Sentence number 0/)
+    assert.equal(result.details?.title, 'clip.mp4')
+  })
+
   it('refuses what is not a video link without asking anyone', async () => {
     const youtube = fakeSource()
     const ytdlp = fakeSource()

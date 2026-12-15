@@ -46,6 +46,9 @@ const SECTION_MARGIN_MS = 2500
 /** A full look's stretch gets this long to download. */
 const SECTION_TIMEOUT_MS = 2 * 60_000
 
+/** An uploaded video goes by the first sixteen characters of its sha256 (`src/local-video.mjs`). */
+const UPLOAD_KEY = /^[0-9a-f]{16}$/
+
 /**
  * @param {unknown} value
  * @returns {Record<string, unknown>} the value itself when it is an object, else an empty one
@@ -617,12 +620,20 @@ export const stripOf = async ({ made, url, moments, run = runFfmpeg, signal }) =
  *
  * @param {{
  *   type: { Object: (properties: Record<string, any>) => unknown, String: (opts?: Record<string, any>) => unknown, Optional: (schema: any) => unknown, Array: (items: any) => unknown, Number: (opts?: Record<string, any>) => unknown, Union: (schemas: any[]) => unknown },
- *   index: { ensure(watched: { key: string, url: string, title: string }, options?: { onProgress?: (step: string, done: number, total: number) => void, signal?: AbortSignal }): Promise<import('./video-index.mjs').Index>, status(key: string): Promise<import('./video-index.mjs').Status>, get(key: string): Promise<import('./video-index.mjs').Index | null> },
+ *   index: { ensure(watched: { key: string, url: string, title: string }, options?: { onProgress?: (step: string, done: number, total: number) => void, signal?: AbortSignal, source?: string }): Promise<import('./video-index.mjs').Index>, status(key: string): Promise<import('./video-index.mjs').Status>, get(key: string): Promise<import('./video-index.mjs').Index | null> },
  *   section?: (url: string, tMs: number, file: string, indexed: Source, signal?: AbortSignal) => Promise<Source>,
  *   run?: typeof runFfmpeg,
- * }} deps `section` fetches a 1080p stretch; injectable so specs never do
+ *   kept?: (key: string) => Promise<{ title?: string, upload?: { id: string, path: string } } | null>,
+ * }} deps `section` fetches a 1080p stretch; injectable so specs never do;
+ *   `kept` is the watch tool's kept video, which tells an uploaded one's file
  */
-export const createFrameTool = ({ type, index, section = downloadSection, run = runFfmpeg }) => ({
+export const createFrameTool = ({
+  type,
+  index,
+  section = downloadSection,
+  run = runFfmpeg,
+  kept,
+}) => ({
   name: 'video_frame',
   label: 'Video Frame',
   description:
@@ -685,9 +696,10 @@ export const createFrameTool = ({ type, index, section = downloadSection, run = 
     }
     const video = typeof params.video === 'string' ? params.video.trim() : ''
     const reference = videoReference(video)
-    if (reference === null && !/^https?:\/\/\S+$/i.test(video)) {
+    const upload = UPLOAD_KEY.test(video) ? await kept?.(video) : undefined
+    if (reference === null && !/^https?:\/\/\S+$/i.test(video) && !UPLOAD_KEY.test(video)) {
       return failed(
-        `"${video}" is not a video. Pass a YouTube link in any form, a bare video id, or the page address of a video watched with watch_video.`,
+        `"${video}" is not a video. Pass a YouTube link in any form, a bare video id, the page address of a video watched with watch_video, or an uploaded video's key.`,
       )
     }
     const { looks, errors } = looksOf(params)
@@ -697,15 +709,25 @@ export const createFrameTool = ({ type, index, section = downloadSection, run = 
     const key =
       reference !== null
         ? reference.id
-        : createHash('sha256').update(video).digest('hex').slice(0, 16)
-    const url = reference !== null ? `https://www.youtube.com/watch?v=${reference.id}` : video
+        : UPLOAD_KEY.test(video)
+          ? video
+          : createHash('sha256').update(video).digest('hex').slice(0, 16)
+    const url =
+      upload !== undefined && upload !== null
+        ? `upload:${String(upload.upload?.id ?? key)}`
+        : reference !== null
+          ? `https://www.youtube.com/watch?v=${reference.id}`
+          : video
     onUpdate?.({
       content: [{ type: 'text', text: 'Indexing the video for sharp frames…' }],
       details: {},
     })
     let made
     try {
-      made = await index.ensure({ key, url, title: video }, { signal })
+      made = await index.ensure(
+        { key, url, title: upload?.title ?? video },
+        upload?.upload?.path ? { source: String(upload.upload.path), signal } : { signal },
+      )
     } catch (error) {
       return failed(
         `${video} could not be indexed: ${error instanceof Error ? error.message : String(error)}`,

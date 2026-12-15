@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, describe, it } from 'node:test'
-import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -11,6 +11,7 @@ import {
   provenanceOf,
   citedOf,
   termsOf,
+  videoKeyOf,
 } from '../src/retina.mjs'
 
 /** The test video's transcript, cut to what the specs need: one cue every 5 s, four of them about the horse. */
@@ -165,6 +166,53 @@ describe('the pick before a turn', () => {
     )
   })
 
+  it('shows a freshly uploaded video whole, when its message has no words of its own', () => {
+    const pick = pickOf({
+      ...BASE,
+      segments: [],
+      text: '',
+      terms: [],
+      hits: [],
+      upload: { title: 'clip.mp4' },
+    })
+    assert.equal(pick?.basis, 'upload')
+    assert.deepEqual(pick?.window, { fromMs: 0, toMs: 60_000, hits: [] })
+    assert.equal(
+      pickOf({
+        ...BASE,
+        segments: [],
+        text: 'the horse',
+        terms: ['horse'],
+        hits,
+        upload: { title: 'clip.mp4' },
+      })?.basis,
+      'terms',
+    )
+    assert.equal(
+      pickOf({ ...BASE, segments: [], text: 'the horse', terms: ['horse'], hits })?.basis,
+      'terms',
+    )
+  })
+
+  it('finds the video a chat uploaded from the block its message carries, before any watch', () => {
+    assert.deepEqual(
+      videoKeyOf('have a look', [
+        {
+          role: 'user',
+          text: '<document name="a.txt" kind="text" size="1 KB" lines="2" path="/p"></document>\n\nsome notes',
+        },
+        { role: 'assistant', content: [{ type: 'text', text: 'ok' }] },
+        {
+          role: 'user',
+          text: '<document name="clip.mp4" kind="video" size="1.8 MB" lines="1" path="/p" key="cdea8964d9b4b942" duration="0:20"></document>\n\nhave a look',
+        },
+      ]),
+      'cdea8964d9b4b942',
+    )
+    assert.equal(videoKeyOf('hello', [{ role: 'user', text: 'nothing here' }]), null)
+    assert.equal(videoKeyOf('have a look', [], ['abcdef0123456789']), 'abcdef0123456789')
+  })
+
   it('spells out what was sent and why, in a line', () => {
     const pick = /** @type {Exclude<ReturnType<typeof pickOf>, null>} */ (
       pickOf({ ...BASE, text: "now the horse's hocks", segments: [] })
@@ -237,7 +285,7 @@ describe('the retina port', () => {
     segments: [{ category: 'sponsor', startMs: 50_000, endMs: 58_000 }],
   }
   /** The video's local index, as far as the port reads it. */
-  const MADE = {
+  const MADE = /** @type {any} */ ({
     key: 'kQf7sUyjQ_o',
     url: WATCHED.url,
     title: 'Horses',
@@ -254,7 +302,7 @@ describe('the retina port', () => {
     prosody: { pauses: [], loud: [], integrated: null },
     builtAt: 1,
     elapsedMs: 1,
-  }
+  })
   /** A JPEG as far as the tests care, ending in a byte that says which moment it is. */
   const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xd9])
   const at = (/** @type {number} */ tMs) => Buffer.concat([JPEG, Buffer.from([tMs / 1000])])
@@ -275,6 +323,13 @@ describe('the retina port', () => {
       gapMs: 10_000,
       watched: async (/** @type {string} */ key) => {
         asked.push(`watched:${key}`)
+        if (key === 'abcdef0123456789')
+          return {
+            ...WATCHED,
+            key,
+            url: `upload:${key}${key}${key}${key}`,
+            upload: { id: key, path: '/x', heard: 'ok', shots: 2, sheets: 1 },
+          }
         return key === 'kQf7sUyjQ_o' ? WATCHED : null
       },
       index: {
@@ -448,5 +503,29 @@ describe('the retina port', () => {
       sees: true,
     })
     assert.equal(elsewhere, null)
+  })
+
+  it('shows a video uploaded with the message whole, as its shot sheets, without a watch in the chat', async () => {
+    const { port, root, asked } = await wired({ state: 'ready' })
+    const sheet = join(root, 'kQf7sUyjQ_o', 'sheets', '01.jpg')
+    await mkdir(join(root, 'kQf7sUyjQ_o', 'sheets'), { recursive: true })
+    await writeFile(sheet, at(42_000))
+    MADE.sheets = [{ index: 0, tiles: [], file: sheet, fromMs: 0, toMs: 60_000 }]
+    const seen = await port.pick({
+      session: 's3',
+      text: 'have a look',
+      photos: 0,
+      transcript: [],
+      context: null,
+      sees: true,
+      uploads: ['abcdef0123456789'],
+    })
+    assert.deepEqual(asked, ['watched:abcdef0123456789'])
+    assert.equal(seen?.images.length, 1)
+    assert.equal(seen?.images[0]?.data, at(42_000).toString('base64'))
+    assert.equal(
+      seen?.text,
+      '[retina] the uploaded video "Horses" → sent 0:00–1:00 (shot sheets 1 of 1)',
+    )
   })
 })

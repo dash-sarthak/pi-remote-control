@@ -5,6 +5,7 @@ import {
   INLINE_TEXT_CHARS,
   MAX_DOCUMENTS,
   MAX_DOCUMENT_BYTES,
+  MAX_VIDEO_BYTES,
   checkDocument,
   countLines,
   documentBlock,
@@ -17,9 +18,10 @@ import {
 const bytes = (/** @type {string} */ text) => new TextEncoder().encode(text)
 
 describe('document limits', () => {
-  it('takes four documents of up to 20 MB each', () => {
+  it('takes four documents of up to 20 MB each, and videos of up to 200 MB', () => {
     assert.equal(MAX_DOCUMENTS, 4)
     assert.equal(MAX_DOCUMENT_BYTES, 20 * 1024 * 1024)
+    assert.equal(MAX_VIDEO_BYTES, 200 * 1024 * 1024)
   })
 
   it('sends text whole up to about four thousand tokens', () => {
@@ -48,10 +50,33 @@ describe('telling what a picked document is', () => {
   it('refuses binary files that are not documents', () => {
     const zip = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 0, 0])
     assert.deepEqual(checkDocument({ name: 'photos.zip', size: 100, head: zip }), {
-      error: "PiChat can't read photos.zip — it takes text files, PDFs and Excel sheets.",
+      error: "PiChat can't read photos.zip — it takes text files, PDFs and videos.",
     })
     const invalid = new Uint8Array([0x68, 0xff, 0xfe, 0x69])
     assert.ok('error' in checkDocument({ name: 'odd.txt', size: 4, head: invalid }))
+  })
+
+  it('knows a video by its container — mp4, WebM, Matroska, AVI — whatever its name', () => {
+    const mp4 = new Uint8Array([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d])
+    const webm = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81])
+    const avi = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0x20, 0x41, 0x56, 0x49, 0x20])
+    for (const [head, name] of /** @type {Array<[Uint8Array, string]>} */ ([
+      [mp4, 'clip'],
+      [mp4, 'IMG_1234.MOV'],
+      [webm, 'recording.webm'],
+      [webm, 'clip.mkv'],
+      [avi, 'old.avi'],
+    ])) {
+      assert.deepEqual(
+        checkDocument({ name, size: 100 * 1024 * 1024, head }),
+        { kind: 'video' },
+        name,
+      )
+    }
+    assert.deepEqual(checkDocument({ name: 'big.mp4', size: 300 * 1024 * 1024, head: mp4 }), {
+      error:
+        'big.mp4 is 300 MB — too big for the app (limit 200 MB). Put it in shared/inbox and tell me its name.',
+    })
   })
 
   it('knows a PDF by its signature, whatever its name', () => {

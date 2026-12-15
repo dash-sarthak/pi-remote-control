@@ -15,7 +15,7 @@
  * @typedef {{ category: string, startMs: number, endMs: number }} Segment
  * @typedef {{ key: string, window: { fromMs: number, toMs: number }, reply: string }} State what a chat was last shown
  * @typedef {{
- *   basis: 'terms' | 'cited times' | 'last window', text: string, terms: string[],
+ *   basis: 'terms' | 'cited times' | 'last window' | 'upload', text: string, terms: string[],
  *   window: Cluster, also: Cluster[], skipped: Array<{ cluster: Cluster, segment: Segment }>,
  *   inside: Segment[], cited: number[],
  * }} Pick
@@ -24,7 +24,7 @@
  */
 
 import { createHash } from 'node:crypto'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { clock, pickTrack } from './captions.mjs'
@@ -157,11 +157,21 @@ const densest = (clusters) =>
  *
  * @param {{
  *   text: string, terms: string[], hits: Hit[], starts: number[], durationMs: number, segments: Segment[],
- *   state: State | null, gapMs?: number,
- * }} ask
+ *   state: State | null, gapMs?: number, upload?: { title: string },
+ * }} ask `upload` names a video uploaded with the message itself
  * @returns {Pick | null}
  */
-export const pickOf = ({ text, terms, hits, starts, durationMs, segments, state, gapMs }) => {
+export const pickOf = ({
+  text,
+  terms,
+  hits,
+  starts,
+  durationMs,
+  segments,
+  state,
+  gapMs,
+  upload,
+}) => {
   const quoted = text.trim().replace(/\s+/g, ' ').slice(0, 60)
   if (terms.length > 0 && hits.length > 0) {
     const clusters = clustersOf(hits, { starts, durationMs, gapMs })
@@ -184,6 +194,18 @@ export const pickOf = ({ text, terms, hits, starts, durationMs, segments, state,
       also: kept.filter((cluster) => cluster !== window),
       skipped: standing.length > 0 ? inside : [],
       inside: standing.length > 0 ? [] : inside.map((each) => each.segment),
+      cited: [],
+    }
+  }
+  if (upload !== undefined && terms.length === 0) {
+    return {
+      basis: 'upload',
+      text: upload.title,
+      terms: [],
+      window: { fromMs: 0, toMs: durationMs, hits: [] },
+      also: [],
+      skipped: [],
+      inside: [],
       cited: [],
     }
   }
@@ -253,6 +275,13 @@ export const momentsOf = (pick, count) => {
  * @returns {string}
  */
 export const provenanceOf = (pick, { frames, size, tiles, note }) => {
+  if (pick.basis === 'upload') {
+    const how =
+      frames.length > 0
+        ? `sheets at ${frames.map(clock).join(', ')}${note ? `; ${note}` : ''}`
+        : (note ?? 'nothing shown')
+    return `[retina] the uploaded video "${pick.text}" → sent ${clock(pick.window.fromMs)}–${clock(pick.window.toMs)} (${how})`
+  }
   const lead =
     pick.basis === 'terms'
       ? `terms: ${pick.terms.join(', ')}`
@@ -375,12 +404,18 @@ const hitsOf = (file, terms) => {
  *
  * @param {string} text
  * @param {Spoken[]} transcript
+ * @param {string[]} [uploads] videos uploaded with the message, by key
  * @returns {string | null} the video's key, as the watch tool keeps it
  */
-export const videoKeyOf = (text, transcript) => {
+export const videoKeyOf = (text, transcript, uploads = []) => {
+  if (uploads.length > 0) return uploads[0] ?? null
   const linked = videoReferences(text)[0]
   if (linked !== undefined) return linked.id
   for (const message of [...transcript].reverse()) {
+    if (message.role === 'user' && typeof message.text === 'string') {
+      const uploaded = uploadedKey(message.text)
+      if (uploaded !== null) return uploaded
+    }
     if (message.role !== 'assistant') continue
     for (const block of [...(message.content ?? [])].reverse()) {
       if (block.type !== 'toolCall') continue
@@ -396,6 +431,27 @@ export const videoKeyOf = (text, transcript) => {
     }
   }
   return null
+}
+
+/**
+ * The key of the video a message uploaded, from the last `<document …
+ * kind="video" …>` block it carries; null when it carries none.
+ *
+ * @param {string} text
+ * @returns {string | null}
+ */
+const uploadedKey = (text) => {
+  /** @type {string | null} */
+  let key = null
+  for (const [tag] of text.matchAll(/<document ((?:[a-z]+="[^"]*" ?)+)>/g)) {
+    const attributes = Object.fromEntries(
+      [...tag.matchAll(/([a-z]+)="([^"]*)"/g)].map(([, name, value]) => [name ?? '', value ?? '']),
+    )
+    if (attributes.kind === 'video' && /^[0-9a-f]{16}$/.test(attributes.key ?? '')) {
+      key = /** @type {string} */ (attributes.key)
+    }
+  }
+  return key
 }
 
 /**
@@ -421,7 +477,7 @@ const lastReplyOf = (transcript) => {
  * @param {{
  *   root: string,
  *   watched: (key: string) => Promise<any | null>,
- *   index: { ensure(watched: { key: string, url: string, title: string }): Promise<any>, status(key: string): Promise<import('./video-index.mjs').Status>, get(key: string): Promise<any | null> },
+ *   index: { ensure(watched: { key: string, url: string, title: string }, options?: { source?: string }): Promise<any>, status(key: string): Promise<import('./video-index.mjs').Status>, get(key: string): Promise<any | null> },
  *   sheets: (key: string, fromMs: number, toMs: number) => Promise<Buffer[]>,
  *   frames: (made: any, url: string, looks: import('./frame-tool.mjs').Look[]) => Promise<Array<{ jpeg: Buffer, line: string }>>,
  *   strip: (made: any, moments: number[]) => Promise<Buffer>,
@@ -439,11 +495,11 @@ export const createRetina = ({ root, watched, index, sheets, frames, strip, gapM
    * What a message is shown of its video, and the line that says so;
    * null when the message is about no watched video.
    *
-   * @param {{ session: string, text: string, photos: number, transcript: Spoken[], context: { tokens: number | null, [more: string]: unknown } | null, sees: boolean }} ask `photos` are the user's own, which come first
+   * @param {{ session: string, text: string, photos: number, transcript: Spoken[], context: { tokens: number | null, [more: string]: unknown } | null, sees: boolean, uploads?: string[] }} ask `photos` are the user's own, which come first; `uploads` are videos uploaded with the message, by key
    * @returns {Promise<{ text: string, images: WireImage[] } | null>}
    */
-  const pick = async ({ session, text, photos, transcript, context, sees }) => {
-    const key = videoKeyOf(text, transcript)
+  const pick = async ({ session, text, photos, transcript, context, sees, uploads = [] }) => {
+    const key = videoKeyOf(text, transcript, uploads) ?? memory.get(session)?.key ?? null
     if (key === null) return null
     const kept = await watched(key)
     if (kept === null) return null
@@ -470,6 +526,7 @@ export const createRetina = ({ root, watched, index, sheets, frames, strip, gapM
       gapMs,
       segments: kept.segments ?? [],
       state,
+      upload: uploads.includes(key) ? { title: String(kept.title ?? '') } : undefined,
     })
     if (pick_ === null) return null
     memory.set(session, { key, window: pick_.window })
@@ -493,10 +550,40 @@ export const createRetina = ({ root, watched, index, sheets, frames, strip, gapM
       }
     }
 
+    if (pick_.basis === 'upload') {
+      const status = await index.status(key)
+      if (status.state !== 'ready') {
+        if (status.state === 'none') {
+          index
+            .ensure({ key, url: kept.url, title: kept.title }, { source: kept.upload?.path })
+            .catch(() => undefined)
+        }
+        const note =
+          status.state === 'failed'
+            ? `no sheets yet — it could not be indexed: ${status.error}`
+            : 'no sheets yet — it is still being indexed; they follow with the next message'
+        return {
+          text: provenanceOf(pick_, { frames: [], size: 'frame', tiles: [], note }),
+          images: [],
+        }
+      }
+      const made = await index.get(key)
+      const sheets = /** @type {Array<{ file: string }>} */ (made?.sheets ?? []).slice(0, room)
+      const images = await Promise.all(sheets.map((sheet) => readFile(sheet.file)))
+      const numbering = `shot sheets ${sheets.length} of ${made?.sheets.length ?? 0}`
+      return {
+        text: provenanceOf(pick_, { frames: [], size: 'frame', tiles: [], note: numbering }),
+        images: images.map(image),
+      }
+    }
+
     const status = await index.status(key)
     if (status.state !== 'ready') {
-      if (status.state === 'none')
-        index.ensure({ key, url: kept.url, title: kept.title }).catch(() => undefined)
+      if (status.state === 'none') {
+        index
+          .ensure({ key, url: kept.url, title: kept.title }, { source: kept.upload?.path })
+          .catch(() => undefined)
+      }
       const note =
         status.state === 'failed'
           ? `storyboard sheets cover it; the video could not be indexed locally: ${status.error}`

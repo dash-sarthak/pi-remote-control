@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync } from 'node:fs'
 import { mkdir, readdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createCaptureBroker } from './captures.mjs'
@@ -30,9 +31,11 @@ import { createArtifactStore } from './artifacts.mjs'
 import { createArtifactTool } from './artifact-tool.mjs'
 import { createSessionIndex } from './session-index.mjs'
 import { createWebSearchTool } from './web-search.mjs'
-import { createVoicePort } from './whisper.mjs'
+import { createVoicePort, whisperPaths } from './whisper.mjs'
 import { createWatchTool, videoPrewarmExtension } from './watch-tool.mjs'
 import { createFrameTool, looksToJpegs, lookLine, stripOf } from './frame-tool.mjs'
+import { createAsr } from './asr.mjs'
+import { createLocalVideo } from './local-video.mjs'
 import { createRetina } from './retina.mjs'
 import { createVideoIndex } from './video-index.mjs'
 import { createYtdlp, runYtdlp } from './yt-dlp.mjs'
@@ -115,7 +118,14 @@ const main = async () => {
     sponsorblock: createSponsorBlock({ fetch: fetcher }),
     index: videos,
   })
-  const frame = createFrameTool({ type: pi.Type, index: videos })
+  const frame = createFrameTool({ type: pi.Type, index: videos, kept: (key) => watch.kept(key) })
+  // An uploaded video: indexed where it lies, heard by the house speech model,
+  // kept as a watched video — the file store starts it the moment the upload ends
+  const localVideo = createLocalVideo({
+    root: join(PICHAT_DIR, 'videos'),
+    index: videos,
+    asr: createAsr({ paths: whisperPaths(HOME), dir: tmpdir() }),
+  })
   // The pre-turn pick: what a message about a watched video is shown of it
   const retina = createRetina({
     root: join(PICHAT_DIR, 'videos'),
@@ -181,7 +191,7 @@ const main = async () => {
     defaultWorkspace: DEFAULT_WORKSPACE,
     captures,
     fixturesDir: FIXTURES_DIR,
-    files: createFileStore(join(PICHAT_DIR, 'files')),
+    files: createFileStore(join(PICHAT_DIR, 'files'), { video: localVideo }),
     installs,
     artifacts,
     // Parakeet: the LibriSpeech-only zipformer (zipformer.mjs) misheard

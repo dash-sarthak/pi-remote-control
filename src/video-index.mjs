@@ -585,24 +585,26 @@ export const createVideoIndex = ({
   }
 
   /**
-   * Build a video's index, step by step, saying how far it has got.
+   * Build a video's index, step by step, saying how far it has got. An
+   * uploaded video is read where it lies; a linked one is downloaded.
    *
    * @param {{ key: string, url: string, title: string }} watched
    * @param {Progress} onProgress
    * @param {AbortSignal | undefined} signal
+   * @param {string | undefined} source an uploaded file to index in place
    * @returns {Promise<Index>}
    * @throws {Error} when any step fails, saying which
    */
-  const build = async (watched, onProgress, signal) => {
+  const build = async (watched, onProgress, signal, source) => {
     const started = now()
     const dir = dirOf(watched.key)
     await rm(dir, { recursive: true, force: true })
     await mkdir(dir, { recursive: true })
     onProgress('download', 0, 1)
-    const { file } = await download(watched.url, dir, signal)
+    const file = source ?? (await download(watched.url, dir, signal)).file
     onProgress('download', 1, 1)
-    const source = await probe(file)
-    const frameMs = source.fps > 0 ? 1000 / source.fps : 41.7
+    const source_ = await probe(file)
+    const frameMs = source_.fps > 0 ? 1000 / source_.fps : 41.7
 
     onProgress('shots', 0, 1)
     const detection = await run([
@@ -622,7 +624,7 @@ export const createVideoIndex = ({
     if (detection.code !== 0) {
       throw new Error(`scene detection failed: ${lastLine(detection.stderr)}`)
     }
-    const shots = shotsOf(chosenOf(detection.stderr), source.durationMs)
+    const shots = shotsOf(chosenOf(detection.stderr), source_.durationMs)
     const wanted = tilesOf(shots)
     onProgress('shots', 1, 1)
 
@@ -654,7 +656,7 @@ export const createVideoIndex = ({
     }
     await rm(frames, { recursive: true, force: true })
 
-    const tileHeight = Math.round((TILE_WIDTH * source.height) / source.width / 2) * 2
+    const tileHeight = Math.round((TILE_WIDTH * source_.height) / source_.width / 2) * 2
     const sheetsDir = join(dir, 'sheets')
     await mkdir(sheetsDir, { recursive: true })
     /** @type {Sheet[]} */
@@ -704,7 +706,7 @@ export const createVideoIndex = ({
       key: watched.key,
       url: watched.url,
       title: watched.title,
-      source,
+      source: source_,
       shots,
       tiles,
       sheets,
@@ -724,11 +726,11 @@ export const createVideoIndex = ({
      * built now — asked for twice at once, built once.
      *
      * @param {{ key: string, url: string, title: string }} watched
-     * @param {{ onProgress?: Progress, signal?: AbortSignal }} [options]
+     * @param {{ onProgress?: Progress, signal?: AbortSignal, source?: string }} [options] `source` is an uploaded file to index in place of a download
      * @returns {Promise<Index>}
      * @throws {Error} when the index cannot be built, saying why
      */
-    async ensure(watched, { onProgress = () => undefined, signal } = {}) {
+    async ensure(watched, { onProgress = () => undefined, signal, source } = {}) {
       const made = await read(watched.key)
       if (made !== null) return made
       const inFlight = building.get(watched.key)
@@ -742,7 +744,7 @@ export const createVideoIndex = ({
         onProgress(step, done, total)
       }
       report('download', 0, 1)
-      const started = build(watched, report, signal)
+      const started = build(watched, report, signal, source)
       building.set(watched.key, started)
       try {
         const index = await started
