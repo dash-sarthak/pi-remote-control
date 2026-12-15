@@ -44,6 +44,8 @@ import { NO_EDITORS_SCRIPT } from '../src/editorless.mjs'
  * @property {FakeAgentSession | null} lastSession
  * @property {{ create(cwd: string): Promise<FakeAgentSession>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<FakeAgentSession> }} SessionManager
  * @property {(opts: { sessionManager: unknown }) => Promise<{ session: FakeAgentSession }>} createAgentSession
+ * @property {((cwd: string, options?: { shellPath?: string }) => { name: string, shellPath?: string })} [createBashToolDefinition]
+ * @property {((options?: { shellPath?: string }) => { exec: () => Promise<{ exitCode: number }> })} [createLocalBashOperations]
  * @property {new (runtime: unknown) => { find(provider: string, id: string): unknown, getAll(): unknown[] }} ModelRegistry
  */
 
@@ -189,6 +191,58 @@ describe('the pi sessions adapter', () => {
     const pi = makeFakePi()
     await createPiSessions(pi).create('/tmp/demo')
     assert.equal(pi.builtOpts?.customTools, undefined)
+  })
+
+  it('binds every session’s bash tool to the shell pi-serve resolved, ahead of the other tools', async () => {
+    const pi = makeFakePi()
+    /** @type {Array<[string, { shellPath?: string } | undefined]>} */
+    const asked = []
+    pi.createBashToolDefinition = (
+      /** @type {string} */ cwd,
+      /** @type {{ shellPath?: string } | undefined} */ options,
+    ) => {
+      asked.push([cwd, options])
+      return { name: 'bash', ...options }
+    }
+    const port = createPiSessions(pi, {
+      shellPath: '/data/data/com.termux/files/usr/bin/bash',
+      customTools: [{ name: 'web_search' }],
+    })
+    await port.create('/tmp/demo')
+    assert.deepEqual(asked, [
+      ['/tmp/demo', { shellPath: '/data/data/com.termux/files/usr/bin/bash' }],
+    ])
+    const tools = /** @type {Array<{ name: string }>} */ (pi.builtOpts?.customTools)
+    assert.deepEqual(
+      tools.map((tool) => tool.name),
+      ['bash', 'web_search'],
+    )
+    await port.open('a2')
+    assert.equal(asked.length, 2)
+  })
+
+  it('runs the user’s own commands on the same shell', async () => {
+    const pi = makeFakePi()
+    /** @type {Array<{ shellPath?: string } | undefined>} */
+    const locals = []
+    pi.createLocalBashOperations = (/** @type {{ shellPath?: string } | undefined} */ options) => {
+      locals.push(options)
+      return { exec: async () => ({ exitCode: 0 }) }
+    }
+    pi.createBashToolDefinition = (
+      /** @type {string} */ cwd,
+      /** @type {{ shellPath?: string } | undefined} */ options,
+    ) => ({ name: 'bash', cwd, ...options })
+    const handle = await createPiSessions(pi, { shellPath: '/usr/bin/bash' }).create('/tmp/demo')
+    assert.deepEqual(
+      /** @type {Array<{ name: string }>} */ (pi.builtOpts?.customTools).map((tool) => tool.name),
+      ['bash'],
+    )
+    /** @type {any} */
+    const session = pi.lastSession
+    session.executeBash = async () => ({ output: '', exitCode: 0, cancelled: false })
+    await handle.bash('ls', 'bash-1', false)
+    assert.deepEqual(locals, [{ shellPath: '/usr/bin/bash' }])
   })
 
   it('forwards pi stream events in the pichat wire shape', async () => {
@@ -1324,9 +1378,9 @@ describe('messages sent while a reply runs, through the pi adapter', () => {
         return { exitCode: 0 }
       },
     })
-    const handle = await createPiSessions(pi).create('/tmp/demo')
+    pi.createBashToolDefinition = () => ({ name: 'bash' })
+    const handle = await createPiSessions(pi, { shellPath: '/bin/bash' }).create('/tmp/demo')
     const session = /** @type {any} */ (pi.lastSession)
-    session.settingsManager = { getShellPath: () => '/bin/bash' }
     /** @type {any} */
     let used = null
     session.executeBash = async (

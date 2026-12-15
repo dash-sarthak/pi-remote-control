@@ -36,6 +36,7 @@ import { createYouTube } from './youtube.mjs'
 import { createSearchTool } from './search-tool.mjs'
 import { sealProcess } from './nodump.mjs'
 import { recordPid } from './pidfile.mjs'
+import { bashOnPath } from './shell-tool.mjs'
 
 const PORT = 7777
 const HOST = '127.0.0.1'
@@ -52,7 +53,7 @@ const DEFAULT_WORKSPACE = join(HOME, 'conversations')
  * Import the pi SDK entry and its TypeBox schema builder from the newest
  * installed release.
  *
- * @returns {Promise<Parameters<typeof createPiSessions>[0] & { Type: Parameters<typeof createWebSearchTool>[0]['type'] & Parameters<typeof createBenchTool>[0]['type'], getAgentDir: () => string, SettingsManager: { create(cwd: string, agentDir: string): { getDefaultProvider(): string | undefined, getDefaultModel(): string | undefined } } }>}
+ * @returns {Promise<Parameters<typeof createPiSessions>[0] & { Type: Parameters<typeof createWebSearchTool>[0]['type'] & Parameters<typeof createBenchTool>[0]['type'], getAgentDir: () => string, SettingsManager: { create(cwd: string, agentDir: string): { getDefaultProvider(): string | undefined, getDefaultModel(): string | undefined, getShellPath(): string | undefined } } }>}
  */
 const importPi = async () => {
   const release = latestVersionDir(RELEASES)
@@ -107,6 +108,10 @@ const main = async () => {
     root: join(PICHAT_DIR, 'videos'),
   })
   const search = createSearchTool({ type: pi.Type, youtube, ytdlp })
+  // pi finds bash with `which`, which this Termux lacks, and falls back to
+  // dash; the shell is resolved once here, for every session's commands
+  const settingsManager = pi.SettingsManager.create(DEFAULT_WORKSPACE, pi.getAgentDir())
+  const shellPath = settingsManager.getShellPath() ?? bashOnPath(process.env.PATH ?? '')
   const index = createSessionIndex({ root: join(pi.getAgentDir(), 'sessions') })
   const artifacts = createArtifactStore(join(pi.getAgentDir(), 'sessions'))
   const artifact = createArtifactTool({ type: pi.Type, artifacts })
@@ -125,6 +130,7 @@ const main = async () => {
       ],
       visionTools: [screenshot.name, bench.name],
       trashDir: join(PICHAT_DIR, 'trash'),
+      ...(shellPath === undefined ? {} : { shellPath }),
       settingsDefault: () => {
         const settings = pi.SettingsManager.create(DEFAULT_WORKSPACE, pi.getAgentDir())
         return { provider: settings.getDefaultProvider(), id: settings.getDefaultModel() }

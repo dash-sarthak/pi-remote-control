@@ -3,6 +3,7 @@ import { mkdir, rename, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { editorlessOperations } from './editorless.mjs'
+import { bashToolFor } from './shell-tool.mjs'
 import { TITLE_PROMPT, cleanTitle, pickTitleModel, titleRequest } from './titles.mjs'
 import { messageTitle, withoutDocumentContent } from '../public/documents.js'
 
@@ -467,10 +468,12 @@ const freePath = (dir, name) => {
  * adapter stays testable without the package.
  *
  * @param {{ SessionManager: { create(cwd: string): Promise<{sessionId: string}>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(dir?: string): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<{sessionId: string}> }, createAgentSession(opts: { sessionManager: unknown, customTools?: unknown[] }): Promise<{ session: unknown }>, ModelRegistry: new (runtime: unknown) => { find(provider: string, id: string): unknown, getAll(): unknown[] } }} pi
- * @param {{ customTools?: unknown[], extensions?: unknown[], visionTools?: string[], trashDir?: string, settingsDefault?: () => { provider?: string, id?: string } }} [options]
+ * @param {{ customTools?: unknown[], extensions?: unknown[], visionTools?: string[], trashDir?: string, settingsDefault?: () => { provider?: string, id?: string }, shellPath?: string }} [options]
  *   custom tool definitions registered on every session this port creates
- *   or opens; pi extensions loaded into each of them; the directory `trash` moves session files into; and the
- *   default model pi's settings name for new sessions
+ *   or opens; pi extensions loaded into each of them; the directory `trash` moves session files into;
+ *   the default model pi's settings name for new sessions; and `shellPath`,
+ *   the shell every command runs on — the model's `bash` tool and the
+ *   user's own commands alike — bound in place of pi's own lookup
  * @returns {Omit<SessionsPort, 'search'>} everything but chat search,
  *   which the session index provides
  */
@@ -482,17 +485,18 @@ export const createPiSessions = (pi, options = {}) => {
   /** @type {import('./server.mjs').TitleUsage} */
   let titleUsage = { calls: 0, input: 0, output: 0, total: 0, cost: 0 }
   /**
-   * Pi's own shell for a session's commands (its configured shell path), with
-   * editors turned off; pi's default when the SDK offers no shell factory.
+   * Pi's own shell for a session's commands — the shell pi-serve resolved —
+   * with editors turned off; pi's default when the SDK offers no shell
+   * factory.
    *
-   * @param {unknown} session
    * @returns {import('./editorless.mjs').ShellOperations | undefined}
    */
-  const editorlessShell = (session) => {
+  const editorlessShell = () => {
     const local = /** @type {any} */ (pi).createLocalBashOperations
     if (typeof local !== 'function') return undefined
-    const settings = /** @type {any} */ (session).settingsManager
-    return editorlessOperations(local({ shellPath: settings?.getShellPath?.() }))
+    return editorlessOperations(
+      local(options.shellPath === undefined ? {} : { shellPath: options.shellPath }),
+    )
   }
   /** A model registry of its own for naming chats, built once from pi's settings. */
   const titleRegistryOf = () => {
@@ -514,7 +518,8 @@ export const createPiSessions = (pi, options = {}) => {
   /**
    * Options for createAgentSession, carrying any configured custom tools
    * and, when extensions are configured, a resource loader for the chat's
-   * folder that loads them alongside everything pi discovers itself.
+   * folder that loads them alongside everything pi discovers itself. The
+   * resolved shell comes first: it replaces pi's own `bash` tool by name.
    *
    * @param {unknown} sessionManager
    * @param {string | undefined} cwd the folder the chat runs in
@@ -523,7 +528,12 @@ export const createPiSessions = (pi, options = {}) => {
   const sessionOpts = async (sessionManager, cwd) => {
     /** @type {{ sessionManager: unknown, customTools?: unknown[], resourceLoader?: unknown }} */
     const opts = { sessionManager }
-    if (options.customTools !== undefined) opts.customTools = options.customTools
+    const bash =
+      cwd === undefined
+        ? undefined
+        : bashToolFor(/** @type {any} */ (pi), { cwd, shellPath: options.shellPath })
+    const customTools = [...(bash === undefined ? [] : [bash]), ...(options.customTools ?? [])]
+    if (bash !== undefined || options.customTools !== undefined) opts.customTools = customTools
     if (options.extensions !== undefined && cwd !== undefined) {
       const loader = new /** @type {any} */ (pi).DefaultResourceLoader({
         cwd,
@@ -568,7 +578,7 @@ export const createPiSessions = (pi, options = {}) => {
         /** @type {any} */ (session),
         () => registryOf(/** @type {any} */ (session)),
         options.visionTools ?? [],
-        () => editorlessShell(session),
+        editorlessShell,
       )
     },
     async open(/** @type {string} */ id) {
@@ -587,7 +597,7 @@ export const createPiSessions = (pi, options = {}) => {
         /** @type {any} */ (session),
         () => registryOf(/** @type {any} */ (session)),
         options.visionTools ?? [],
-        () => editorlessShell(session),
+        editorlessShell,
       )
     },
     async suggestTitle(/** @type {string} */ firstMessage) {
