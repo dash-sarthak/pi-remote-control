@@ -2,6 +2,12 @@
 
 set shell := ["/data/data/com.termux/files/usr/bin/bash", "-cu"]
 
+# The dev tools run through node, not their npm shims: the shims' `#!/usr/bin/env`
+# shebang only works where Termux's termux-exec rewrites it (a login shell), and
+# pi-serve's own sessions may be started without it.
+prettier := 'node node_modules/prettier/bin/prettier.cjs'
+tsc := 'node node_modules/typescript/bin/tsc'
+
 junit-jar := 'tools/java/junit-platform-console-standalone-1.11.4.jar'
 gjf-jar := 'tools/java/google-java-format-1.23.0-all-deps.jar'
 android-jar := 'tools/java/android-34.jar'
@@ -21,14 +27,14 @@ audit:
     npm audit
 
 typecheck:
-    npx tsc -p tsconfig.json
+    {{tsc}} -p tsconfig.json
 
 fmt:
-    npx prettier --write .
+    {{prettier}} --write .
     java -jar {{gjf-jar}} --replace $(find java -name '*.java')
 
 fmt-check:
-    npx prettier --check .
+    {{prettier}} --check .
     java -jar {{gjf-jar}} --dry-run --set-exit-if-changed $(find java -name '*.java')
 
 test:

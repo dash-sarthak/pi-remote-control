@@ -8,7 +8,10 @@ const result = (/** @type {string} */ toolName, /** @type {number} */ pictures) 
   role: 'toolResult',
   toolCallId: `call-${toolName}`,
   toolName,
-  content: [text('some text'), ...Array.from({ length: pictures }, (_, i) => image(`${toolName}-${i}`))],
+  content: [
+    text('some text'),
+    ...Array.from({ length: pictures }, (_, i) => image(`${toolName}-${i}`)),
+  ],
   isError: false,
 })
 
@@ -29,9 +32,15 @@ describe('evicting old video pictures from the context', () => {
     assert.equal(evicted, 3)
     assert.deepEqual(messages[1]?.content, [
       text('some text'),
-      text("[watch_video's picture was shown earlier; call video_frame for a moment of the video, or watch_video again]"),
-      text("[watch_video's picture was shown earlier; call video_frame for a moment of the video, or watch_video again]"),
-      text("[watch_video's picture was shown earlier; call video_frame for a moment of the video, or watch_video again]"),
+      text(
+        "[watch_video's picture was shown earlier; call video_frame for a moment of the video, or watch_video again]",
+      ),
+      text(
+        "[watch_video's picture was shown earlier; call video_frame for a moment of the video, or watch_video again]",
+      ),
+      text(
+        "[watch_video's picture was shown earlier; call video_frame for a moment of the video, or watch_video again]",
+      ),
     ])
     assert.equal(messages[1]?.toolName, 'watch_video')
     assert.deepEqual(messages[3], CHAT[3])
@@ -43,7 +52,9 @@ describe('evicting old video pictures from the context', () => {
     assert.deepEqual(messages[0], CHAT[0])
     assert.deepEqual(messages[4], CHAT[4])
     assert.equal(
-      messages.filter((message) => message.role === 'toolResult' && message.toolName === 'video_frame').length,
+      messages.filter(
+        (message) => message.role === 'toolResult' && message.toolName === 'video_frame',
+      ).length,
       2,
     )
   })
@@ -89,7 +100,10 @@ describe('the eviction extension', () => {
     extension(big.pi)
     const first = big.context({ messages: CHAT }, big.ctx)
     assert.equal(first.messages[1].content[1].type, 'text')
-    assert.equal(first.messages.filter((/** @type {any} */ message) => message.role === 'toolResult').length, 4)
+    assert.equal(
+      first.messages.filter((/** @type {any} */ message) => message.role === 'toolResult').length,
+      4,
+    )
     const later = big.context({ messages: CHAT }, { getContextUsage: () => undefined })
     assert.equal(later.messages[1].content[1].type, 'text')
   })
