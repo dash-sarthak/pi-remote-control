@@ -6,9 +6,10 @@ _decisions_, _gotchas_, and _next_.
 
 ## Status snapshot (2026-12-15, midday) — retina: agents watch video
 
-**Built and committed, `just check` green; not live yet — needs `just
-restart` from Termux.** Design: [retina.md](retina.md) (binding; its §12
-build order). Steps 1–4 of 7 done in one session:
+**Built and committed, `just check` green; steps 1–4 live since the
+user's `just restart`, step 5 needs another one.** Design:
+[retina.md](retina.md) (binding; its §12 build order). Steps 1–5 of 7 done
+in one session:
 
 - **Shell fix** (073bc17, retina §9): root cause was pi's `which bash`
   — this Termux has no `which`, so pi fell back to dash. pi-serve
@@ -59,11 +60,33 @@ size?, span?}]` → one image each (JPEG, `format=yuvj420p`), named in a
   `visionTools`. UI: "Looking closely at the video…", "looked at N video
   moments". The full chain was run live on the test video (Equus screen
   readable at 1568×882; strip catches the 3:21.5→3:22 cut).
-- **Next in retina's order**: 5 pre-turn pick (FTS5 over cues/ASR/shots,
-  clustering with minority tiles, conversation state, provenance line,
-  images attached server-side, budget knob), 6 context eviction via pi's
-  `context` event, 7 local uploads. Not built: ASR when captions are
-  missing; `siti`/blurdetect upgrades; OCR/captioner.
+- **The pre-turn pick** (d7fe373, `src/retina.mjs`): in the messages
+  route, before `run.start`, every message about a watched video (linked,
+  else the last `watch_video`/`video_frame` call in the transcript) is
+  searched by its words in `<root>/<key>/cues.sqlite` (FTS5 over the
+  caption cues, porter unicode61; terms from `termsOf`: possessives
+  stripped, links and clock times dropped, stop/video words out). Hits
+  cluster 90 s apart (`clustersOf`; a cluster ends at the next cue's
+  start); the densest is the window, others are "also mentioned", a
+  cluster inside a SponsorBlock segment is skipped and labelled (unless
+  it is the only one). Seeing models get the window as frames from the
+  indexed copy (`looksToJpegs`, spread over the budget: ≤30k ctx → 2,
+  ≤100k → 4, above → 8) plus one stamped strip of 320 px tiles for the
+  other mentions (`stripOf`; `hstack` needs ≥2 tiles, one is stamped
+  alone); until the index is ready, the storyboard sheets covering the
+  window (`watch.sheetsFor`); never more than `MAX_PHOTOS` images with
+  the user's photos first. A text-only model gets the `[retina]` line
+  and the matched lines. Deictic follow-ups ("zoom there") resolve to the
+  `[m:ss]` times in the model's last reply (±3/8 s), else the window
+  sent last, kept per session in memory. Live on the test video: "the 28
+  bones" → the wireframe-horse frame at 0:22 (231 ms first time, cached
+  after); "now the horse's hocks" → 4 frames 3:19–4:31 + a 0:35 tile
+  (1.4 s the first time).
+- **Next in retina's order**: 6 context eviction via pi's `context` event
+  (replace old video images with a stub, evict in batches), 7 local
+  uploads (upload path, same index). Not built: ASR when captions are
+  missing; a UI progress label for indexing (only the model reads the
+  status line today); `siti`/blurdetect upgrades; OCR/captioner.
 - **Gotcha**: `test/identity.test.mjs` "is refused by a client that
   trusts a different identity" is flaky (~1 in 20, before these changes);
   rerun when it bites `just check`.

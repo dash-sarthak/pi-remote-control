@@ -1,11 +1,12 @@
 # retina.md — how PiChat agents watch video
 
-Status 2026-12-15, midday: **build order steps 1–4 built and committed**
-(shell fix, storyboard sheets + SponsorBlock in `watch_video`, the video
-index, `video_frame`); steps 5–7 open. Measurements and open items:
-[STATE.md](STATE.md), top snapshot. Reopens the 2026-12-05 scope decision
-("photos + documents only, no video"). Binding standards: [AGENTS.md](AGENTS.md)
-(BDD first, `just check`, zero runtime deps).
+Status 2026-12-15, afternoon: **build order steps 1–5 built and
+committed** (shell fix, storyboard sheets + SponsorBlock in `watch_video`,
+the video index, `video_frame`, the pre-turn pick); steps 6–7 open.
+Measurements and open items: [STATE.md](STATE.md), top snapshot. Reopens
+the 2026-12-05 scope decision ("photos + documents only, no video").
+Binding standards: [AGENTS.md](AGENTS.md) (BDD first, `just check`, zero
+runtime deps).
 
 Provenance tags: **[C]** Claude (Claude Code session), **[G]** GLM-5.3-Flash
 (PiChat chat `~/.pi/agent/sessions/--data-data-com.termux-files-home-conversations--/2026-12-15T02-11-54-774Z_*.jsonl`),
@@ -340,8 +341,11 @@ again]`.
    480p h264+audio, not 360p + a separate `140`.
 4. ~~`frame-tool.mjs`: `video_frame` with looks/crop/size/span,
    vision-gated.~~ Done 2026-12-15.
-5. Pre-turn pick: FTS5 index, clustering with minority tiles, conversation
-   state, provenance line, image attachment, budget knob.
+5. ~~Pre-turn pick: FTS5 index, clustering with minority tiles,
+   conversation state, provenance line, image attachment, budget knob.~~
+   Done 2026-12-15 (`src/retina.mjs`; the conversation state is the window
+   sent last plus the `[m:ss]` times parsed from the model's reply, per
+   session in memory).
 6. Context eviction via pi `context` event.
 7. Local uploads (upload path, same index). Then optional OCR/captioner,
    then live.
