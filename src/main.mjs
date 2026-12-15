@@ -10,6 +10,7 @@ import { identityDir, loadIdentity } from './identity.mjs'
 import { createBashEditGuard } from './edit-bash-guard.mjs'
 import { defaultRules, loadRuleFiles, userRulesDir } from './edit-rules.mjs'
 import { createEditExtension } from './edit-tool.mjs'
+import { videoEvictionExtension } from './eviction.mjs'
 import {
   createInstallDecisions,
   createInstallGuard,
@@ -150,6 +151,7 @@ const main = async () => {
         createInstallGuard(),
         quotaWatchExtension({ book: quotaBook }),
         videoPrewarmExtension({ warm: watch.warm }),
+        videoEvictionExtension(),
       ],
       visionTools: [screenshot.name, bench.name, frame.name],
       trashDir: join(PICHAT_DIR, 'trash'),
