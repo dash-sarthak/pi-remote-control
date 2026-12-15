@@ -110,6 +110,16 @@ duration shots sheets heard>` with the heard lines; `blockFor` waits up
   12 ms, index + hear 3.3 s, 6 shots, 4 cues ("ThoroughBench" heard as
   "Thorbench" — the name errors the design predicted); follow-up "gpt 6
   astra" → frames at 0:04, 0:09.
+- **Guard against the provider's safety filter** (eviction.mjs, same
+  day): GLM's code 1301 is an input-side 400 that kills a chat for good —
+  the refused picture stays in the saved history and every turn re-sends
+  it. The design session died that way at 21:39 IST on the opening
+  segment's contact sheet; the measurements are in retina.md §9. The
+  `context` extension now drops the failed turn's pictures on the next
+  request (then all video pictures, then all pictures), with a note to the
+  model, and resets after a turn succeeds. `src/session-repair-cli.mjs`
+  unbricks a dead file (used on the design session: 9 pictures → notes,
+  original in `~/.pichat/trash/`); restart before opening it again.
 - **Gotcha (toolchain)**: a pi-serve started without `LD_PRELOAD`
   (no termux-exec) cannot run npm's `.bin` shims (`#!/usr/bin/env`), so
   `npx prettier`/`npx tsc` fail and `just check` dies with exit 127 —

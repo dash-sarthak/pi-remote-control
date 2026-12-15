@@ -268,6 +268,28 @@ again]`.
 
 ## 9. Harness bugs found on the way
 
+- **The provider's safety filter kills a chat (GLM code 1301) [M, 2026-12-15
+  evening].** The design session itself died at 21:39 IST: GLM-5.4 read
+  `shots/sheet_01.jpg` (the opening segment's contact sheet — Altman, Amodei,
+  a Nasdaq bell crowd, a "Person of the Year" page) and the next request
+  answered `400 {"code":"1301","contentFilter":[{"level":2,"role":"user"}]}`
+  — input-side, zero tokens out. The picture was already in the saved
+  history, so every later turn re-sent it and died identically (3×).
+  Bisected with isolated requests from a conversation chat: only the exact
+  original sheet blocks (5/5, on GLM-5.4 **and** 5.3-Flash; re-encoded q92/q70
+  and downscaled 960×540 block too); each of its 16 tiles passes, every
+  half and quarter passes, the same tiles recombined into a 4×4 grid pass
+  3/3, sheets 02–04 pass, the older whole-video sheet passes. A razor-edge
+  false positive on one dense collage, not a wall against video.
+  **Built**: the guard (`src/eviction.mjs`) — when the last assistant turn
+  died of 1301, the next request goes out without the pictures that turn
+  added, with a `[pi-serve] … removed` note on the user message; if it dies
+  again, without every video picture; again, without any picture; the
+  ladder resets once a turn succeeds. **Built**: `src/session-repair-cli.mjs`
+  replaces every picture in a dead session file with a note (backup in
+  `~/.pichat/trash/`), after which `just restart` brings the chat back.
+  Still worth doing: send each shot sheet as two 4×2 halves (measured clean
+  on the exact content; same tokens).
 - **PiChat's bash tool ran `sh` = dash** (`$PREFIX/bin/sh → dash`) [C, M].
   Root cause [M, 2026-12-15]: pi finds bash with `which bash`, and this
   Termux has no `which`, so pi fell back to `sh`. `command -v a b c`
