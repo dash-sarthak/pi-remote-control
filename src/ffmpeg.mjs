@@ -28,19 +28,47 @@ const JPEG_OUT = ['-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '3', 'pipe:1']
  * @param {{ stdin?: Buffer, signal?: AbortSignal, timeoutMs?: number }} [options]
  * @returns {Promise<Run>}
  */
-export const runFfmpeg = (args, { stdin, signal, timeoutMs = FFMPEG_TIMEOUT_MS } = {}) =>
+export const runFfmpeg = (args, options = {}) => runTool('ffmpeg', args, options)
+
+/**
+ * Run ffprobe to the end, answering its JSON.
+ *
+ * @param {string[]} args
+ * @param {{ signal?: AbortSignal, timeoutMs?: number }} [options]
+ * @returns {Promise<{ code: number, json: any, stderr: string }>}
+ */
+export const runFfprobe = async (args, options = {}) => {
+  const run = await runTool('ffprobe', ['-v', 'error', '-print_format', 'json', ...args], options)
+  let json = null
+  try {
+    json = JSON.parse(run.stdout.toString('utf8'))
+  } catch {
+    json = null
+  }
+  return { code: run.code, json, stderr: run.stderr }
+}
+
+/**
+ * Run a media tool to the end.
+ *
+ * @param {string} command `ffmpeg` or `ffprobe`
+ * @param {string[]} args
+ * @param {{ stdin?: Buffer, signal?: AbortSignal, timeoutMs?: number }} [options]
+ * @returns {Promise<Run>}
+ */
+const runTool = (command, args, { stdin, signal, timeoutMs = FFMPEG_TIMEOUT_MS } = {}) =>
   new Promise((resolve) => {
     /** @type {import('node:child_process').ChildProcessWithoutNullStreams} */
     let child
     try {
-      child = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'info', ...args], {
+      child = spawn(command, ['-hide_banner', '-loglevel', 'info', ...args], {
         stdio: ['pipe', 'pipe', 'pipe'],
       })
     } catch (error) {
       resolve({
         code: -1,
         stdout: Buffer.alloc(0),
-        stderr: `ffmpeg could not start: ${String(error)}`,
+        stderr: `${command} could not start: ${String(error)}`,
       })
       return
     }
@@ -67,8 +95,8 @@ export const runFfmpeg = (args, { stdin, signal, timeoutMs = FFMPEG_TIMEOUT_MS }
       failed = true
       stderr +=
         error.code === 'ENOENT'
-          ? 'ffmpeg is not installed\n'
-          : `ffmpeg could not run: ${error.message}\n`
+          ? `${command} is not installed\n`
+          : `${command} could not run: ${error.message}\n`
     })
     child.on('close', (code) => {
       if (done) return
@@ -78,7 +106,7 @@ export const runFfmpeg = (args, { stdin, signal, timeoutMs = FFMPEG_TIMEOUT_MS }
       resolve({
         code: failed ? -1 : (code ?? -1),
         stdout: Buffer.concat(out),
-        stderr: timedOut ? `ffmpeg did not finish in ${Math.round(timeoutMs / 1000)}s` : stderr,
+        stderr: timedOut ? `${command} did not finish in ${Math.round(timeoutMs / 1000)}s` : stderr,
       })
     })
   })

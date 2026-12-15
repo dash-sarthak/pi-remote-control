@@ -31,6 +31,7 @@ import { createSessionIndex } from './session-index.mjs'
 import { createWebSearchTool } from './web-search.mjs'
 import { createVoicePort } from './whisper.mjs'
 import { createWatchTool, videoPrewarmExtension } from './watch-tool.mjs'
+import { createVideoIndex } from './video-index.mjs'
 import { createYtdlp, runYtdlp } from './yt-dlp.mjs'
 import { createYouTube } from './youtube.mjs'
 import { createSearchTool } from './search-tool.mjs'
@@ -102,12 +103,14 @@ const main = async () => {
   const fetcher = globalThis.fetch
   const youtube = createYouTube({ fetch: fetcher })
   const ytdlp = createYtdlp({ run: runYtdlp, fetch: fetcher })
+  const videos = createVideoIndex({ root: join(PICHAT_DIR, 'videos') })
   const watch = createWatchTool({
     type: pi.Type,
     youtube,
     ytdlp,
     root: join(PICHAT_DIR, 'videos'),
     sponsorblock: createSponsorBlock({ fetch: fetcher }),
+    index: videos,
   })
   const search = createSearchTool({ type: pi.Type, youtube, ytdlp })
   // pi finds bash with `which`, which this Termux lacks, and falls back to

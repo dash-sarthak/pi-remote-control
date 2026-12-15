@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, describe, it } from 'node:test'
-import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { storyboardsOf } from '../src/storyboards.mjs'
@@ -722,6 +722,145 @@ describe('the watch_video tool', () => {
       const result = await watch(tool, { url: URL })
       assert.equal(result.isError, undefined)
       assert.doesNotMatch(textOf(result), /SponsorBlock/)
+    })
+  })
+
+  describe('a video indexed locally', () => {
+    const URL = 'https://www.youtube.com/watch?v=aircAruvnKk'
+    const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xd9])
+
+    /**
+     * An index as the tests need it: a state to report, sheets to show,
+     * and a memory of what it was asked to build.
+     *
+     * @param {string} root
+     * @param {{ state: 'none' | 'building' | 'ready' | 'failed', error?: string }} state
+     */
+    const fakeIndex = async (root, state) => {
+      const sheetsDir = join(root, 'aircAruvnKk', 'shot-sheets')
+      await mkdir(sheetsDir, { recursive: true })
+      await Promise.all([1, 2].map((n) => writeFile(join(sheetsDir, `0${n}.jpg`), JPEG)))
+      /** @type {string[]} */
+      const ensured = []
+      const index = {
+        key: 'aircAruvnKk',
+        url: URL,
+        title: 'The video',
+        source: {
+          file: join(root, 'aircAruvnKk', 'source.mp4'),
+          width: 854,
+          height: 480,
+          fps: 24,
+          durationMs: 300_000,
+        },
+        shots: [
+          { startMs: 0, endMs: 150_000 },
+          { startMs: 150_000, endMs: 300_000 },
+        ],
+        tiles: [],
+        sheets: [
+          { index: 0, tiles: [], file: join(sheetsDir, '01.jpg'), fromMs: 500, toMs: 149_500 },
+          { index: 1, tiles: [], file: join(sheetsDir, '02.jpg'), fromMs: 150_500, toMs: 299_500 },
+        ],
+        prosody: {
+          pauses: [{ startMs: 178_030, endMs: 179_450 }],
+          loud: [{ startMs: 53_000, endMs: 62_000 }],
+          integrated: -16.2,
+        },
+        builtAt: 1,
+        elapsedMs: 1,
+      }
+      return {
+        ensured,
+        index,
+        port: {
+          ensure: async (/** @type {{ key: string }} */ watched) => {
+            ensured.push(watched.key)
+            if (state.state === 'failed') throw new Error(state.error ?? 'boom')
+            return /** @type {any} */ (index)
+          },
+          status: async () => /** @type {import('../src/video-index.mjs').Status} */ (state),
+          get: async () => /** @type {any} */ (state.state === 'ready' ? index : null),
+        },
+      }
+    }
+
+    /** Wire the tool over a YouTube with a storyboard and a local index in `state`. */
+    const indexedTool = async (/** @type {import('../src/video-index.mjs').Status} */ state) => {
+      const youtube = fakeSource({ spec: SPEC })
+      const { root, stamp } = await wired(youtube, fakeSource())
+      const made = await fakeIndex(root, state)
+      const indexed = createWatchTool({
+        type,
+        youtube: youtube.source,
+        ytdlp: fakeSource().source,
+        root,
+        sheets: stamp.stamp,
+        sponsorblock: { segments: async () => [] },
+        index: made.port,
+      })
+      return { ...made, tool: indexed, youtube }
+    }
+
+    it('builds the index in the background when the video’s link is posted', async () => {
+      const { tool, ensured } = await indexedTool({
+        state: 'building',
+        step: 'download',
+        done: 0,
+        total: 1,
+      })
+      tool.warm(URL)
+      await settle()
+      assert.deepEqual(ensured, ['aircAruvnKk'])
+    })
+
+    it('shows the shot sheets once the video is indexed, with its tone, instead of the storyboard', async () => {
+      const { tool, youtube } = await indexedTool({ state: 'ready' })
+      const result = await watch(tool, { url: URL }, SEEING)
+      assert.equal(imagesOf(result).length, 2)
+      assert.equal(youtube.sheeted.length, 0)
+      const text = textOf(result)
+      assert.match(
+        text,
+        /Shot sheets: 2 sheets follow, 4×4 tiles of 320×180, one per shot and every 10 s inside a long one, each stamped with its time \(2 shots, indexed from the 854×480 copy\)\./,
+      )
+      assert.doesNotMatch(text, /Storyboard/)
+      assert.match(text, /Tone: loud 0:53–1:02; pauses at 2:58 \(1\.4 s\); −16\.2 LUFS overall\./)
+      assert.equal(result.details?.sheets, 2)
+    })
+
+    it('says the video is still being indexed, and shows the storyboard meanwhile', async () => {
+      const { tool } = await indexedTool({
+        state: 'building',
+        step: 'download',
+        done: 0,
+        total: 1,
+      })
+      const result = await watch(tool, { url: URL }, SEEING)
+      assert.equal(imagesOf(result).length, 2)
+      assert.match(textOf(result), /Storyboard: 2 sheets follow/)
+      assert.match(
+        textOf(result),
+        /The video is being indexed locally for sharp frames \(downloading\); video_frame will wait for it\./,
+      )
+    })
+
+    it('says when the index failed, and carries on with the storyboard', async () => {
+      const { tool } = await indexedTool({ state: 'failed', error: 'HTTP Error 403: Forbidden' })
+      const result = await watch(tool, { url: URL }, SEEING)
+      assert.equal(imagesOf(result).length, 2)
+      assert.match(
+        textOf(result),
+        /The video could not be indexed locally: HTTP Error 403: Forbidden\./,
+      )
+    })
+
+    it('shows a text-only model the tone only', async () => {
+      const { tool } = await indexedTool({ state: 'ready' })
+      const result = await watch(tool, { url: URL }, BLIND)
+      assert.equal(imagesOf(result).length, 0)
+      assert.match(textOf(result), /Tone: loud 0:53–1:02/)
+      assert.doesNotMatch(textOf(result), /Shot sheets/)
     })
   })
 })

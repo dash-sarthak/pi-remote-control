@@ -32,7 +32,8 @@ import { dirname, join } from 'node:path'
 import { chaptersOf, clock, paragraphs, parseRange, pickTrack } from './captions.mjs'
 import { stamp } from './ffmpeg.mjs'
 import { segmentLabel } from './sponsorblock.mjs'
-import { covering, labelsOf } from './storyboards.mjs'
+import { labelsOf, tilesOf } from './storyboards.mjs'
+import { prosodyLine } from './video-index.mjs'
 import { videoReference, videoReferences } from './youtube.mjs'
 
 /** A transcript up to this many characters goes into one message: about three hours of speech. */
@@ -155,7 +156,7 @@ const otherLanguages = (watched, read) => {
  * it is shown, then the part of the transcript that fits, then where to
  * read on.
  *
- * @param {{ watched: Watched, code: string, asked: boolean, lang: string | undefined, path: string, lines: Line[], range: { fromMs: number, toMs: number } | null, startMs: number | null, budget: number, sheets: Buffer[], storyboard: string | null }} view
+ * @param {{ watched: Watched, code: string, asked: boolean, lang: string | undefined, path: string, lines: Line[], range: { fromMs: number, toMs: number } | null, startMs: number | null, budget: number, sheets: Buffer[], storyboard: string | null, notes: string[] }} view
  * @returns {ToolResult}
  */
 const render = ({
@@ -170,6 +171,7 @@ const render = ({
   budget,
   sheets,
   storyboard,
+  notes,
 }) => {
   const transcript = watched.transcripts[code]
   if (transcript === undefined)
@@ -233,6 +235,7 @@ const render = ({
   if (sponsors !== null) head.push(sponsors)
   if (watched.description.trim() !== '') head.push('Description:', excerpt(watched.description))
   if (storyboard !== null) head.push(storyboard)
+  head.push(...notes)
   const content = /** @type {ToolContent[]} */ ([
     { type: 'text', text: [...head, '', opening].join('\n') },
     ...sheets.map((sheet) => ({
@@ -300,30 +303,81 @@ const ranges = (rest, endMs) => {
 const stampSize = (tileWidth) => Math.min(20, Math.max(14, Math.round(tileWidth / 10)))
 
 /**
- * The line that tells the model what the sheets that follow are.
+ * The sheets one watch shows out of a run of them: those covering the
+ * range asked for, else all of them — spaced evenly when there are more
+ * than the budget shows.
+ *
+ * @param {{ fromMs: number, toMs: number }[]} items
+ * @param {{ fromMs: number, toMs: number } | null} range
+ * @param {number} budget
+ * @returns {{ picked: number[], all: number, spaced: boolean }}
+ */
+const pickIndices = (items, range, budget) => {
+  const every = items.map((_, n) => n)
+  const inRange =
+    range === null
+      ? every
+      : items.flatMap((item, n) =>
+          item.toMs >= range.fromMs && item.fromMs < range.toMs ? [n] : [],
+        )
+  if (inRange.length <= budget) return { picked: inRange, all: items.length, spaced: false }
+  const step = (inRange.length - 1) / (budget - 1)
+  return {
+    picked: Array.from({ length: budget }, (_, i) => inRange[Math.round(i * step)] ?? 0),
+    all: items.length,
+    spaced: true,
+  }
+}
+
+/**
+ * What each sheet of a storyboard level shows, in time.
  *
  * @param {import('./storyboards.mjs').Storyboard} level
+ * @returns {Array<{ fromMs: number, toMs: number }>}
+ */
+const sheetSpans = (level) =>
+  level.sheets.map((_, n) => {
+    const tiles = tilesOf(level, n)
+    return { fromMs: tiles[0]?.tMs ?? 0, toMs: (tiles.at(-1)?.tMs ?? 0) + level.intervalMs }
+  })
+
+/**
+ * The line that tells the model what the sheets that follow are.
+ *
+ * @param {'Storyboard' | 'Shot sheets'} kind
+ * @param {string} read what a sheet holds and how to read it
  * @param {number[]} picked the sheets shown
- * @param {number} all the level's sheets
+ * @param {number} all the sheets there are
  * @param {boolean} spaced whether the ones shown were picked from more
  * @param {{ fromMs: number, toMs: number } | null} range
  * @returns {string}
  */
-const storyboardLine = (level, picked, all, spaced, range) => {
-  const grid = `${level.columns}×${level.rows} tiles of ${level.width}×${level.height}`
-  const every = Number((level.intervalMs / 1000).toFixed(1))
-  const read = `${grid}, one tile every ${every} s, read row-major; each tile is stamped with its time.`
+const sheetsLine = (kind, read, picked, all, spaced, range) => {
   const numbered = picked.map((sheet) => sheet + 1)
   const noun = picked.length === 1 ? 'sheet' : 'sheets'
   const verb = picked.length === 1 ? 'follows' : 'follow'
-  if (!spaced && all === picked.length) {
-    return `Storyboard: ${picked.length} ${noun} ${verb}, ${read}`
-  }
+  if (!spaced && all === picked.length) return `${kind}: ${picked.length} ${noun} ${verb}, ${read}`
   const coveringText = spaced
     ? ''
     : `, covering ${clock(range?.fromMs ?? 0)}–${clock(range?.toMs ?? 0)}`
-  return `Storyboard: ${noun} ${numbered.join(', ')} of ${all} ${verb}${coveringText}, ${read}`
+  return `${kind}: ${noun} ${numbered.join(', ')} of ${all} ${verb}${coveringText}, ${read}`
 }
+
+/** How the indexing steps read to the model. */
+const INDEXING = /** @type {Record<string, string>} */ ({
+  download: 'downloading',
+  shots: 'finding its shots',
+  sheets: 'tiling its sheets',
+  tone: 'reading its tone',
+  done: 'finishing',
+})
+
+/**
+ * @param {{ step: string, done: number, total: number }} status
+ * @returns {string}
+ */
+const indexingLine = (status) =>
+  `The video is being indexed locally for sharp frames (${INDEXING[status.step] ?? status.step}); video_frame will wait for it.`
 
 /**
  * Build the `watch_video` ToolDefinition handed to every pi session.
@@ -339,7 +393,9 @@ const storyboardLine = (level, picked, all, spaced, range) => {
  *   maxSheets?: number,
  *   sheets?: import('./ffmpeg.mjs').Stamper,
  *   sponsorblock?: { segments(id: string, signal?: AbortSignal): Promise<import('./sponsorblock.mjs').Segment[]> },
- * }} deps
+ *   index?: { ensure(watched: { key: string, url: string, title: string }, options?: { onProgress?: (step: string, done: number, total: number) => void, signal?: AbortSignal }): Promise<import('./video-index.mjs').Index>, status(key: string): Promise<import('./video-index.mjs').Status>, get(key: string): Promise<import('./video-index.mjs').Index | null> },
+ * }} deps `index` is the local video index (`video-index.mjs`); given,
+ *   a video's shot sheets replace its storyboard once it is indexed
  * @typedef {{
  *   lookup(idOrUrl: string, signal?: AbortSignal): Promise<import('./youtube.mjs').VideoInfo | { video: import('./youtube.mjs').VideoInfo } | { playlist: { entries: Array<{ title: string, url: string }> } }>,
  *   captions(track: import('./captions.mjs').Track, signal?: AbortSignal): Promise<import('./captions.mjs').Cue[]>,
@@ -357,6 +413,7 @@ export const createWatchTool = ({
   maxSheets = MAX_SHEETS,
   sheets = stamp,
   sponsorblock = { segments: async () => [] },
+  index = undefined,
 }) => {
   /** @type {Map<string, Promise<Loaded>>} */
   const loading = new Map()
@@ -624,32 +681,6 @@ export const createWatchTool = ({
   }
 
   /**
-   * The sheets one watch shows of a level: those covering the range
-   * asked for, else all of them — spaced evenly when there are more than
-   * the budget shows.
-   *
-   * @param {import('./storyboards.mjs').Storyboard} level
-   * @param {{ fromMs: number, toMs: number } | null} range
-   * @returns {{ picked: number[], all: number, spaced: boolean }}
-   */
-  const pickOf = (level, range) => {
-    const every = level.sheets.map((_, sheet) => sheet)
-    const coveringSheets = range === null ? every : covering(level, range.fromMs, range.toMs)
-    if (coveringSheets.length <= maxSheets) {
-      return { picked: coveringSheets, all: level.sheets.length, spaced: false }
-    }
-    const step = (coveringSheets.length - 1) / (maxSheets - 1)
-    return {
-      picked: Array.from(
-        { length: maxSheets },
-        (_, i) => coveringSheets[Math.round(i * step)] ?? 0,
-      ),
-      all: level.sheets.length,
-      spaced: true,
-    }
-  }
-
-  /**
    * What one watch shows of a video's storyboard, and the line that says
    * what it is: nothing to a model that cannot see images, or for a video
    * without a storyboard. Sheets that do not load cost the sheets, not
@@ -664,11 +695,21 @@ export const createWatchTool = ({
   const shownSheets = async (watched, range, sees, signal) => {
     const level = watched.storyboards.at(-1)
     if (!sees || level === undefined) return { sheets: [], line: null }
-    const { picked, all, spaced } = pickOf(level, range)
+    const { picked, all, spaced } = pickIndices(sheetSpans(level), range, maxSheets)
     if (picked.length === 0) return { sheets: [], line: null }
     try {
       const shown = await Promise.all(picked.map((sheet) => sheetOf(watched, level, sheet, signal)))
-      return { sheets: shown, line: storyboardLine(level, picked, all, spaced, range) }
+      return {
+        sheets: shown,
+        line: sheetsLine(
+          'Storyboard',
+          `${level.columns}×${level.rows} tiles of ${level.width}×${level.height}, one tile every ${Number((level.intervalMs / 1000).toFixed(1))} s, read row-major; each tile is stamped with its time.`,
+          picked,
+          all,
+          spaced,
+          range,
+        ),
+      }
     } catch (error) {
       if (signal?.aborted === true) throw error
       return {
@@ -690,10 +731,66 @@ export const createWatchTool = ({
   const warmSheets = (watched) => {
     const level = watched.storyboards.at(-1)
     if (level === undefined) return
-    const { picked } = pickOf(level, null)
+    const { picked } = pickIndices(sheetSpans(level), null, maxSheets)
     Promise.all(picked.map((sheet) => sheetOf(watched, level, sheet, undefined))).catch(
       () => undefined,
     )
+  }
+
+  /**
+   * What a video's local index adds to a watch: once made, its shot
+   * sheets in place of the storyboard and the video's tone; until then a
+   * note of how the indexing stands, the storyboard still shown. An index
+   * that has not started is started here.
+   *
+   * @param {Watched} watched
+   * @param {{ fromMs: number, toMs: number } | null} range
+   * @param {boolean} sees whether the model sees images
+   * @returns {Promise<{ sheets: Buffer[], line: string | null, notes: string[] }>}
+   */
+  const shownIndex = async (watched, range, sees) => {
+    if (index === undefined) return { sheets: [], line: null, notes: [] }
+    const status = await index.status(watched.key)
+    if (status.state === 'failed') {
+      return {
+        sheets: [],
+        line: null,
+        notes: [`The video could not be indexed locally: ${status.error}.`],
+      }
+    }
+    if (status.state === 'none') {
+      index.ensure(watched).catch(() => undefined)
+      return {
+        sheets: [],
+        line: null,
+        notes: [indexingLine({ step: 'download', done: 0, total: 1 })],
+      }
+    }
+    if (status.state === 'building')
+      return { sheets: [], line: null, notes: [indexingLine(status)] }
+    const made = await index.get(watched.key)
+    if (made === null || made.sheets.length === 0) return { sheets: [], line: null, notes: [] }
+    const tone = prosodyLine(made.prosody)
+    const notes = tone === null ? [] : [tone]
+    if (!sees) return { sheets: [], line: null, notes }
+    const { picked, all, spaced } = pickIndices(made.sheets, range, maxSheets)
+    const shown = await Promise.all(
+      picked.map((n) =>
+        readFile(/** @type {import('./video-index.mjs').Sheet} */ (made.sheets[n]).file),
+      ),
+    )
+    return {
+      sheets: shown,
+      line: sheetsLine(
+        'Shot sheets',
+        `4×4 tiles of 320×180, one per shot and every 10 s inside a long one, each stamped with its time (${made.shots.length} shots, indexed from the ${made.source.width}×${made.source.height} copy).`,
+        picked,
+        all,
+        spaced,
+        range,
+      ),
+      notes,
+    }
   }
 
   /**
@@ -778,7 +875,11 @@ export const createWatchTool = ({
             : lines.filter((line) => line.startMs >= range.fromMs && line.startMs < range.toMs)
         const ctx = /** @type {{ model?: { input?: unknown } }} */ (_ctx)
         const sees = Array.isArray(ctx?.model?.input) && ctx.model.input.includes('image')
-        const shown = await shownSheets(watched, range, sees, signal)
+        const local = await shownIndex(watched, range, sees)
+        const shown =
+          local.sheets.length > 0
+            ? local
+            : { ...(await shownSheets(watched, range, sees, signal)), notes: local.notes }
         return render({
           watched,
           code,
@@ -791,6 +892,7 @@ export const createWatchTool = ({
           budget: inlineChars,
           sheets: shown.sheets,
           storyboard: shown.line,
+          notes: shown.notes,
         })
       } catch (error) {
         if (signal?.aborted === true) return failed(`Watching ${url} was aborted.`)
@@ -812,7 +914,9 @@ export const createWatchTool = ({
       for (const reference of videoReferences(text).slice(0, WARM_LINKS)) {
         load(`https://www.youtube.com/watch?v=${reference.id}`, undefined, undefined)
           .then((loaded) => {
-            if (loaded.watched !== undefined) warmSheets(loaded.watched)
+            if (loaded.watched === undefined) return
+            warmSheets(loaded.watched)
+            index?.ensure(loaded.watched).catch(() => undefined)
           })
           .catch(() => undefined)
       }
