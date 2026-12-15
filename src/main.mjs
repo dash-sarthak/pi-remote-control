@@ -34,9 +34,10 @@ import { createWatchTool, videoPrewarmExtension } from './watch-tool.mjs'
 import { createYtdlp, runYtdlp } from './yt-dlp.mjs'
 import { createYouTube } from './youtube.mjs'
 import { createSearchTool } from './search-tool.mjs'
+import { bashOnPath } from './shell-tool.mjs'
 import { sealProcess } from './nodump.mjs'
 import { recordPid } from './pidfile.mjs'
-import { bashOnPath } from './shell-tool.mjs'
+import { createSponsorBlock } from './sponsorblock.mjs'
 
 const PORT = 7777
 const HOST = '127.0.0.1'
@@ -106,6 +107,7 @@ const main = async () => {
     youtube,
     ytdlp,
     root: join(PICHAT_DIR, 'videos'),
+    sponsorblock: createSponsorBlock({ fetch: fetcher }),
   })
   const search = createSearchTool({ type: pi.Type, youtube, ytdlp })
   // pi finds bash with `which`, which this Termux lacks, and falls back to

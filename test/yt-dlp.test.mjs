@@ -68,10 +68,10 @@ const fakeYtdlp = (replies, caption) => {
           throw new Error('yt-dlp was asked once more than the script answers')
         return reply
       },
-      fetch: async () => {
-        if (caption === undefined) throw new TypeError('fetch failed')
-        return caption()
-      },
+      fetch: async () =>
+        /** @type {Promise<{ status: number, text: () => Promise<string>, arrayBuffer: () => Promise<ArrayBuffer> }>} */ (
+          caption === undefined ? Promise.reject(new TypeError('fetch failed')) : caption()
+        ),
     }),
   }
 }
@@ -120,6 +120,69 @@ describe('yt-dlp as a source', () => {
         ext: 'json3',
       },
     ])
+  })
+
+  it('reads the storyboard levels out of yt-dlp’s sb formats, coarsest first', () => {
+    const sheet = (/** @type {number} */ level, /** @type {number} */ n) =>
+      `https://i.ytimg.com/sb/aircAruvnKk/storyboard3_L${level}/M${n}.jpg?sigh=s${level}`
+    const video = videoFromInfo(
+      /** @type {Record<string, unknown>} */ ({
+        ...VIDEO_INFO,
+        formats: [
+          {
+            format_id: 'sb0',
+            format_note: 'storyboard',
+            width: 320,
+            height: 180,
+            fps: 70 / 1120,
+            rows: 3,
+            columns: 3,
+            fragments: Array.from({ length: 8 }, (_, n) => ({ url: sheet(2, n), duration: 140 })),
+          },
+          {
+            format_id: 'sb2',
+            format_note: 'storyboard',
+            width: 80,
+            height: 45,
+            fps: 70 / 1120,
+            rows: 10,
+            columns: 10,
+            fragments: [{ url: sheet(0, 0), duration: 1120 }],
+          },
+          { format_id: '137', ext: 'mp4', height: 1080, vcodec: 'avc1.640028', acodec: 'none' },
+        ],
+      }),
+      VIDEO_INFO.webpage_url,
+    )
+    assert.deepEqual(video.storyboards, [
+      {
+        level: 0,
+        width: 80,
+        height: 45,
+        frameCount: 70,
+        columns: 10,
+        rows: 10,
+        intervalMs: 16_000,
+        sheets: [sheet(0, 0)],
+      },
+      {
+        level: 1,
+        width: 320,
+        height: 180,
+        frameCount: 70,
+        columns: 3,
+        rows: 3,
+        intervalMs: 16_000,
+        sheets: Array.from({ length: 8 }, (_, n) => sheet(2, n)),
+      },
+    ])
+  })
+
+  it('lists a video without storyboards with none', () => {
+    assert.deepEqual(
+      videoFromInfo(/** @type {any} */ (VIDEO_INFO), VIDEO_INFO.webpage_url).storyboards,
+      [],
+    )
   })
 
   it('lists a playlist instead of watching it, and follows one of a single video', async () => {

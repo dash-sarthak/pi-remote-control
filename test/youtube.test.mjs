@@ -32,7 +32,10 @@ const fakeClock = () => {
  * brand-checked, answering only when called on the instance itself.
  */
 class FakeResponse {
-  /** @param {number} status @param {string} body */
+  /**
+   * @param {number} status
+   * @param {string | Buffer} body
+   */
   constructor(status, body) {
     this.status = status
     this.body = body
@@ -40,9 +43,21 @@ class FakeResponse {
   /** @returns {Promise<string>} the body */
   text() {
     if (!(this instanceof FakeResponse)) throw new TypeError('Illegal invocation')
-    return Promise.resolve(this.body)
+    return Promise.resolve(this.body.toString())
+  }
+  /** @returns {Promise<ArrayBuffer>} the body as bytes */
+  arrayBuffer() {
+    if (!(this instanceof FakeResponse)) throw new TypeError('Illegal invocation')
+    const bytes =
+      this.body instanceof Buffer
+        ? this.body.buffer.slice(this.body.byteOffset, this.body.byteOffset + this.body.byteLength)
+        : new TextEncoder().encode(this.body.toString()).buffer
+    return Promise.resolve(/** @type {ArrayBuffer} */ (bytes))
   }
 }
+
+/** A JPEG as far as the tests care: the markers ffmpeg and the model read. */
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0xff, 0xd9])
 
 /**
  * @typedef {{ url: string, at: number, init?: { headers?: Record<string, string>, body?: string } }} Call
@@ -52,13 +67,15 @@ class FakeResponse {
 /**
  * YouTube as the tests need it: the embed page always answers with a
  * session, the player API answers per client, captions come from
- * `captions`, the search API from `search` in order.
+ * `captions`, the search API from `search` in order, storyboard sheets
+ * from `sheets`.
  *
  * @param {{
  *   players?: Record<string, unknown | ((body: any) => unknown)>,
  *   captions?: Array<() => { status: number, text: () => Promise<string> }>,
  *   embed?: () => { status: number, text: () => Promise<string> },
  *   search?: unknown[],
+ *   sheets?: Array<() => { status: number, bytes?: Buffer }>,
  * }} [script]
  * @returns {Fake}
  */
@@ -98,6 +115,12 @@ const fakeYouTube = (script = {}) => {
       return scripted === undefined
         ? new FakeResponse(200, JSON.stringify(CAPTIONS))
         : new FakeResponse(scripted.status, await scripted.text())
+    }
+    if (url.startsWith('https://i.ytimg.com/sb/')) {
+      const scripted = script.sheets?.shift()?.()
+      return scripted === undefined
+        ? new FakeResponse(200, JPEG)
+        : new FakeResponse(scripted.status, scripted.bytes ?? Buffer.alloc(0))
     }
     throw new TypeError(`fetch failed: no route for ${url}`)
   }
@@ -263,8 +286,15 @@ const CAPTION_LIST = {
 }
 
 /** Player answers by the client's number: the web client knows the publish date. */
+const SPEC =
+  'https://i.ytimg.com/sb/aircAruvnKk/storyboard3_L$L/$N.jpg?sqp=abc|80#45#70#10#10#5000#M$M#rs$A1|160#90#70#5#5#5000#M$M#rs$A2'
 const OK = /** @type {Record<string, unknown>} */ ({
-  101: { playabilityStatus: { status: 'OK' }, videoDetails: VIDEO_DETAILS, captions: CAPTION_LIST },
+  101: {
+    playabilityStatus: { status: 'OK' },
+    videoDetails: VIDEO_DETAILS,
+    captions: CAPTION_LIST,
+    storyboards: { playerStoryboardSpecRenderer: { spec: SPEC } },
+  },
   5: { playabilityStatus: { status: 'OK' }, videoDetails: VIDEO_DETAILS, captions: CAPTION_LIST },
   1: {
     playabilityStatus: { status: 'UNPLAYABLE', reason: 'The page needs to be reloaded.' },
@@ -307,6 +337,32 @@ const INFO = {
       default: true,
     },
   ],
+  storyboards: [
+    {
+      level: 0,
+      width: 80,
+      height: 45,
+      frameCount: 70,
+      columns: 10,
+      rows: 10,
+      intervalMs: 16_000,
+      sheets: ['https://i.ytimg.com/sb/aircAruvnKk/storyboard3_L0/M0.jpg?sqp=abc&sigh=rs$A1'],
+    },
+    {
+      level: 1,
+      width: 160,
+      height: 90,
+      frameCount: 70,
+      columns: 5,
+      rows: 5,
+      intervalMs: 16_000,
+      sheets: [
+        'https://i.ytimg.com/sb/aircAruvnKk/storyboard3_L1/M0.jpg?sqp=abc&sigh=rs$A2',
+        'https://i.ytimg.com/sb/aircAruvnKk/storyboard3_L1/M1.jpg?sqp=abc&sigh=rs$A2',
+        'https://i.ytimg.com/sb/aircAruvnKk/storyboard3_L1/M2.jpg?sqp=abc&sigh=rs$A2',
+      ],
+    },
+  ],
 }
 
 /** @param {Call[]} calls */
@@ -317,6 +373,8 @@ const route = (calls) =>
       return `player:${call.init?.headers?.['x-youtube-client-name']}`
     if (call.url.includes('/youtubei/v1/search')) return 'search'
     if (call.url.includes('/api/timedtext')) return 'captions'
+    if (call.url.includes('i.ytimg.com/sb/'))
+      return `sheet:${call.url.match(/storyboard3_L\d\/(\w+)\.jpg/)?.[1]}`
     return call.url
   })
 
@@ -544,7 +602,39 @@ describe('the youtube lookup', () => {
     const info = await yt.lookup('rFZHOHl-L8A')
     assert.deepEqual(info.tracks, [])
     assert.equal(info.live, true)
+    assert.deepEqual(info.storyboards, [])
     assert.deepEqual(route(youtube.calls), ['embed', 'player:101', 'player:1'])
+  })
+})
+
+describe('youtube storyboard sheets', () => {
+  /** @param {Fake} youtube */
+  const wired = (youtube) =>
+    createYouTube({ fetch: youtube.fetch, now: youtube.clock.now, sleep: youtube.clock.sleep })
+  const FINEST = /** @type {import('../src/storyboards.mjs').Storyboard} */ (INFO.storyboards[1])
+
+  it('downloads the sheets of a storyboard level, in order, as the JPEGs YouTube serves', async () => {
+    const youtube = fakeYouTube()
+    const sheets = await wired(youtube).sheets(FINEST)
+    assert.deepEqual(
+      sheets.map((sheet) => sheet.equals(JPEG)),
+      [true, true, true],
+    )
+    assert.deepEqual(route(youtube.calls), ['sheet:M0', 'sheet:M1', 'sheet:M2'])
+    assert.match(
+      /** @type {Call} */ (youtube.calls[0]).url,
+      /^https:\/\/i\.ytimg\.com\/sb\/aircAruvnKk\/storyboard3_L1\/M0\.jpg\?sqp=abc&sigh=rs\$A2$/,
+    )
+  })
+
+  it('says when a sheet does not download', async () => {
+    const youtube = fakeYouTube({ sheets: [() => ({ status: 404, bytes: Buffer.alloc(0) })] })
+    await assert.rejects(
+      wired(youtube).sheets(FINEST),
+      (/** @type {unknown} */ error) =>
+        error instanceof VideoError && error.code === 'network' && /404/.test(error.message),
+    )
+    assert.equal(youtube.calls.length, 3)
   })
 })
 

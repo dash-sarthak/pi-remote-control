@@ -3,6 +3,7 @@ import { after, describe, it } from 'node:test'
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { storyboardsOf } from '../src/storyboards.mjs'
 import { VideoError } from '../src/youtube.mjs'
 import { createWatchTool, videoPrewarmExtension } from '../src/watch-tool.mjs'
 
@@ -39,10 +40,12 @@ const type = {
  * @typedef {{
  *   lookups: string[],
  *   captioned: Track[],
- *   video: (id: string) => { id: string, url: string, title: string, channel: string, durationSeconds: number | null, views: number | null, likes: number | null, publishedAt: string | null, description: string, live: boolean, tracks: Track[] },
+ *   sheeted: import('../src/storyboards.mjs').Storyboard[],
+ *   video: (id: string) => { id: string, url: string, title: string, channel: string, durationSeconds: number | null, views: number | null, likes: number | null, publishedAt: string | null, description: string, live: boolean, tracks: Track[], storyboards: import('../src/storyboards.mjs').Storyboard[] },
  *   source: {
  *     lookup(urlOrId: string, signal?: AbortSignal): Promise<any>,
  *     captions(track: Track, signal?: AbortSignal): Promise<Cue[]>,
+ *     sheets(level: import('../src/storyboards.mjs').Storyboard, signal?: AbortSignal): Promise<Buffer[]>,
  *   },
  * }} FakeSource
  */
@@ -80,12 +83,20 @@ const MANY = [
 const DESCRIPTION =
   'A video about things.\n\n0:00 Intro\n0:30 Middle\n1:00 End\n\nhttps://example.test/more'
 
+/** A storyboard spec as YouTube's player answer carries it: two levels for a 2-minute video. */
+const SPEC =
+  'https://i.ytimg.com/sb/aircAruvnKk/storyboard3_L$L/$N.jpg?sqp=abc|80#45#24#10#10#0#default#rs$A0|160#90#24#4#4#5000#M$M#rs$A1'
+
+/** A JPEG as far as the tests care. */
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xd9])
+
 /**
  * A source that answers from its script and records what it was asked.
  *
  * @param {{
  *   tracks?: Track[], cues?: Cue[], fail?: () => Error | null,
  *   playlist?: { entries: Array<{ title: string, url: string }> },
+ *   spec?: string, sheetsFail?: () => Error | null,
  * }} [script]
  * @returns {FakeSource}
  */
@@ -94,6 +105,7 @@ const fakeSource = (script = {}) => {
   const source = /** @type {any} */ ({
     lookups: [],
     captioned: [],
+    sheeted: [],
     video: (/** @type {string} */ argument) => {
       const id = argument.replace(/^https:\/\/www\.youtube\.com\/watch\?v=/, '')
       return {
@@ -108,6 +120,7 @@ const fakeSource = (script = {}) => {
         description: DESCRIPTION,
         live: false,
         tracks: script.tracks ?? ENGLISH,
+        storyboards: script.spec === undefined ? [] : storyboardsOf(script.spec, 300),
       }
     },
   })
@@ -125,8 +138,31 @@ const fakeSource = (script = {}) => {
       source.captioned.push(asked)
       return script.cues ?? CUES
     },
+    /**
+     * @param {import('../src/storyboards.mjs').Storyboard} level
+     * @param {AbortSignal} [_signal]
+     */
+    sheets: async (level, _signal) => {
+      source.sheeted.push(level)
+      const failure = script.sheetsFail?.()
+      if (failure) throw failure
+      return level.sheets.map((_, sheet) => Buffer.concat([JPEG, Buffer.from([sheet])]))
+    },
   }
   return source
+}
+
+/** A stamping ffmpeg that remembers the labels it was asked to draw, and leaves the bytes alone. */
+const fakeStamp = () => {
+  /** @type {Array<Array<{ x: number, y: number, text: string }>>} */
+  const stamped = []
+  /** @type {import('../src/ffmpeg.mjs').Stamper} */
+  const stamp = async (jpeg, labels, style) => {
+    void style
+    stamped.push(labels)
+    return jpeg
+  }
+  return { stamp, stamped }
 }
 
 /** Let the started loads run. */
@@ -157,19 +193,34 @@ describe('the watch_video tool', () => {
     const root = await mkdtemp(join(tmpdir(), 'watch-'))
     dirs.push(root)
     const clock = { now: options.now ?? (() => 1_000_000) }
+    const stamp = fakeStamp()
     const tool = createWatchTool({
       type,
       youtube: youtube.source,
       ytdlp: ytdlp.source,
       root,
       now: clock.now,
+      sheets: stamp.stamp,
+      sponsorblock: { segments: async () => [] },
       ...options,
     })
-    return { tool, root, clock }
+    return { tool, root, clock, stamp }
   }
 
-  /** @param {ReturnType<typeof createWatchTool>} tool @param {Record<string, unknown>} params */
-  const watch = (tool, params) => tool.execute('call-1', params, undefined, undefined, {})
+  /**
+   * @param {ReturnType<typeof createWatchTool>} tool
+   * @param {Record<string, unknown>} params
+   * @param {{ model?: { input: string[] } }} [ctx] what pi hands the tool about the session
+   */
+  const watch = (tool, params, ctx = {}) =>
+    tool.execute('call-1', params, undefined, undefined, /** @type {any} */ (ctx))
+  /** A model that sees images, as pi describes it to a tool. */
+  const SEEING = { model: { input: ['text', 'image'] } }
+  /** A text-only model. */
+  const BLIND = { model: { input: ['text'] } }
+  /** @param {Awaited<ReturnType<typeof watch>>} result */
+  const imagesOf = (result) =>
+    /** @type {any[]} */ (result.content).filter((part) => part.type === 'image')
 
   it('exposes a watch_video tool the model can call', async () => {
     const { tool } = await wired(fakeSource(), fakeSource())
@@ -476,6 +527,202 @@ describe('the watch_video tool', () => {
     const blank = await watch(tool, { url: '  ' })
     assert.equal(blank.isError, true)
     assert.equal(youtube.lookups.length + ytdlp.lookups.length, 0)
+  })
+
+  describe('a video’s storyboard', () => {
+    const URL = 'https://www.youtube.com/watch?v=aircAruvnKk'
+
+    it('keeps the storyboard levels of a video with its transcript', async () => {
+      const { tool, root } = await wired(fakeSource({ spec: SPEC }), fakeSource())
+      await watch(tool, { url: URL })
+      const kept = JSON.parse(await readFile(join(root, 'aircAruvnKk.json'), 'utf8'))
+      assert.deepEqual(
+        kept.storyboards.map((/** @type {any} */ level) => [
+          level.level,
+          level.width,
+          level.sheets.length,
+        ]),
+        [
+          [0, 80, 1],
+          [1, 160, 2],
+        ],
+      )
+      assert.deepEqual(kept.segments, [])
+    })
+
+    it('shows the finest level’s sheets to a model that sees images, every tile stamped with its time', async () => {
+      const youtube = fakeSource({ spec: SPEC })
+      const { tool, stamp } = await wired(youtube, fakeSource())
+      const result = await watch(tool, { url: URL }, SEEING)
+      assert.equal(result.isError, undefined)
+      const images = imagesOf(result)
+      assert.equal(images.length, 2)
+      assert.deepEqual(
+        images.map((image) => image.mimeType),
+        ['image/jpeg', 'image/jpeg'],
+      )
+      assert.equal(Buffer.from(images[0].data, 'base64').subarray(-1)[0], 0)
+      assert.equal(Buffer.from(images[1].data, 'base64').subarray(-1)[0], 1)
+      assert.deepEqual(stamp.stamped.map((labels) => labels[0]?.text).sort(), ['0:00', '3:20'])
+      const first = stamp.stamped.find((labels) => labels[0]?.text === '0:00') ?? []
+      assert.deepEqual(first.slice(0, 3), [
+        { x: 4, y: 4, text: '0:00' },
+        { x: 164, y: 4, text: '0:12' },
+        { x: 324, y: 4, text: '0:25' },
+      ])
+      assert.equal(first.length, 16)
+      assert.equal(Math.min(...stamp.stamped.map((labels) => labels.length)), 8)
+      assert.deepEqual(
+        youtube.sheeted.map((level) => level.level),
+        [1],
+      )
+      const text = textOf(result)
+      assert.match(
+        text,
+        /Storyboard: 2 sheets follow, 4×4 tiles of 160×90, one tile every 12\.5 s, read row-major; each tile is stamped with its time\./,
+      )
+      assert.match(text, /\nTranscript:\n\[0:00\] Sentence number 0/)
+      const types = result.content.map((part) => part.type)
+      assert.deepEqual(types, ['text', 'image', 'image', 'text'])
+    })
+
+    it('reads the sheets from its cache the second time, stamped once', async () => {
+      const youtube = fakeSource({ spec: SPEC })
+      const { tool, root, stamp } = await wired(youtube, fakeSource())
+      await watch(tool, { url: URL }, SEEING)
+      await watch(tool, { url: URL }, SEEING)
+      assert.equal(youtube.sheeted.length, 1)
+      assert.equal(stamp.stamped.length, 2)
+      assert.deepEqual(await readdir(join(root, 'aircAruvnKk', 'sheets')), [
+        'sb-1-0.jpg',
+        'sb-1-1.jpg',
+      ])
+    })
+
+    it('shows no sheets to a text-only model, and downloads none', async () => {
+      const youtube = fakeSource({ spec: SPEC })
+      const { tool } = await wired(youtube, fakeSource())
+      const result = await watch(tool, { url: URL }, BLIND)
+      assert.equal(imagesOf(result).length, 0)
+      assert.doesNotMatch(textOf(result), /Storyboard/)
+      assert.equal(youtube.sheeted.length, 0)
+    })
+
+    it('shows no sheets when the session tells it nothing about the model', async () => {
+      const youtube = fakeSource({ spec: SPEC })
+      const { tool } = await wired(youtube, fakeSource())
+      const result = await watch(tool, { url: URL })
+      assert.equal(imagesOf(result).length, 0)
+      assert.equal(youtube.sheeted.length, 0)
+    })
+
+    it('shows only the sheets that cover the range asked for', async () => {
+      const { tool, stamp } = await wired(fakeSource({ spec: SPEC }), fakeSource())
+      const result = await watch(tool, { url: URL, range: '0:00-0:50' }, SEEING)
+      assert.equal(imagesOf(result).length, 1)
+      assert.deepEqual((stamp.stamped[0] ?? []).map((label) => label.text).slice(0, 2), [
+        '0:00',
+        '0:12',
+      ])
+      assert.match(
+        textOf(result),
+        /Storyboard: sheet 1 of 2 follows, covering 0:00–0:50, 4×4 tiles of 160×90/,
+      )
+    })
+
+    it('spaces the sheets of a long video evenly, within its budget', async () => {
+      const long =
+        'https://i.ytimg.com/sb/aircAruvnKk/storyboard3_L$L/$N.jpg?sqp=abc|160#90#600#5#5#5000#M$M#rs$A1'
+      const { tool } = await wired(fakeSource({ spec: long }), fakeSource(), { maxSheets: 6 })
+      const result = await watch(tool, { url: URL }, SEEING)
+      assert.equal(imagesOf(result).length, 6)
+      assert.match(textOf(result), /Storyboard: sheets 1, 6, 10, 15, 19, 24 of 24 follow/)
+    })
+
+    it('keeps watching when the sheets do not load, saying so', async () => {
+      const { tool } = await wired(
+        fakeSource({
+          spec: SPEC,
+          sheetsFail: () =>
+            new VideoError('network', 'YouTube answered 404 for a storyboard sheet'),
+        }),
+        fakeSource(),
+      )
+      const result = await watch(tool, { url: URL }, SEEING)
+      assert.equal(result.isError, undefined)
+      assert.equal(imagesOf(result).length, 0)
+      assert.match(
+        textOf(result),
+        /Storyboard sheets did not load: YouTube answered 404 for a storyboard sheet\./,
+      )
+    })
+
+    it('warms a video’s sheets along with its transcript when its link is posted', async () => {
+      const youtube = fakeSource({ spec: SPEC })
+      const { tool, root } = await wired(youtube, fakeSource())
+      tool.warm(`have a look at ${URL} when you can`)
+      await settle()
+      assert.deepEqual(
+        youtube.sheeted.map((level) => level.level),
+        [1],
+      )
+      assert.deepEqual(await readdir(join(root, 'aircAruvnKk', 'sheets')), [
+        'sb-1-0.jpg',
+        'sb-1-1.jpg',
+      ])
+    })
+
+    it('shows a warmed video’s sheets only to a seeing model', async () => {
+      const youtube = fakeSource({ spec: SPEC })
+      const { tool } = await wired(youtube, fakeSource())
+      tool.warm(URL)
+      await settle()
+      const result = await watch(tool, { url: URL }, BLIND)
+      assert.equal(imagesOf(result).length, 0)
+    })
+  })
+
+  describe('a video’s sponsor segments', () => {
+    const URL = 'https://www.youtube.com/watch?v=aircAruvnKk'
+    const SEGMENTS = [
+      { category: 'intro', startMs: 62_200, endMs: 65_800 },
+      { category: 'sponsor', startMs: 277_600, endMs: 335_200 },
+    ]
+
+    it('names the segments SponsorBlock knows, and keeps them with the video', async () => {
+      const youtube = fakeSource()
+      /** @type {string[]} */
+      const asked = []
+      const { tool, root } = await wired(youtube, fakeSource(), {
+        sponsorblock: {
+          segments: async (id) => {
+            asked.push(id)
+            return SEGMENTS
+          },
+        },
+      })
+      const text = textOf(await watch(tool, { url: URL }))
+      assert.deepEqual(asked, ['aircAruvnKk'])
+      assert.match(text, /SponsorBlock: Intro 1:02–1:05 · Sponsor 4:37–5:35\./)
+      const kept = JSON.parse(await readFile(join(root, 'aircAruvnKk.json'), 'utf8'))
+      assert.deepEqual(kept.segments, SEGMENTS)
+      await watch(tool, { url: URL })
+      assert.deepEqual(asked, ['aircAruvnKk'])
+    })
+
+    it('watches without segments when SponsorBlock is down, asking yt-dlp for none', async () => {
+      const ytdlp = fakeSource()
+      const { tool } = await wired(fakeSource(), ytdlp, {
+        sponsorblock: {
+          segments: async () => {
+            throw new VideoError('network', 'SponsorBlock did not answer')
+          },
+        },
+      })
+      const result = await watch(tool, { url: URL })
+      assert.equal(result.isError, undefined)
+      assert.doesNotMatch(textOf(result), /SponsorBlock/)
+    })
   })
 })
 

@@ -1,12 +1,15 @@
 /**
- * The `watch_video` tool: a video read by its captions, in about a second.
- * It returns the transcript with `[m:ss]` timestamps, the video's title,
- * channel, length, publish date, description and chapters, and keeps what
- * it fetched under `root` — a video is watched from the network once a day
- * at most, and a transcript too long for one message is read again from
- * the file, a range at a time. YouTube goes through its own player API
- * (`youtube.mjs`); whatever refuses it, and every other site, goes through
- * yt-dlp (`yt-dlp.mjs`).
+ * The `watch_video` tool: a video read by its captions, in about a second,
+ * and, for a model with eyes, seen coarse: YouTube's storyboard sheets,
+ * every tile stamped with its time. It returns the transcript with
+ * `[m:ss]` timestamps, the video's title, channel, length, publish date,
+ * description and chapters, the segments SponsorBlock marks, and keeps
+ * what it fetched under `root` — a video is watched from the network once
+ * a day at most, a transcript too long for one message is read again from
+ * the file, a range at a time, and the stamped sheets are kept beside the
+ * video once made. YouTube goes through its own player API (`youtube.mjs`);
+ * whatever refuses it, and every other site, goes through yt-dlp
+ * (`yt-dlp.mjs`).
  *
  * @typedef {{ code: string, kind: 'manual' | 'auto', name: string }} KeptTrack
  * @typedef {{
@@ -14,17 +17,22 @@
  *   durationSeconds: number | null, views: number | null, likes: number | null,
  *   publishedAt: string | null, description: string, live: boolean, fetchedAt: number,
  *   source: 'youtube' | 'yt-dlp', tracks: KeptTrack[],
- *   transcripts: Record<string, { kind: 'manual' | 'auto', name: string, cues: import('./captions.mjs').Cue[] }>
+ *   transcripts: Record<string, { kind: 'manual' | 'auto', name: string, cues: import('./captions.mjs').Cue[] }>,
+ *   storyboards: import('./storyboards.mjs').Storyboard[], segments: import('./sponsorblock.mjs').Segment[],
  * }} Watched one video as kept under `root`
- * @typedef {{ title?: string, url?: string, lang?: string, path?: string, fromMs?: number, toMs?: number, chars?: number, part?: [number, number] }} WatchDetails
- * @typedef {{ content: Array<{ type: 'text', text: string }>, details: WatchDetails, isError?: boolean }} ToolResult
+ * @typedef {{ title?: string, url?: string, lang?: string, path?: string, fromMs?: number, toMs?: number, chars?: number, part?: [number, number], sheets?: number }} WatchDetails
+ * @typedef {{ type: 'text', text: string } | { type: 'image', data: string, mimeType: string }} ToolContent
+ * @typedef {{ content: ToolContent[], details: WatchDetails, isError?: boolean }} ToolResult
  * @typedef {{ startMs: number, line: string }} Line a paragraph of the transcript, stamped
  */
 
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { chaptersOf, clock, paragraphs, parseRange, pickTrack } from './captions.mjs'
+import { stamp } from './ffmpeg.mjs'
+import { segmentLabel } from './sponsorblock.mjs'
+import { covering, labelsOf } from './storyboards.mjs'
 import { videoReference, videoReferences } from './youtube.mjs'
 
 /** A transcript up to this many characters goes into one message: about three hours of speech. */
@@ -35,6 +43,9 @@ export const FRESH_MS = 24 * 60 * 60_000
 
 /** How many video links in one message are watched ahead of the model. */
 export const WARM_LINKS = 3
+
+/** How many storyboard sheets one watch shows; a longer video's are spaced evenly. */
+export const MAX_SHEETS = 6
 
 const DESCRIPTION_CHARS = 1200
 const LISTED_LANGUAGES = 20
@@ -140,13 +151,26 @@ const otherLanguages = (watched, read) => {
 }
 
 /**
- * What the model reads for a video: its header, then the part of the
- * transcript that fits, then where to read on.
+ * What the model reads for a video: its header, then the storyboard sheets
+ * it is shown, then the part of the transcript that fits, then where to
+ * read on.
  *
- * @param {{ watched: Watched, code: string, asked: boolean, lang: string | undefined, path: string, lines: Line[], range: { fromMs: number, toMs: number } | null, startMs: number | null, budget: number }} view
+ * @param {{ watched: Watched, code: string, asked: boolean, lang: string | undefined, path: string, lines: Line[], range: { fromMs: number, toMs: number } | null, startMs: number | null, budget: number, sheets: Buffer[], storyboard: string | null }} view
  * @returns {ToolResult}
  */
-const render = ({ watched, code, asked, lang, path, lines, range, startMs, budget }) => {
+const render = ({
+  watched,
+  code,
+  asked,
+  lang,
+  path,
+  lines,
+  range,
+  startMs,
+  budget,
+  sheets,
+  storyboard,
+}) => {
   const transcript = watched.transcripts[code]
   if (transcript === undefined)
     throw new Error(`The ${code} transcript went missing for ${watched.url}`)
@@ -205,10 +229,21 @@ const render = ({ watched, code, asked, lang, path, lines, range, startMs, budge
       'Chapters:',
       ...chapters.map((chapter) => `- ${clock(chapter.startMs)} ${chapter.title}`),
     )
+  const sponsors = sponsorsOf(watched.segments)
+  if (sponsors !== null) head.push(sponsors)
   if (watched.description.trim() !== '') head.push('Description:', excerpt(watched.description))
-  const text = [...head, '', opening, ...first.map((line) => line.line)].join('\n')
+  if (storyboard !== null) head.push(storyboard)
+  const content = /** @type {ToolContent[]} */ ([
+    { type: 'text', text: [...head, '', opening].join('\n') },
+    ...sheets.map((sheet) => ({
+      type: /** @type {const} */ ('image'),
+      data: sheet.toString('base64'),
+      mimeType: 'image/jpeg',
+    })),
+    { type: 'text', text: `\n${first.map((line) => line.line).join('\n')}` },
+  ])
   return {
-    content: [{ type: 'text', text }],
+    content,
     details: {
       title: watched.title,
       url: watched.url,
@@ -217,9 +252,25 @@ const render = ({ watched, code, asked, lang, path, lines, range, startMs, budge
       fromMs: from,
       toMs: shownTo,
       chars: first.reduce((sum, line) => sum + line.line.length, 0),
+      ...(sheets.length > 0 ? { sheets: sheets.length } : {}),
       ...(rest.length > 0 ? { part: /** @type {[number, number]} */ ([1, rest.length + 1]) } : {}),
     },
   }
+}
+
+/**
+ * The segments SponsorBlock marks, as one line; nothing when it marks none.
+ *
+ * @param {import('./sponsorblock.mjs').Segment[] | undefined} segments
+ * @returns {string | null}
+ */
+const sponsorsOf = (segments) => {
+  if (segments === undefined || segments.length === 0) return null
+  const listed = segments.map(
+    (segment) =>
+      `${segmentLabel(segment.category)} ${clock(segment.startMs)}–${clock(segment.endMs)}`,
+  )
+  return `SponsorBlock: ${listed.join(' · ')}.`
 }
 
 /**
@@ -241,17 +292,59 @@ const ranges = (rest, endMs) => {
 }
 
 /**
+ * The font size a sheet's stamps take: legible on a tile, small next to it.
+ *
+ * @param {number} tileWidth
+ * @returns {number} pixels
+ */
+const stampSize = (tileWidth) => Math.min(20, Math.max(14, Math.round(tileWidth / 10)))
+
+/**
+ * The line that tells the model what the sheets that follow are.
+ *
+ * @param {import('./storyboards.mjs').Storyboard} level
+ * @param {number[]} picked the sheets shown
+ * @param {number} all the level's sheets
+ * @param {boolean} spaced whether the ones shown were picked from more
+ * @param {{ fromMs: number, toMs: number } | null} range
+ * @returns {string}
+ */
+const storyboardLine = (level, picked, all, spaced, range) => {
+  const grid = `${level.columns}×${level.rows} tiles of ${level.width}×${level.height}`
+  const every = Number((level.intervalMs / 1000).toFixed(1))
+  const read = `${grid}, one tile every ${every} s, read row-major; each tile is stamped with its time.`
+  const numbered = picked.map((sheet) => sheet + 1)
+  const noun = picked.length === 1 ? 'sheet' : 'sheets'
+  const verb = picked.length === 1 ? 'follows' : 'follow'
+  if (!spaced && all === picked.length) {
+    return `Storyboard: ${picked.length} ${noun} ${verb}, ${read}`
+  }
+  const coveringText = spaced
+    ? ''
+    : `, covering ${clock(range?.fromMs ?? 0)}–${clock(range?.toMs ?? 0)}`
+  return `Storyboard: ${noun} ${numbered.join(', ')} of ${all} ${verb}${coveringText}, ${read}`
+}
+
+/**
  * Build the `watch_video` ToolDefinition handed to every pi session.
  *
  * @param {{
  *   type: { Object: (properties: Record<string, any>) => unknown, String: (opts?: Record<string, any>) => unknown, Optional: (schema: any) => unknown },
- *   youtube: { lookup(id: string, signal?: AbortSignal): Promise<import('./youtube.mjs').VideoInfo>, captions(track: import('./captions.mjs').Track, signal?: AbortSignal): Promise<import('./captions.mjs').Cue[]> },
- *   ytdlp: { lookup(url: string, signal?: AbortSignal): Promise<{ video: import('./youtube.mjs').VideoInfo } | { playlist: { entries: Array<{ title: string, url: string }> } }>, captions(track: import('./captions.mjs').Track, signal?: AbortSignal): Promise<import('./captions.mjs').Cue[]> },
+ *   youtube: Source,
+ *   ytdlp: Source,
  *   root: string,
  *   now?: () => number,
  *   inlineChars?: number,
  *   freshMs?: number,
+ *   maxSheets?: number,
+ *   sheets?: import('./ffmpeg.mjs').Stamper,
+ *   sponsorblock?: { segments(id: string, signal?: AbortSignal): Promise<import('./sponsorblock.mjs').Segment[]> },
  * }} deps
+ * @typedef {{
+ *   lookup(idOrUrl: string, signal?: AbortSignal): Promise<import('./youtube.mjs').VideoInfo | { video: import('./youtube.mjs').VideoInfo } | { playlist: { entries: Array<{ title: string, url: string }> } }>,
+ *   captions(track: import('./captions.mjs').Track, signal?: AbortSignal): Promise<import('./captions.mjs').Cue[]>,
+ *   sheets(level: import('./storyboards.mjs').Storyboard, signal?: AbortSignal): Promise<Buffer[]>,
+ * }} Source a source of videos, their captions and storyboard sheets
  */
 export const createWatchTool = ({
   type,
@@ -261,9 +354,14 @@ export const createWatchTool = ({
   now = Date.now,
   inlineChars = INLINE_CHARS,
   freshMs = FRESH_MS,
+  maxSheets = MAX_SHEETS,
+  sheets = stamp,
+  sponsorblock = { segments: async () => [] },
 }) => {
   /** @type {Map<string, Promise<Loaded>>} */
   const loading = new Map()
+  /** The storyboard sheets downloaded this run, by video and level. */
+  const downloaded = /** @type {Map<string, Buffer[]>} */ (new Map())
 
   /**
    * @param {string} code
@@ -281,7 +379,8 @@ export const createWatchTool = ({
       : join(root, `${watchedKey}.${safeCode(code)}.txt`)
 
   /**
-   * A watched video from its file, null when there is none or it does not parse.
+   * A watched video from its file, null when there is none or it does not
+   * parse. A video kept before storyboards and segments existed has none.
    *
    * @param {string} key
    * @returns {Promise<Watched | null>}
@@ -289,9 +388,14 @@ export const createWatchTool = ({
   const read = async (key) => {
     try {
       const parsed = JSON.parse(await readFile(fileOf(key), 'utf8'))
-      return parsed !== null && typeof parsed === 'object' && typeof parsed.transcripts === 'object'
-        ? /** @type {Watched} */ (parsed)
-        : null
+      if (parsed === null || typeof parsed !== 'object' || typeof parsed.transcripts !== 'object') {
+        return null
+      }
+      return {
+        ...parsed,
+        storyboards: Array.isArray(parsed.storyboards) ? parsed.storyboards : [],
+        segments: Array.isArray(parsed.segments) ? parsed.segments : [],
+      }
     } catch {
       return null
     }
@@ -332,10 +436,10 @@ export const createWatchTool = ({
 
   /**
    * @param {string} path
-   * @param {string} text
+   * @param {string | Buffer} text
    */
   const write = async (path, text) => {
-    await mkdir(root, { recursive: true })
+    await mkdir(dirname(path), { recursive: true })
     const part = `${path}.${process.pid}.part`
     await writeFile(part, text)
     await rename(part, path)
@@ -361,7 +465,7 @@ export const createWatchTool = ({
    * @throws {WatchError} when no source serves the video
    */
   const fetchVideo = async ({ url, reference, key, lang, signal }) => {
-    /** @type {Array<[string, typeof youtube | typeof ytdlp, string]>} */
+    /** @type {Array<[string, Source, string]>} */
     const sources = []
     if (reference !== null) sources.push(['YouTube', youtube, reference.id])
     sources.push(['yt-dlp', ytdlp, url])
@@ -395,6 +499,13 @@ export const createWatchTool = ({
             ...(isDefault ? { default: true } : {}),
           })),
           transcripts: { [track.code]: { kind: track.kind, name: track.name, cues } },
+          storyboards: video.storyboards,
+          segments:
+            reference === null
+              ? []
+              : await sponsorblock
+                  .segments(reference.id, signal)
+                  .catch(() => /** @type {import('./sponsorblock.mjs').Segment[]} */ ([])),
           fetchedAt: now(),
         })
         await save(watched)
@@ -463,6 +574,129 @@ export const createWatchTool = ({
   }
 
   /**
+   * The folder a video's stamped storyboard sheets are kept in.
+   *
+   * @param {Watched} watched
+   * @returns {string}
+   */
+  const sheetsDir = (watched) => join(root, watched.key, 'sheets')
+
+  /**
+   * The source that served a video, which also serves its sheets.
+   *
+   * @param {Watched} watched
+   * @returns {Source}
+   */
+  const sourceOf = (watched) => (watched.source === 'youtube' ? youtube : ytdlp)
+
+  /**
+   * One sheet of a storyboard level, every tile stamped with its time:
+   * from its file when it was made before, else downloaded with the
+   * level's other sheets (once a run), stamped and kept.
+   *
+   * @param {Watched} watched
+   * @param {import('./storyboards.mjs').Storyboard} level
+   * @param {number} sheet
+   * @param {AbortSignal | undefined} signal
+   * @returns {Promise<Buffer>}
+   * @throws {WatchError} when the level's sheets do not download
+   */
+  const sheetOf = async (watched, level, sheet, signal) => {
+    const path = join(sheetsDir(watched), `sb-${level.level}-${sheet}.jpg`)
+    const kept = await readFile(path).catch(() => null)
+    if (kept !== null) return kept
+    const cacheKey = `${watched.key}:${level.level}`
+    let all = downloaded.get(cacheKey)
+    if (all === undefined) {
+      try {
+        all = await sourceOf(watched).sheets(level, signal)
+      } catch (error) {
+        throw new WatchError(`Storyboard sheets did not load: ${reason(error)}.`)
+      }
+      downloaded.set(cacheKey, all)
+    }
+    const jpeg = all[sheet]
+    if (jpeg === undefined)
+      throw new WatchError(`Storyboard sheets did not load: YouTube sent no sheet ${sheet}.`)
+    const stamped = await sheets(jpeg, labelsOf(level, sheet), { fontSize: stampSize(level.width) })
+    await write(path, stamped)
+    return stamped
+  }
+
+  /**
+   * The sheets one watch shows of a level: those covering the range
+   * asked for, else all of them — spaced evenly when there are more than
+   * the budget shows.
+   *
+   * @param {import('./storyboards.mjs').Storyboard} level
+   * @param {{ fromMs: number, toMs: number } | null} range
+   * @returns {{ picked: number[], all: number, spaced: boolean }}
+   */
+  const pickOf = (level, range) => {
+    const every = level.sheets.map((_, sheet) => sheet)
+    const coveringSheets = range === null ? every : covering(level, range.fromMs, range.toMs)
+    if (coveringSheets.length <= maxSheets) {
+      return { picked: coveringSheets, all: level.sheets.length, spaced: false }
+    }
+    const step = (coveringSheets.length - 1) / (maxSheets - 1)
+    return {
+      picked: Array.from(
+        { length: maxSheets },
+        (_, i) => coveringSheets[Math.round(i * step)] ?? 0,
+      ),
+      all: level.sheets.length,
+      spaced: true,
+    }
+  }
+
+  /**
+   * What one watch shows of a video's storyboard, and the line that says
+   * what it is: nothing to a model that cannot see images, or for a video
+   * without a storyboard. Sheets that do not load cost the sheets, not
+   * the watch.
+   *
+   * @param {Watched} watched
+   * @param {{ fromMs: number, toMs: number } | null} range
+   * @param {boolean} sees whether the model sees images
+   * @param {AbortSignal | undefined} signal
+   * @returns {Promise<{ sheets: Buffer[], line: string | null }>}
+   */
+  const shownSheets = async (watched, range, sees, signal) => {
+    const level = watched.storyboards.at(-1)
+    if (!sees || level === undefined) return { sheets: [], line: null }
+    const { picked, all, spaced } = pickOf(level, range)
+    if (picked.length === 0) return { sheets: [], line: null }
+    try {
+      const shown = await Promise.all(picked.map((sheet) => sheetOf(watched, level, sheet, signal)))
+      return { sheets: shown, line: storyboardLine(level, picked, all, spaced, range) }
+    } catch (error) {
+      if (signal?.aborted === true) throw error
+      return {
+        sheets: [],
+        line:
+          error instanceof WatchError
+            ? error.message
+            : `Storyboard sheets did not load: ${reason(error)}.`,
+      }
+    }
+  }
+
+  /**
+   * Make a video's sheets ahead of the model: the ones a first watch
+   * shows. Never throws; a sheet that fails is simply not ahead.
+   *
+   * @param {Watched} watched
+   */
+  const warmSheets = (watched) => {
+    const level = watched.storyboards.at(-1)
+    if (level === undefined) return
+    const { picked } = pickOf(level, null)
+    Promise.all(picked.map((sheet) => sheetOf(watched, level, sheet, undefined))).catch(
+      () => undefined,
+    )
+  }
+
+  /**
    * What a video with no captions leaves the model with.
    *
    * @param {{ title: string, url: string, live: boolean }} video
@@ -477,14 +711,14 @@ export const createWatchTool = ({
     name: 'watch_video',
     label: 'Watch Video',
     description:
-      'Watch a video by reading its captions. Returns the transcript with [m:ss] timestamps plus the title, channel, length, publish date, description and chapters, and saves the transcript to a file. For YouTube links (any form, or a bare video id); other sites go through yt-dlp, more slowly. Call it before answering anything about a video.',
+      'Watch a video by reading its captions. Returns the transcript with [m:ss] timestamps plus the title, channel, length, publish date, description, chapters and the segments SponsorBlock marks, saves the transcript to a file, and — when you can see images — YouTube’s storyboard sheets: tiles every few seconds, each stamped with its time. For YouTube links (any form, or a bare video id); other sites go through yt-dlp, more slowly. Call it before answering anything about a video.',
     promptSnippet:
-      'watch_video — read a video by its transcript: YouTube in about a second, with [m:ss] timestamps',
+      'watch_video — read a video by its transcript: YouTube in about a second, with [m:ss] timestamps and storyboard sheets',
     promptGuidelines: [
       'When a message carries a video link, YouTube above all, call watch_video before you say anything about the video, whatever the question: it returns the transcript with [m:ss] timestamps, usually in about a second.',
       'A message that is only a video link: watch it with watch_video, reply with a short overview of what it covers, then wait for the question.',
       'Quote the [m:ss] timestamps watch_video gives when you refer to a moment of a video, so the user can jump there. A very long video arrives in parts: read every part before describing it as a whole.',
-      'watch_video reads words only. For what is on screen, download the video with yt-dlp, pull frames out with ffmpeg, and read the PNGs.',
+      'watch_video reads words, and shows the video coarse: the storyboard sheets that follow its header carry one tile every few seconds, stamped with its time. Read them for what is on screen, the transcript for what is said; a range asks for the sheets covering it.',
     ],
     parameters: type.Object({
       url: type.String({
@@ -542,6 +776,9 @@ export const createWatchTool = ({
           range === null
             ? lines
             : lines.filter((line) => line.startMs >= range.fromMs && line.startMs < range.toMs)
+        const ctx = /** @type {{ model?: { input?: unknown } }} */ (_ctx)
+        const sees = Array.isArray(ctx?.model?.input) && ctx.model.input.includes('image')
+        const shown = await shownSheets(watched, range, sees, signal)
         return render({
           watched,
           code,
@@ -552,6 +789,8 @@ export const createWatchTool = ({
           range,
           startMs: videoReference(url)?.startMs ?? null,
           budget: inlineChars,
+          sheets: shown.sheets,
+          storyboard: shown.line,
         })
       } catch (error) {
         if (signal?.aborted === true) return failed(`Watching ${url} was aborted.`)
@@ -563,16 +802,19 @@ export const createWatchTool = ({
 
     /**
      * Start watching the video links in a message before the model asks:
-     * by the time it calls `watch_video`, the transcript is usually kept.
-     * Never throws; a link that fails is simply not ahead.
+     * by the time it calls `watch_video`, the transcript is usually kept,
+     * and for a model with eyes the storyboard sheets are made. Never
+     * throws; a link that fails is simply not ahead.
      *
      * @param {string} text the user's message
      */
     warm(text) {
       for (const reference of videoReferences(text).slice(0, WARM_LINKS)) {
-        load(`https://www.youtube.com/watch?v=${reference.id}`, undefined, undefined).catch(
-          () => undefined,
-        )
+        load(`https://www.youtube.com/watch?v=${reference.id}`, undefined, undefined)
+          .then((loaded) => {
+            if (loaded.watched !== undefined) warmSheets(loaded.watched)
+          })
+          .catch(() => undefined)
       }
     },
   }

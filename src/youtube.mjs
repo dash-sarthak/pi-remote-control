@@ -15,19 +15,21 @@
  * comes from the embed page, the tracks come from the visionOS/iOS/Android
  * clients, and a language is read only where a track exists for it.
  *
- * @typedef {{ status: number, text(): Promise<string> }} FetchResponse
+ * @typedef {{ status: number, text(): Promise<string>, arrayBuffer(): Promise<ArrayBuffer | SharedArrayBuffer> }} FetchResponse
  * @typedef {(url: string, init?: { method?: string, headers?: Record<string, string>, body?: string, signal?: AbortSignal }) => Promise<FetchResponse>} Fetcher
  * @typedef {{ at: number, visitor: string }} Session
  * @typedef {{ number: number, userAgent: string, client: Record<string, unknown> }} Client
  * @typedef {{
  *   id: string, url: string, title: string, channel: string, durationSeconds: number | null,
  *   views: number | null, likes: number | null, publishedAt: string | null, description: string,
- *   live: boolean, tracks: import('./captions.mjs').Track[]
+ *   live: boolean, tracks: import('./captions.mjs').Track[],
+ *   storyboards: import('./storyboards.mjs').Storyboard[]
  * }} VideoInfo
  * @typedef {{ id: string, url: string, title: string, channel: string, durationSeconds: number | null, views: number | null, published: string | null }} SearchHit
  */
 
 import { cuesOfJson3 } from './captions.mjs'
+import { storyboardsOf } from './storyboards.mjs'
 
 /** A YouTube video id: eleven characters of the URL alphabet. */
 const ID = /^[A-Za-z0-9_-]{11}$/
@@ -556,18 +558,23 @@ export const createYouTube = ({
       ]
     })
     const publishDate = text(published.publishDate)
+    const durationSeconds = count(details.lengthSeconds)
     return {
       id,
       url: `https://www.youtube.com/watch?v=${id}`,
       title: text(details.title),
       channel: text(details.author),
-      durationSeconds: count(details.lengthSeconds),
+      durationSeconds,
       views: count(details.viewCount),
       likes: count(published.likeCount),
       publishedAt: /^\d{4}-\d{2}-\d{2}/.test(publishDate) ? publishDate.slice(0, 10) : null,
       description: text(details.shortDescription),
       live: details.isLiveContent === true,
       tracks,
+      storyboards: storyboardsOf(
+        text(record(record(served.storyboards).playerStoryboardSpecRenderer).spec),
+        durationSeconds,
+      ),
     }
   }
 
@@ -724,6 +731,31 @@ export const createYouTube = ({
           throw new VideoError('network', 'YouTube sent captions with no words in them')
         return cues
       })
+    },
+
+    /**
+     * The sheets of one storyboard level, as the JPEGs YouTube serves
+     * them, fetched together.
+     *
+     * @param {import('./storyboards.mjs').Storyboard} level
+     * @param {AbortSignal | undefined} [signal]
+     * @returns {Promise<Buffer[]>}
+     * @throws {VideoError} `network` when a sheet does not download
+     */
+    async sheets(level, signal = undefined) {
+      const sheet = async (/** @type {string} */ url) => {
+        const response = await request(url, { headers: { 'user-agent': SAFARI } }, signal)
+        if (response.status !== 200)
+          throw new VideoError(
+            'network',
+            `YouTube answered ${response.status} for a storyboard sheet`,
+          )
+        const bytes = Buffer.from(await response.arrayBuffer())
+        if (bytes.length === 0)
+          throw new VideoError('network', 'YouTube answered an empty storyboard sheet')
+        return bytes
+      }
+      return Promise.all(level.sheets.map(sheet))
     },
   }
 }

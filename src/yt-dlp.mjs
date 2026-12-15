@@ -8,12 +8,13 @@
  *
  * @typedef {{ code: number, stdout: string, stderr: string }} Run
  * @typedef {(args: string[], options?: { signal?: AbortSignal, timeoutMs?: number }) => Promise<Run>} Runner
- * @typedef {{ status: number, text(): Promise<string> }} FetchResponse
+ * @typedef {{ status: number, text(): Promise<string>, arrayBuffer(): Promise<ArrayBuffer | SharedArrayBuffer> }} FetchResponse
  * @typedef {(url: string, init?: { headers?: Record<string, string>, signal?: AbortSignal }) => Promise<FetchResponse>} Fetcher
  * @typedef {{
  *   id: string, url: string, title: string, channel: string, durationSeconds: number | null,
  *   views: number | null, likes: number | null, publishedAt: string | null, description: string,
- *   live: boolean, tracks: import('./captions.mjs').Track[]
+ *   live: boolean, tracks: import('./captions.mjs').Track[],
+ *   storyboards: import('./storyboards.mjs').Storyboard[]
  * }} VideoInfo
  * @typedef {{ entries: Array<{ title: string, url: string }> }} Playlist
  */
@@ -42,6 +43,12 @@ const record = (value) =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
     ? /** @type {Record<string, unknown>} */ (value)
     : {}
+
+/**
+ * @param {unknown} value
+ * @returns {unknown[]} the value itself when it is an array, else an empty one
+ */
+const array = (value) => (Array.isArray(value) ? value : [])
 
 /**
  * @param {unknown} value
@@ -218,25 +225,84 @@ const sameLanguage = (code, language) => {
 }
 
 /**
+ * The storyboard levels yt-dlp lists as `sb` formats — YouTube numbers
+ * them finest first, so they come back coarsest first, like the player's
+ * own spec. Frames per sheet and in the video come from the format's
+ * frame rate; a video without storyboards has none.
+ *
+ * @param {Record<string, unknown>} info
+ * @param {number | null} durationSeconds
+ * @returns {import('./storyboards.mjs').Storyboard[]}
+ */
+const storyboardsOfInfo = (info, durationSeconds) =>
+  array(info.formats)
+    .map(record)
+    .filter((format) => text(format.format_note) === 'storyboard')
+    .map((format) => {
+      const sheets = array(format.fragments)
+        .map(record)
+        .map((fragment) => text(fragment.url))
+        .filter((url) => url !== '')
+      return {
+        width: count(format.width),
+        height: count(format.height),
+        fps: count(format.fps),
+        columns: count(format.columns),
+        rows: count(format.rows),
+        sheets,
+      }
+    })
+    .filter(
+      (level) =>
+        level.width !== null &&
+        level.height !== null &&
+        level.fps !== null &&
+        level.fps > 0 &&
+        level.columns !== null &&
+        level.rows !== null &&
+        level.sheets.length > 0,
+    )
+    .sort((a, b) => /** @type {number} */ (a.width) - /** @type {number} */ (b.width))
+    .map((level, index) => ({
+      level: index,
+      width: /** @type {number} */ (level.width),
+      height: /** @type {number} */ (level.height),
+      frameCount:
+        durationSeconds === null
+          ? level.sheets.length *
+            /** @type {number} */ (level.columns) *
+            /** @type {number} */ (level.rows)
+          : Math.round(durationSeconds * /** @type {number} */ (level.fps)),
+      columns: /** @type {number} */ (level.columns),
+      rows: /** @type {number} */ (level.rows),
+      intervalMs: Math.round(1000 / /** @type {number} */ (level.fps)),
+      sheets: level.sheets,
+    }))
+
+/**
  * A video out of yt-dlp's info document.
  *
  * @param {Record<string, unknown>} info
  * @param {string} fallbackUrl where the video was asked of by
  * @returns {VideoInfo}
  */
-export const videoFromInfo = (info, fallbackUrl) => ({
-  id: text(info.id),
-  url: text(info.webpage_url) || fallbackUrl,
-  title: text(info.title),
-  channel: text(info.uploader) || text(info.channel) || text(info.creator),
-  durationSeconds: count(info.duration),
-  views: count(info.view_count),
-  likes: count(info.like_count),
-  publishedAt: publishedOf(info),
-  description: text(info.description),
-  live: ['is_live', 'post_live', 'is_upcoming'].includes(text(info.live_status)),
-  tracks: tracksOf(info),
-})
+export const videoFromInfo = (info, fallbackUrl) => {
+  const durationSeconds = count(info.duration)
+  return {
+    id: text(info.id),
+    url: text(info.webpage_url) || fallbackUrl,
+    title: text(info.title),
+    channel: text(info.uploader) || text(info.channel) || text(info.creator),
+    durationSeconds,
+    views: count(info.view_count),
+    likes: count(info.like_count),
+    publishedAt: publishedOf(info),
+    description: text(info.description),
+    live: ['is_live', 'post_live', 'is_upcoming'].includes(text(info.live_status)),
+    tracks: tracksOf(info),
+    storyboards: storyboardsOfInfo(info, durationSeconds),
+  }
+}
 
 /**
  * yt-dlp as a source of videos and their captions.
@@ -364,6 +430,31 @@ export const createYtdlp = ({ run = runYtdlp, fetch, timeoutMs = YTDLP_TIMEOUT_M
         }
       }
       return cuesOfVtt(body)
+    },
+
+    /**
+     * The sheets of one storyboard level, as the JPEGs YouTube serves
+     * them, fetched together.
+     *
+     * @param {import('./storyboards.mjs').Storyboard} level
+     * @param {AbortSignal | undefined} [signal]
+     * @returns {Promise<Buffer[]>}
+     * @throws {Error} when a sheet does not download
+     */
+    async sheets(level, signal = undefined) {
+      const sheet = async (/** @type {string} */ url) => {
+        const timeout = AbortSignal.timeout(timeoutMs)
+        const response = await fetch(url, {
+          headers: { 'user-agent': CHROME },
+          signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
+        })
+        if (response.status !== 200)
+          throw new Error(`a storyboard sheet answered ${response.status}`)
+        const bytes = Buffer.from(await response.arrayBuffer())
+        if (bytes.length === 0) throw new Error('a storyboard sheet answered nothing')
+        return bytes
+      }
+      return Promise.all(level.sheets.map(sheet))
     },
   }
 }
