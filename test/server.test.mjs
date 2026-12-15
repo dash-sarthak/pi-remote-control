@@ -1420,3 +1420,139 @@ describe('pi-serve answers only paired callers', () => {
     assert.deepEqual(await res.json(), { error: 'expired' })
   })
 })
+
+describe('the pre-turn pick in the message route', () => {
+  /**
+   * A server whose one chat sees images and remembers what it was prompted.
+   *
+   * @param {{ pick: (ask: any) => Promise<{ text: string, images: Array<{ data: string, mimeType: string }> } | null> } | undefined} retina
+   * @param {boolean} [sees]
+   */
+  const wired = async (retina, sees = true) => {
+    /** @type {Array<{ text: string, images: unknown }>} */
+    const prompts = []
+    /** @type {any[]} */
+    const asked = []
+    const handle = /** @type {any} */ (fakeHandle('r1'))
+    handle.prompt = async (/** @type {string} */ text, /** @type {unknown} */ images) => {
+      prompts.push({ text, images })
+    }
+    handle.model = async () => ({ ...GLM, input: sees ? ['text', 'image'] : ['text'] })
+    handle.transcript = async () => [
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'toolCall',
+            id: 'c1',
+            name: 'watch_video',
+            args: { url: 'https://youtu.be/kQf7sUyjQ_o' },
+          },
+        ],
+      },
+    ]
+    const sessions = /** @type {any} */ ({
+      ...fakeSessions,
+      create: async () => handle,
+      open: async () => handle,
+    })
+    const retinaPort =
+      retina === undefined
+        ? undefined
+        : { pick: (/** @type {any} */ ask) => (asked.push(ask), retina.pick(ask)) }
+    const server = createServer({
+      sessions,
+      publicDir,
+      workspacesFile,
+      defaultWorkspace,
+      retina: retinaPort,
+    })
+    await new Promise((resolveListen) => {
+      server.listen({ host: '127.0.0.1', port: 0 }, () => resolveListen(null))
+    })
+    const base = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`
+    const created = await (
+      await fetch(`${base}/api/sessions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cwd: '/tmp/demo' }),
+      })
+    ).json()
+    /** @param {{ text: string, images?: unknown[] }} body */
+    const send = async (body) =>
+      fetch(`${base}/api/sessions/${created.id}/messages`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    return {
+      prompts,
+      asked,
+      send,
+      close: () => new Promise((resolve) => server.close(() => resolve(null))),
+    }
+  }
+
+  it("adds the pick's line and pictures to the message, the user's photos first", async () => {
+    const { prompts, asked, send, close } = await wired({
+      pick: async () => ({
+        text: '[retina] "the horse" → terms: horse · sent 0:25–0:35 (frames at 0:25)',
+        images: [{ data: 'cmV0aW5h', mimeType: 'image/jpeg' }],
+      }),
+    })
+    const photo = { data: 'cGhvdG8=', mimeType: 'image/jpeg' }
+    const res = await send({ text: 'the horse', images: [photo] })
+    assert.equal(res.status, 202)
+    assert.equal(
+      prompts[0]?.text,
+      'the horse\n\n[retina] "the horse" → terms: horse · sent 0:25–0:35 (frames at 0:25)',
+    )
+    assert.deepEqual(prompts[0]?.images, [photo, { data: 'cmV0aW5h', mimeType: 'image/jpeg' }])
+    assert.equal(asked.length, 1)
+    assert.equal(asked[0].session, 'r1')
+    assert.equal(asked[0].text, 'the horse')
+    assert.equal(asked[0].photos, 1)
+    assert.equal(asked[0].sees, true)
+    assert.deepEqual(asked[0].context, { tokens: 34000, window: 200000, percent: 17 })
+    assert.equal(asked[0].transcript[0].content[0].name, 'watch_video')
+    await close()
+  })
+
+  it('leaves the message alone when the pick has nothing, or when there is no pick', async () => {
+    const quiet = await wired({ pick: async () => null })
+    await quiet.send({ text: 'hello there' })
+    assert.equal(quiet.prompts[0]?.text, 'hello there')
+    assert.deepEqual(quiet.prompts[0]?.images, [])
+    await quiet.close()
+    const bare = await wired(undefined)
+    await bare.send({ text: 'hello there' })
+    assert.equal(bare.asked.length, 0)
+    assert.equal(bare.prompts[0]?.text, 'hello there')
+    await bare.close()
+  })
+
+  it('asks the pick for a text-only model too, and sends only its line', async () => {
+    const { prompts, asked, send, close } = await wired(
+      { pick: async () => ({ text: '[retina] "the horse" → terms: horse', images: [] }) },
+      false,
+    )
+    const res = await send({ text: 'the horse' })
+    assert.equal(res.status, 202)
+    assert.equal(asked[0]?.sees, false)
+    assert.equal(prompts[0]?.text, 'the horse\n\n[retina] "the horse" → terms: horse')
+    assert.deepEqual(prompts[0]?.images, [])
+    await close()
+  })
+
+  it('keeps serving when the pick throws', async () => {
+    const { prompts, send, close } = await wired({
+      pick: async () => {
+        throw new Error('sqlite locked')
+      },
+    })
+    const res = await send({ text: 'the horse' })
+    assert.equal(res.status, 202)
+    assert.equal(prompts[0]?.text, 'the horse')
+    await close()
+  })
+})

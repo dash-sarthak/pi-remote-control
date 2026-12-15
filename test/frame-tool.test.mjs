@@ -7,11 +7,13 @@ import { runFfmpeg } from '../src/ffmpeg.mjs'
 import {
   createFrameTool,
   frameArgs,
+  jpegSize,
   lookLine,
   looksOf,
   offsetOf,
   sectionArgs,
   stripArgs,
+  stripOf,
 } from '../src/frame-tool.mjs'
 
 const SOURCE = { file: '/idx/source.mp4', width: 854, height: 480, fps: 24, durationMs: 340_000 }
@@ -449,5 +451,24 @@ describe('the video_frame tool', () => {
     const frames = await readdir(join(dir, 'videos', 'abc12345678', 'frames'))
     const jpeg = await readFile(join(dir, 'videos', 'abc12345678', 'frames', frames[0] ?? ''))
     assert.equal(jpeg.subarray(0, 2).toString('hex'), 'ffd8')
+  })
+
+  it('lays several moments side by side as one strip of stamped tiles, kept beside the video', async () => {
+    const { index, dir } = await indexed()
+    const strip = await stripOf({
+      made: index,
+      url: 'https://www.youtube.com/watch?v=abc12345678',
+      moments: [500, 2500, 3500],
+    })
+    assert.deepEqual(jpegSize(strip), { width: 960, height: 180 })
+    const again = await stripOf({
+      made: index,
+      url: 'https://x.test/v',
+      moments: [500, 2500, 3500],
+    })
+    assert.ok(again.equals(strip))
+    assert.equal((await readdir(join(dir, 'videos', 'abc12345678', 'frames'))).length, 4)
+    const single = await stripOf({ made: index, url: 'https://x.test/v', moments: [2500] })
+    assert.deepEqual(jpegSize(single), { width: 320, height: 180 })
   })
 })

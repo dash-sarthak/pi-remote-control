@@ -31,7 +31,8 @@ import { createSessionIndex } from './session-index.mjs'
 import { createWebSearchTool } from './web-search.mjs'
 import { createVoicePort } from './whisper.mjs'
 import { createWatchTool, videoPrewarmExtension } from './watch-tool.mjs'
-import { createFrameTool } from './frame-tool.mjs'
+import { createFrameTool, looksToJpegs, lookLine, stripOf } from './frame-tool.mjs'
+import { createRetina } from './retina.mjs'
 import { createVideoIndex } from './video-index.mjs'
 import { createYtdlp, runYtdlp } from './yt-dlp.mjs'
 import { createYouTube } from './youtube.mjs'
@@ -114,6 +115,21 @@ const main = async () => {
     index: videos,
   })
   const frame = createFrameTool({ type: pi.Type, index: videos })
+  // The pre-turn pick: what a message about a watched video is shown of it
+  const retina = createRetina({
+    root: join(PICHAT_DIR, 'videos'),
+    watched: (key) => watch.kept(key),
+    index: videos,
+    sheets: (key, fromMs, toMs) => watch.sheetsFor(key, fromMs, toMs),
+    frames: (made, url, looks) =>
+      looksToJpegs({ made, url, looks }).then((shown) =>
+        shown.map((each) => ({
+          jpeg: each.jpeg,
+          line: lookLine(each.look, each.source, each.size, each.source.note),
+        })),
+      ),
+    strip: (made, moments) => stripOf({ made, url: made.url, moments }),
+  })
   const search = createSearchTool({ type: pi.Type, youtube, ytdlp })
   // pi finds bash with `which`, which this Termux lacks, and falls back to
   // dash; the shell is resolved once here, for every session's commands
@@ -173,6 +189,7 @@ const main = async () => {
       serveSrc: join(import.meta.dirname, '..', 'tools', 'parakeet-serve.cpp'),
     }),
     quotaBook,
+    retina,
   })
   server.listen(PORT, HOST, () => {
     console.log(`pi-serve listening on https://${HOST}:${PORT} (pin sha256/${identity.pin})`)

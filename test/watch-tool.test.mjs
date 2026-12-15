@@ -680,6 +680,28 @@ describe('the watch_video tool', () => {
       const result = await watch(tool, { url: URL }, BLIND)
       assert.equal(imagesOf(result).length, 0)
     })
+
+    it('hands the pre-turn pick the kept video and the storyboard sheets covering a stretch', async () => {
+      const youtube = fakeSource({ spec: SPEC })
+      const { tool, root } = await wired(youtube, fakeSource())
+      await watch(tool, { url: URL })
+      const kept = await tool.kept('aircAruvnKk')
+      assert.equal(kept?.title, 'The video aircAruvnKk')
+      assert.equal(kept?.transcripts.en?.cues.length, 60)
+      assert.equal(await tool.kept('zzzzzzzzzzz'), null)
+      const sheets = await tool.sheetsFor('aircAruvnKk', 100_000, 260_000)
+      assert.equal(sheets.length, 2)
+      assert.deepEqual(
+        sheets.map((sheet) => sheet.subarray(-1)[0]),
+        [0, 1],
+      )
+      assert.deepEqual(await tool.sheetsFor('aircAruvnKk', 400_000, 500_000), [])
+      assert.deepEqual(await tool.sheetsFor('zzzzzzzzzzz', 0, 1000), [])
+      assert.deepEqual(await readdir(join(root, 'aircAruvnKk', 'sheets')), [
+        'sb-1-0.jpg',
+        'sb-1-1.jpg',
+      ])
+    })
   })
 
   describe('a video’s sponsor segments', () => {

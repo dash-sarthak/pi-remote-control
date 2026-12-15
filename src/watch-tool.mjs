@@ -817,6 +817,7 @@ export const createWatchTool = ({
       'Quote the [m:ss] timestamps watch_video gives when you refer to a moment of a video, so the user can jump there. A very long video arrives in parts: read every part before describing it as a whole.',
       'watch_video reads words, and shows the video coarse: the sheets that follow its header carry one tile per shot (or every few seconds), stamped with its time. Read them for what is on screen, the transcript for what is said; a range asks for the sheets covering it.',
       'For a detail the sheets cannot resolve — a crop, a face, text on screen, how something moves — call video_frame with the moment’s clock time; it looks at the video’s own frames sharply.',
+      'A user message may carry a line starting with [retina]: pictures of the video the message is about were attached with it, chosen on the phone by the message’s words — the line says which moments they show and what else was mentioned. Look at those pictures first; video_frame shows any other moment or crop.',
     ],
     parameters: type.Object({
       url: type.String({
@@ -921,6 +922,33 @@ export const createWatchTool = ({
           })
           .catch(() => undefined)
       }
+    },
+
+    /**
+     * A video as kept, null when it was never watched.
+     *
+     * @param {string} key
+     * @returns {Promise<Watched | null>}
+     */
+    kept: (key) => read(key),
+
+    /**
+     * The stamped storyboard sheets of a kept video that cover a stretch
+     * of it, at most two: what the pre-turn pick shows until the video is
+     * indexed.
+     *
+     * @param {string} key
+     * @param {number} fromMs
+     * @param {number} toMs
+     * @returns {Promise<Buffer[]>} nothing for a video without a storyboard
+     * @throws {WatchError} when the sheets do not load
+     */
+    async sheetsFor(key, fromMs, toMs) {
+      const watched = await read(key)
+      const level = watched?.storyboards.at(-1)
+      if (watched === null || level === undefined) return []
+      const { picked } = pickIndices(sheetSpans(level), { fromMs, toMs }, 2)
+      return Promise.all(picked.map((sheet) => sheetOf(watched, level, sheet, undefined)))
     },
   }
 }

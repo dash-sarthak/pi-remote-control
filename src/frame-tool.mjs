@@ -21,7 +21,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { clock } from './captions.mjs'
-import { FONT, runFfmpeg, runFfprobe } from './ffmpeg.mjs'
+import { FONT, jpegOf, runFfmpeg, runFfprobe, stampArgs } from './ffmpeg.mjs'
 import { chosenOf, hamming, signatureOf } from './video-index.mjs'
 import { videoReference } from './youtube.mjs'
 import { runCommand } from './yt-dlp.mjs'
@@ -469,6 +469,149 @@ export const downloadSection = async (url, tMs, file, indexed, signal) => {
 }
 
 /**
+ * The copy a look is read from: the indexed one, or — for a full look
+ * at a video indexed at less than 1080p — a 1080p stretch fetched
+ * around the moment and kept beside the video; when that cannot be had,
+ * the indexed copy, with a note saying so.
+ *
+ * @param {Look} look
+ * @param {Source} indexed
+ * @param {string} url
+ * @param {AbortSignal | undefined} signal
+ * @param {((url: string, tMs: number, file: string, indexed: Source, signal?: AbortSignal) => Promise<Source>) | undefined} section
+ * @returns {Promise<Source & { note: string | null }>}
+ */
+const sourceFor = async (look, indexed, url, signal, section) => {
+  if (look.size !== 'full' || indexed.height >= 1080 || section === undefined) {
+    return { ...indexed, note: null }
+  }
+  const file = join(dirname(indexed.file), 'full', `${stamp(look.tMs).replaceAll(':', '-')}.mp4`)
+  try {
+    const stretch = await section(url, look.tMs, file, indexed, signal)
+    if (stretch.height >= indexed.height) return { ...stretch, note: null }
+    return { ...indexed, note: 'the 1080p stretch was no sharper than the indexed copy' }
+  } catch (error) {
+    return {
+      ...indexed,
+      note: `full wanted a 1080p stretch, which could not be fetched: ${error instanceof Error ? error.message : String(error)}`,
+    }
+  }
+}
+
+/**
+ * @typedef {{ look: Look, source: Source & { note: string | null }, jpeg: Buffer, size: { width: number, height: number }, file: string }} Shown
+ */
+
+/**
+ * The looks as pictures out of a made index: each read from its frame
+ * cache beside the video when made before, else sought, cropped, sized
+ * (or laid out as a strip) and kept.
+ *
+ * @param {{ made: { source: Source, [more: string]: unknown }, url: string, looks: Look[], run?: typeof runFfmpeg, section?: (url: string, tMs: number, file: string, indexed: Source, signal?: AbortSignal) => Promise<Source>, signal?: AbortSignal }} ask
+ * @returns {Promise<Shown[]>}
+ * @throws {Error} when a frame cannot be read
+ */
+export const looksToJpegs = async ({ made, url, looks, run = runFfmpeg, section, signal }) => {
+  const frames = join(dirname(made.source.file), 'frames')
+  await mkdir(frames, { recursive: true })
+  /** @type {Shown[]} */
+  const shown = []
+  for (const look of looks) {
+    const source = await sourceFor(look, made.source, url, signal, section)
+    const id = createHash('sha1')
+      .update(JSON.stringify([look, source.file, source.width, source.height]))
+      .digest('hex')
+      .slice(0, 16)
+    const file = join(frames, `${id}.jpg`)
+    let jpeg = await readFile(file).catch(() => null)
+    if (jpeg === null) {
+      const made_ = await run(
+        look.span === undefined
+          ? frameArgs(source, look, file)
+          : stripArgs(source, { ...look, span: look.span }, file),
+      )
+      if (made_.code !== 0) {
+        throw new Error(`ffmpeg could not read ${stamp(look.tMs)}: ${lastLine(made_.stderr)}`)
+      }
+      jpeg = await readFile(file)
+    }
+    shown.push({ look, source, jpeg, size: jpegSize(jpeg) ?? { width: 0, height: 0 }, file })
+  }
+  return shown
+}
+
+/**
+ * The arguments that lay several tile JPEGs side by side as one strip,
+ * each stamped with its time.
+ *
+ * @param {{ file: string }[]} tiles in order
+ * @param {number[]} moments each tile's time
+ * @param {string} out
+ * @returns {string[]}
+ */
+export const hstackArgs = (tiles, moments, out) => {
+  const stamps = moments.map((tMs, i) => ({ x: i * SIZES.tile + 4, y: 4, text: stamp(tMs) }))
+  const labels = stamps.map(
+    (label) =>
+      `drawtext=fontfile='${FONT}':text='${label.text.replaceAll(':', '\\:')}'` +
+      `:x=${label.x}:y=${label.y}:fontsize=16:fontcolor=white:box=1:boxcolor=black@0.6`,
+  )
+  return [
+    ...tiles.flatMap((tile) => ['-i', tile.file]),
+    '-filter_complex',
+    `${tiles.map((_, i) => `[${i}:v]`).join('')}hstack=inputs=${tiles.length}${labels.length === 0 ? '' : `,${labels.join(',')}`}`,
+    '-frames:v',
+    '1',
+    '-q:v',
+    '3',
+    '-update',
+    '1',
+    out,
+  ]
+}
+
+/**
+ * Several moments of an indexed video as one strip of tiles, each stamped
+ * with its time — the cheap way to show the places a message also
+ * mentioned. Kept beside the video by its moments.
+ *
+ * @param {{ made: { source: Source, [more: string]: unknown }, url: string, moments: number[], run?: typeof runFfmpeg, signal?: AbortSignal }} ask
+ * @returns {Promise<Buffer>}
+ * @throws {Error} when a tile cannot be read
+ */
+export const stripOf = async ({ made, url, moments, run = runFfmpeg, signal }) => {
+  const tiles = await looksToJpegs({
+    made,
+    url,
+    looks: moments.map((tMs) => ({ tMs, size: 'tile' })),
+    run,
+    signal,
+  })
+  const out = join(
+    dirname(made.source.file),
+    'frames',
+    `strip-${createHash('sha1').update(moments.join(',')).digest('hex').slice(0, 16)}.jpg`,
+  )
+  const kept = await readFile(out).catch(() => null)
+  if (kept !== null) return kept
+  const first = tiles[0]
+  if (first === undefined) throw new Error('nothing to lay out')
+  if (tiles.length === 1) {
+    const stamped = await jpegOf(
+      stampArgs([{ x: 4, y: 4, text: stamp(moments[0] ?? 0) }], { fontSize: 16 }),
+      first.jpeg,
+      { signal },
+    )
+    await writeFile(out, stamped)
+    return stamped
+  }
+  const made_ = await run(hstackArgs(tiles, moments, out))
+  if (made_.code !== 0)
+    throw new Error(`ffmpeg could not lay the tiles out: ${lastLine(made_.stderr)}`)
+  return readFile(out)
+}
+
+/**
  * Build the `video_frame` ToolDefinition, declared only to models that
  * see images (`visionTools` in `pi-sessions.mjs`).
  *
@@ -479,165 +622,127 @@ export const downloadSection = async (url, tMs, file, indexed, signal) => {
  *   run?: typeof runFfmpeg,
  * }} deps `section` fetches a 1080p stretch; injectable so specs never do
  */
-export const createFrameTool = ({ type, index, section = downloadSection, run = runFfmpeg }) => {
-  /**
-   * The copy a look is read from: the indexed one, or — for a full look
-   * at a video indexed at less than 1080p — a 1080p stretch fetched
-   * around the moment and kept beside the video; when that cannot be had,
-   * the indexed copy, with a note saying so.
-   *
-   * @param {Look} look
-   * @param {Source} indexed
-   * @param {string} url
-   * @param {AbortSignal | undefined} signal
-   * @returns {Promise<Source & { note: string | null }>}
-   */
-  const sourceFor = async (look, indexed, url, signal) => {
-    if (look.size !== 'full' || indexed.height >= 1080) return { ...indexed, note: null }
-    const file = join(dirname(indexed.file), 'full', `${stamp(look.tMs).replaceAll(':', '-')}.mp4`)
-    try {
-      const stretch = await section(url, look.tMs, file, indexed, signal)
-      if (stretch.height >= indexed.height) return { ...stretch, note: null }
-      return { ...indexed, note: 'the 1080p stretch was no sharper than the indexed copy' }
-    } catch (error) {
-      return {
-        ...indexed,
-        note: `full wanted a 1080p stretch, which could not be fetched: ${error instanceof Error ? error.message : String(error)}`,
-      }
-    }
-  }
-
-  return {
-    name: 'video_frame',
-    label: 'Video Frame',
-    description:
-      'Look at moments of a video sharply: whole frames, crops of them, or a strip of frames across a second or two for motion, each returned as its own image stamped with its time. Works on a video watched with watch_video (its 480p copy is indexed first; the first look waits for that). Sizes: tile (~320 px wide), frame (~854 px, the default), full (~1568 px, which fetches a 1080p stretch of a YouTube video and is slow).',
-    promptSnippet:
-      'video_frame — look at a moment of a watched video sharply: a frame, a crop, or a strip for motion',
-    promptGuidelines: [
-      'Use video_frame for what watch_video’s sheets cannot resolve: a detail, a crop, a face, text on screen, or how something moves (a span of frames). Every look names its moment with a clock time like "3:12.5".',
-      'Pass several looks in one call rather than calling again; crops are fractions of the frame (x, y, w, h from 0 to 1), so crop once you have seen the whole frame and know where to look.',
-    ],
-    parameters: type.Object({
-      video: type.String({
-        description:
-          'The video: a YouTube link in any form, a bare video id, or the page address of one watched with watch_video.',
-      }),
-      looks: type.Array(
-        type.Object({
-          t: type.Union([
-            type.String({ description: 'The moment, as a clock time: "3:12.5" or "0:26".' }),
-            type.Number({ description: 'The moment, in seconds from the start.' }),
-          ]),
-          crop: type.Optional(
-            type.Object({
-              x: type.Number({ description: 'Left edge, as a fraction of the frame width (0–1).' }),
-              y: type.Number({ description: 'Top edge, as a fraction of the frame height (0–1).' }),
-              w: type.Number({ description: 'Width, as a fraction of the frame width (0–1).' }),
-              h: type.Number({ description: 'Height, as a fraction of the frame height (0–1).' }),
-            }),
-          ),
-          size: type.Optional(
-            type.String({
-              description:
-                '"tile" (~320 px wide, cheapest), "frame" (~854 px, the default) or "full" (~1568 px; fetches a 1080p stretch of a YouTube video, slow).',
-            }),
-          ),
-          span: type.Optional(
-            type.Object({
-              seconds: type.Number({
-                description: 'How long a stretch to spread the frames over, 10 at most.',
-              }),
-              frames: type.Number({ description: 'How many frames, 2 to 8.' }),
-            }),
-          ),
-        }),
-      ),
+export const createFrameTool = ({ type, index, section = downloadSection, run = runFfmpeg }) => ({
+  name: 'video_frame',
+  label: 'Video Frame',
+  description:
+    'Look at moments of a video sharply: whole frames, crops of them, or a strip of frames across a second or two for motion, each returned as its own image stamped with its time. Works on a video watched with watch_video (its 480p copy is indexed first; the first look waits for that). Sizes: tile (~320 px wide), frame (~854 px, the default), full (~1568 px, which fetches a 1080p stretch of a YouTube video and is slow).',
+  promptSnippet:
+    'video_frame — look at a moment of a watched video sharply: a frame, a crop, or a strip for motion',
+  promptGuidelines: [
+    'Use video_frame for what watch_video’s sheets cannot resolve: a detail, a crop, a face, text on screen, or how something moves (a span of frames). Every look names its moment with a clock time like "3:12.5".',
+    'Pass several looks in one call rather than calling again; crops are fractions of the frame (x, y, w, h from 0 to 1), so crop once you have seen the whole frame and know where to look.',
+  ],
+  parameters: type.Object({
+    video: type.String({
+      description:
+        'The video: a YouTube link in any form, a bare video id, or the page address of one watched with watch_video.',
     }),
+    looks: type.Array(
+      type.Object({
+        t: type.Union([
+          type.String({ description: 'The moment, as a clock time: "3:12.5" or "0:26".' }),
+          type.Number({ description: 'The moment, in seconds from the start.' }),
+        ]),
+        crop: type.Optional(
+          type.Object({
+            x: type.Number({ description: 'Left edge, as a fraction of the frame width (0–1).' }),
+            y: type.Number({ description: 'Top edge, as a fraction of the frame height (0–1).' }),
+            w: type.Number({ description: 'Width, as a fraction of the frame width (0–1).' }),
+            h: type.Number({ description: 'Height, as a fraction of the frame height (0–1).' }),
+          }),
+        ),
+        size: type.Optional(
+          type.String({
+            description:
+              '"tile" (~320 px wide, cheapest), "frame" (~854 px, the default) or "full" (~1568 px; fetches a 1080p stretch of a YouTube video, slow).',
+          }),
+        ),
+        span: type.Optional(
+          type.Object({
+            seconds: type.Number({
+              description: 'How long a stretch to spread the frames over, 10 at most.',
+            }),
+            frames: type.Number({ description: 'How many frames, 2 to 8.' }),
+          }),
+        ),
+      }),
+    ),
+  }),
 
-    /**
-     * @param {string} _toolCallId
-     * @param {Record<string, unknown>} params
-     * @param {AbortSignal | undefined} signal
-     * @param {((update: { content: ToolContent[], details: Record<string, never> }) => void) | undefined} onUpdate
-     * @param {unknown} ctx_ what pi hands a tool about its session, the model included
-     * @returns {Promise<ToolResult>}
-     */
-    async execute(_toolCallId, params, signal, onUpdate, ctx_) {
-      const ctx = /** @type {{ model?: { input?: unknown } }} */ (ctx_)
-      if (!(Array.isArray(ctx?.model?.input) && ctx.model.input.includes('image'))) {
-        return failed('This model cannot see images; video_frame has nothing to show it.')
-      }
-      const video = typeof params.video === 'string' ? params.video.trim() : ''
-      const reference = videoReference(video)
-      if (reference === null && !/^https?:\/\/\S+$/i.test(video)) {
-        return failed(
-          `"${video}" is not a video. Pass a YouTube link in any form, a bare video id, or the page address of a video watched with watch_video.`,
-        )
-      }
-      const { looks, errors } = looksOf(params)
-      if (errors.some((error) => !error.startsWith('showing the first'))) {
-        return failed(`${errors.join('; ')}.`)
-      }
-      const key =
-        reference !== null
-          ? reference.id
-          : createHash('sha256').update(video).digest('hex').slice(0, 16)
-      const url = reference !== null ? `https://www.youtube.com/watch?v=${reference.id}` : video
-      onUpdate?.({
-        content: [{ type: 'text', text: 'Indexing the video for sharp frames…' }],
-        details: {},
+  /**
+   * @param {string} _toolCallId
+   * @param {Record<string, unknown>} params
+   * @param {AbortSignal | undefined} signal
+   * @param {((update: { content: ToolContent[], details: Record<string, never> }) => void) | undefined} onUpdate
+   * @param {unknown} ctx_ what pi hands a tool about its session, the model included
+   * @returns {Promise<ToolResult>}
+   */
+  async execute(_toolCallId, params, signal, onUpdate, ctx_) {
+    const ctx = /** @type {{ model?: { input?: unknown } }} */ (ctx_)
+    if (!(Array.isArray(ctx?.model?.input) && ctx.model.input.includes('image'))) {
+      return failed('This model cannot see images; video_frame has nothing to show it.')
+    }
+    const video = typeof params.video === 'string' ? params.video.trim() : ''
+    const reference = videoReference(video)
+    if (reference === null && !/^https?:\/\/\S+$/i.test(video)) {
+      return failed(
+        `"${video}" is not a video. Pass a YouTube link in any form, a bare video id, or the page address of a video watched with watch_video.`,
+      )
+    }
+    const { looks, errors } = looksOf(params)
+    if (errors.some((error) => !error.startsWith('showing the first'))) {
+      return failed(`${errors.join('; ')}.`)
+    }
+    const key =
+      reference !== null
+        ? reference.id
+        : createHash('sha256').update(video).digest('hex').slice(0, 16)
+    const url = reference !== null ? `https://www.youtube.com/watch?v=${reference.id}` : video
+    onUpdate?.({
+      content: [{ type: 'text', text: 'Indexing the video for sharp frames…' }],
+      details: {},
+    })
+    let made
+    try {
+      made = await index.ensure({ key, url, title: video }, { signal })
+    } catch (error) {
+      return failed(
+        `${video} could not be indexed: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    if (signal?.aborted === true) return failed('Looking at the video was aborted.')
+    let shown
+    try {
+      shown = await looksToJpegs({ made, url, looks, run, section, signal })
+    } catch (error) {
+      return failed(error instanceof Error ? error.message : String(error))
+    }
+    /** @type {ToolContent[]} */
+    const content = [
+      {
+        type: 'text',
+        text: `${looks.length} ${looks.length === 1 ? 'look' : 'looks'} at ${made.title} (${key}), from the ${made.source.width}×${made.source.height} copy:`,
+      },
+    ]
+    /** @type {Array<{ tMs: number, size: string, width: number, height: number, file: string }>} */
+    const details = []
+    for (const each of shown) {
+      content.push(
+        { type: 'text', text: lookLine(each.look, each.source, each.size, each.source.note) },
+        { type: 'image', data: each.jpeg.toString('base64'), mimeType: 'image/jpeg' },
+      )
+      details.push({
+        tMs: each.look.tMs,
+        size: each.look.size,
+        width: each.size.width,
+        height: each.size.height,
+        file: each.file,
       })
-      let made
-      try {
-        made = await index.ensure({ key, url, title: video }, { signal })
-      } catch (error) {
-        return failed(
-          `${video} could not be indexed: ${error instanceof Error ? error.message : String(error)}`,
-        )
-      }
-      if (signal?.aborted === true) return failed('Looking at the video was aborted.')
-      const frames = join(dirname(made.source.file), 'frames')
-      await mkdir(frames, { recursive: true })
-      /** @type {ToolContent[]} */
-      const content = [
-        {
-          type: 'text',
-          text: `${looks.length} ${looks.length === 1 ? 'look' : 'looks'} at ${made.title} (${key}), from the ${made.source.width}×${made.source.height} copy:`,
-        },
-      ]
-      /** @type {Array<{ tMs: number, size: string, width: number, height: number, file: string }>} */
-      const shown = []
-      for (const look of looks) {
-        const source = await sourceFor(look, made.source, url, signal)
-        const id = createHash('sha1')
-          .update(JSON.stringify([look, source.file, source.width, source.height]))
-          .digest('hex')
-          .slice(0, 16)
-        const file = join(frames, `${id}.jpg`)
-        let jpeg = await readFile(file).catch(() => null)
-        if (jpeg === null) {
-          const run_ = await run(
-            look.span === undefined
-              ? frameArgs(source, look, file)
-              : stripArgs(source, { ...look, span: look.span }, file),
-          )
-          if (run_.code !== 0) {
-            return failed(`ffmpeg could not read ${stamp(look.tMs)}: ${lastLine(run_.stderr)}`)
-          }
-          jpeg = await readFile(file)
-        }
-        const size = jpegSize(jpeg) ?? { width: 0, height: 0 }
-        content.push(
-          { type: 'text', text: lookLine(look, source, size, source.note) },
-          { type: 'image', data: jpeg.toString('base64'), mimeType: 'image/jpeg' },
-        )
-        shown.push({ tMs: look.tMs, size: look.size, width: size.width, height: size.height, file })
-      }
-      return { content, details: { video: key, looks: shown } }
-    },
-  }
-}
+    }
+    return { content, details: { video: key, looks: details } }
+  },
+})
 
 /**
  * @param {string} text

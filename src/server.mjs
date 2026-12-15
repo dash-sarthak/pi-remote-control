@@ -376,6 +376,7 @@ const resolveWorkspaceDir = async (raw) => {
  *   installs?: { answer(id: string, install: boolean): boolean },
  *   voice?: VoicePort,
  *   quotaBook?: import('./quota-book.mjs').QuotaBook,
+ *   retina?: { pick(ask: { session: string, text: string, photos: number, transcript: import('../public/conversation.js').WireMessage[], context: { tokens: number | null } | null, sees: boolean }): Promise<{ text: string, images: WireImage[] } | null> },
  *   artifacts?: ReturnType<typeof import('./artifacts.mjs').createArtifactStore>,
  *   tls?: { key: string, cert: string },
  *   pairing?: Pairing,
@@ -384,7 +385,9 @@ const resolveWorkspaceDir = async (raw) => {
  *   `files` stores the documents the app uploads; `installs` takes the
  *   user's tap on an Install card; `voice` transcribes recordings and sets
  *   whisper.cpp up; `quotaBook` knows which plans are out of quota, so new
- *   chats start on one that is not; `artifacts` serves the interactive
+ *   chats start on one that is not; `retina` (src/retina.mjs) picks, before
+ *   the turn, what a message about a watched video is shown of it;
+ *   `artifacts` serves the interactive
  *   components the model writes under /view; `tls` is pi-serve's identity
  *   (src/identity.mjs) — given, the server speaks only https with it;
  *   `pairing` (src/pairing.mjs) — given, /api and /view answer only paired
@@ -403,6 +406,7 @@ export const createServer = ({
   installs,
   voice,
   quotaBook = createQuotaBook(),
+  retina,
   artifacts,
   tls,
   pairing,
@@ -700,15 +704,32 @@ export const createServer = ({
       const documents = await documentsOf(body, files, text)
       if (documents.error !== null) return sendJson(res, 400, { error: documents.error })
       const prompt = [...documents.blocks, text].join('\n\n')
-      const model = images.length > 0 ? await run.handle.model() : null
-      if (model !== null && !model.input.includes('image')) {
+      const model = images.length > 0 || retina !== undefined ? await run.handle.model() : null
+      if (model !== null && images.length > 0 && !model.input.includes('image')) {
         return sendJson(res, 422, {
           error: `${model.name} cannot see photos; switch to a model that can`,
           model,
         })
       }
-      if (await run.start(prompt, images)) return sendJson(res, 202, { ok: true })
-      await run.queue(prompt, images)
+      // What the message is shown of the video it is about, picked before
+      // the model reads it; a pick that fails costs the pictures, not the turn.
+      const shown =
+        retina === undefined || model === null
+          ? null
+          : await retina
+              .pick({
+                session: run.handle.id,
+                text,
+                photos: images.length,
+                transcript: await run.handle.transcript(),
+                context: (await run.handle.usage()).context,
+                sees: model.input.includes('image'),
+              })
+              .catch(() => null)
+      const full = shown === null ? prompt : `${prompt}\n\n${shown.text}`
+      const attached = [...images, ...(shown?.images ?? [])].slice(0, MAX_PHOTOS)
+      if (await run.start(full, attached)) return sendJson(res, 202, { ok: true })
+      await run.queue(full, attached)
       return sendJson(res, 202, { ok: true, queued: true })
     }
 
