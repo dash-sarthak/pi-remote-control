@@ -4,6 +4,70 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
+## Status snapshot (2026-12-15, midday) — retina: agents watch video
+
+**Built and committed, `just check` green; not live yet — needs `just
+restart` from Termux.** Design: [retina.md](retina.md) (binding; its §12
+build order). Steps 1–4 of 7 done in one session:
+
+- **Shell fix** (073bc17, retina §9): root cause was pi's `which bash`
+  — this Termux has no `which`, so pi fell back to dash. pi-serve
+  resolves bash from PATH once at start (`src/shell-tool.mjs`; the
+  `shellPath` setting wins), registers pi's own `bash` tool bound to it
+  via `customTools` (pi lets a custom tool replace a built-in by name),
+  and runs the user's `!` commands on the same shell. **Verify after
+  restart: ask the model to run `echo $BASH_VERSION; time true`.**
+- **watch_video sees** (cbc7c12): the mobile innertube clients (visionOS,
+  iOS, Android, ANDROID_VR) return `storyboards.playerStoryboardSpecRenderer
+.spec` — three levels, 48×27 / 80×45 / 160×90 (no 320×180 without the
+  web client). `src/storyboards.mjs` parses it, `src/ffmpeg.mjs` runs
+  ffmpeg bytes-in/bytes-out and stamps every tile with its time
+  (drawtext; `text='0\:12'` — the colon must be escaped even quoted),
+  `src/sponsorblock.mjs` fetches segments once (sponsor 4:37–5:35, intro
+  1:02–1:05 on the test video, as measured). For a seeing model
+  (`ctx.model.input` includes `image`) watch_video returns up to 6
+  stamped sheets (800×450 ≈ 460 tokens each; a range picks the covering
+  ones; a long video's are spaced evenly) between the header and the
+  transcript; a text-only model gets none. Sheets are cached under
+  `~/.pichat/videos/<key>/sheets/` and warmed with the link. Live: first
+  watch 2.8 s, a range watch from cache 8 ms. yt-dlp's `sb` formats parse
+  as levels too.
+- **The video index** (fa2ba11, `src/video-index.mjs`): the background
+  worker. yt-dlp downloads ≤480p h264+audio into `~/.pichat/videos/<key>/
+source.mp4`, ffmpeg finds cuts (`scale=160:-2,select='gt(scene\,0.35)'`,
+  full decode 10 s), one tile per shot 500 ms after its cut (halfway
+  through shorter shots), a filler every 10 s inside long shots, flashes
+  <500 ms merged, same-picture tiles dropped (dHash over a 9×8 **RGB**
+  thumbnail + mean colour — a grey hash calls a red card and a blue card
+  the same picture), tiles 320 px wide stamped and tiled 4×4 into sheets,
+  then tone (`silencedetect` pauses, `ebur128` momentary loudness ≥ median
+  +6 LU for ≥1 s, integrated LUFS) → `index.json`. **Measured on
+  kQf7sUyjQ_o (5:40): 24 s** — download 6.8 s (18 MB), detection 10 s,
+  extraction 5 s, 5 sheets 1 s, tone 1 s; 56 shots, 67 tiles. watch_video
+  says how indexing stands and, once ready, shows the shot sheets + the
+  tone line instead of the storyboard. Open: Parakeet for videos without
+  captions (watch_video still refuses those), a UI progress label (only
+  the model reads the status line today).
+- **video_frame** (bdc17a6, `src/frame-tool.mjs`): looks `[{t, crop?,
+size?, span?}]` → one image each (JPEG, `format=yuvj420p`), named in a
+  line. Measured: a seek from the 480p copy ≈ 220 ms, a 4-frame strip
+  300 ms. `full` (≤1568 px) fetches a 1080p stretch with `yt-dlp
+--download-sections` (**11 s**, kept under `<key>/full/`) and **locates
+  the moment by matching the indexed copy's frame** (dHash+colour over the
+  stretch's frames) because yt-dlp cuts where keyframes let it (0.3 s off
+  here); falls back to the copy with a note. Vision-gated via
+  `visionTools`. UI: "Looking closely at the video…", "looked at N video
+  moments". The full chain was run live on the test video (Equus screen
+  readable at 1568×882; strip catches the 3:21.5→3:22 cut).
+- **Next in retina's order**: 5 pre-turn pick (FTS5 over cues/ASR/shots,
+  clustering with minority tiles, conversation state, provenance line,
+  images attached server-side, budget knob), 6 context eviction via pi's
+  `context` event, 7 local uploads. Not built: ASR when captions are
+  missing; `siti`/blurdetect upgrades; OCR/captioner.
+- **Gotcha**: `test/identity.test.mjs` "is refused by a client that
+  trusts a different identity" is flaky (~1 in 20, before these changes);
+  rerun when it bites `just check`.
+
 ## Status snapshot (2026-12-14, evening) — security holes
 
 **Built and committed, `just check` green; device check pending (new APK in

@@ -1,8 +1,11 @@
 # retina.md — how PiChat agents watch video
 
-Status 2026-12-15: **design agreed, nothing built.** Reopens the 2026-12-05
-scope decision ("photos + documents only, no video"). Binding standards:
-[AGENTS.md](AGENTS.md) (BDD first, `just check`, zero runtime deps).
+Status 2026-12-15, midday: **build order steps 1–4 built and committed**
+(shell fix, storyboard sheets + SponsorBlock in `watch_video`, the video
+index, `video_frame`); steps 5–7 open. Measurements and open items:
+[STATE.md](STATE.md), top snapshot. Reopens the 2026-12-05 scope decision
+("photos + documents only, no video"). Binding standards: [AGENTS.md](AGENTS.md)
+(BDD first, `just check`, zero runtime deps).
 
 Provenance tags: **[C]** Claude (Claude Code session), **[G]** GLM-5.3-Flash
 (PiChat chat `~/.pi/agent/sessions/--data-data-com.termux-files-home-conversations--/2026-12-15T02-11-54-774Z_*.jsonl`),
@@ -300,25 +303,43 @@ again]`.
 
 ## 11. Open questions / measure next
 
-1. Zoom round-trip latency on the phone (the real cost of a zoom).
+1. Zoom round-trip latency on the phone (the real cost of a zoom). —
+   Half measured [M]: ffmpeg's share is a seek ≈ 220 ms from the 480p
+   copy (300 ms for a 4-frame strip, 13 ms from the frame cache); a
+   `full` look costs an 11 s yt-dlp section download once, then 13 ms.
+   The model round trip itself is still unmeasured.
 2. GLM-5.3-Flash / 5.4 reading accuracy: storyboard sb0 vs per-shot sheets
    vs tile 240 vs 320. Ground truth: on-screen facts in the test video
    (Terminal Bench 67.3% @ $4.40 vs Fable 5.2 65.9% @ $48.58; persistent
-   mode `{"deadline": "24h"}` code; GPT-6.2 potato; Grok horse).
-3. Do PiChat's innertube clients return storyboard specs?
-4. Heat and time of the full ingest on a 30–60 min video.
+   mode `{"deadline": "24h"}` code; GPT-6.2 potato; Grok horse). — Still
+   open; both sheet kinds and `video_frame` now exist to run it.
+3. Do PiChat's innertube clients return storyboard specs? — **Yes [M,
+   2026-12-15]**: visionOS, iOS, Android and ANDROID_VR all carry
+   `storyboards.playerStoryboardSpecRenderer.spec`; WEB/MWEB answer
+   UNPLAYABLE. The levels are 48×27 (10×10), 80×45 (10×10) and 160×90
+   (5×5) — there is no 320×180 level without the web client, so the
+   keyless storyboard is a coarse view that reads big titles only.
+4. Heat and time of the full ingest on a 30–60 min video. — 5:40 takes
+   24 s [M] (download 6.8 s, scene detection 10 s, extraction 5 s); the
+   decode passes scale with length, so a 60 min video is ~5–8 min of
+   full-rate decode. Not yet measured; the two-pass (keyframes first)
+   idea in §4.3 is the lever.
 5. Whether a local VLM captioner is worth its heat (§4.4).
 6. Tune budget-knob thresholds.
 
 ## 12. Build order
 
 1. ~~Fix the dash shell tool (§9).~~ Done 2026-12-15.
-2. `youtube.mjs`: parse storyboard spec → `watch_video` returns sheets
-   (vision models only) + SponsorBlock segments. Instant coarse view.
+2. ~~`youtube.mjs`: parse storyboard spec → `watch_video` returns sheets
+   (vision models only) + SponsorBlock segments.~~ Done 2026-12-15
+   (`src/storyboards.mjs`, `src/ffmpeg.mjs`, `src/sponsorblock.mjs`).
 3. `video-index.mjs`: download (360p video-only + `140` audio), per-shot
    sheets with the §4.3 fixes, prosody, Parakeet when there are no
-   captions. Async worker, cached, progress label.
-4. `frame-tool.mjs`: `video_frame` with looks/crop/size/span, vision-gated.
+   captions. Async worker, cached, progress label. — **Built 2026-12-15**
+   except Parakeet-without-captions and the UI progress label; the copy is
+   480p h264+audio, not 360p + a separate `140`.
+4. ~~`frame-tool.mjs`: `video_frame` with looks/crop/size/span,
+   vision-gated.~~ Done 2026-12-15.
 5. Pre-turn pick: FTS5 index, clustering with minority tiles, conversation
    state, provenance line, image attachment, budget knob.
 6. Context eviction via pi `context` event.
