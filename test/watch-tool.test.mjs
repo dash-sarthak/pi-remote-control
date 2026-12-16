@@ -725,6 +725,38 @@ describe('the watch_video tool', () => {
       assert.equal(imagesOf(result).length, 0)
     })
 
+    it('shares one download of a level’s sheets between everyone asking at once', async () => {
+      const youtube = fakeSource({ spec: SPEC })
+      const { tool } = await wired(youtube, fakeSource())
+      await watch(tool, { url: URL }, BLIND)
+      const [first, second, third] = await Promise.all([
+        tool.sheetsFor('aircAruvnKk', 0, 300_000),
+        tool.sheetsFor('aircAruvnKk', 0, 300_000),
+        watch(tool, { url: URL }, SEEING).then((result) => imagesOf(result)),
+      ])
+      assert.equal(youtube.sheeted.length, 1)
+      assert.equal(first.length, 2)
+      assert.equal(second.length, 2)
+      assert.equal(third.length, 2)
+    })
+
+    it('shows the sheets that loaded when one of them does not', async () => {
+      const youtube = fakeSource({ spec: SPEC })
+      const { tool } = await wired(youtube, fakeSource(), {
+        sheets: async (jpeg, labels) => {
+          if (labels[0]?.text === '0:00') throw new Error('stamp failed')
+          return jpeg
+        },
+      })
+      await watch(tool, { url: URL }, BLIND)
+      const sheets = await tool.sheetsFor('aircAruvnKk', 0, 300_000)
+      assert.deepEqual(
+        sheets.map((sheet) => sheet.subarray(-1)[0]),
+        [1],
+      )
+      assert.deepEqual(await tool.sheetsFor('zzzzzzzzzzz', 0, 1000), [])
+    })
+
     it('hands the pre-turn pick the kept video and the storyboard sheets covering a stretch', async () => {
       const youtube = fakeSource({ spec: SPEC })
       const { tool, root } = await wired(youtube, fakeSource())

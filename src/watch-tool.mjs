@@ -27,8 +27,8 @@
  * @typedef {{ startMs: number, line: string }} Line a paragraph of the transcript, stamped
  */
 
-import { createHash } from 'node:crypto'
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { chaptersOf, clock, paragraphs, parseRange, pickTrack } from './captions.mjs'
 import { stamp } from './ffmpeg.mjs'
@@ -51,6 +51,10 @@ export const WARM_LINKS = 3
 
 /** How many storyboard sheets one watch shows; a longer video's are spaced evenly. */
 export const MAX_SHEETS = 6
+
+/** A throttled sheet download waits this long before its one retry. */
+export const RETRY_MS = 1500
+const pause = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const DESCRIPTION_CHARS = 1200
 const LISTED_LANGUAGES = 20
@@ -423,6 +427,8 @@ export const createWatchTool = ({
   const loading = new Map()
   /** The storyboard sheets downloaded this run, by video and level. */
   const downloaded = /** @type {Map<string, Buffer[]>} */ (new Map())
+  /** The sheets being made, by their file, shared by everyone asking. */
+  const making = /** @type {Map<string, Promise<Buffer>>} */ (new Map())
 
   /**
    * @param {string} code
@@ -501,9 +507,14 @@ export const createWatchTool = ({
    */
   const write = async (path, text) => {
     await mkdir(dirname(path), { recursive: true })
-    const part = `${path}.${process.pid}.part`
+    const part = `${path}.${process.pid}.${randomUUID()}.part`
     await writeFile(part, text)
-    await rename(part, path)
+    try {
+      await rename(part, path)
+    } catch (error) {
+      await unlink(part).catch(() => undefined)
+      if ((await stat(path).catch(() => null)) === null) throw error
+    }
   }
 
   /**
@@ -675,16 +686,54 @@ export const createWatchTool = ({
     const path = join(sheetsDir(watched), `sb-${level.level}-${sheet}.jpg`)
     const kept = await readFile(path).catch(() => null)
     if (kept !== null) return kept
-    const cacheKey = `${watched.key}:${level.level}`
-    let all = downloaded.get(cacheKey)
-    if (all === undefined) {
-      try {
-        all = await sourceOf(watched).sheets(level, signal)
-      } catch (error) {
-        throw new WatchError(`Storyboard sheets did not load: ${reason(error)}.`)
-      }
-      downloaded.set(cacheKey, all)
+    let pending = making.get(path)
+    if (pending === undefined) {
+      pending = makeSheet(watched, level, sheet, path, signal)
+      making.set(path, pending)
+      pending.catch(() => making.delete(path))
     }
+    return pending
+  }
+
+  /**
+   * Download a level's sheets when they are not at hand, trying once more
+   * after a pause when YouTube throttles.
+   *
+   * @param {Watched} watched
+   * @param {import('./storyboards.mjs').Storyboard} level
+   * @param {AbortSignal | undefined} signal
+   * @returns {Promise<Buffer[]>}
+   * @throws {WatchError} when the level's sheets do not download
+   */
+  const sheetsOf = async (watched, level, signal) => {
+    const cacheKey = `${watched.key}:${level.level}`
+    const atHand = downloaded.get(cacheKey)
+    if (atHand !== undefined) return atHand
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const fetched = await sourceOf(watched).sheets(level, signal)
+        downloaded.set(cacheKey, fetched)
+        return fetched
+      } catch (error) {
+        if (attempt >= 2) throw new WatchError(`Storyboard sheets did not load: ${reason(error)}.`)
+        await pause(RETRY_MS)
+      }
+    }
+  }
+
+  /**
+   * One sheet made: its level's sheets downloaded (shared), this one
+   * stamped and kept at its path.
+   *
+   * @param {Watched} watched
+   * @param {import('./storyboards.mjs').Storyboard} level
+   * @param {number} sheet
+   * @param {string} path
+   * @param {AbortSignal | undefined} signal
+   * @returns {Promise<Buffer>}
+   */
+  const makeSheet = async (watched, level, sheet, path, signal) => {
+    const all = await sheetsOf(watched, level, signal)
     const jpeg = all[sheet]
     if (jpeg === undefined)
       throw new WatchError(`Storyboard sheets did not load: YouTube sent no sheet ${sheet}.`)
@@ -954,15 +1003,18 @@ export const createWatchTool = ({
      * @param {string} key
      * @param {number} fromMs
      * @param {number} toMs
-     * @returns {Promise<Buffer[]>} nothing for a video without a storyboard
-     * @throws {WatchError} when the sheets do not load
+     * @returns {Promise<Buffer[]>} the sheets that loaded — nothing for a video
+     *   without a storyboard, or when none of them loads
      */
     async sheetsFor(key, fromMs, toMs) {
       const watched = await read(key)
       const level = watched?.storyboards.at(-1)
       if (watched === null || level === undefined) return []
       const { picked } = pickIndices(sheetSpans(level), { fromMs, toMs }, 2)
-      return Promise.all(picked.map((sheet) => sheetOf(watched, level, sheet, undefined)))
+      const loaded = await Promise.allSettled(
+        picked.map((sheet) => sheetOf(watched, level, sheet, undefined)),
+      )
+      return loaded.flatMap((each) => (each.status === 'fulfilled' ? [each.value] : []))
     },
   }
 }

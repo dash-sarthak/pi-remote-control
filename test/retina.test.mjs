@@ -41,6 +41,12 @@ describe('the terms a message is searched by', () => {
     ])
     assert.deepEqual(termsOf('zoom there'), [])
     assert.deepEqual(termsOf('the other one, closer'), [])
+    assert.deepEqual(
+      termsOf(
+        'watch this video and explain me the opening segment. also explain me the stuff about Dario and his horse. See if you can verify it.',
+      ),
+      ['dario', 'horse'],
+    )
   })
 })
 
@@ -454,6 +460,40 @@ describe('the retina port', () => {
     assert.equal(
       seen?.text,
       '[retina] "the horse" → terms: horse · sent 0:25–0:35 (storyboard sheets cover it; the video is being indexed locally for sharp frames) · also mentioned: 0:10 (not shown) · skipped: sponsor 0:50–0:58',
+    )
+  })
+
+  it('does not promise sheets it could not get', async () => {
+    const { port } = await wired({ state: 'none' })
+    const root = await mkdtemp(join(tmpdir(), 'retina-'))
+    dirs.push(root)
+    const quiet = createRetina({
+      root,
+      watched: async () => WATCHED,
+      index: {
+        ensure: async () => /** @type {any} */ (MADE),
+        status: async () =>
+          /** @type {import('../src/video-index.mjs').Status} */ ({ state: 'none' }),
+        get: async () => null,
+      },
+      sheets: async () => [],
+      frames: async () => [],
+      strip: async () => Buffer.alloc(0),
+      gapMs: 10_000,
+    })
+    void port
+    const seen = await quiet.pick({
+      session: 's4',
+      text: 'the horse',
+      photos: 0,
+      transcript: TRANSCRIPT,
+      context: null,
+      sees: true,
+    })
+    assert.equal(seen?.images.length, 0)
+    assert.equal(
+      seen?.text,
+      '[retina] "the horse" → terms: horse · sent 0:25–0:35 (no picture shown: its sheets did not load, and the video is being indexed locally for sharp frames) · also mentioned: 0:10 (not shown) · skipped: sponsor 0:50–0:58',
     )
   })
 

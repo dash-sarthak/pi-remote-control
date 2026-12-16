@@ -48,7 +48,8 @@ const STOPWORDS = new Set(
     'him his how i if in into is it its just me more most my no nor not now of off on once only or other our out ' +
     'over own same she should so some such than that the their them then there these they this those through to ' +
     'too under until up very was we were what when where which while who whom why will with would you your yours ' +
-    'say says said tell tells told give gives gave zoom closer bit little please thanks thank ok okay hey hi hello one ones'
+    'say says said tell tells told give gives gave zoom closer bit little please thanks thank ok okay hey hi hello one ones ' +
+    'explain explains explained describe describes summarize summary verify verifies verified check stuff thing things also see can me'
   ).split(' '),
 )
 
@@ -57,7 +58,7 @@ const VIDEO_WORDS = new Set(
   (
     'video videos watch watched watching link minute minutes min second seconds sec timestamp frame frames crop ' +
     'crops screen picture image scene scenes clip clips part section segment segments moment moments time times ' +
-    'show showing look looking see seeing youtube youtu be http https com www'
+    'show showing look looking see seeing youtube youtu be http https com www opening ending beginning start end middle intro outro'
   ).split(' '),
 )
 
@@ -584,14 +585,18 @@ export const createRetina = ({ root, watched, index, sheets, frames, strip, gapM
           .ensure({ key, url: kept.url, title: kept.title }, { source: kept.upload?.path })
           .catch(() => undefined)
       }
-      const note =
+      const state =
         status.state === 'failed'
-          ? `storyboard sheets cover it; the video could not be indexed locally: ${status.error}`
-          : 'storyboard sheets cover it; the video is being indexed locally for sharp frames'
+          ? `the video could not be indexed locally: ${status.error}`
+          : 'the video is being indexed locally for sharp frames'
       const shown =
         room > 0 ? await sheets(key, pick_.window.fromMs, pick_.window.toMs).catch(() => []) : []
+      const how =
+        shown.slice(0, room).length > 0
+          ? `storyboard sheets cover it; ${state}`
+          : `no picture shown: its sheets did not load, and ${state}`
       return {
-        text: provenanceOf(pick_, { frames: [], size: 'frame', tiles: [], note }),
+        text: provenanceOf(pick_, { frames: [], size: 'frame', tiles: [], note: how }),
         images: shown.slice(0, room).map(image),
       }
     }
