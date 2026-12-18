@@ -2,7 +2,8 @@
  * `pnpm --filter @pirc/bridge serve [--config PATH]`
  *
  * Runs the bridge: loads the config (`--config`, else `PIRC_BRIDGE_CONFIG`),
- * listens for phones on its WebSocket, and runs pi sessions for them. On
+ * listens for paired phones on its WebSocket (pairing via `pair`), and runs
+ * pi sessions for them. On
  * SIGINT or SIGTERM it disconnects phones, closes every live session, and
  * exits. Structured logs go to stderr. See RUNBOOK.md.
  *
@@ -11,6 +12,7 @@
 import { parseArgs } from 'node:util';
 import { BridgeConfigError, loadBridgeConfig } from '../config/bridge-config.js';
 import { createLogger } from '../logging/logger.js';
+import { PairingStore } from '../pairing/pairing-store.js';
 import { BridgeServer } from '../server/bridge-server.js';
 import { SessionRegistry } from '../sessions/session-registry.js';
 
@@ -59,14 +61,33 @@ async function main(argv: readonly string[]): Promise<number> {
     env: process.env,
     logger,
   });
+  const pairing = new PairingStore({ stateDir: config.stateDir });
   let server: BridgeServer;
   try {
-    server = await BridgeServer.start({ host: config.host, port: config.port, registry, logger });
+    server = await BridgeServer.start({
+      host: config.host,
+      port: config.port,
+      registry,
+      pairing,
+      logger,
+    });
   } catch (error) {
     logger.error({ err: error, host: config.host, port: config.port }, 'bridge failed to start');
     return 1;
   }
-  logger.info({ projects: config.projects, piCommand: config.pi.command }, 'bridge ready');
+  const pairedClients = (await pairing.listClients()).length;
+  logger.info(
+    {
+      projects: config.projects,
+      piCommand: config.pi.command,
+      stateDir: config.stateDir,
+      pairedClients,
+    },
+    'bridge ready',
+  );
+  if (pairedClients === 0) {
+    logger.warn('no phone is paired yet; run `pnpm --filter @pirc/bridge pair` to pair one');
+  }
 
   const signal = await shutdown;
   logger.info({ signal }, 'bridge shutting down');

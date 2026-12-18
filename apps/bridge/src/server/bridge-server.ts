@@ -1,7 +1,12 @@
 import { once } from 'node:events';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { Duplex } from 'node:stream';
 import {
+  CLOSE_CODE_SHUTDOWN,
+  CLOSE_CODE_UNPAIRED,
   parseClientRequest,
+  presentedSecret,
   PROTOCOL_VERSION,
   type BridgeError,
   type ClientRequest,
@@ -10,6 +15,7 @@ import {
 } from '@pirc/protocol';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import { forComponent, type Logger } from '../logging/logger.js';
+import type { PairedClient, PairingStore } from '../pairing/pairing-store.js';
 import {
   PiRpcCommandError,
   PiRpcExitedError,
@@ -18,9 +24,12 @@ import {
 } from '../pi-rpc/errors.js';
 import { BridgeRequestError } from '../sessions/errors.js';
 import type { SessionRegistry } from '../sessions/session-registry.js';
+import { handleBridgeHttp } from './pairing-http.js';
 
-/** WebSocket close code sent to phones when the bridge shuts down ("going away"). */
-export const CLOSE_CODE_SHUTDOWN = 1001;
+export { CLOSE_CODE_SHUTDOWN, CLOSE_CODE_UNPAIRED };
+
+/** How often connected phones are re-checked against the pairing store, by default. */
+export const DEFAULT_REVOCATION_CHECK_MS = 2_000;
 
 /** Options for {@link BridgeServer.start}. */
 export interface BridgeServerOptions {
@@ -28,31 +37,52 @@ export interface BridgeServerOptions {
   /** TCP port; `0` picks a free one (read it back from {@link BridgeServer.port}). */
   readonly port: number;
   readonly registry: SessionRegistry;
+  /** Pairings: who may connect, and where `POST /pair` records new phones. */
+  readonly pairing: PairingStore;
   readonly logger: Logger;
+  /** Interval between revocation checks; defaults to {@link DEFAULT_REVOCATION_CHECK_MS}. */
+  readonly revocationCheckMs?: number;
 }
 
 /**
- * The phone-facing WebSocket server. Each connection gets `hello`, may send
- * any number of concurrent requests (each answered by one `response` with
- * the same id), and receives every live session's events and
- * `session_closed` notices. Invalid frames are answered with
- * `invalid_request` and never close the socket.
+ * The phone-facing server: one port serving the WebSocket protocol and the
+ * pairing endpoints (`POST /pair`, `GET /auth`, see `pairing-http.ts`).
+ *
+ * A WebSocket upgrade must carry `Authorization: Bearer <secret>` of a
+ * paired client, or it is refused with HTTP 401 before any frame is sent.
+ * Each accepted connection gets `hello`, may send any number of concurrent
+ * requests (each answered by one `response` with the same id), and receives
+ * every live session's events and `session_closed` notices. Invalid frames
+ * are answered with `invalid_request` and never close the socket. A phone
+ * whose pairing is revoked is disconnected with {@link CLOSE_CODE_UNPAIRED}
+ * within one revocation check.
  */
 export class BridgeServer {
-  private readonly sockets = new Set<WebSocket>();
+  private readonly sockets = new Map<WebSocket, PairedClient>();
   private readonly unsubscribe: (() => void)[];
+  private readonly revocationTimer: NodeJS.Timeout;
 
   private constructor(
+    private readonly http: Server,
     private readonly wss: WebSocketServer,
     private readonly registry: SessionRegistry,
+    private readonly pairing: PairingStore,
     private readonly logger: Logger,
     /** Interface the server is bound to. */
     readonly host: string,
     /** Port the server is bound to. */
     readonly port: number,
+    revocationCheckMs: number,
   ) {
-    wss.on('connection', (socket, request) => {
-      this.accept(socket, request.socket.remoteAddress);
+    http.on('request', (request, response) => {
+      handleBridgeHttp(request, response, pairing, logger).catch((error: unknown) => {
+        logger.error({ err: error, path: request.url }, 'http request failed');
+        if (!response.headersSent) response.writeHead(500);
+        response.end();
+      });
+    });
+    http.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+      void this.upgrade(request, socket, head);
     });
     this.unsubscribe = [
       registry.onEvent((sessionId, event) => {
@@ -62,6 +92,10 @@ export class BridgeServer {
         this.broadcast({ type: 'session_closed', sessionId, reason });
       }),
     ];
+    this.revocationTimer = setInterval(() => {
+      void this.dropRevoked();
+    }, revocationCheckMs);
+    this.revocationTimer.unref();
   }
 
   /**
@@ -71,17 +105,28 @@ export class BridgeServer {
    */
   static async start(options: BridgeServerOptions): Promise<BridgeServer> {
     const logger = forComponent(options.logger, 'bridge-server');
-    const wss = new WebSocketServer({ host: options.host, port: options.port });
+    const http = createServer();
+    const wss = new WebSocketServer({ noServer: true });
+    http.listen(options.port, options.host);
     await Promise.race([
-      once(wss, 'listening'),
-      once(wss, 'error').then(([error]) => Promise.reject(error as Error)),
+      once(http, 'listening'),
+      once(http, 'error').then(([error]) => Promise.reject(error as Error)),
     ]);
-    const { port } = wss.address() as AddressInfo;
+    const { port } = http.address() as AddressInfo;
     logger.info({ host: options.host, port }, 'bridge listening');
-    return new BridgeServer(wss, options.registry, logger, options.host, port);
+    return new BridgeServer(
+      http,
+      wss,
+      options.registry,
+      options.pairing,
+      logger,
+      options.host,
+      port,
+      options.revocationCheckMs ?? DEFAULT_REVOCATION_CHECK_MS,
+    );
   }
 
-  /** `ws://` URL phones connect to. */
+  /** `ws://` URL phones connect to; the pairing endpoints share its host and port over `http://`. */
   get url(): string {
     const host = this.host.includes(':') ? `[${this.host}]` : this.host;
     return `ws://${host}:${this.port}`;
@@ -89,20 +134,48 @@ export class BridgeServer {
 
   /** Disconnects every phone with {@link CLOSE_CODE_SHUTDOWN} and stops listening. Live sessions keep running. */
   async close(): Promise<void> {
+    clearInterval(this.revocationTimer);
     for (const stop of this.unsubscribe) stop();
-    for (const socket of this.sockets) socket.close(CLOSE_CODE_SHUTDOWN, 'bridge shutting down');
+    for (const socket of this.sockets.keys()) {
+      socket.close(CLOSE_CODE_SHUTDOWN, 'bridge shutting down');
+    }
     await new Promise<void>((resolve, reject) => {
       this.wss.close((error) => {
         if (error) reject(error);
         else resolve();
       });
     });
+    await new Promise<void>((resolve) => {
+      this.http.close(() => {
+        resolve();
+      });
+      this.http.closeAllConnections();
+    });
     this.logger.info('bridge stopped listening');
   }
 
-  private accept(socket: WebSocket, remoteAddress: string | undefined): void {
-    this.sockets.add(socket);
-    const log = this.logger.child({ remoteAddress });
+  private async upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+    const remoteAddress = request.socket.remoteAddress;
+    let client: PairedClient | undefined;
+    try {
+      client = await this.pairing.authorize(presentedSecret(request.headers.authorization));
+    } catch (error) {
+      this.logger.error({ err: error, remoteAddress }, "could not check a connection's pairing");
+    }
+    if (client === undefined) {
+      this.logger.warn({ remoteAddress }, 'refused an unpaired connection');
+      socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
+    const paired = client;
+    this.wss.handleUpgrade(request, socket, head, (ws) => {
+      this.accept(ws, paired, remoteAddress);
+    });
+  }
+
+  private accept(socket: WebSocket, client: PairedClient, remoteAddress: string | undefined): void {
+    this.sockets.set(socket, client);
+    const log = this.logger.child({ remoteAddress, clientId: client.id, clientName: client.name });
     log.info('phone connected');
     socket.on('close', (code) => {
       this.sockets.delete(socket);
@@ -115,6 +188,18 @@ export class BridgeServer {
       void this.handleFrame(socket, log, data, isBinary);
     });
     send(socket, { type: 'hello', protocolVersion: PROTOCOL_VERSION });
+  }
+
+  /** Closes the sockets of clients whose pairing was revoked since they connected. */
+  private async dropRevoked(): Promise<void> {
+    for (const [socket, client] of this.sockets) {
+      if (await this.pairing.isPaired(client.id)) continue;
+      this.logger.warn(
+        { clientId: client.id, clientName: client.name },
+        'disconnected a revoked phone',
+      );
+      socket.close(CLOSE_CODE_UNPAIRED, 'pairing revoked');
+    }
   }
 
   private async handleFrame(
@@ -184,7 +269,7 @@ export class BridgeServer {
   }
 
   private broadcast(message: ServerMessage): void {
-    for (const socket of this.sockets) send(socket, message);
+    for (const socket of this.sockets.keys()) send(socket, message);
   }
 }
 

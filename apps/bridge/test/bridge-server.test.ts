@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 import { PROTOCOL_VERSION, type ServerMessage, type SessionSummary } from '@pirc/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createLogger, type Logger } from '../src/logging/logger.js';
+import { PairingStore } from '../src/pairing/pairing-store.js';
 import { BridgeServer } from '../src/server/bridge-server.js';
 import { SessionRegistry } from '../src/sessions/session-registry.js';
 import {
@@ -23,6 +24,7 @@ import {
   type BridgeTestClient,
   type ResponseMessage,
 } from './support/bridge-test-client.js';
+import { pairTestClient } from './support/pairing.js';
 
 const REPLY = ['Hello ', 'from ', 'pi.'];
 
@@ -42,6 +44,7 @@ let model: ScriptedModelServer | undefined;
 let home: IsolatedPiHome | undefined;
 let registry: SessionRegistry | undefined;
 let server: BridgeServer | undefined;
+let phoneSecret: string;
 let clients: BridgeTestClient[];
 let logLines: Record<string, unknown>[];
 let logger: Logger;
@@ -93,12 +96,14 @@ async function startBridgeWith(
     logger,
     closeGraceMs: 1_000,
   });
-  server = await BridgeServer.start({ host: '127.0.0.1', port: 0, registry, logger });
+  const pairing = new PairingStore({ stateDir: join(root, 'state') });
+  phoneSecret = await pairTestClient(pairing);
+  server = await BridgeServer.start({ host: '127.0.0.1', port: 0, registry, pairing, logger });
 }
 
 async function connect(): Promise<BridgeTestClient> {
   if (server === undefined) throw new Error('start the bridge first');
-  const client = await connectBridge(server.url);
+  const client = await connectBridge(server.url, phoneSecret);
   clients.push(client);
   return client;
 }

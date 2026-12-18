@@ -1,15 +1,30 @@
 /**
- * Public surface of the bridge daemon: the pi RPC transport (Phase 1), and
- * the config, session registry, and phone-facing WebSocket server (Phase 2).
- * Pairing and auth arrive in Phase 4 (PLAN.md).
+ * Public surface of the bridge daemon: the pi RPC transport (Phase 1); the
+ * config, session registry, and phone-facing WebSocket server (Phase 2); the
+ * fixed toolset (Phase 3); and pairing and authentication (Phase 4, PLAN.md).
  */
 export {
   BridgeConfigError,
   DEFAULT_BRIDGE_HOST,
   DEFAULT_BRIDGE_PORT,
+  defaultStateDir,
+  isTailscaleAddress,
   loadBridgeConfig,
+  TAILSCALE_HOST,
   type BridgeConfig,
+  type LoadBridgeConfigOptions,
+  type NetworkInterfaces,
 } from './config/bridge-config.js';
+export {
+  MAX_PAIRING_FAILURES,
+  PAIRING_CODE_TTL_MS,
+  PairingStore,
+  type IssuedCode,
+  type PairedClient,
+  type PairingStoreOptions,
+  type RedeemResult,
+} from './pairing/pairing-store.js';
+export { handleBridgeHttp, MAX_PAIR_BODY_BYTES } from './server/pairing-http.js';
 export {
   createLogger,
   forComponent,
@@ -52,6 +67,8 @@ export {
 export {
   BridgeServer,
   CLOSE_CODE_SHUTDOWN,
+  CLOSE_CODE_UNPAIRED,
+  DEFAULT_REVOCATION_CHECK_MS,
   type BridgeServerOptions,
 } from './server/bridge-server.js';
 export { BridgeRequestError } from './sessions/errors.js';

@@ -8,8 +8,11 @@
  * {@link parseClientRequest} (bridge) or {@link isServerMessage} (phone).
  */
 
-/** Version the bridge announces in `hello`; bumped on any incompatible change. */
-export const PROTOCOL_VERSION = 1;
+/**
+ * Version the bridge announces in `hello`; bumped on any incompatible change.
+ * 2: connections must authenticate (see `./pairing.ts`).
+ */
+export const PROTOCOL_VERSION = 2;
 
 /** A project directory the bridge allows sessions in. */
 export interface ProjectSummary {
@@ -259,3 +262,5 @@ function isNonEmptyString(value: unknown): value is string {
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+export * from './pairing.js';

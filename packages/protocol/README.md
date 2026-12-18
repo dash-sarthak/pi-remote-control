@@ -2,7 +2,28 @@
 
 The phone ⇄ bridge WebSocket protocol: message types and the type guards both ends use at the socket boundary. `apps/bridge` and `apps/mobile` import it; neither defines message shapes of its own (AGENTS.md).
 
-Version: `PROTOCOL_VERSION = 1`, announced in `hello`. Bump it for any incompatible change.
+Version: `PROTOCOL_VERSION = 2`, announced in `hello`. Bump it for any incompatible change. Version 2 added authentication: every connection must belong to a paired client.
+
+## Pairing and authentication
+
+The bridge serves two plain-HTTP endpoints on the WebSocket's host and port. A client must pair once, then authenticate every connection.
+
+1. **The pairing link.** On the laptop, `pair` issues a one-time code and shows it as a QR code of `pirc://pair?bridge=<ws url, URI-encoded>&code=<code>` (`formatPairingLink` / `parsePairingLink`). The code is random, single use, and valid for five minutes.
+2. **`POST /pair`** (`PAIR_PATH`). The phone generates a secret: 32 random bytes as 64 lowercase hex characters (`isClientSecret`). It stores the secret privately and sends `{ code, secret, name }` as JSON (`PairRequest`, `parsePairRequest`). `name` is 1–100 characters, a device label for `pair --list`. The answer is a `PairResponse` (`isPairResponse`):
+
+   | Status | Body                                                | Meaning                                                       |
+   | ------ | --------------------------------------------------- | ------------------------------------------------------------- |
+   | 200    | `{ ok: true, clientId }`                            | Paired. Keep the secret                                       |
+   | 400    | `{ ok: false, error: { code: 'invalid_request' } }` | The body is not JSON, or not a valid `PairRequest`            |
+   | 413    | `{ ok: false, error: { code: 'invalid_request' } }` | The body is over 4 KiB                                        |
+   | 403    | `{ ok: false, error: { code: 'invalid_code' } }`    | The code is unknown, expired, or already used: scan a new one |
+   | 429    | `{ ok: false, error: { code: 'pairing_locked' } }`  | Five wrong codes in a row. The bridge must restart            |
+
+3. **Connecting.** Every WebSocket upgrade sends `Authorization: Bearer <secret>` (`authorizationHeader`, read back with `presentedSecret`). Without a paired secret, the bridge answers the upgrade with HTTP 401 and sends no frame.
+4. **`GET /auth`** (`AUTH_CHECK_PATH`). This answers 204 for a paired bearer secret and 401 otherwise. A phone whose WebSocket was refused uses it to tell "pair again" (401) from "bridge unreachable" (no answer).
+5. **Close codes.** `CLOSE_CODE_UNPAIRED` (4401) means the phone's pairing was revoked: drop the secret and pair again. `CLOSE_CODE_SHUTDOWN` (1001) means the bridge is stopping: reconnect later.
+
+The transport is plain `ws://`, which the bridge allows only on loopback and on Tailscale addresses, where WireGuard encrypts and authenticates the traffic.
 
 ## Frames
 
@@ -57,7 +78,10 @@ Every frame is one UTF-8 JSON object in a WebSocket text frame, with a `type` di
 - `parseClientRequest(value)`: the bridge validates each phone frame with it. Returns `{ ok: true, request }` or `{ ok: false, id, reason }`.
 - `isServerMessage(value)`: the phone validates each bridge frame with it. It checks the frame shape, not the contents of a success `result`.
 - `CLIENT_REQUEST_TYPES`, `ERROR_CODES`, `PROTOCOL_VERSION`, and the types above. `ResultByRequest` maps each request type to its `result`.
+- Pairing: `formatPairingLink`, `parsePairingLink` (parsed by hand, because React Native's `URL` lacks full `searchParams`), `isClientSecret`, `authorizationHeader`, `presentedSecret`, `parsePairRequest`, `isPairResponse`, `PAIRING_ERROR_CODES`, `PAIR_PATH`, `AUTH_CHECK_PATH`, `CLOSE_CODE_UNPAIRED`, `CLOSE_CODE_SHUTDOWN`.
 
 ## Tests
 
 `test/messages.test.ts` covers every request type and every server message type, including rejections, and checks that a rejected request keeps any usable `id`.
+
+`test/pairing.test.ts` covers link round trips (including IPv6), rejected links, secret and header handling, pair request and response validation, and the version and close-code constants.

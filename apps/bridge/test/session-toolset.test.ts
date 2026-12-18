@@ -6,9 +6,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createLogger } from '../src/logging/logger.js';
 import { PiRpcClient } from '../src/pi-rpc/client.js';
 import { runPrompt } from '../src/pi-rpc/prompt-run.js';
+import { PairingStore } from '../src/pairing/pairing-store.js';
 import { BridgeServer } from '../src/server/bridge-server.js';
 import { FIXED_TOOLS, SessionRegistry } from '../src/sessions/session-registry.js';
 import { connectBridge, type BridgeTestClient } from './support/bridge-test-client.js';
+import { pairTestClient } from './support/pairing.js';
 import {
   createIsolatedPiHome,
   PINNED_PI_BIN,
@@ -94,8 +96,10 @@ function offeredTools(): string[] {
 
 async function startBridge(command: string, args: readonly string[], env: NodeJS.ProcessEnv) {
   registry = new SessionRegistry({ projects: [project], pi: { command, args }, env, logger });
-  server = await BridgeServer.start({ host: '127.0.0.1', port: 0, registry, logger });
-  client = await connectBridge(server.url);
+  const pairing = new PairingStore({ stateDir: join(root, 'state') });
+  const secret = await pairTestClient(pairing);
+  server = await BridgeServer.start({ host: '127.0.0.1', port: 0, registry, pairing, logger });
+  client = await connectBridge(server.url, secret);
   return client;
 }
 

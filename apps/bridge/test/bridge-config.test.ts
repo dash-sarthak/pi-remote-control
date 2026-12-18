@@ -33,12 +33,15 @@ async function writeConfig(config: unknown): Promise<string> {
 }
 
 describe('Given a bridge config file', () => {
-  it('when it lists only projects, then defaults fill in the host, port, and pi command', async () => {
-    const config = await loadBridgeConfig(await writeConfig({ projects: [projectA] }), {});
+  it('when it lists only projects, then defaults fill in the host, port, state dir, and pi command', async () => {
+    const config = await loadBridgeConfig(await writeConfig({ projects: [projectA] }), {
+      HOME: '/home/someone',
+    });
     expect(config).toEqual({
       projects: [projectA],
       host: DEFAULT_BRIDGE_HOST,
       port: DEFAULT_BRIDGE_PORT,
+      stateDir: '/home/someone/.local/state/pirc',
       pi: { command: 'pi', args: [] },
     });
     expect(DEFAULT_BRIDGE_HOST).toBe('127.0.0.1');
@@ -55,13 +58,18 @@ describe('Given a bridge config file', () => {
       projects: [projectA, projectB],
       host: '::1',
       port: 0,
+      stateDir: join(dir, 'state'),
       pi: { command: '/usr/bin/pi', args: ['--offline'] },
     });
-    const config = await loadBridgeConfig(path, { PIRC_PI_COMMAND: 'ignored' });
+    const config = await loadBridgeConfig(path, {
+      PIRC_PI_COMMAND: 'ignored',
+      PIRC_STATE_DIR: '/x',
+    });
     expect(config).toEqual({
       projects: [projectA, projectB],
       host: '::1',
       port: 0,
+      stateDir: join(dir, 'state'),
       pi: { command: '/usr/bin/pi', args: ['--offline'] },
     });
   });
@@ -90,9 +98,19 @@ describe('Given a bridge config file', () => {
       /"port" must be an integer/,
     ],
     [
-      'binds a non-loopback host',
+      'binds every interface',
       { projects: ['PROJECT_A'], host: '0.0.0.0' },
-      /loopback.*until pairing/,
+      /"host" must be a loopback address, a Tailscale address, or "tailscale"/,
+    ],
+    [
+      'binds a LAN address',
+      { projects: ['PROJECT_A'], host: '192.168.1.20' },
+      /"host" must be a loopback address, a Tailscale address, or "tailscale"/,
+    ],
+    [
+      'has a relative state dir',
+      { projects: ['PROJECT_A'], stateDir: 'state' },
+      /"stateDir" must be an absolute path/,
     ],
     [
       'passes a session flag to pi',
@@ -174,6 +192,63 @@ describe('Given a bridge config file', () => {
     await expect(loading).rejects.toBeInstanceOf(BridgeConfigError);
     await expect(loading).rejects.toThrow(message);
     await expect(loading).rejects.toThrow(path);
+  });
+
+  it.each([
+    [
+      'PIRC_STATE_DIR',
+      { PIRC_STATE_DIR: '/var/pirc', XDG_STATE_HOME: '/xdg', HOME: '/h' },
+      '/var/pirc',
+    ],
+    ['XDG_STATE_HOME', { XDG_STATE_HOME: '/xdg', HOME: '/h' }, '/xdg/pirc'],
+  ])(
+    'when %s is set and the file names no state dir, then it decides the state dir',
+    async (_name, env, expected) => {
+      const config = await loadBridgeConfig(await writeConfig({ projects: [projectA] }), env);
+      expect(config.stateDir).toBe(expected);
+    },
+  );
+
+  it.each([
+    ['a Tailscale IPv4 address', '100.101.102.103'],
+    ['a Tailscale IPv6 address', 'fd7a:115c:a1e0::5'],
+  ])('when the host is %s, then it is used as given', async (_case, host) => {
+    const config = await loadBridgeConfig(await writeConfig({ projects: [projectA], host }), {});
+    expect(config.host).toBe(host);
+  });
+
+  it('when the host is "tailscale", then it becomes this machine\'s Tailscale IPv4 address', async () => {
+    const path = await writeConfig({ projects: [projectA], host: 'tailscale' });
+    const config = await loadBridgeConfig(
+      path,
+      {},
+      {
+        networkInterfaces: () => ({
+          lo: [{ address: '127.0.0.1', family: 'IPv4', internal: true }],
+          wlan0: [{ address: '192.168.1.20', family: 'IPv4', internal: false }],
+          tailscale0: [
+            { address: 'fd7a:115c:a1e0::5', family: 'IPv6', internal: false },
+            { address: '100.101.102.103', family: 'IPv4', internal: false },
+          ],
+        }),
+      },
+    );
+    expect(config.host).toBe('100.101.102.103');
+  });
+
+  it('when the host is "tailscale" but Tailscale is not up, then loading fails saying so', async () => {
+    const path = await writeConfig({ projects: [projectA], host: 'tailscale' });
+    await expect(
+      loadBridgeConfig(
+        path,
+        {},
+        {
+          networkInterfaces: () => ({
+            lo: [{ address: '127.0.0.1', family: 'IPv4', internal: true }],
+          }),
+        },
+      ),
+    ).rejects.toThrow(/no Tailscale address.*tailscale up/);
   });
 
   it('when a project is a file, then loading fails', async () => {
