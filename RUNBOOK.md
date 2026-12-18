@@ -11,7 +11,7 @@ No Android Studio, no SDK install — Expo Go renders the app.
 1. `pnpm --filter mobile android` (starts the Metro dev server and prints a QR code).
 2. Scan the QR with the Expo Go app.
 
-**Verify:** the template app renders on the phone; Metro shows the bundle request.
+**Verify:** the app opens on the phone, and Metro shows the bundle request. To use it with the bridge, follow "Try the app on your phone".
 
 **Failure branches:**
 
@@ -253,7 +253,7 @@ The bridge stores only hashes. Design: [packages/protocol/README.md](packages/pr
 
    It prints a QR code and, below it, the same link as text: `pirc://pair?bridge=ws%3A%2F%2F<host>%3A<port>&code=<code>`. The code works once, within five minutes. Pass `--url ws://HOST:PORT` to point the link somewhere other than the config's host and port, for example a MagicDNS name.
 
-2. On the phone, scan the QR code with the app. The pairing screen arrives with the app's Phase 5 UI. Until then, a client pairs by sending `POST http://<host>:<port>/pair` with `{"code":…,"secret":<64 hex>,"name":…}`, as `ws-request` does.
+2. On the phone, scan the QR code with the app's pairing screen (see "Try the app on your phone"). Any other client pairs by sending `POST http://<host>:<port>/pair` with `{"code":…,"secret":<64 hex>,"name":…}`, as `ws-request` does.
 
 3. List and revoke pairings:
 
@@ -276,6 +276,51 @@ The bridge stores only hashes. Design: [packages/protocol/README.md](packages/pr
 - _The phone gets `invalid_code` (HTTP 403):_ the code expired (after five minutes), was already used, or came from another state directory. Run `pair` again.
 - _The phone gets `pairing_locked` (HTTP 429):_ five wrong codes arrived in a row. Restart the bridge, then pair again.
 - _Exit 1, `no paired client has that id`:_ check the id with `--list`.
+
+## Try the app on your phone
+
+The app runs in Expo Go and loads from the laptop's dev server over Tailscale. It covers pairing, projects, and sessions (Phase 5 slice 2). The chat screen is still plain rows; the real chat arrives in slice 3.
+
+**Prerequisites:**
+
+- "Set up Tailscale" is done, and `tailscale status` lists the laptop and the phone.
+- Expo Go is installed on the phone (Play Store), in a version that supports SDK 58.
+- A bridge config with `"host": "tailscale"` and a fixed `"port"` (see "Run the bridge (serve)").
+
+1. Start the bridge and leave it running:
+
+   ```sh
+   pnpm --silent --filter @pirc/bridge serve --config ~/.config/pirc/bridge.json
+   ```
+
+2. In a second terminal, start the app's dev server on the laptop's Tailscale address:
+
+   ```sh
+   REACT_NATIVE_PACKAGER_HOSTNAME=$(tailscale ip -4) pnpm --filter mobile start
+   ```
+
+   It prints a QR code and an `exp://100.x.y.z:8081` address.
+
+3. On the phone, open Expo Go and scan that QR code, or enter the `exp://…` address. The app opens on **Pair with your laptop**, and asks for the camera the first time.
+4. In a third terminal, run `pair` (see "Pair a phone"). Point the app's camera at the QR code that `pair` prints, or paste the `pirc://pair?…` link into the field and press **Pair**.
+5. Tap a project, then **New session**, or tap an existing session.
+
+**Verify:**
+
+- After pairing, the app shows your projects. The bridge log shows `"msg":"phone paired"` with your phone's name, and then `"msg":"phone connected"`.
+- A project lists its sessions newest first, sessions started from a terminal included, with running ones badged **Running**.
+- **New session** opens a session showing "No messages yet". Opening a stored session shows its earlier conversation.
+- Stop the bridge (Ctrl+C). The app shows "Can't reach your laptop. Retrying…". Start it again, and the banner goes away by itself.
+- `pair --revoke <id>` (the id is in `pair --list`) shows "This phone is no longer paired with your laptop." within two seconds. **Pair again** returns to the pairing screen.
+- Fully close and reopen the app (or Expo Go). It goes straight to your projects, because the pairing is kept in the phone's secure storage.
+
+**Failure branches:**
+
+- _Expo Go can't load the app:_ check that the dev server printed a `100.x` address, not a `192.168.x` one. Without `REACT_NATIVE_PACKAGER_HOSTNAME` the server offers the LAN address, which does not work from mobile data. Check the laptop's firewall the same way as for the bridge (port 8081).
+- _Expo Go shows an SDK-mismatch banner:_ update Expo Go from the store.
+- _Pairing says "Can't reach your laptop":_ the bridge is not running, or is not on `"host": "tailscale"`, or Tailscale is off on one device.
+- _Pairing says the code "was already used or has expired":_ run `pair` again. Each code works once, for five minutes.
+- _The banner stays on "Can't reach your laptop":_ open `http://<laptop 100.x>:<port>/auth` in the phone's browser. **HTTP ERROR 401** means the bridge is reachable, so check the bridge log. No answer means a network problem (see "Set up Tailscale").
 
 ## Agent tooling: Expo MCP server
 
