@@ -1,51 +1,261 @@
 /**
- * Phone ⇄ bridge WebSocket envelope. Every message in both directions uses
- * this shape; the payload discriminator is `type`. Mirrors the pi RPC
- * command/event families the bridge forwards (see PLAN.md).
+ * Phone ⇄ bridge WebSocket protocol. Every frame is one JSON object with a
+ * `type` discriminator. The phone sends {@link ClientRequest}s; the bridge
+ * answers each with one `response` carrying the same `id`, and pushes
+ * {@link ServerMessage}s of the other types on its own. Session-scoped
+ * messages carry `sessionId`, which multiplexes many pi sessions over one
+ * socket. Validate every frame read from the socket with
+ * {@link parseClientRequest} (bridge) or {@link isServerMessage} (phone).
  */
 
-/**
- * Every envelope type, with its direction:
- * `command` phone → bridge (a pi RPC command), `response` bridge → phone
- * (that command's result), `event` bridge → phone (a session event),
- * `approval` bridge → phone (a pending extension-UI approval), and
- * `approval_response` phone → bridge (the verdict).
- */
-export const ENVELOPE_TYPES = [
-  'command',
-  'response',
-  'event',
-  'approval',
-  'approval_response',
-] as const;
+/** Version the bridge announces in `hello`; bumped on any incompatible change. */
+export const PROTOCOL_VERSION = 1;
 
-/** One of {@link ENVELOPE_TYPES}. */
-export type EnvelopeType = (typeof ENVELOPE_TYPES)[number];
-
-/** A message on the phone ⇄ bridge socket. */
-export interface Envelope {
-  type: EnvelopeType;
-  /** pi session this message belongs to; multiplexes sessions over one socket. */
-  sessionId: string;
-  /** Echoed by the matching `response`. */
-  correlationId?: string;
-  payload: unknown;
+/** A project directory the bridge allows sessions in. */
+export interface ProjectSummary {
+  /** Absolute, symlink-resolved path; the project's identity on the wire. */
+  readonly cwd: string;
+  /** Last path segment, for display. */
+  readonly name: string;
 }
 
 /**
- * Returns true when `value` is a well-formed {@link Envelope}. Use on every
- * message read from the socket before acting on it.
- *
- * @param value - Untrusted output of `JSON.parse`.
+ * One pi session, stored on disk, running in the bridge, or both. Matches
+ * the `{ id, title, modified, cwd }` shape of PiChat's `pi-serve`, plus `live`.
  */
-export function isEnvelope(value: unknown): value is Envelope {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const v = value as Record<string, unknown>;
+export interface SessionSummary {
+  /** pi's session id. */
+  readonly id: string;
+  /** Project the session belongs to. */
+  readonly cwd: string;
+  /** The session's display name, else its first prompt's first line, else `New session`. */
+  readonly title: string;
+  /** Last change, in milliseconds since the Unix epoch. */
+  readonly modified: number;
+  /** True while the bridge runs a pi process for this session. */
+  readonly live: boolean;
+}
+
+/** A pi RPC command forwarded verbatim to a session's pi process (pi's `docs/rpc-commands.md`). */
+export interface PiCommand {
+  readonly type: string;
+  readonly [field: string]: unknown;
+}
+
+/** A pi RPC event forwarded verbatim from a session's pi process (pi's `docs/json.md`). */
+export interface PiEvent {
+  readonly type: string;
+  readonly [field: string]: unknown;
+}
+
+/** Every phone → bridge request type. */
+export const CLIENT_REQUEST_TYPES = [
+  'list_projects',
+  'list_sessions',
+  'create_session',
+  'resume_session',
+  'close_session',
+  'pi_command',
+] as const;
+
+/** One of {@link CLIENT_REQUEST_TYPES}. */
+export type ClientRequestType = (typeof CLIENT_REQUEST_TYPES)[number];
+
+/**
+ * A phone → bridge request. `id` is chosen by the phone and echoed by the
+ * matching response.
+ *
+ * - `list_projects`: the bridge's allowlisted projects.
+ * - `list_sessions`: stored and live sessions of one project, newest first.
+ * - `create_session`: start a new pi session in an allowlisted project.
+ * - `resume_session`: run a stored session again (or return it if already live).
+ * - `close_session`: stop a live session's pi process; the session stays stored.
+ * - `pi_command`: send one pi RPC command to a live session; the result is pi's `data`.
+ */
+export type ClientRequest =
+  | { readonly type: 'list_projects'; readonly id: string }
+  | { readonly type: 'list_sessions'; readonly id: string; readonly cwd: string }
+  | { readonly type: 'create_session'; readonly id: string; readonly cwd: string }
+  | { readonly type: 'resume_session'; readonly id: string; readonly sessionId: string }
+  | { readonly type: 'close_session'; readonly id: string; readonly sessionId: string }
+  | {
+      readonly type: 'pi_command';
+      readonly id: string;
+      readonly sessionId: string;
+      readonly command: PiCommand;
+    };
+
+/** The `result` of a successful response, by the type of the request it answers. */
+export interface ResultByRequest {
+  list_projects: { readonly projects: readonly ProjectSummary[] };
+  list_sessions: { readonly sessions: readonly SessionSummary[] };
+  create_session: { readonly session: SessionSummary };
+  resume_session: { readonly session: SessionSummary };
+  close_session: Record<string, never>;
+  pi_command: { readonly data: unknown };
+}
+
+/**
+ * Every error code a response can carry:
+ * `invalid_request` the frame is not JSON or not a valid request;
+ * `project_not_allowed` the cwd is not in the bridge's allowlist;
+ * `session_not_found` no stored or live session has that id in an allowed project;
+ * `session_not_live` the session exists but has no running pi process;
+ * `command_not_allowed` the pi command would replace the session behind the bridge's back;
+ * `pi_rejected` pi answered the command with `success: false`;
+ * `pi_unavailable` pi could not be started, timed out, or exited;
+ * `internal_error` the bridge failed unexpectedly (details are in its log).
+ */
+export const ERROR_CODES = [
+  'invalid_request',
+  'project_not_allowed',
+  'session_not_found',
+  'session_not_live',
+  'command_not_allowed',
+  'pi_rejected',
+  'pi_unavailable',
+  'internal_error',
+] as const;
+
+/** One of {@link ERROR_CODES}. */
+export type ErrorCode = (typeof ERROR_CODES)[number];
+
+/** Why a request failed. */
+export interface BridgeError {
+  readonly code: ErrorCode;
+  /** Human-readable detail, safe to show to the user. */
+  readonly message: string;
+}
+
+/** Why a live session stopped: `closed` on request, `exited` when its pi process ended on its own. */
+export type SessionClosedReason = 'closed' | 'exited';
+
+/**
+ * A bridge → phone message.
+ *
+ * - `hello`: first frame on every connection.
+ * - `response`: answers the request with the same `id` (`null` when the request had no usable id).
+ * - `event`: a pi event from a live session, in the order pi emitted it.
+ * - `session_closed`: a live session stopped; later requests to it fail with `session_not_live`.
+ */
+export type ServerMessage =
+  | { readonly type: 'hello'; readonly protocolVersion: number }
+  | {
+      readonly type: 'response';
+      readonly id: string | null;
+      readonly ok: true;
+      readonly result: unknown;
+    }
+  | {
+      readonly type: 'response';
+      readonly id: string | null;
+      readonly ok: false;
+      readonly error: BridgeError;
+    }
+  | { readonly type: 'event'; readonly sessionId: string; readonly event: PiEvent }
+  | {
+      readonly type: 'session_closed';
+      readonly sessionId: string;
+      readonly reason: SessionClosedReason;
+    };
+
+/** Outcome of {@link parseClientRequest}. */
+export type ParsedClientRequest =
+  | { readonly ok: true; readonly request: ClientRequest }
+  | {
+      readonly ok: false;
+      /** The frame's `id` when it was a non-empty string, so the error can be correlated. */
+      readonly id: string | null;
+      readonly reason: string;
+    };
+
+/**
+ * Validates an untrusted phone → bridge frame.
+ *
+ * @param value - Output of `JSON.parse` on one socket frame.
+ */
+export function parseClientRequest(value: unknown): ParsedClientRequest {
+  if (!isObject(value)) return reject(null, 'request is not a JSON object');
+  const id = isNonEmptyString(value.id) ? value.id : null;
+  if (id === null) return reject(null, 'request has no non-empty string "id"');
+  const type = value.type;
+  if (!(CLIENT_REQUEST_TYPES as readonly unknown[]).includes(type)) {
+    return reject(id, `unknown request type ${JSON.stringify(type)}`);
+  }
+  switch (type as ClientRequestType) {
+    case 'list_projects':
+      return accept(value);
+    case 'list_sessions':
+    case 'create_session':
+      return isNonEmptyString(value.cwd)
+        ? accept(value)
+        : reject(id, `${String(type)} needs a non-empty string "cwd"`);
+    case 'resume_session':
+    case 'close_session':
+      return isNonEmptyString(value.sessionId)
+        ? accept(value)
+        : reject(id, `${String(type)} needs a non-empty string "sessionId"`);
+    case 'pi_command':
+      if (!isNonEmptyString(value.sessionId)) {
+        return reject(id, 'pi_command needs a non-empty string "sessionId"');
+      }
+      return isObject(value.command) && isNonEmptyString(value.command.type)
+        ? accept(value)
+        : reject(id, 'pi_command needs a "command" object with a non-empty string "type"');
+  }
+}
+
+/**
+ * Returns true when `value` is a well-formed {@link ServerMessage}. Checks the
+ * frame, not the contents of a success `result`.
+ *
+ * @param value - Output of `JSON.parse` on one socket frame.
+ */
+export function isServerMessage(value: unknown): value is ServerMessage {
+  if (!isObject(value)) return false;
+  switch (value.type) {
+    case 'hello':
+      return typeof value.protocolVersion === 'number';
+    case 'response':
+      if (value.id !== null && !isNonEmptyString(value.id)) return false;
+      if (value.ok === true) return 'result' in value;
+      return value.ok === false && isBridgeError(value.error);
+    case 'event':
+      return (
+        isNonEmptyString(value.sessionId) &&
+        isObject(value.event) &&
+        isNonEmptyString(value.event.type)
+      );
+    case 'session_closed':
+      return (
+        isNonEmptyString(value.sessionId) &&
+        (value.reason === 'closed' || value.reason === 'exited')
+      );
+    default:
+      return false;
+  }
+}
+
+function isBridgeError(value: unknown): value is BridgeError {
   return (
-    (ENVELOPE_TYPES as readonly unknown[]).includes(v.type) &&
-    typeof v.sessionId === 'string' &&
-    v.sessionId.length > 0 &&
-    (v.correlationId === undefined || typeof v.correlationId === 'string') &&
-    'payload' in v
+    isObject(value) &&
+    (ERROR_CODES as readonly unknown[]).includes(value.code) &&
+    typeof value.message === 'string'
   );
+}
+
+function accept(value: Record<string, unknown>): ParsedClientRequest {
+  return { ok: true, request: value as unknown as ClientRequest };
+}
+
+function reject(id: string | null, reason: string): ParsedClientRequest {
+  return { ok: false, id, reason };
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
