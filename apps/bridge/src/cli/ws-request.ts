@@ -81,6 +81,7 @@ function exchange(args: WsRequestArgs, logger: Logger): Promise<number> {
       socket.send(JSON.stringify(request));
     });
     socket.addEventListener('error', () => {
+      if (done) return;
       logger.error({ url: args.url }, 'ws-request failed: cannot reach the bridge');
       finish(1);
     });
