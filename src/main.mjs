@@ -45,11 +45,17 @@ import { bashOnPath } from './shell-tool.mjs'
 import { sealProcess } from './nodump.mjs'
 import { recordPid } from './pidfile.mjs'
 import { createSponsorBlock } from './sponsorblock.mjs'
+import { createArchives } from './archives.mjs'
+import { readRules } from './bpc.mjs'
+import { createFetchTool } from './fetch-tool.mjs'
+import { createPageReader } from './page-reader.mjs'
+import { runPdftotext } from './pdf.mjs'
 
 const PORT = 7777
 const HOST = '127.0.0.1'
 const RELEASES = join(process.env.HOME ?? '', '.pi/agent/install/releases')
 const PUBLIC_DIR = new URL('../public', import.meta.url).pathname
+const VENDOR_DIR = new URL('../vendor', import.meta.url).pathname
 const FIXTURES_DIR = new URL('../tools/visual', import.meta.url).pathname
 const PICHAT_DIR = join(process.env.HOME ?? '', '.pichat')
 const WORKSPACES_FILE = join(PICHAT_DIR, 'workspaces.json')
@@ -142,6 +148,22 @@ const main = async () => {
     strip: (made, moments) => stripOf({ made, url: made.url, moments }),
   })
   const search = createSearchTool({ type: pi.Type, youtube, ytdlp })
+  // The fetch tool reads pages whole; BPC's rules say how to ask, and when
+  // a site still withholds, the public archives are asked next
+  const bpc = await readRules(join(VENDOR_DIR, 'bpc', 'sites.json'))
+  console.log(
+    bpc.vendored
+      ? `BPC rules ${bpc.index.source?.version ?? '?'} vendored (package sha256 ${bpc.index.source?.sha256.slice(0, 12) ?? '?'})`
+      : 'BPC rules not vendored: fetch reads pages without paywall bypass (tools/fetch-bpc.sh)',
+  )
+  const pageReader = createPageReader({
+    fetch: fetcher,
+    rules: bpc.index,
+    archives: createArchives({ fetch: fetcher }),
+    pdf: runPdftotext,
+    tmp: tmpdir(),
+  })
+  const fetchPage = createFetchTool({ type: pi.Type, reader: pageReader })
   // pi finds bash with `which`, which this Termux lacks, and falls back to
   // dash; the shell is resolved once here, for every session's commands
   const settingsManager = pi.SettingsManager.create(DEFAULT_WORKSPACE, pi.getAgentDir())
@@ -153,7 +175,17 @@ const main = async () => {
   const quotaBook = createQuotaBook()
   const sessions = {
     ...createPiSessions(pi, {
-      customTools: [webSearch, screenshot, bench, install, watch, frame, search, artifact],
+      customTools: [
+        webSearch,
+        screenshot,
+        bench,
+        install,
+        watch,
+        frame,
+        search,
+        artifact,
+        fetchPage,
+      ],
       extensions: [
         chatContextExtension({ conversationsDir: DEFAULT_WORKSPACE, home: HOME }),
         createEditExtension({ type: pi.Type, rules }),

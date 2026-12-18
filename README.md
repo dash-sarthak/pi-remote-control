@@ -21,6 +21,7 @@ Everything builds and runs on the phone: no desktop, no cloud bridge.
 | `java/`         | APK shell glue (WebView, insets, haptics) and its JUnit specs |
 | `tools/`        | build, font and jar fetchers, server supervisor, boot script  |
 | `tools/visual/` | UI fixtures rendered to screenshots by `just visual`          |
+| `vendor/`       | vendored data the server reads (Bypass Paywalls Clean rules)  |
 | `build/`        | all build output (gitignored)                                 |
 
 ## Install the dependencies (Termux)

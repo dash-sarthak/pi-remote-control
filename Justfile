@@ -26,6 +26,15 @@ setup:
 audit:
     npm audit
 
+# Re-vendor Bypass Paywalls Clean's site rules (vendor/bpc) from the pinned
+# release package; `tools/fetch-bpc.sh --check` only reports whether upstream
+# has a newer package. The vendored JSON is committed, so `setup` never needs this.
+bpc:
+    bash tools/fetch-bpc.sh
+
+bpc-check:
+    bash tools/fetch-bpc.sh --check
+
 typecheck:
     {{tsc}} -p tsconfig.json
 

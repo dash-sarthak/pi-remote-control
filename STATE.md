@@ -4,6 +4,141 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
+## Status snapshot (2026-12-18, midday) — fetch: the first real week's failures, read
+
+**Audit of 133 `fetch` calls in nine chats (16–18 Dec), each failure replayed
+against the live site; five bugs fixed, `just check` green (1,614 specs);
+needs `just restart` to reach the model.** The user's report: fetch fails on
+sites Firefox + BPC opens every time.
+
+- **The 29 errors, by cause.** Session timestamps are batch-end times (pi
+  stamps every result of a parallel tool batch when the slowest one ends —
+  a `yt-dlp` call made two fetches look like 147 s), so each case was
+  re-run live.
+  - **Cloudflare managed challenge: 11 errors, 11 sites** (Ámbito, Búsqueda,
+    El Ciudadano, The Diplomat, Commons Library, ex-ante.cl, Cámara de
+    Chile, OHCHR, Social Blade, speakrj, pcserverandparts): `cf-mitigated:
+challenge`, a 5–6 KB interstitial for every user-agent, Googlebot
+    included. Not BPC's territory: in Firefox the browser passes the
+    challenge with JS; a plain HTTP client has a non-browser TLS
+    fingerprint and no JS. **Structural; open** — the decision is below.
+  - **Our own bugs, fixed today** (8 calls):
+    1. `src/article.mjs`: a page that wraps **every paragraph in a
+       component of its own** (BBC `p < div.GridItem < div.Grid <
+div[data-component=text-block]`, CFR `p < div < div.col-span-8`)
+       scored each wrapper for one paragraph, so the article came back as
+       its longest paragraph and short enough to look walled. A
+       paragraph's score now goes to the nearest ancestor holding more
+       than one element. BBC: 205 → 12,088 characters.
+    2. `CHALLENGE_MARK` took `challenge-platform` for an interstitial;
+       Cloudflare's script detection
+       (`/cdn-cgi/challenge-platform/scripts/jsd/main.js`) rides on every
+       page it proxies. Short real pages (CFR, socialcounts) came back
+       "blocked (HTTP 200)". The mark is gone; `cf-chl`, `__cf_chl`,
+       `cf_chl_opt` and the titles stay.
+    3. `assess` took a subscription **appeal after a whole article** for a
+       cut (Times of Israel closes every article with "For as little as
+       $6 a month…") and sent the reader to the archives for nothing. The
+       prompt now counts only when the text is short, like the other two
+       signs.
+    4. An error said "Nothing was read." and dropped the notes — a connect
+       timeout, a redirect loop and "Googlebot was already refused" were
+       invisible. The error is now `Could not read …: …` then `On the
+way: …` with every note.
+    5. BPC parity: BPC sends `X-Forwarded-For: 66.249.66.1` with every
+       Googlebot request; we sent none. Now both the rule-driven and the
+       fallback Googlebot request do (`GOOGLEBOT_IP`, `headersFor`); the
+       five sites in the logs that admit Googlebot (Guardian ×3, Jewish
+       Chronicle, gov.br) and La Diaria, which asks as Googlebot by rule,
+       still read whole.
+  - **Not the tool's**: 5 × 404 on paths the model guessed (vidiq ×3,
+    youtubers.me, hypeauditor), `maxChars: 200000` past the 100k bound
+    (validation), nexlev 429 ×4 and playboard 453 (SPAs with no text for
+    a fetch), bairesparatodos connect timeout, api.worldbank.org 38–45 s
+    (a slow JSON API at the budget's edge), noxinfluencer redirect loop,
+    Tico Times ×2 — Sucuri's 307 whose script sets a cookie.
+- **False "Paywalled" on text that was whole**: BBC ×2 and Times of Israel
+  (bugs 1 and 3). Al-Monitor was a real wall (BPC: "fetch from
+  archive.is") and even the archive copy held only the free part.
+- **BPC's full potential, measured against the pinned package (4.5.1.5;
+  `just bpc-check` says upstream has not moved).** Request shaping is
+  ported whole: 92 Googlebot rules, 4 Facebook, referers, custom headers,
+  `random_ip`, cookie hold/drop. Not portable, so not ported:
+  `block_regex` (433 rules), `cs_code` (142), overlay removal. **Portable
+  and dropped** — `KEPT` in `src/bpc.mjs` prunes them out: `ld_json_url`
+  (52 rules: WordPress REST `/wp-json/wp/v2/posts/<id>`, whose
+  `content.rendered` is often whole where the page is trimmed),
+  `ld_json` (28: JSON-LD `articleBody` replaces the text; we take it only
+  when the HTML holds under 60% of it), `ld_json_next`/`_source` (6),
+  `ld_archive_is` (3, covered by our generic archive step), `add_ext_link`
+  (80: BPC's own link is `archive.today?run=1&url=`, i.e. _save it now_ —
+  we only look for copies that exist). Deliberately not mirrored: BPC's
+  mobile Googlebot UA (it mirrors the browser's device; desktop Googlebot
+  is what every site in the logs admitted).
+- **Open, for a decision.** (1) A **render route**: when the HTTP chain is
+  refused, the app's own WebView loads the page and hands back the DOM —
+  a real Chromium answers the challenge, carries a browser fingerprint
+  and runs the scripts that fill SPA shells; the capture broker is the
+  pattern; it needs a WebView with no bridge and its own cookie jar.
+  (2) Port `ld_json_url`, and ask archive.today to save when no copy
+  exists (BPC's `run=1`). (3) Sucuri's cookie redirect, decodable without
+  a browser by a whitelisted expression evaluator (string literals,
+  `+`, `String.fromCharCode`) — never `eval` of network text.
+
+## Status snapshot (2026-12-16, morning) — fetch: pages read whole, paywalls bypassed
+
+**Built in one session; `just check` green; needs `just restart` to reach
+the model.** Design: PLAN.md §4.1 "Page fetching". The user's ask: a
+separate `fetch` tool like `watch_video` — no bash, no curl — with Bypass
+Paywalls Clean ([bpc_uploads](https://gitflic.ru/project/magnolia1234/bpc_uploads))
+invoked whenever the agent fetches a URL, so paywalled articles don't stop
+it.
+
+- **The tool** (`src/fetch-tool.mjs`, `fetch`): a url in, the page's
+  markdown out under a header — title, site/byline/date, URL, `Read: …`,
+  `Note: …`, and `Paywalled: …` when only the free part was had. JSON,
+  text and PDFs come back as text. `maxChars` 1k–100k, default 20k.
+  Registered in `main.mjs` beside `youtube_search`; its guideline tells the
+  model never to curl or wget a page.
+- **The chain** (`src/page-reader.mjs`): request shaped by the site's rule
+  → as Googlebot → under its own name (`pichat-fetch/1.0`; a header value
+  must be ASCII — a typographic apostrophe threw) → with the cookies the
+  site set, minus the rule's drops → archive.today → the Wayback Machine.
+  45 s budget, 15 MB body cap (archive.today snapshots inline every
+  graphic: the FT's is 10.8 MB). A copy is taken only when it says more
+  than the live page; an archived challenge page is refused.
+- **BPC as data** (`src/bpc.mjs`): `tools/fetch-bpc.sh` pins
+  `bypass_paywalls_clean-latest.xpi` by sha256 (it caught a mistyped pin),
+  `src/bpc-cli.mjs` evaluates `sites.js` in a vm sandbox **at vendoring
+  time only** and keeps the request-relevant keys as
+  `vendor/bpc/sites.json` (125 KB: 573 default rules, 12 updates, 371
+  custom, 417 no-fix). Precedence mirrors BPC's own setup: an update
+  replaces the default of the same title, a custom rule the default for its
+  domain, an exception the group's rule for its domains. Cross-realm
+  gotcha: sandbox objects fail `instanceof RegExp` and `assert.deepEqual`;
+  they are recognised by `Object.prototype.toString` and copied with
+  `Array.from`. `just bpc` re-vendors, `just bpc-check` reports upstream.
+- **Extraction** (`src/html.mjs` tolerant parser, `src/article.mjs`):
+  Readability-style scoring in which **any block holding only inline text
+  is a paragraph** — archive.today rewrites every `<p>` into
+  `<div style="display:block">` and strips classes, so a page can hold
+  thousands of words and no `<p>`. Chrome pruned by tag, role and class
+  name; standalone ad/share/related lines dropped. Parser: 169 ms for
+  10.8 MB.
+- **Measured live from this phone**: the Guardian answers 403 to a plain
+  request and lets Googlebot through — whole in 1.2 s; Business Insider and
+  the NYT read whole, directly, under BPC's own rules in under 1.2 s; FT
+  and Bloomberg (Cloudflare refuses everything) whole from archive.today in
+  7–12 s; an arXiv PDF in 0.9 s; a JSON API as JSON. The Wayback Machine
+  answers 429 to this IP today (my own CDX probing triggered it) — handled,
+  archive.today is asked first.
+- **Found by the specs, not by reading**: a shared unlisted-plan object
+  leaked one site's headers into the next; a test fake that ignored
+  `redirect` hid a missing `redirect: 'manual'`; `new Response(string)` is
+  `text/plain`, not HTML.
+- **Not done**: rendering `details.route`/`verdict` on the tool card in the
+  UI; a periodic `just bpc-check` nudge.
+
 ## Status snapshot (2026-12-15, evening) — retina: agents watch video
 
 **All seven build-order steps built and committed, `just check` green;

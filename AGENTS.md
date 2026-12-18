@@ -82,6 +82,7 @@ commit. If a gate is red, the change is not done.
 | `java/test/` | JUnit 5 specs                                                   |
 | `native/`    | pi-serve's seal (N-API C, `prctl` non-dumpable); `just native`  |
 | `tools/`     | pinned tool fetchers; downloaded jars are gitignored            |
+| `vendor/`    | pinned third-party data pi-serve reads (BPC site rules)         |
 | `build/`     | all build output, gitignored                                    |
 
 ## Language rules
@@ -148,6 +149,13 @@ privileges.
   or global registry overrides apply inside this repo.
 - JVM tool jars are pinned by URL and sha256 in `tools/fetch-java-tools.sh`;
   the hashes are the real pin.
+- Bypass Paywalls Clean's site rules are vendored as data, not code:
+  `tools/fetch-bpc.sh` downloads the release package, refuses it unless its
+  sha256 matches the pin written in the script, and `src/bpc-cli.mjs` keeps
+  what a request can use of each rule as `vendor/bpc/sites.json`. pi-serve
+  reads that JSON; nothing from the package is ever executed at runtime.
+  `just bpc` re-vendors; `tools/fetch-bpc.sh --check` says whether upstream
+  moved on. The diff of `vendor/bpc/sites.json` is the review.
 - Before proposing any new dependency, verify: pure JS (no native addons), no
   install scripts, healthy maintainership, small transitive tree — and state
   which platform feature it replaces.
