@@ -1,0 +1,5 @@
+pnpm-lock.yaml
+audit/
+apps/mobile/.expo/
+**/node_modules/
+.claude/settings.local.json
