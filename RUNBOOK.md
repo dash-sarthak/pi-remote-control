@@ -18,9 +18,50 @@ No Android Studio, no SDK install — Expo Go renders the app.
 - _Phone can't reach Metro:_ same network? Corporate Wi-Fi client isolation? Fall back to `pnpm --filter mobile start --tunnel` (relays via Expo) or use Tailscale (below).
 - _Expo Go shows an SDK-mismatch banner:_ the installed Expo Go build predates the SDK in `apps/mobile/package.json` — update Expo Go from the store.
 
+## Set up Tailscale (laptop and phone)
+
+Tailscale is how the phone reaches the bridge from anywhere, with no open router port. It is a one-time setup. Verified on this laptop (Fedora 44) and an Android phone on 2026-12-18.
+
+Tailscale has no email-and-password accounts. You sign in through an identity provider (Google, Microsoft, GitHub, Apple, or your own via OIDC). The owner's tailnet uses GitHub. PLAN.md, "Tailnet identity", records the alternatives and why they were not chosen.
+
+**Prerequisites:** `sudo` on the laptop, and an account at one of the identity providers.
+
+1. On the laptop, install Tailscale from Fedora's repository and start its service:
+
+   ```sh
+   sudo dnf install -y tailscale
+   sudo systemctl enable --now tailscaled
+   ```
+
+2. Connect the laptop: run `sudo tailscale up`, open the login URL it prints, sign in, and approve the device. Signing up on the website alone does not connect the laptop. `tailscale status` then still says `Logged out` and prints the link to open. Optional: `sudo tailscale set --operator=$USER` lets your user run `tailscale up` and `down` without `sudo`.
+3. On the phone, install the Tailscale app, sign in with the same provider, and turn it on.
+4. Recommended hardening:
+   - turn on two-factor authentication at the identity provider;
+   - in the Tailscale admin console, turn on tailnet lock (or at least device approval), so a stolen provider login cannot add devices;
+   - add a passkey admin login as a backup, in case you lose access to the provider account.
+
+**Verify:**
+
+- `tailscale status` on the laptop lists both the laptop and the phone, and `tailscale ip -4` prints a `100.x.y.z` address.
+- `tailscale ping <phone name>` answers `pong`.
+- Reachability from anywhere:
+  1. Start the bridge with `"host": "tailscale"` (see "Run the bridge (serve)"). It logs `"msg":"bridge listening"` with that `100.x.y.z` host.
+  2. Turn Wi-Fi **off** on the phone, keeping mobile data and Tailscale on.
+  3. Open `http://<laptop 100.x address>:<port>/auth` in the phone's browser. **HTTP ERROR 401** is the expected result: the phone reached the bridge, which refused it because it is not paired.
+- `curl http://<laptop LAN address>:<port>/auth` from the laptop fails to connect: the bridge is not on the home network.
+
+**Failure branches:**
+
+- _`tailscale status` says `Logged out`:_ open the `Log in at:` link it prints, or run `sudo tailscale up` again.
+- _The phone's browser keeps loading, or says the site can't be reached:_
+  1. Check that Tailscale is on in the phone app.
+  2. Run `tailscale ping <phone>` from the laptop.
+  3. Check the firewall. `firewall-cmd --get-zone-of-interface=tailscale0` printing `no zone` means the interface uses the default `FedoraWorkstation` zone, and `firewall-cmd --zone=FedoraWorkstation --list-ports` must include `1025-65535/tcp`. On another distribution or zone, allow the bridge port on `tailscale0`.
+- _The bridge exits with `this machine has no Tailscale address`:_ the laptop is logged out, or `tailscaled` is stopped (`systemctl status tailscaled`).
+
 ## Dev loop: Tailscale (any network)
 
-**Prerequisites:** Tailscale on laptop and phone, both logged into the same tailnet.
+**Prerequisites:** Tailscale on laptop and phone, both logged into the same tailnet (see "Set up Tailscale").
 
 1. `tailscale status` on the laptop — note its MagicDNS name (e.g. `laptop.tailnet-name.ts.net`).
 2. On the phone, open `exp://<laptop-tailnet-name>:8081` in Expo Go (Metro must run with LAN access: `pnpm --filter mobile start`).
