@@ -70,6 +70,8 @@ Platform facilities are injected (`platform.ts`):
 
 **Mirror** (`SessionMirror`)
 
+- **Lifecycle.** Construction has no side effects. `start()` subscribes to the client, and `dispose()` unsubscribes and returns to `idle`. `start()` may then be called again, as when a screen unmounts and mounts. `version` increases on every change, for React's `useSyncExternalStore`.
+
 - **`start()`.** It sends `resume_session`, so a stored session becomes live, then `get_state` and `get_messages` give the transcript and the `running` state. On failure the status is `failed`, and `start` rethrows the request's error.
 - **Live events.** These apply only while the mirror is `ready`.
 - **Refresh after a run.** After every `agent_settled`, the messages are read again so the transcript matches pi's record exactly. The refresh is dropped if newer events arrived meanwhile.

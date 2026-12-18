@@ -233,3 +233,41 @@ describe('Given only the live events of a real run (no refresh)', () => {
     },
   );
 });
+
+describe('Given a mirror used by a UI that mounts and unmounts', () => {
+  it('when it is only constructed, then it listens to nothing until started', async () => {
+    bridge = await startTestBridge(['Quiet.']);
+    const phone = await openClient(bridge);
+    const sessionId = await newSession(phone, bridge.project);
+    mirror = new SessionMirror({ client: phone, sessionId });
+    await phone.request({
+      type: 'pi_command',
+      sessionId,
+      command: { type: 'prompt', message: 'Hi' },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(mirror.status).toBe('idle');
+    expect(mirror.version).toBe(0);
+    expect(mirror.transcript.items).toEqual([]);
+  });
+
+  it('when it is disposed and started again, then it reloads and follows the session again', async () => {
+    bridge = await startTestBridge(['Again.']);
+    const phone = await openClient(bridge);
+    const sessionId = await newSession(phone, bridge.project);
+    mirror = new SessionMirror({ client: phone, sessionId });
+    await mirror.start();
+    mirror.dispose();
+    expect(mirror.status).toBe('idle');
+
+    const versionBefore = mirror.version;
+    await mirror.start();
+    expect(mirror.version).toBeGreaterThan(versionBefore);
+    await mirror.prompt('Once more');
+    await waitForSettled(mirror);
+    expect(mirror.transcript.items).toMatchObject([
+      { kind: 'user', text: 'Once more' },
+      { kind: 'assistant', blocks: [{ kind: 'text', text: 'Again.' }] },
+    ]);
+  });
+});

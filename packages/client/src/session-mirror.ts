@@ -31,6 +31,11 @@ export interface SessionMirrorOptions {
 /**
  * Keeps one session's {@link Transcript} in sync with the bridge.
  *
+ * Construction has no side effects: {@link start} subscribes to the client,
+ * and {@link dispose} unsubscribes and returns the mirror to `idle`, after
+ * which `start` may be called again (a screen that unmounts and remounts).
+ * {@link version} increases on every change, for `useSyncExternalStore`.
+ *
  * `start` resumes the session (so a stored one becomes live) and loads its
  * messages; live events then stream into the transcript. Two refreshes keep
  * it exact: after every reconnect the session is re-read (events were
@@ -43,23 +48,16 @@ export class SessionMirror {
   private currentTranscript: Transcript = EMPTY_TRANSCRIPT;
   private failure: Error | undefined;
   private eventsApplied = 0;
+  private changes = 0;
   private readonly listeners = new Set<(transcript: Transcript) => void>();
-  private readonly unsubscribe: (() => void)[];
+  private unsubscribe: (() => void)[] = [];
 
   /** @param options - The connection and the session to mirror. */
-  constructor(private readonly options: SessionMirrorOptions) {
-    const { client, sessionId } = options;
-    this.unsubscribe = [
-      client.onEvent((id, event) => {
-        if (id === sessionId) this.handleEvent(event);
-      }),
-      client.onSessionClosed((id) => {
-        if (id === sessionId && this.currentStatus !== 'failed') this.setStatus('closed');
-      }),
-      client.onStateChange((state) => {
-        this.handleConnection(state);
-      }),
-    ];
+  constructor(private readonly options: SessionMirrorOptions) {}
+
+  /** Increases by one on every transcript or status change. */
+  get version(): number {
+    return this.changes;
   }
 
   /** The mirror's status. */
@@ -93,6 +91,7 @@ export class SessionMirror {
    * @throws The request's error (for example `BridgeRequestError` with `session_not_found`); the status becomes `failed`.
    */
   async start(): Promise<void> {
+    this.subscribe();
     this.setStatus('loading');
     try {
       await this.load();
@@ -132,10 +131,30 @@ export class SessionMirror {
     });
   }
 
-  /** Stops listening; the mirror no longer changes. */
+  /**
+   * Stops following the session: unsubscribes from the client and returns
+   * to `idle`. Listeners added with {@link onChange} stay registered.
+   */
   dispose(): void {
     for (const stop of this.unsubscribe) stop();
-    this.listeners.clear();
+    this.unsubscribe = [];
+    this.setStatus('idle');
+  }
+
+  private subscribe(): void {
+    if (this.unsubscribe.length > 0) return;
+    const { client, sessionId } = this.options;
+    this.unsubscribe = [
+      client.onEvent((id, event) => {
+        if (id === sessionId) this.handleEvent(event);
+      }),
+      client.onSessionClosed((id) => {
+        if (id === sessionId && this.currentStatus !== 'failed') this.setStatus('closed');
+      }),
+      client.onStateChange((state) => {
+        this.handleConnection(state);
+      }),
+    ];
   }
 
   /** Resumes the session and replaces the transcript with pi's messages. */
@@ -202,6 +221,7 @@ export class SessionMirror {
   }
 
   private emit(): void {
+    this.changes += 1;
     for (const listener of this.listeners) listener(this.currentTranscript);
   }
 }
