@@ -11,26 +11,32 @@ The laptop-side daemon. It runs `pi --mode rpc` child processes, one per live se
   The server is `serve` and the hands-on check is `ws-request` ([RUNBOOK.md](../../RUNBOOK.md#run-the-bridge-serve)). Message shapes are defined in [`@pirc/protocol`](../../packages/protocol/README.md).
 
 - **Phase 3, fixed toolset and auto mode:** every session offers the model exactly `read`, `bash`, `edit`, and `write`, and runs them without asking. Nothing else can add tools, and any blocking extension dialog is cancelled at once (PLAN.md, "Tool policy").
-- **Until pairing (Phase 4):** the socket is unauthenticated and can only bind to loopback.
+- **Phase 4, pairing and security:**
+  - only paired clients connect: a one-time QR code, a phone-generated secret, and only hashes stored;
+  - the bridge binds to loopback or Tailscale only;
+  - `pair` issues, lists, and revokes pairings ([RUNBOOK.md](../../RUNBOOK.md#pair-a-phone-pair)).
 
 ## Modules
 
-| Module                             | Responsibility                                                                                                       |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `src/logging/logger.ts`            | `createLogger`: structured JSON-lines logger (pino) on stderr; `forComponent` for a subsystem                        |
-| `src/pi-rpc/jsonl.ts`              | `JsonlDecoder` / `encodeJsonl`: byte-level JSONL framing                                                             |
-| `src/pi-rpc/records.ts`            | Record shapes and type guards for pi's stdout (`classifyRecord`)                                                     |
-| `src/pi-rpc/errors.ts`             | Typed failures: start, command rejected, timeout, process exited                                                     |
-| `src/pi-rpc/client.ts`             | `PiRpcClient`: one pi child; id-correlated requests; `send` for unanswered records; ordered event delivery; shutdown |
-| `src/pi-rpc/prompt-run.ts`         | `runPrompt`: send a prompt, stream text deltas, wait for `agent_settled`, return the final text                      |
-| `src/cli/rpc-spike.ts`             | `rpc-spike` command: one prompt from the terminal                                                                    |
-| `src/config/bridge-config.ts`      | `loadBridgeConfig`: reads and validates the JSON config (projects, host, port, pi command)                           |
-| `src/sessions/session-store.ts`    | `listStoredSessions` / `sessionDirFor`: sessions pi stored for a project, via pi's `SessionManager`                  |
-| `src/sessions/session-registry.ts` | `SessionRegistry`: allowlist, live sessions (one `PiRpcClient` each), create/resume/close/command                    |
-| `src/sessions/errors.ts`           | `BridgeRequestError`: a refusal with a protocol error code                                                           |
-| `src/server/bridge-server.ts`      | `BridgeServer`: WebSocket server; validates frames, dispatches requests, broadcasts events                           |
-| `src/cli/serve.ts`                 | `serve` command: runs the bridge until SIGINT/SIGTERM                                                                |
-| `src/cli/ws-request.ts`            | `ws-request` command: sends one protocol request and prints the frames (a phone stand-in)                            |
+| Module                             | Responsibility                                                                                                                                       |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/logging/logger.ts`            | `createLogger`: structured JSON-lines logger (pino) on stderr; `forComponent` for a subsystem                                                        |
+| `src/pi-rpc/jsonl.ts`              | `JsonlDecoder` / `encodeJsonl`: byte-level JSONL framing                                                                                             |
+| `src/pi-rpc/records.ts`            | Record shapes and type guards for pi's stdout (`classifyRecord`)                                                                                     |
+| `src/pi-rpc/errors.ts`             | Typed failures: start, command rejected, timeout, process exited                                                                                     |
+| `src/pi-rpc/client.ts`             | `PiRpcClient`: one pi child; id-correlated requests; `send` for unanswered records; ordered event delivery; shutdown                                 |
+| `src/pi-rpc/prompt-run.ts`         | `runPrompt`: send a prompt, stream text deltas, wait for `agent_settled`, return the final text                                                      |
+| `src/cli/rpc-spike.ts`             | `rpc-spike` command: one prompt from the terminal                                                                                                    |
+| `src/config/bridge-config.ts`      | `loadBridgeConfig`: reads and validates the JSON config (projects, host, port, pi command)                                                           |
+| `src/sessions/session-store.ts`    | `listStoredSessions` / `sessionDirFor`: sessions pi stored for a project, via pi's `SessionManager`                                                  |
+| `src/sessions/session-registry.ts` | `SessionRegistry`: allowlist, live sessions (one `PiRpcClient` each), create/resume/close/command                                                    |
+| `src/sessions/errors.ts`           | `BridgeRequestError`: a refusal with a protocol error code                                                                                           |
+| `src/server/bridge-server.ts`      | `BridgeServer`: HTTP + WebSocket on one port; authenticates upgrades, validates frames, dispatches requests, broadcasts events, drops revoked phones |
+| `src/server/pairing-http.ts`       | `handleBridgeHttp`: `POST /pair` and `GET /auth`                                                                                                     |
+| `src/pairing/pairing-store.ts`     | `PairingStore`: one-time codes and paired clients, hashed, in owner-only files                                                                       |
+| `src/cli/pair.ts`                  | `pair` command: issue a QR pairing link, `--list`, `--revoke`                                                                                        |
+| `src/cli/serve.ts`                 | `serve` command: runs the bridge until SIGINT/SIGTERM                                                                                                |
+| `src/cli/ws-request.ts`            | `ws-request` command: sends one protocol request and prints the frames (a phone stand-in)                                                            |
 
 ## Data flow
 
@@ -101,7 +107,8 @@ These are the guarantees the tests in `test/` assert against the real pinned pi 
   - `pi.command`: `PIRC_PI_COMMAND`, then `pi`.
   - `pi.args`: `[]`. These are appended after `--mode rpc`.
 - Each project must be an existing directory. Projects are resolved through symlinks, and duplicates are dropped.
-- `host` must be `127.0.0.1`, `::1`, or `localhost` until pairing exists.
+- `host` must be loopback (`127.0.0.1`, `::1`, `localhost`), a Tailscale address (`100.64.0.0/10` or `fd7a:115c:a1e0::/48`, see `isTailscaleAddress`), or `"tailscale"`. `"tailscale"` resolves at load time to the first non-internal Tailscale IPv4 address in `os.networkInterfaces()`, and fails with "run `tailscale up`" when there is none. LAN addresses and `0.0.0.0` are refused, because plain `ws://` there would expose the secret.
+- `stateDir`: an absolute path. It defaults to `defaultStateDir`: `PIRC_STATE_DIR`, else `$XDG_STATE_HOME/pirc`, else `~/.local/state/pirc`.
 - `pi.args` may not contain flags the bridge sets itself:
   - `--mode`;
   - session flags: `--session`, `--session-id`, `--no-session`, `--continue`/`-c`, `--resume`/`-r`, `--fork`;
@@ -136,16 +143,28 @@ These are the guarantees the tests in `test/` assert against the real pinned pi 
 - **Refused commands.** `new_session`, `switch_session`, `fork`, and `clone` are refused with `command_not_allowed`.
 - **Sessions outlive connections.** A phone disconnecting stops nothing. Another connection sees the same live sessions and receives their events.
 
+**Pairing** (`PairingStore`)
+
+- **Files.** It keeps `clients.json` (`{ id, name, pairedAt, hash }` for each client) and `pairing-codes.json` (`{ hash, expiresAt }` for each pending code) in `stateDir`. The directory is mode 0700 and the files 0600, and each write is atomic (a temp file, then a rename).
+- **Hashes only.** A secret or code is never written. Each is stored as its sha-256 and compared in constant time.
+- **Codes.**
+  - `issueCode` returns 18 random bytes, base64url, valid for `PAIRING_CODE_TTL_MS` (5 minutes). Expired codes are pruned on each issue.
+  - `redeem` consumes a matching current code and records the secret's hash under a new 8-hex-character id. Codes are single use.
+- **Lock.** Wrong codes increment an in-memory counter, and a right one resets it. At `MAX_PAIRING_FAILURES` (5), `redeem` answers `pairing_locked` until the process restarts.
+- **Other operations.** `authorize(secret)`, `isPaired(id)`, `listClients()`, and `revoke(id)` read the files on each call, so `pair` and a running bridge see each other's changes. Operations of one store run one at a time.
+
 **Server** (`BridgeServer`)
 
-- **On connect.** Every connection gets `hello` first. After that it receives every live session's events, in pi's order, and every `session_closed`.
+- **One port, two kinds of traffic.** Plain HTTP serves `POST /pair` and `GET /auth` (`pairing-http.ts`, statuses in the protocol README). Every other path is 404, and a known path with the wrong method is 405. WebSocket upgrades go to the protocol.
+- **Authentication.** An upgrade must carry `Authorization: Bearer <secret>` of a paired client. Otherwise the bridge answers raw `HTTP/1.1 401` and closes the socket before any frame is sent (`warn`: `refused an unpaired connection`). Each socket remembers its client.
+- **Revocation.** Every `revocationCheckMs` (default 2 s) the server re-checks each socket's client against the pairing store. A revoked client's sockets close with `4401`.
+- **On connect.** Every accepted connection gets `hello` first. After that it receives every live session's events, in pi's order, and every `session_closed`.
 - **Requests.**
   - Requests are handled concurrently, and each gets exactly one `response` with its `id`.
   - A frame that is binary, not JSON, or not a valid request gets an `invalid_request` response. Its `id` is `null` when the frame had none. The socket stays open.
   - Unexpected failures are logged at `error` with `{ err }` and answered with `internal_error`. Expected refusals are logged at `info`.
 - **Shutdown.** `close()` disconnects phones with code `1001` and stops listening. The caller closes the registry (`serve` does it on SIGINT/SIGTERM).
 - **Not yet:**
-  - authentication (Phase 4);
   - replaying events missed while disconnected (Phase 6). After reconnecting, the phone resyncs with `list_sessions` plus `get_state`/`get_messages` through `pi_command`;
   - per-socket backpressure.
 
@@ -163,6 +182,7 @@ Every line on stderr is one JSON object:
 | `sessionId`                        | registry | Session a lifecycle line is about                     |
 | `remoteAddress`                    | server   | Address of the phone connection                       |
 | `requestId`, `requestType`, `code` | server   | Request a line is about, and its error code           |
+| `clientId`, `clientName`           | server   | Paired client a connection line is about              |
 | `err`                              | errors   | `{ type, message, stack }`                            |
 
 Each line has exactly one `component`. Use `forComponent(logger, name)` for a subsystem, never `child({ component })`, which pino would write twice. Components: `rpc-spike`, `serve`, `ws-request`, `bridge-server`, `session-registry`.
@@ -183,5 +203,8 @@ Each line has exactly one `component`. Use `forComponent(logger, name)` for a su
 | `test/serve-cli.test.ts`       | `serve`: listening log, Ctrl+C shutdown (exit 0, sessions stopped), usage                                                                            |
 | `test/ws-request-cli.test.ts`  | `ws-request`: printed frames, `--until-settled`, exit codes                                                                                          |
 | `test/session-toolset.test.ts` | Extensions in the pi home and project add tools to plain pi, but a bridge session offers only `read`, `bash`, `edit`, `write`; dialogs are cancelled |
+| `test/pairing-store.test.ts`   | Codes (single use, expiry, several at once), lock and reset, revoke, restart, file modes, no plaintext                                               |
+| `test/bridge-auth.test.ts`     | Unpaired and unknown secrets refused, `POST /pair` statuses, `GET /auth`, 404/405/413, revocation closes with 4401                                   |
+| `test/pair-cli.test.ts`        | `pair`: QR code and link that pairs, `--url`, loopback warning, `--list`, `--revoke`, usage and port errors                                          |
 
 Real sockets throughout: the server tests connect with Node's built-in `WebSocket` (`test/support/bridge-test-client.ts`). Session tests keep `--no-session` out of pi's flags so sessions persist in the temporary agent directory; a crashing pi is a small executable script written by the test. pi runs fully isolated: an empty temporary agent directory (`PI_CODING_AGENT_DIR`), an empty workspace, `--offline`, and a local scripted OpenAI-compatible server instead of a real model (`test/support/`). No credentials or network are needed.

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ### Added
 
+- Pairing (`pnpm --filter @pirc/bridge pair`): shows a one-time QR code that a phone redeems with its own secret. Every connection must then present that secret, and `pair --list` and `pair --revoke` manage paired phones (a revoked phone is disconnected within seconds). The bridge can now listen on the laptop's Tailscale address (`"host": "tailscale"`), so a real phone can reach it (RUNBOOK.md#pair-a-phone-pair).
 - Bridge sessions run a fixed toolset in auto mode: the model is offered exactly `read`, `bash`, `edit`, and `write`, and tool calls never wait for approval. Extensions, MCP servers, and project `.pi/` resources are not loaded, and any extension dialog is cancelled so a session never hangs.
 - Bridge server (`pnpm --filter @pirc/bridge serve --config FILE`): serves pi sessions to phones over a WebSocket. It reads a list of allowed project folders, keeps sessions running when the phone disconnects, and shuts down cleanly on Ctrl+C. It listens on loopback only until pairing exists (RUNBOOK.md#run-the-bridge-serve).
 - Sessions over the socket: list projects, list stored and running sessions (including ones started in a terminal), and create, resume, and close sessions. pi commands and live events for many sessions share one connection (protocol v1, `packages/protocol/README.md`).
@@ -22,6 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ### Changed
 
+- Protocol version 2: WebSocket connections must authenticate (`Authorization: Bearer <secret>`), and unpaired clients are refused with HTTP 401. `ws-request` pairs itself on first use.
+- The app's URL scheme is now `pirc`, so pairing links can open it.
 - The phone ⇄ bridge protocol is now protocol v1 (requests, responses, events, `session_closed`). This replaces the earlier draft envelope.
 - Bridge log lines carry exactly one `component` field.
 

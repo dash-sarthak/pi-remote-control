@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SessionSummary } from '@pirc/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { PairingStore } from '../src/pairing/pairing-store.js';
 import { connectBridge } from './support/bridge-test-client.js';
+import { pairTestClient } from './support/pairing.js';
 import {
   createIsolatedPiHome,
   SESSION_ISOLATION_FLAGS,
@@ -130,6 +132,7 @@ describe('serve: run the bridge from the command line', () => {
       JSON.stringify({
         projects: [home.workspaceDir],
         port: 0,
+        stateDir: join(root, 'state'),
         pi: {
           command: PINNED_PI_BIN,
           args: [
@@ -146,7 +149,11 @@ describe('serve: run the bridge from the command line', () => {
 
     const listening = await serve.waitForLog('bridge listening');
     expect(listening).toMatchObject({ component: 'bridge-server', host: '127.0.0.1' });
-    const client = await connectBridge(`ws://127.0.0.1:${String(listening.port)}`);
+    await expect(
+      serve.waitForLog('no phone is paired yet; run `pnpm --filter @pirc/bridge pair` to pair one'),
+    ).resolves.toMatchObject({ level: 'warn' });
+    const secret = await pairTestClient(new PairingStore({ stateDir: join(root, 'state') }));
+    const client = await connectBridge(`ws://127.0.0.1:${String(listening.port)}`, secret);
     const created = await client.request({ type: 'create_session', cwd: home.workspaceDir });
     expect(created.ok).toBe(true);
     const session = (created.ok ? created.result : {}) as { session: SessionSummary };

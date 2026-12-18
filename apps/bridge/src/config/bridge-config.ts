@@ -1,5 +1,6 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { homedir, networkInterfaces as osNetworkInterfaces } from 'node:os';
+import { isAbsolute, join } from 'node:path';
 
 /** Interface the bridge listens on unless the config names another. */
 export const DEFAULT_BRIDGE_HOST = '127.0.0.1';
@@ -7,11 +8,59 @@ export const DEFAULT_BRIDGE_HOST = '127.0.0.1';
 /** Port the bridge listens on unless the config names another. */
 export const DEFAULT_BRIDGE_PORT = 7778;
 
-/**
- * Hosts the bridge may bind to. Until pairing tokens exist (PLAN.md Phase 4)
- * the socket is unauthenticated, so it must not be reachable from other machines.
- */
+/** Loopback hosts, for development on this machine (emulator via `10.0.2.2`, phone via `adb reverse`). */
 const LOOPBACK_HOSTS: readonly string[] = ['127.0.0.1', '::1', 'localhost'];
+
+/** `host` value that means "this machine's Tailscale IPv4 address". */
+export const TAILSCALE_HOST = 'tailscale';
+
+/**
+ * True for an address Tailscale assigns: IPv4 in 100.64.0.0/10 or IPv6 in
+ * fd7a:115c:a1e0::/48. Traffic to these is WireGuard-encrypted between
+ * tailnet devices, which is why the bridge may speak plain `ws://` on them
+ * and on no other non-loopback address.
+ *
+ * @param address - An IP address.
+ */
+export function isTailscaleAddress(address: string): boolean {
+  const octets = address.split('.').map(Number);
+  if (octets.length === 4 && octets.every((octet) => Number.isInteger(octet))) {
+    const [first, second] = octets as [number, number, number, number];
+    return first === 100 && second >= 64 && second <= 127;
+  }
+  return address.toLowerCase().startsWith('fd7a:115c:a1e0:');
+}
+
+/** The part of `os.networkInterfaces()` the config reads. */
+export type NetworkInterfaces = () => Record<
+  string,
+  | readonly {
+      readonly address: string;
+      readonly family: string | number;
+      readonly internal: boolean;
+    }[]
+  | undefined
+>;
+
+/** Test seams for {@link loadBridgeConfig}. */
+export interface LoadBridgeConfigOptions {
+  /** Defaults to `os.networkInterfaces`. */
+  readonly networkInterfaces?: NetworkInterfaces;
+}
+
+/**
+ * Default state directory (pairings): `PIRC_STATE_DIR`, else
+ * `$XDG_STATE_HOME/pirc`, else `~/.local/state/pirc`.
+ *
+ * @param env - Environment to read.
+ */
+export function defaultStateDir(env: NodeJS.ProcessEnv): string {
+  if (env.PIRC_STATE_DIR !== undefined && env.PIRC_STATE_DIR.length > 0) return env.PIRC_STATE_DIR;
+  if (env.XDG_STATE_HOME !== undefined && env.XDG_STATE_HOME.length > 0) {
+    return join(env.XDG_STATE_HOME, 'pirc');
+  }
+  return join(env.HOME ?? homedir(), '.local', 'state', 'pirc');
+}
 
 /**
  * pi flags the bridge sets itself. Passing them through `pi.args` would let a
@@ -49,9 +98,12 @@ const MANAGED_PI_FLAGS: readonly string[] = [
 export interface BridgeConfig {
   /** Absolute, symlink-resolved project directories sessions may run in; no duplicates. */
   readonly projects: readonly string[];
+  /** Address to bind: loopback or a Tailscale address (`"tailscale"` is resolved to one). */
   readonly host: string;
   /** TCP port; `0` picks a free one (the chosen port is logged). */
   readonly port: number;
+  /** Private directory holding pairings (see `PairingStore`). */
+  readonly stateDir: string;
   readonly pi: {
     /** Executable for session processes. */
     readonly command: string;
@@ -77,17 +129,19 @@ export class BridgeConfigError extends Error {
 
 /**
  * Reads and validates the bridge config file (JSON):
- * `{ "projects": [abs dir, …], "host"?: loopback host, "port"?: 0–65535,
- *    "pi"?: { "command"?: string, "args"?: string[] } }`.
- * The pi command defaults to `PIRC_PI_COMMAND`, then `pi`.
+ * `{ "projects": [abs dir, …], "host"?: loopback | Tailscale address | "tailscale",
+ *    "port"?: 0–65535, "stateDir"?: abs dir, "pi"?: { "command"?: string, "args"?: string[] } }`.
+ * The pi command defaults to `PIRC_PI_COMMAND`, then `pi`; the state dir to {@link defaultStateDir}.
  *
  * @param path - Config file to read.
- * @param env - Environment consulted for `PIRC_PI_COMMAND`.
+ * @param env - Environment consulted for `PIRC_PI_COMMAND` and the default state dir.
+ * @param options - Test seams.
  * @throws {BridgeConfigError} When the file cannot be read or any field is invalid.
  */
 export async function loadBridgeConfig(
   path: string,
   env: NodeJS.ProcessEnv = process.env,
+  options: LoadBridgeConfigOptions = {},
 ): Promise<BridgeConfig> {
   const fail = (problem: string): never => {
     throw new BridgeConfigError(path, problem);
@@ -108,11 +162,11 @@ export async function loadBridgeConfig(
 
   const projects = await resolveProjects(raw.projects, fail);
 
-  const host = raw.host ?? DEFAULT_BRIDGE_HOST;
-  if (typeof host !== 'string' || !LOOPBACK_HOSTS.includes(host)) {
-    return fail(
-      `"host" must be a loopback address (${LOOPBACK_HOSTS.join(', ')}) until pairing exists`,
-    );
+  const host = resolveHost(raw.host ?? DEFAULT_BRIDGE_HOST, options.networkInterfaces, fail);
+
+  const stateDir = raw.stateDir ?? defaultStateDir(env);
+  if (typeof stateDir !== 'string' || !isAbsolute(stateDir)) {
+    return fail('"stateDir" must be an absolute path');
   }
 
   const port = raw.port ?? DEFAULT_BRIDGE_PORT;
@@ -135,7 +189,35 @@ export async function loadBridgeConfig(
     if (MANAGED_PI_FLAGS.includes(flag)) return fail(`"${flag}" is managed by the bridge`);
   }
 
-  return { projects, host, port, pi: { command, args } };
+  return { projects, host, port, stateDir, pi: { command, args } };
+}
+
+function resolveHost(
+  value: unknown,
+  networkInterfaces: NetworkInterfaces = osNetworkInterfaces,
+  fail: (problem: string) => never,
+): string {
+  if (value === TAILSCALE_HOST) {
+    for (const addresses of Object.values(networkInterfaces())) {
+      const found = addresses?.find(
+        (entry) => !entry.internal && isIpv4(entry.family) && isTailscaleAddress(entry.address),
+      );
+      if (found !== undefined) return found.address;
+    }
+    return fail(
+      '"host" is "tailscale" but this machine has no Tailscale address; run `tailscale up`',
+    );
+  }
+  if (typeof value === 'string' && (LOOPBACK_HOSTS.includes(value) || isTailscaleAddress(value))) {
+    return value;
+  }
+  return fail(
+    `"host" must be a loopback address, a Tailscale address, or "${TAILSCALE_HOST}" (loopback: ${LOOPBACK_HOSTS.join(', ')})`,
+  );
+}
+
+function isIpv4(family: string | number): boolean {
+  return family === 'IPv4' || family === 4;
 }
 
 async function resolveProjects(

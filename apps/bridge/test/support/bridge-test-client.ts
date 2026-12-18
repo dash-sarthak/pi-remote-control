@@ -1,4 +1,9 @@
-import { isServerMessage, type ClientRequest, type ServerMessage } from '@pirc/protocol';
+import {
+  authorizationHeader,
+  isServerMessage,
+  type ClientRequest,
+  type ServerMessage,
+} from '@pirc/protocol';
 
 /** A bridge `response` frame. */
 export type ResponseMessage = Extract<ServerMessage, { type: 'response' }>;
@@ -37,10 +42,14 @@ let nextClientNumber = 1;
 /**
  * Connects to the bridge at `url` and resolves once the socket is open.
  *
- * @throws When the bridge sends a frame that is not a valid ServerMessage.
+ * @param secret - Paired client secret, sent as `Authorization: Bearer`; omit to connect unpaired.
+ * @throws When the connection is refused, or the bridge sends a frame that is not a valid ServerMessage.
  */
-export async function connectBridge(url: string): Promise<BridgeTestClient> {
-  const socket = new WebSocket(url);
+export async function connectBridge(url: string, secret?: string): Promise<BridgeTestClient> {
+  const socket =
+    secret === undefined
+      ? new WebSocket(url)
+      : new WebSocket(url, { headers: { authorization: authorizationHeader(secret) } });
   const clientNumber = nextClientNumber++;
   const messages: ServerMessage[] = [];
   const waiters = new Set<() => void>();
