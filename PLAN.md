@@ -85,6 +85,14 @@ Development for PiChat and this project is consolidated in this monorepo (decisi
 | Tailnet identity     | Tailscale's hosted service, signed in with GitHub (owner decision 2026-12-18). Hardening: provider 2FA, tailnet lock or device approval, a passkey admin backup                                                                                                                                       | Tailscale has no email/password accounts. Rejected: custom OIDC (needs an own domain, a login server, and a public WebFinger endpoint); Headscale (needs a publicly reachable server or a router port; the laptop is behind NAT with no public IPv6); ZeroTier with a self-hosted controller (no account, but untested behind home NAT, source-available licence); NetBird (email sign-up unconfirmed, and self-hosting needs a public server); Cloudflare Tunnel (decrypts traffic); home-Wi-Fi-only TLS (no access away from home). Bridge pairing stays a second lock, so a tailnet login alone cannot drive pi |
 | Pairing              | PiChat's model with a QR code: one-time code (random, 5 min, single use, hash stored) carried in a `pirc://pair` link; the phone generates its 32-byte secret; the bridge stores sha-256 hashes in owner-only files in `stateDir`; 5 wrong codes lock pairing until restart; `pair --list`/`--revoke` | The secret never leaves the phone or appears on a screen; files let `pair` work with or without a running bridge; no TLS needed because Tailscale already encrypts and authenticates peers                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
+## Deferred
+
+- **Tailnet hardening (deferred 2026-12-18, owner).** Two options are open:
+  - **Firewall:** move `tailscale0` into its own firewalld zone that accepts only the phone's Tailscale address, on the bridge port and on 8081 (Metro). Today the default `FedoraWorkstation` zone accepts ports 1025–65535 from any tailnet device.
+  - **Tailnet lock:** this needs a second non-Android signing device, because Android cannot sign.
+
+  Both protect against a rogue device joining the tailnet (for example through a stolen GitHub login), not against the home Wi-Fi. Until then, bridge pairing is the lock that keeps such a device from driving pi.
+
 ## Status
 
 - [x] Foundations: toolchain, git hygiene, CI, Expo scaffold, docs (this commit set)
