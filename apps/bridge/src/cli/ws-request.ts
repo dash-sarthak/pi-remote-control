@@ -35,6 +35,7 @@ import {
   defaultStateDir,
 } from '../config/bridge-config.js';
 import { createLogger, type Logger } from '../logging/logger.js';
+import { openNodeWebSocket } from '../net/node-websocket.js';
 import { PairingStore } from '../pairing/pairing-store.js';
 
 const USAGE = 'usage: ws-request [--url URL] [--state-dir DIR] [--until-settled] REQUEST_JSON';
@@ -168,9 +169,7 @@ function exchange(args: WsRequestArgs, secret: string, logger: Logger): Promise<
   const { request } = args;
   const sessionId = request.type === 'pi_command' ? request.sessionId : undefined;
   return new Promise((resolve) => {
-    const socket = new WebSocket(args.url, {
-      headers: { authorization: authorizationHeader(secret) },
-    });
+    const socket = openNodeWebSocket(args.url, { authorization: authorizationHeader(secret) });
     let opened = false;
     let done = false;
     const finish = (code: number): void => {

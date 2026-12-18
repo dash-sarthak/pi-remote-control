@@ -1,7 +1,14 @@
+import { randomFillSync } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BridgeServer, createLogger, PairingStore, SessionRegistry } from '@pirc/bridge';
+import {
+  BridgeServer,
+  createLogger,
+  openNodeWebSocket,
+  PairingStore,
+  SessionRegistry,
+} from '@pirc/bridge';
 import {
   createIsolatedPiHome,
   pairTestClient,
@@ -112,10 +119,10 @@ export async function startTestBridge(
 
 /** Opens sockets with Node's built-in WebSocket, as the app does with React Native's. */
 export function nodeSocket(url: string, headers: Readonly<Record<string, string>>): WebSocketLike {
-  return new WebSocket(url, { headers: { ...headers } }) as unknown as WebSocketLike;
+  return openNodeWebSocket(url, headers) as unknown as WebSocketLike;
 }
 
 /** Fills `bytes` from Node's CSPRNG, as the app does with expo-crypto. */
 export function nodeRandom(bytes: Uint8Array): Uint8Array {
-  return crypto.getRandomValues(bytes);
+  return randomFillSync(bytes);
 }

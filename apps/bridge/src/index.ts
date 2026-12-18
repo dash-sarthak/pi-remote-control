@@ -49,6 +49,7 @@ export {
   PiRpcTimeoutError,
   type PiRpcExit,
 } from './pi-rpc/errors.js';
+export { openNodeWebSocket } from './net/node-websocket.js';
 export { encodeJsonl, JsonlDecoder, type DecodedLine } from './pi-rpc/jsonl.js';
 export {
   runPrompt,

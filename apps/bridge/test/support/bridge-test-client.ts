@@ -4,6 +4,7 @@ import {
   type ClientRequest,
   type ServerMessage,
 } from '@pirc/protocol';
+import { openNodeWebSocket } from '../../src/net/node-websocket.js';
 
 /** A bridge `response` frame. */
 export type ResponseMessage = Extract<ServerMessage, { type: 'response' }>;
@@ -46,10 +47,10 @@ let nextClientNumber = 1;
  * @throws When the connection is refused, or the bridge sends a frame that is not a valid ServerMessage.
  */
 export async function connectBridge(url: string, secret?: string): Promise<BridgeTestClient> {
-  const socket =
-    secret === undefined
-      ? new WebSocket(url)
-      : new WebSocket(url, { headers: { authorization: authorizationHeader(secret) } });
+  const socket = openNodeWebSocket(
+    url,
+    secret === undefined ? undefined : { authorization: authorizationHeader(secret) },
+  );
   const clientNumber = nextClientNumber++;
   const messages: ServerMessage[] = [];
   const waiters = new Set<() => void>();

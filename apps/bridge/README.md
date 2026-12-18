@@ -37,6 +37,7 @@ The laptop-side daemon. It runs `pi --mode rpc` child processes, one per live se
 | `src/cli/pair.ts`                  | `pair` command: issue a QR pairing link, `--list`, `--revoke`                                                                                        |
 | `src/cli/serve.ts`                 | `serve` command: runs the bridge until SIGINT/SIGTERM                                                                                                |
 | `src/cli/ws-request.ts`            | `ws-request` command: sends one protocol request and prints the frames (a phone stand-in)                                                            |
+| `src/net/node-websocket.ts`        | `openNodeWebSocket`: Node's WebSocket with upgrade headers, typed for programs that also load DOM typings                                            |
 
 ## Data flow
 
