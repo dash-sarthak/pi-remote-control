@@ -1,0 +1,23 @@
+{
+  "name": "@pirc/client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@pirc/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@pirc/bridge": "workspace:*",
+    "@types/node": "^22.20.5",
+    "@types/ws": "8.18.2",
+    "vitest": "^5.0.5",
+    "ws": "8.23.3"
+  }
+}
