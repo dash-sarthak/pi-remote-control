@@ -207,4 +207,8 @@ Each line has exactly one `component`. Use `forComponent(logger, name)` for a su
 | `test/bridge-auth.test.ts`     | Unpaired and unknown secrets refused, `POST /pair` statuses, `GET /auth`, 404/405/413, revocation closes with 4401                                   |
 | `test/pair-cli.test.ts`        | `pair`: QR code and link that pairs, `--url`, loopback warning, `--list`, `--revoke`, usage and port errors                                          |
 
+Other workspaces import this support as `@pirc/bridge/test-support` (`test/support/index.ts`): `@pirc/client` runs its tests against a real bridge built from it.
+
+The scripted model accepts either a list of text chunks, streamed on every request, or `{ turns }`. With `turns`, request N gets turn N (the last turn repeats), and a turn is either `{ text }` or `{ toolCall: { name, arguments } }`. A tool-call turn makes pi really execute the tool.
+
 Real sockets throughout: the server tests connect with Node's built-in `WebSocket` (`test/support/bridge-test-client.ts`). Session tests keep `--no-session` out of pi's flags so sessions persist in the temporary agent directory; a crashing pi is a small executable script written by the test. pi runs fully isolated: an empty temporary agent directory (`PI_CODING_AGENT_DIR`), an empty workspace, `--offline`, and a local scripted OpenAI-compatible server instead of a real model (`test/support/`). No credentials or network are needed.
