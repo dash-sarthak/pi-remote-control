@@ -6,7 +6,7 @@ Control [pi](https://github.com/earendil-works/pi) coding-agent sessions running
 Phone (Expo app) ⇄ WebSocket over Tailscale ⇄ bridge daemon ⇄ pi --mode rpc (per session)
 ```
 
-Status: Phase 1 done — the bridge can drive `pi --mode rpc` from the terminal (`rpc-spike`, see [RUNBOOK.md](RUNBOOK.md)). The phone link and app features come next — see [PLAN.md](PLAN.md).
+Status: Phase 2 done. The bridge serves pi sessions over a WebSocket (`serve`) and can be tried from the terminal with `ws-request` (see [RUNBOOK.md](RUNBOOK.md)). It lists projects and sessions, and creates, resumes, closes, and prompts them. Approvals, pairing, and the app come next (see [PLAN.md](PLAN.md)).
 
 ## Prerequisites
 
@@ -25,13 +25,13 @@ pnpm dev:android                           # start the app (Expo Go)
 
 ## Layout
 
-| Path                | What                                                                                       |
-| ------------------- | ------------------------------------------------------------------------------------------ |
-| `apps/mobile`       | Expo app (SDK, expo-router, TypeScript)                                                    |
-| `apps/bridge`       | Bridge daemon (Node): pi RPC transport, see [apps/bridge/README.md](apps/bridge/README.md) |
-| `packages/protocol` | Shared WebSocket protocol types                                                            |
-| `packages/tooling`  | Repository checks: custom lint rules, harness-parity test                                  |
-| `.agents/skills`    | Skills shared by Claude Code and pi (judge)                                                |
+| Path                | What                                                                                                                   |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `apps/mobile`       | Expo app (SDK, expo-router, TypeScript)                                                                                |
+| `apps/bridge`       | Bridge daemon (Node): pi RPC transport, sessions, WebSocket server, see [apps/bridge/README.md](apps/bridge/README.md) |
+| `packages/protocol` | Phone ⇄ bridge WebSocket protocol, see [packages/protocol/README.md](packages/protocol/README.md)                      |
+| `packages/tooling`  | Repository checks: custom lint rules, harness-parity test                                                              |
+| `.agents/skills`    | Skills shared by Claude Code and pi (judge)                                                                            |
 
 ## Docs
 

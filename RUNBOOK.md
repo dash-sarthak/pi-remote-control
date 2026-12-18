@@ -80,9 +80,99 @@ Phase 1 proof that the bridge drives `pi --mode rpc`: one prompt in, the streame
 - _Exit 1, error contains `No API key found`:_ pi has no credentials for its default model. Run `pi` and `/login`, or pass `--provider`/`--model` for a configured one.
 - _Exit 1, `"msg":"prompt settled"` with an `errorMessage`:_ the model provider failed (outage, quota). The message is the provider's; retry later.
 
-## Bridge operations (planned)
+## Run the bridge (serve)
 
-Bridge start/stop, pairing (QR token), project allowlist configuration, and log locations get documented here when Phase 2–4 land. Do not invent CLI flags before they exist.
+The bridge serves pi sessions to phones over a WebSocket. Until pairing exists (Phase 4) it listens on loopback only and has no authentication. Design and guarantees are in [apps/bridge/README.md](apps/bridge/README.md), and the message format is in [packages/protocol/README.md](packages/protocol/README.md).
+
+**Prerequisites:**
+
+- `pnpm install` has been run.
+- `pi --version` works.
+- To prompt a session, pi needs a default model with credentials (as for `rpc-spike`). Listing, creating, and resuming sessions work without credentials.
+
+1. Write a config file, for example `~/.config/pirc/bridge.json`. `projects` lists the folders sessions may run in (absolute paths):
+
+   ```json
+   { "projects": ["/home/you/code/my-app"] }
+   ```
+
+   Optional fields:
+   - `"port"`: defaults to `7778`.
+   - `"host"`: `127.0.0.1` (the default), `::1`, or `localhost`.
+   - `"pi": { "command": "/path/to/pi", "args": ["--provider", "anthropic"] }`: `command` defaults to `PIRC_PI_COMMAND`, then `pi`. `args` must not contain `--mode` or session flags.
+
+2. Start it from the repository root and leave it running:
+
+   ```sh
+   pnpm --silent --filter @pirc/bridge serve --config ~/.config/pirc/bridge.json
+   ```
+
+   Instead of `--config` you can set `PIRC_BRIDGE_CONFIG=<path>`. Set `PIRC_LOG_LEVEL=debug` to log every request.
+
+3. Stop it with Ctrl+C (or SIGTERM).
+
+**Verify:**
+
+- stderr shows `"msg":"bridge listening"` with `"host":"127.0.0.1"` and the `port`, then `"msg":"bridge ready"` listing your projects.
+- Drive it with `ws-request` (next procedure).
+- On Ctrl+C the log shows these, in order: `"msg":"bridge shutting down"`, `"msg":"bridge stopped listening"`, then `"msg":"session stopped"` and `"msg":"pi process exited"` for every live session. No `pi` process is left (`pgrep -af 'pi --mode rpc'` is empty).
+
+**Failure branches:**
+
+- _Exit 2, `"msg":"invalid bridge config"`:_ `err.message` names the file and the field. Fix that field. The most common causes are a relative or missing project path, a non-loopback `host`, and a session flag in `pi.args`.
+- _Exit 2, `usage: serve …` logged:_ no config was given, or an option is unknown.
+- _Exit 1, `"msg":"bridge failed to start"` with `EADDRINUSE`:_ the port is taken, often by another bridge. Stop that one, or set another `port` in the config.
+
+## Send the bridge a request (ws-request)
+
+`ws-request` is a stand-in for the phone until the app speaks the protocol. It sends one request and prints every frame from the bridge as one JSON line on stdout. Request types are listed in [packages/protocol/README.md](packages/protocol/README.md).
+
+**Prerequisites:** the bridge is running (previous procedure).
+
+1. Run, from the repository root:
+
+   ```sh
+   R='pnpm --silent --filter @pirc/bridge ws-request'
+   $R '{"type":"list_projects"}'
+   $R '{"type":"create_session","cwd":"/home/you/code/my-app"}'
+   ```
+
+2. Copy the `id` from the `create_session` result. Prompt the session and watch it stream:
+
+   ```sh
+   $R --until-settled '{"type":"pi_command","sessionId":"<id>","command":{"type":"prompt","message":"Reply with exactly: hello from pi"}}'
+   ```
+
+3. Close the session, list it, and resume it:
+
+   ```sh
+   $R '{"type":"close_session","sessionId":"<id>"}'
+   $R '{"type":"list_sessions","cwd":"/home/you/code/my-app"}'
+   $R '{"type":"resume_session","sessionId":"<id>"}'
+   ```
+
+   Options: `--url ws://HOST:PORT` (default `ws://127.0.0.1:7778`). `--until-settled` works with `pi_command` only and keeps printing until `agent_settled`. The request `id` defaults to `ws-request`.
+
+**Verify:**
+
+- The first line is always `{"type":"hello","protocolVersion":1}`.
+- Each request prints one `"type":"response"` line, and the exit code is 0 (`echo $?`).
+- With `--until-settled`, `"type":"event"` lines follow: `message_update` with the reply's text deltas, ending with `{"type":"event",…,"event":{"type":"agent_settled","aborted":false}}`.
+- After `close_session`, the session is listed with `"live":false` and with the prompt as its `title`. `resume_session` makes it `"live":true` again, and a `pi_command` of `{"type":"get_messages"}` returns the earlier prompt.
+- A session started in a terminal (`cd` to the project, run `pi`, and send one message) also appears in `list_sessions`, and it can be resumed.
+
+**Failure branches:**
+
+- _Exit 1, `ws-request failed: cannot reach the bridge`:_ the bridge is not running, or `--url` names the wrong port.
+- _Exit 1, response `"code":"project_not_allowed"`:_ `cwd` must be one of the `cwd` values from `list_projects`, spelled exactly the same.
+- _Exit 1, `"code":"session_not_live"`:_ the session was closed or its pi exited. `resume_session` it.
+- _Exit 1, `"code":"pi_unavailable"`:_ pi failed to start or exited. The bridge log has the pi stderr lines (`"msg":"pi stderr"`) and the exit.
+- _Exit 1, `"code":"pi_rejected"`:_ pi refused the command, and the message is pi's. For a prompt during a run, add `"streamingBehavior":"steer"` or `"followUp"` to the command.
+- _Exit 2, `usage: ws-request …`:_ the request is not valid JSON or not a valid request (the log `reason` says which), or `--until-settled` was used without `pi_command`.
+
+## Pairing and phone access (planned)
+
+Pairing (QR token), binding to the Tailscale interface, and phone setup get documented here when Phase 4 lands. Do not invent CLI flags before they exist.
 
 ## Agent tooling: Expo MCP server
 
@@ -143,10 +233,12 @@ Both harnesses read the same instructions, skills, and MCP servers through symli
 
 ## Troubleshooting quick table
 
-| Symptom                                | Likely cause                      | Fix                                                                               |
-| -------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------- |
-| `pnpm: command not found`              | Not installed / PATH              | `npm install -g pnpm` (installs to `~/.local/bin`)                                |
-| `pi: command not found` in bridge logs | pi CLI missing on PATH            | Install pi; verify `pi --version`                                                 |
-| Wrong node version                     | nvm not loaded                    | `nvm use` (repo pins Node 22 via `.nvmrc`)                                        |
-| Commit blocked by commitlint           | Message not Conventional Commits  | Prefix with `feat:`/`fix:`/`chore:` …                                             |
-| CI red, local green                    | Frozen lockfile drift or env diff | `pnpm install --frozen-lockfile` locally; compare Node version (CI uses `.nvmrc`) |
+| Symptom                                | Likely cause                         | Fix                                                                                     |
+| -------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------- |
+| `pnpm: command not found`              | Not installed / PATH                 | `npm install -g pnpm` (installs to `~/.local/bin`)                                      |
+| `pi: command not found` in bridge logs | pi CLI missing on PATH               | Install pi; verify `pi --version`                                                       |
+| `pi_unavailable` on `create_session`   | pi missing, or `pi.command` wrong    | `pi --version`; fix `pi.command` in the bridge config or `PIRC_PI_COMMAND`              |
+| Terminal sessions missing from a list  | pi `settings.json` sets `sessionDir` | Not supported yet; set `PI_CODING_AGENT_SESSION_DIR` for both pi and the bridge instead |
+| Wrong node version                     | nvm not loaded                       | `nvm use` (repo pins Node 22 via `.nvmrc`)                                              |
+| Commit blocked by commitlint           | Message not Conventional Commits     | Prefix with `feat:`/`fix:`/`chore:` …                                                   |
+| CI red, local green                    | Frozen lockfile drift or env diff    | `pnpm install --frozen-lockfile` locally; compare Node version (CI uses `.nvmrc`)       |
