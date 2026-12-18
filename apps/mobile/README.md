@@ -6,21 +6,24 @@ Everything that crosses the network goes through [`@pirc/client`](../../packages
 
 ## Structure
 
-| Path                                   | Responsibility                                                                                                      |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `src/app/_layout.tsx`                  | Root layout: `AppShell` with the real phone (`nativePlatform`)                                                      |
-| `src/app-shell.tsx`                    | `AppShell`: platform context, `ConnectionProvider`, the screen stack, and the connection banner                     |
-| `src/platform/platform.ts`             | `AppPlatform`: everything taken from the device (socket, fetch, randomness, name, storage, scanner)                 |
-| `src/platform/native.ts`               | The real phone: React Native WebSocket with headers, `expo-crypto`, `expo-device`, secure storage, camera           |
-| `src/platform/pairing-storage.ts`      | `PairingStorage`; `secureStorePairingStorage` keeps `{ bridgeUrl, secret, clientId }` under `pirc.pairing`          |
-| `src/state/connection.tsx`             | `ConnectionProvider`, `useConnection` (`loading`, `unpaired`, or `paired` with the client and state), `useWhenOpen` |
-| `src/app/pair.tsx`                     | Pairing: QR scanner or pasted link, with a message for every `PairingError` code                                    |
-| `src/app/index.tsx`                    | Projects (`list_projects`); sends an unpaired phone to `/pair`                                                      |
-| `src/app/project.tsx`                  | A project's sessions (`list_sessions`, newest first, live ones badged "Running"), and "New session"                 |
-| `src/app/session.tsx`                  | One session through a `SessionMirror`; plain rows until the chat UI arrives (Phase 5 slice 3)                       |
-| `src/components/connection-banner.tsx` | Connecting, unreachable (retrying), unpaired ("Pair again"), or incompatible                                        |
-| `src/components/qr-scanner.tsx`        | `expo-camera` QR scanner, behind a camera-permission prompt                                                         |
-| `src/components/ui.tsx`                | Screen, title, body, button, list row, and loading primitives, from `theme/tokens.ts` only                          |
+| Path                                   | Responsibility                                                                                                                  |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app/_layout.tsx`                  | Root layout: `AppShell` with the real phone (`nativePlatform`)                                                                  |
+| `src/app-shell.tsx`                    | `AppShell`: platform context, `ConnectionProvider`, the screen stack, and the connection banner                                 |
+| `src/platform/platform.ts`             | `AppPlatform`: everything taken from the device (socket, fetch, randomness, name, storage, scanner)                             |
+| `src/platform/native.ts`               | The real phone: React Native WebSocket with headers, `expo-crypto`, `expo-device`, secure storage, camera                       |
+| `src/platform/pairing-storage.ts`      | `PairingStorage`; `secureStorePairingStorage` keeps `{ bridgeUrl, secret, clientId }` under `pirc.pairing`                      |
+| `src/state/connection.tsx`             | `ConnectionProvider`, `useConnection` (`loading`, `unpaired`, or `paired` with the client and state), `useWhenOpen`             |
+| `src/app/pair.tsx`                     | Pairing: QR scanner or pasted link, with a message for every `PairingError` code                                                |
+| `src/app/index.tsx`                    | Projects (`list_projects`); sends an unpaired phone to `/pair`                                                                  |
+| `src/app/project.tsx`                  | A project's sessions (`list_sessions`, newest first, live ones badged "Running"), and "New session"                             |
+| `src/app/session.tsx`                  | One session through a `SessionMirror`: the transcript as markdown bubbles and tool cards, with a steer/queue composer and abort |
+| `src/components/composer.tsx`          | The chat composer: message box and send; while pi runs, Steer/Queue chips and Stop                                              |
+| `src/components/markdown.tsx`          | `MarkdownBubble`: assistant text as markdown with Prism-highlighted fenced code, styled from tokens                             |
+| `src/components/tool-card.tsx`         | `ToolCard`: one tool call — name, queued/running/done/failed, arguments, output                                                 |
+| `src/components/connection-banner.tsx` | Connecting, unreachable (retrying), unpaired ("Pair again"), or incompatible                                                    |
+| `src/components/qr-scanner.tsx`        | `expo-camera` QR scanner, behind a camera-permission prompt                                                                     |
+| `src/components/ui.tsx`                | Screen, title, body, button, list row, and loading primitives, from `theme/tokens.ts` only                                      |
 
 ## Behaviour
 
@@ -33,6 +36,8 @@ Everything that crosses the network goes through [`@pirc/client`](../../packages
   - "This phone is no longer paired with your laptop." with **Pair again**, which forgets the pairing and opens `/pair`;
   - a version-mismatch notice.
 - **Sessions.** Opening a session starts a `SessionMirror`: it resumes the session, loads it, follows live events, and resyncs after reconnects. The mirror is built without side effects, started when the connection is open, and disposed on unmount. `useSyncExternalStore` re-renders on each change through `mirror.version`.
+- **The chat.** Assistant replies render as markdown; fenced code is highlighted by the library's built-in Prism (`@ronradtke/react-native-markdown-display`) while the scheme's tokens colour everything around it. While a reply streams, unclosed markdown is sealed mid-stream and a cursor shows on the last text block. Tool calls render as `ToolCard`s that follow queued → running → done/failed, with the arguments and the output. Sent messages bubble on the right; steered and queued messages show as notices until pi picks them up.
+- **Sending.** The composer sends prompts through the mirror. While pi runs, it offers **Steer** (into the running turn) and **Queue** (a follow-up after it), plus **Stop**, which aborts; when the run settles the controls return. A stopped session disables the composer.
 
 ## Build and bundling
 
@@ -46,7 +51,7 @@ Everything that crosses the network goes through [`@pirc/client`](../../packages
 
 - **Real code under test.** `test/app.test.tsx` renders the **real screens with real navigation** (`renderRouter`) and the **real `@pirc/client`**.
 - **What is faked.** Only the device boundaries, through `AppPlatform`:
-  - the network: `FakeBridge` (`test/support/fake-bridge.ts`), an in-memory bridge that speaks `@pirc/protocol`, including pairing, auth, revocation, and going offline;
+  - the network: `FakeBridge` (`test/support/fake-bridge.ts`), an in-memory bridge that speaks `@pirc/protocol`, including pairing, auth, revocation, going offline, and pi's side of a session: `get_state`/`get_messages`, prompts answered like pi (the user message recorded, `agent_start` following), mid-run prompts answered with a `queue_update`, aborts settling, and live events for streamed replies and tool executions;
   - the camera: a pressable "Fake camera" that scans queued text;
   - secure storage: `MemoryPairingStorage`.
 
@@ -56,6 +61,10 @@ Everything that crosses the network goes through [`@pirc/client`](../../packages
 - **Fake timers.** `renderRouter` switches on jest's fake timers. `findBy…` and `waitFor` advance them, but a bare `setTimeout` sleep in a test never resolves.
 - **TypeScript 6** includes no `@types` packages by default, so `tsconfig.json` names `jest`. `test/support/expo-router-matchers.d.ts` types `toHavePathname`.
 
-| Test file           | What it proves                                                                                                                                                                                                                                                                                                                                                          |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test/app.test.tsx` | First launch opens pairing. Scanning or pasting pairs and stores the secret. Bad, used, or unreachable codes explain themselves. A stored pairing skips pairing. Sessions are listed newest first with live ones badged. New session opens. A stored session resumes with its messages. The offline banner comes and goes. Revocation leads to "Pair again" and pairing |
+| Test file           | What it proves                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/app.test.tsx` | First launch opens pairing. Scanning or pasting pairs and stores the secret. Bad, used, or unreachable codes explain themselves. A stored pairing skips pairing. Sessions are listed newest first with live ones badged. New session opens. A stored session resumes with its messages. Assistant markdown renders formatted with highlighted code. Sending starts a run and bubbles the message. Replies stream under a cursor and settle without it. Tool calls show a card with name, progress, and output. While pi runs, prompts go as steer or follow-up, and Stop aborts. The offline banner comes and goes. Revocation leads to "Pair again" and pairing |
+
+## Dependencies of note
+
+- `@ronradtke/react-native-markdown-display` (exact pin): markdown parsing (markdown-it), Prism code highlighting (prism-react-renderer), and a streaming mode that seals unclosed markdown. Chosen over hand-rolling a parser (owner decision, PLAN.md, 2026-12-18). Jest must transform it (`transformIgnorePatterns` in `package.json`) because it ships JSX in `dist`; the copy button's icon font is only used with `onCopyCode`, which the app does not pass, so nothing beyond Expo Go's bundled fonts is needed.

@@ -1,8 +1,11 @@
 import { SessionMirror, type BridgeClient, type TranscriptItem } from '@pirc/client';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { FlatList, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 
+import { Composer } from '@/components/composer';
+import { MarkdownBubble } from '@/components/markdown';
+import { ToolCard } from '@/components/tool-card';
 import { Body, Loading, Screen } from '@/components/ui';
 import { useConnection } from '@/state/connection';
 import { useColors } from '@/theme/use-colors';
@@ -47,32 +50,73 @@ function useSessionMirror(client: BridgeClient | null, sessionId: string): Sessi
 }
 
 /**
- * One session, kept in sync by a `SessionMirror`. Slice 2 shows the
- * conversation as plain rows; the chat (markdown, tool cards, composer)
- * arrives in slice 3.
+ * One session, kept in sync by a `SessionMirror`: the conversation renders
+ * as markdown with tool cards, and the composer sends prompts (steering or
+ * queueing them while pi runs) and aborts the run.
  */
 export default function SessionScreen() {
   const { id, title } = useLocalSearchParams<{ id: string; title: string }>();
   const { view } = useConnection();
+  const palette = useColors();
   const mirror = useSessionMirror(view.phase === 'paired' ? view.client : null, id);
+  const list = useRef<FlatList<TranscriptItem>>(null);
+  const toEnd = () => list.current?.scrollToEnd({ animated: false });
+
+  if (mirror === null || mirror.status === 'idle' || mirror.status === 'loading') {
+    return (
+      <Screen>
+        <Stack.Screen options={{ title }} />
+        <Loading caption="Opening session…" />
+      </Screen>
+    );
+  }
+  if (mirror.status === 'failed') {
+    return (
+      <Screen>
+        <Stack.Screen options={{ title }} />
+        <Body tone="error">{mirror.error?.message ?? 'The session could not be opened.'}</Body>
+      </Screen>
+    );
+  }
+
+  const rows: TranscriptItem[] = [...mirror.transcript.items];
+  for (const [at, text] of mirror.transcript.queue.steering.entries()) {
+    rows.push({ kind: 'notice', key: `queue-steer-${at}`, text: `Steered: ${text}` });
+  }
+  for (const [at, text] of mirror.transcript.queue.followUp.entries()) {
+    rows.push({ kind: 'notice', key: `queue-follow-${at}`, text: `Queued: ${text}` });
+  }
 
   return (
-    <Screen>
+    <View style={[styles.fill, { backgroundColor: palette.background }]}>
       <Stack.Screen options={{ title }} />
-      {mirror === null || mirror.status === 'idle' || mirror.status === 'loading' ? (
-        <Loading caption="Opening session…" />
-      ) : mirror.status === 'failed' ? (
-        <Body tone="error">{mirror.error?.message ?? 'The session could not be opened.'}</Body>
-      ) : (
-        <>
-          {mirror.status === 'closed' ? <Body tone="muted">This session has stopped.</Body> : null}
-          {mirror.transcript.items.length === 0 ? <Body tone="muted">No messages yet</Body> : null}
-          {mirror.transcript.items.map((item) => (
-            <Row key={item.key} item={item} />
-          ))}
-        </>
-      )}
-    </Screen>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.fill}
+      >
+        {mirror.status === 'closed' ? <Body tone="muted">This session has stopped.</Body> : null}
+        <FlatList
+          ListEmptyComponent={<Body tone="muted">No messages yet</Body>}
+          data={rows}
+          keyExtractor={(row) => row.key}
+          onContentSizeChange={toEnd}
+          onLayout={toEnd}
+          ref={list}
+          renderItem={({ item }) => <Row item={item} />}
+          style={styles.fill}
+        />
+        <Composer
+          disabled={mirror.status === 'closed'}
+          onAbort={() => {
+            mirror.abort().catch(() => undefined);
+          }}
+          onSend={(message, whileRunning) => {
+            mirror.prompt(message, whileRunning).catch(() => undefined);
+          }}
+          running={mirror.transcript.running}
+        />
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -86,15 +130,32 @@ function Row({ item }: { readonly item: TranscriptItem }) {
     );
   }
   if (item.kind === 'notice') return <Body tone="muted">{item.text}</Body>;
+  const lastText = item.blocks.reduce(
+    (found, block, at) => (block.kind === 'text' ? at : found),
+    -1,
+  );
   return (
     <View style={styles.reply}>
-      {item.blocks.map((block, index) =>
-        block.kind === 'text' ? (
-          <Body key={index}>{block.text}</Body>
-        ) : block.kind === 'tool' ? (
-          <Body key={index} tone="muted">{`${block.name} · ${block.status}`}</Body>
-        ) : null,
-      )}
+      {item.blocks.map((block, index) => {
+        switch (block.kind) {
+          case 'text':
+            return (
+              <MarkdownBubble
+                key={index}
+                streaming={item.streaming && index === lastText}
+                text={block.text}
+              />
+            );
+          case 'thinking':
+            return (
+              <Body key={index} tone="muted">
+                {block.text.length > 0 ? block.text : 'Thinking…'}
+              </Body>
+            );
+          case 'tool':
+            return <ToolCard key={index} block={block} />;
+        }
+      })}
       {item.errorMessage === undefined ? null : <Body tone="error">{item.errorMessage}</Body>}
     </View>
   );
@@ -104,8 +165,10 @@ const styles = StyleSheet.create({
   bubble: {
     alignSelf: 'flex-end',
     borderRadius: radius.large,
+    marginVertical: spacing.xs,
     maxWidth: '85%',
     padding: spacing.md,
   },
-  reply: { gap: spacing.xs },
+  fill: { flex: 1 },
+  reply: { gap: spacing.xs, marginVertical: spacing.xs },
 });

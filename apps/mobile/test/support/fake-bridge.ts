@@ -15,10 +15,11 @@ import {
 
 import type { PairingStorage } from '@/platform/pairing-storage';
 
-/** A stored session in the fake bridge: its summary and pi's messages. */
+/** A stored session in the fake bridge: its summary, pi's messages, and whether pi is running. */
 export interface FakeSession {
   summary: SessionSummary;
   messages: unknown[];
+  streaming: boolean;
 }
 
 /**
@@ -34,6 +35,11 @@ export class FakeBridge {
   readonly sessions = new Map<string, FakeSession>();
   /** Request types in arrival order, for assertions. */
   readonly requests: string[] = [];
+  /** Every `pi_command` in arrival order, with its pi command payload. */
+  readonly commands: { readonly sessionId: string; readonly command: Record<string, unknown> }[] =
+    [];
+  /** Per-session prompt queues, as pi reports them through `queue_update`. */
+  readonly queue = new Map<string, { steering: string[]; followUp: string[] }>();
   reachable = true;
   private readonly codes = new Set<string>();
   private readonly secrets = new Set<string>();
@@ -63,8 +69,19 @@ export class FakeBridge {
       modified: 1_797_000_000_000 + this.nextSession,
       live,
     };
-    this.sessions.set(id, { summary, messages });
+    this.sessions.set(id, { summary, messages, streaming: false });
     return summary;
+  }
+
+  /** Pushes a live pi event to every connected phone, as the bridge does; final messages are recorded. */
+  push(sessionId: string, event: Record<string, unknown>): void {
+    const session = this.sessions.get(sessionId);
+    if (session !== undefined && event.type === 'message_end' && isMessage(event.message)) {
+      session.messages.push(event.message);
+    }
+    for (const socket of this.sockets.keys()) {
+      socket.deliver({ type: 'event', sessionId, event });
+    }
   }
 
   /** Unpairs `secret`; its open sockets close with 4401, like `pair --revoke`. */
@@ -172,18 +189,62 @@ export class FakeBridge {
       case 'pi_command': {
         const session = this.sessions.get(request.sessionId);
         if (session === undefined) return fail('session_not_live', 'not running');
-        if (request.command.type === 'get_messages') {
-          return { ok: true, result: { data: { messages: session.messages } } };
-        }
-        if (request.command.type === 'get_state') {
-          return {
-            ok: true,
-            result: { data: { sessionId: request.sessionId, isStreaming: false } },
-          };
-        }
-        return { ok: true, result: { data: null } };
+        return this.answerPiCommand(request.sessionId, session, request.command);
       }
     }
+  }
+
+  /** Answers a `pi_command`: reads, prompts, aborts, or simply accepts. */
+  private answerPiCommand(
+    sessionId: string,
+    session: FakeSession,
+    command: Record<string, unknown>,
+  ): Record<string, unknown> {
+    this.commands.push({ sessionId, command });
+    if (command.type === 'get_messages') {
+      return { ok: true, result: { data: { messages: session.messages } } };
+    }
+    if (command.type === 'get_state') {
+      return { ok: true, result: { data: { sessionId, isStreaming: session.streaming } } };
+    }
+    if (command.type === 'prompt') {
+      const running = session.streaming;
+      session.streaming = true;
+      if (running) {
+        // pi queues (or steers) prompts sent mid-run and reports the queue.
+        const previous = this.queue.get(sessionId) ?? { steering: [], followUp: [] };
+        const steering = command.streamingBehavior === 'steer';
+        const message = String(command.message ?? '');
+        const queue = {
+          steering: steering ? [...previous.steering, message] : previous.steering,
+          followUp: steering ? previous.followUp : [...previous.followUp, message],
+        };
+        this.queue.set(sessionId, queue);
+        this.push(sessionId, {
+          type: 'queue_update',
+          steering: queue.steering,
+          followUp: queue.followUp,
+        });
+        return {
+          ok: true,
+          result: { data: { disposition: command.streamingBehavior ?? 'followUp' } },
+        };
+      }
+      const message = {
+        role: 'user',
+        content: [{ type: 'text', text: String(command.message ?? '') }],
+      };
+      this.push(sessionId, { type: 'message_start', message });
+      this.push(sessionId, { type: 'message_end', message });
+      this.push(sessionId, { type: 'agent_start' });
+      return { ok: true, result: { data: { disposition: 'started' } } };
+    }
+    if (command.type === 'abort') {
+      session.streaming = false;
+      setTimeout(() => this.push(sessionId, { type: 'agent_settled' }), 0);
+      return { ok: true, result: { data: null } };
+    }
+    return { ok: true, result: { data: null } };
   }
 }
 
@@ -219,6 +280,11 @@ class FakeSocket implements WebSocketLike {
 
 function jsonResponse(status: number, body: unknown) {
   return { status, json: async () => body };
+}
+
+/** A pi message as events carry it: enough shape to be recorded on `message_end`. */
+function isMessage(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
 }
 
 /** Pairing storage in memory, standing in for the phone's secure storage. */
