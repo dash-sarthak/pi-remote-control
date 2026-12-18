@@ -1,7 +1,10 @@
+@import url('themes/oxocarbon.css');
+
 /* Design tokens: the single source of visual truth. Consumed by app.css.
-   Palette follows the shadcn zinc dark theme, expressed in hex/rgba for
-   compatibility with older Android WebViews. Fonts are vendored variable
-   fonts (see tools/fetch-fonts.sh). */
+   Colors come from the theme imported above, one file under themes/ that
+   sets the color contract (test/themes.test.mjs); to switch theme, change
+   that line. To build one, copy a theme file and replace its values. Fonts
+   are vendored variable fonts (see tools/fetch-fonts.sh). */
 
 @font-face {
   font-family: 'Inter Variable';
@@ -23,17 +26,21 @@
   /* system bars: the app shell reports them (Android WebView leaves env() at 0) */
   --inset-top: max(env(safe-area-inset-top, 0px), var(--shell-inset-top, 0px));
   --inset-bottom: max(env(safe-area-inset-bottom, 0px), var(--shell-inset-bottom, 0px));
-  --header-h: calc(4.5rem + var(--inset-top));
+  --header-h: calc(3.75rem + var(--inset-top));
 
-  /* surface: the one material for chrome that floats over the chat (header,
-     composer). Invisible at rest; .raised paints the tint, a line on the edge
-     facing the chat and a soft shadow past it. A component tunes it by setting
-     these on its own selector. The line is constant for the surface's whole
-     life: no state (focus, hover, raised) ever changes it. Decided look:
-     header-fade/round8/3. */
-  --surface-tint: 8 8 9; /* rgb channels: color-mix() fails on this WebView */
-  --surface-alpha: 98%;
-  --surface-line: #27272a;
+  /* the screen card: home and chat draw as one full-width card set below
+     the header row, on the theme's --frame; a hairline (--screen-line)
+     traces its rounded top edge, and its content clips there, so nothing
+     ever scrolls behind the header. */
+  --screen: rgb(var(--screen-tint));
+  --screen-radius: 1.75rem;
+
+  /* surface: the one material for chrome that floats over the screen (the
+     composer box, the flyouts, the drawer), tinted by the theme: lifted
+     things are lighter in the dark. A component tunes it by setting these
+     on its own selector. The line is constant for the surface's whole
+     life: no state (focus, hover) ever changes it. */
+  --surface-alpha: 99%;
   --surface-line-width: 1px;
   --surface-shadow: 45%; /* black at the line, fading to none */
   --surface-shadow-size: 20px;
@@ -45,14 +52,17 @@
   --flyout-alpha-bottom: 100%;
   --flyout-alpha-top: var(--surface-alpha); /* never more see-through than the chat box */
 
-  /* the chat running on under the chat box dims toward the bottom edge */
-  --composer-dim: 50%;
+  /* the chat running on under the chat box (or the copy strip standing in
+     for it) fades mostly out around the chat box, then dissolves into the
+     card color, solid by the bottom edge, so nothing cuts off at the tab bar */
+  --composer-veil: 75%;
 
   color-scheme: dark;
 
   /* type */
   --font-sans:
     'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-serif: ui-serif, 'Noto Serif', Georgia, 'Times New Roman', serif; /* the greeting */
   --font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Mono', Menlo, monospace;
 
   --text-2xs: 0.6875rem; /* 11px — meta, badges */
@@ -68,53 +78,7 @@
   --font-medium: 500;
   --font-semibold: 600;
 
-  /* zinc dark palette */
-  --background: #09090b; /* zinc-950 */
-  --foreground: #fafafa; /* zinc-50 */
-
-  --card: #0f0f12; /* between zinc-950 and zinc-900 */
-  --card-foreground: #fafafa;
-
-  --primary: #e4e4e7; /* zinc-200 */
-  --primary-foreground: #18181b; /* zinc-900 */
-
-  --secondary: #1c1c21; /* raised surface */
-  --secondary-foreground: #e4e4e7;
-
-  --muted: #18181b; /* zinc-900 */
-  --muted-foreground: #a1a1aa; /* zinc-400 */
-
-  --accent: #26262b; /* hover surface */
-  --accent-foreground: #fafafa;
-
-  --destructive: #f87171; /* red-400 readable on dark */
-  --destructive-subtle: #2a1518; /* banner background */
-  --diff-added: #4ade80; /* green-400, the destructive red's counterpart */
-  --diff-added-subtle: rgb(74 222 128 / 0.1);
-  --diff-removed: var(--destructive);
-  --diff-removed-subtle: rgb(248 113 113 / 0.1);
-
-  --border: rgb(255 255 255 / 0.08);
-  --border-strong: rgb(255 255 255 / 0.14);
-  --ring: rgb(228 228 231 / 0.35);
-
-  /* chat semantics */
-  --chat-user-bubble: #26262b;
-  --chat-user-foreground: #fafafa;
   --chat-assistant-surface: transparent;
-  --chat-tool: #18181b;
-  --chat-tool-border: rgb(255 255 255 / 0.1);
-  --chat-tool-running: #e4e4e7;
-  --chat-tool-done: #71717a; /* zinc-500 */
-
-  /* code: GitHub dark token colors, as in Basecoat's code block */
-  --code-background: #0d0d10;
-  --code-foreground: #e1e4e8;
-  --code-keyword: #f97583;
-  --code-function: #b392f0;
-  --code-string: #9ecbff;
-  --code-number: #79b8ff;
-  --code-comment: #6a737d;
 
   /* radii */
   --radius-xs: 0.375rem; /* 6px */
@@ -144,6 +108,10 @@
   --ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15); /* emphasized accelerate */
   --dur-enter: 320ms; /* render.js ENTER_MS */
   --dur-exit: 200ms; /* render.js EXIT_MS */
+  /* changing tab: the old page fades out drifting --tab-shift away, then
+     the new one fades in on top, gliding the last --tab-shift into place */
+  --tab-slide: 300ms; /* render.js TAB_SLIDE_MS */
+  --tab-shift: 1.875rem; /* 30px */
 
   /* hit areas + rhythm */
   --tap: 2.5rem; /* 40px minimum interactive height */

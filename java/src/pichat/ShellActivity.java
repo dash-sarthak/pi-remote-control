@@ -1,10 +1,12 @@
 package pichat;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -12,6 +14,7 @@ import android.graphics.Insets;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -29,7 +32,10 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -39,25 +45,52 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import java.io.ByteArrayOutputStream;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import javax.net.ssl.HttpsURLConnection;
 
 /** Full-screen WebView onto pi-serve; all product behavior lives in the web layer. */
 public final class ShellActivity extends Activity {
   private static final int PICK_FILES = 1;
+  private static final int ASK_MIC = 2;
 
   private WebView web;
+
+  /**
+   * pi-serve's pin, built into the APK; set once in {@link #onCreate} before anything connects.
+   * Null when the build carried none — then no server is trusted.
+   */
+  private String pin;
+
+  /** Reaches pi-serve from native code, pinned and carrying the app's secret; set in onCreate. */
+  private PiServeLink link;
+
+  /**
+   * Set when a load was refused because the server could not prove it is pi-serve, so the load
+   * error that refusal causes keeps the identity page up instead of the offline page; that error
+   * clears it again. Main thread only.
+   */
+  private boolean identityRefused;
+
   private ValueCallback<Uri[]> pendingFiles;
+  private PermissionRequest pendingMic;
   private final KeyboardHeight keyboardHeight = new KeyboardHeight();
   private String insetScript = ShellInsets.script(new int[] {0, 0});
   private final ExecutorService uploads = Executors.newSingleThreadExecutor();
+  private final Mic mic = new Mic();
+
+  /**
+   * The token the app page claims and every bridge call must carry; see {@link ShellCapability}.
+   */
+  private final ShellCapability capability = new ShellCapability(new SecureRandom());
 
   /** When the test run's current finger went down; MotionEvents of one touch share it. */
   private long benchDownTime;
@@ -93,7 +126,46 @@ public final class ShellActivity extends Activity {
       askForFullRefreshRate();
     }
     voteForHighFrameRate();
-    web.loadUrl(ShellPolicy.HOME);
+    pin = builtInPin();
+    String secret = clientSecret();
+    link = new PiServeLink(pin, secret);
+    CookieManager cookies = CookieManager.getInstance();
+    cookies.setAcceptCookie(true);
+    cookies.setCookie(
+        ShellPolicy.HOME, ClientSecret.cookie(secret), set -> web.loadUrl(ShellPolicy.HOME));
+  }
+
+  /**
+   * @return the pin tools/build-apk.sh built into the APK, or null when it is missing or malformed
+   */
+  private String builtInPin() {
+    try {
+      return ServerPin.read(getAssets().open(ServerPin.ASSET));
+    } catch (IOException e) {
+      return null;
+    }
+  }
+
+  /**
+   * @return the app's secret from its private storage, created and stored there on first use
+   */
+  private String clientSecret() {
+    String stored;
+    try {
+      stored = ClientSecret.read(openFileInput(ClientSecret.FILE));
+    } catch (FileNotFoundException e) {
+      stored = null;
+    }
+    if (stored != null) {
+      return stored;
+    }
+    String fresh = ClientSecret.create(new SecureRandom());
+    try (OutputStream out = openFileOutput(ClientSecret.FILE, MODE_PRIVATE)) {
+      out.write(fresh.getBytes(StandardCharsets.US_ASCII));
+    } catch (IOException e) {
+      // Unsaved, the secret lives for this run; the next start pairs again.
+    }
+    return fresh;
   }
 
   /**
@@ -277,6 +349,7 @@ public final class ShellActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    mic.shutdown();
     uploads.shutdown();
     web.destroy();
     super.onDestroy();
@@ -299,6 +372,24 @@ public final class ShellActivity extends Activity {
           }
         });
     return true;
+  }
+
+  @Override
+  public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+    super.onRequestPermissionsResult(code, permissions, results);
+    if (code != ASK_MIC) {
+      return;
+    }
+    PermissionRequest request = pendingMic;
+    pendingMic = null;
+    if (request == null) {
+      return;
+    }
+    if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+      request.grant(request.getResources());
+    } else {
+      request.deny();
+    }
   }
 
   @Override
@@ -346,32 +437,81 @@ public final class ShellActivity extends Activity {
     }
 
     @Override
+    public void onPageStarted(WebView view, String url, Bitmap favicon) {
+      capability.pageStarted(url);
+    }
+
+    @Override
     public void onPageFinished(WebView view, String url) {
       view.evaluateJavascript(insetScript, null);
     }
 
+    /**
+     * pi-serve's certificate is self-signed, so every load reaches here once per certificate. The
+     * load goes on only when the server's key matches the built-in pin; the TLS handshake already
+     * proved the server holds that key's private half. Anything else is refused and the identity
+     * page explains why. Reading the certificate needs Android 10; older phones refuse.
+     */
+    @Override
+    public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+      X509Certificate cert =
+          Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+              ? error.getCertificate().getX509Certificate()
+              : null;
+      if (ShellPolicy.staysInShell(error.getUrl()) && ServerPin.matches(cert, pin)) {
+        identityRefused = false;
+        handler.proceed();
+        return;
+      }
+      handler.cancel();
+      identityRefused = true;
+      view.loadDataWithBaseURL(null, IdentityPage.html(), "text/html", "utf-8", null);
+    }
+
     @Override
     public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-      if (request.isForMainFrame()) {
-        view.loadDataWithBaseURL(null, OfflinePage.html(), "text/html", "utf-8", null);
+      if (!request.isForMainFrame()) {
+        return;
       }
+      if (identityRefused) {
+        identityRefused = false;
+        return;
+      }
+      view.loadDataWithBaseURL(null, OfflinePage.html(), "text/html", "utf-8", null);
     }
   }
 
   /**
    * Native services for the web layer, exposed as {@code window.PiChatShell}. Only pi-serve pages
-   * load in this WebView; every other url is handed to the system by {@link ShellClient}.
+   * load in this WebView; every other url is handed to the system by {@link ShellClient}. Android
+   * injects the object into every frame, so each method but {@link #claim} answers only calls that
+   * carry the app page's capability ({@link ShellCapability}).
    */
   private final class ShellBridge {
+    /**
+     * Hands the app page its capability token, once per page load; called from the WebView's binder
+     * thread. Every other method refuses a call that does not carry it.
+     *
+     * @return the token for the app page's first call; null for any later call or other page
+     */
+    @JavascriptInterface
+    public String claim() {
+      return capability.claim();
+    }
+
     /**
      * Puts text on the system clipboard; called from the WebView's binder thread. The page's own
      * clipboard refuses writes that do not follow a tap, and a long press copies its pick while the
      * finger is still down.
      *
+     * @param token the app page's capability, from {@link #claim}
      * @param text what to copy; null copies nothing
      */
     @JavascriptInterface
-    public void copy(String text) {
+    public void copy(String token, String text) {
+      if (!capability.admits(token)) {
+        return;
+      }
       if (text == null) {
         return;
       }
@@ -387,10 +527,14 @@ public final class ShellActivity extends Activity {
     /**
      * Plays system haptic feedback; called from the WebView's binder thread.
      *
+     * @param token the app page's capability, from {@link #claim}
      * @param kind a {@link Haptics} kind; unknown kinds are ignored
      */
     @JavascriptInterface
-    public void haptic(String kind) {
+    public void haptic(String token, String kind) {
+      if (!capability.admits(token)) {
+        return;
+      }
       Haptics.Pulse pulse = Haptics.pulseFor(kind);
       if (pulse != null) {
         pulseMotor(pulse);
@@ -406,10 +550,14 @@ public final class ShellActivity extends Activity {
      * Hides or shows the status bar for the full-screen photo viewer; called from the WebView's
      * binder thread. Swiping from the top still reveals the shade transiently.
      *
+     * @param token the app page's capability, from {@link #claim}
      * @param on true to hide the status bar
      */
     @JavascriptInterface
-    public void immersive(boolean on) {
+    public void immersive(String token, boolean on) {
+      if (!capability.admits(token)) {
+        return;
+      }
       web.post(
           () -> {
             if (Build.VERSION.SDK_INT < 30) {
@@ -433,13 +581,62 @@ public final class ShellActivity extends Activity {
      * Captures the app's window and posts the PNG to pi-serve's capture {@code id}, then calls
      * {@code window.piChatCaptured(id)}; called from the WebView's binder thread.
      *
+     * @param token the app page's capability, from {@link #claim}
      * @param id the capture request's id; anything but a pi-serve id is ignored
      */
     @JavascriptInterface
-    public void capture(String id) {
+    public void capture(String token, String id) {
+      if (!capability.admits(token)) {
+        return;
+      }
       if (ScreenCapture.isCaptureId(id)) {
         web.post(() -> copyWindow(id));
       }
+    }
+
+    /**
+     * Starts dictation: the microphone records raw pcm and streams it to pi-serve; called from the
+     * WebView's binder thread.
+     *
+     * @return why the mic refused ({@code "denied"} without the runtime permission, {@code "busy"}
+     *     when the device would not open), or {@code null} when it is recording
+     * @param token the app page's capability, from {@link #claim}
+     */
+    @JavascriptInterface
+    public String micStart(String token) {
+      if (!capability.admits(token)) {
+        return "refused";
+      }
+      return mic.start(ShellPolicy.HOME + "api/voice/audio", link);
+    }
+
+    /**
+     * Stops dictation and blocks until the recording's tail has reached pi-serve; called from the
+     * WebView's binder thread.
+     *
+     * @param token the app page's capability, from {@link #claim}
+     */
+    @JavascriptInterface
+    public void micStop(String token) {
+      if (!capability.admits(token)) {
+        return;
+      }
+      mic.stop();
+    }
+
+    /**
+     * The mic's current loudness, 0..1, for the composer's waveform; called from the WebView's
+     * binder thread.
+     *
+     * @return the last chunk's loudness, or 0 when not recording
+     * @param token the app page's capability, from {@link #claim}
+     */
+    @JavascriptInterface
+    public double micLevel(String token) {
+      if (!capability.admits(token)) {
+        return 0;
+      }
+      return mic.level();
     }
 
     /**
@@ -447,12 +644,16 @@ public final class ShellActivity extends Activity {
      * MotionEvent through Android's input path to the page; called from the WebView's binder
      * thread.
      *
+     * @param token the app page's capability, from {@link #claim}
      * @param kind {@code down}, {@code move} or {@code up}; anything else is ignored
      * @param x css px from the WebView's left
      * @param y css px from the WebView's top
      */
     @JavascriptInterface
-    public void touch(String kind, float x, float y) {
+    public void touch(String token, String kind, float x, float y) {
+      if (!capability.admits(token)) {
+        return;
+      }
       int action = Bench.actionFor(kind);
       if (action != Bench.NO_ACTION) {
         web.post(() -> dispatchFinger(action, x, y));
@@ -463,10 +664,14 @@ public final class ShellActivity extends Activity {
      * Keeps a frame of the window for the test run's contact sheet; called from the WebView's
      * binder thread.
      *
+     * @param token the app page's capability, from {@link #claim}
      * @param label what the sheet prints under the frame
      */
     @JavascriptInterface
-    public void frame(String label) {
+    public void frame(String token, String label) {
+      if (!capability.admits(token)) {
+        return;
+      }
       web.post(() -> keepFrame(label == null ? "" : label));
     }
 
@@ -474,10 +679,14 @@ public final class ShellActivity extends Activity {
      * Posts the test run's contact sheet to pi-serve once every frame is in, then calls {@code
      * window.piChatBenchDone(id)}; called from the WebView's binder thread.
      *
+     * @param token the app page's capability, from {@link #claim}
      * @param id the run's id; anything but a pi-serve id is ignored
      */
     @JavascriptInterface
-    public void benchDone(String id) {
+    public void benchDone(String token, String id) {
+      if (!capability.admits(token)) {
+        return;
+      }
       if (ScreenCapture.isCaptureId(id)) {
         web.post(
             () -> {
@@ -583,9 +792,9 @@ public final class ShellActivity extends Activity {
       int[] size = BenchSheet.size(frames.size(), first.getWidth(), first.getHeight());
       Bitmap sheet = Bitmap.createBitmap(size[0], size[1], Bitmap.Config.ARGB_8888);
       Canvas canvas = new Canvas(sheet);
-      canvas.drawColor(Color.parseColor("#18181b"));
+      canvas.drawColor(Color.parseColor("#262626"));
       Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
-      text.setColor(Color.parseColor("#a1a1aa"));
+      text.setColor(Color.parseColor("#adadad"));
       text.setTextSize(20f);
       for (int i = 0; i < frames.size(); i++) {
         Bitmap frame = frames.get(i);
@@ -605,8 +814,7 @@ public final class ShellActivity extends Activity {
       body = png.toByteArray();
     }
     try {
-      HttpURLConnection connection =
-          (HttpURLConnection) URI.create(Bench.framesUrl(id)).toURL().openConnection();
+      HttpsURLConnection connection = link.open(Bench.framesUrl(id));
       connection.setRequestMethod("POST");
       connection.setDoOutput(true);
       connection.setRequestProperty("Content-Type", "image/png");
@@ -669,8 +877,7 @@ public final class ShellActivity extends Activity {
    */
   private void post(String id, String contentType, byte[] body) {
     try {
-      HttpURLConnection connection =
-          (HttpURLConnection) URI.create(ScreenCapture.uploadUrl(id)).toURL().openConnection();
+      HttpsURLConnection connection = link.open(ScreenCapture.uploadUrl(id));
       connection.setRequestMethod("POST");
       connection.setDoOutput(true);
       connection.setRequestProperty("Content-Type", contentType);
@@ -687,6 +894,32 @@ public final class ShellActivity extends Activity {
   }
 
   private final class ShellChrome extends WebChromeClient {
+    @Override
+    public void onPermissionRequest(PermissionRequest request) {
+      boolean granted =
+          checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+              == PackageManager.PERMISSION_GRANTED;
+      switch (MicPermission.decide(request.getResources(), granted)) {
+        case GRANT -> request.grant(request.getResources());
+        case DENY -> request.deny();
+        case ASK -> {
+          if (pendingMic != null) {
+            pendingMic.deny();
+          }
+          pendingMic = request;
+          requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, ASK_MIC);
+        }
+      }
+    }
+
+    @Override
+    public void onPermissionRequestCanceled(PermissionRequest request) {
+      if (pendingMic == request) {
+        pendingMic = null;
+      }
+      request.deny();
+    }
+
     @Override
     public boolean onShowFileChooser(
         WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {

@@ -13,18 +13,14 @@
  *   | { hold: BenchTarget, ms?: number, film?: boolean }
  *   | { drag: { on: BenchTarget, dx: number, dy: number, ms?: number, holdMs?: number }, film?: boolean }
  *   | { swipe: { on: BenchTarget, dir: 'up' | 'down' | 'left' | 'right' }, film?: boolean }} BenchGesture
- * @typedef {{ act: { chat: string } | { home: true } | { drawer: 'open' | 'closed' } }} BenchAct
- *   setup done through the page, not through touches: open a chat by id or
- *   title, go home, set the drawer
  * @typedef {{ touch: TouchPoint[], film?: boolean }
  *   | { wait: number }
  *   | { frame: string }
  *   | { run: string }
- *   | BenchGesture
- *   | BenchAct} BenchStep
+ *   | BenchGesture} BenchStep
  *   `run` is the body of an async function, run in the page; what it returns is logged
  * @typedef {{ id: string, page: string, steps: BenchStep[] }} BenchRequest
- *   `page` is `app` (the real app, read-only) or a fixture's name
+ *   `page` is a fixture's name; never the real app, which holds the user's conversations
  * @typedef {{ kind: 'down' | 'move' | 'up', x: number, y: number, at: number }} TouchEvent
  * @typedef {{ step: number, did: string, value?: unknown, error?: string }} BenchLogEntry
  * @typedef {{
@@ -34,15 +30,14 @@
  *   evaluate(source: string): Promise<unknown>,
  *   locate?(target: BenchTarget): Promise<{ x: number, y: number, w: number, h: number } | null>,
  *   viewport?(): { w: number, h: number },
- *   act?(what: BenchAct['act']): Promise<unknown>,
  * }} BenchHands
  */
 
 /** A bench id as pi-serve mints them (a UUID). */
 const ID = /^[0-9a-f-]{8,64}$/
 
-/** `app`, or a fixture named by its file in tools/visual, without `.html`. */
-const PAGE = /^[a-z0-9-]+$/
+/** A fixture named by its file in tools/visual, without `.html`; `app` is the real app and refused. */
+const PAGE = /^(?!app$)[a-z0-9-]+$/
 
 const MAX_STEPS = 60
 const MAX_POINTS = 200
@@ -115,19 +110,6 @@ const isTarget = (value) => {
 
 /**
  * @param {unknown} value
- * @returns {value is BenchAct['act']}
- */
-const isAct = (value) => {
-  if (value === null || typeof value !== 'object') return false
-  const fields = /** @type {Record<string, unknown>} */ (value)
-  if ('chat' in fields) return typeof fields.chat === 'string' && fields.chat.length <= MAX_LABEL
-  if ('home' in fields) return fields.home === true
-  if ('drawer' in fields) return fields.drawer === 'open' || fields.drawer === 'closed'
-  return false
-}
-
-/**
- * @param {unknown} value
  * @returns {value is number}
  */
 const inReach = (value) =>
@@ -188,7 +170,6 @@ const isStep = (step) => {
     const s = /** @type {Record<string, unknown>} */ (swipe)
     return isTarget(s.on) && ['up', 'down', 'left', 'right'].includes(String(s.dir)) && filmOk
   }
-  if ('act' in fields) return isAct(fields.act)
   return false
 }
 
@@ -448,18 +429,6 @@ export const runBench = async (steps, hands) => {
       log.push(await playTouch(step, number, hands))
     } else if ('tap' in step || 'hold' in step || 'drag' in step || 'swipe' in step) {
       log.push(await playGesture(step, number, hands))
-    } else if ('act' in step) {
-      const did = `act ${JSON.stringify(step.act)}`
-      if (hands.act === undefined) {
-        log.push({ step: number, did, error: 'this bench cannot take actions' })
-        continue
-      }
-      try {
-        const value = jsonSafe(await hands.act(step.act))
-        log.push(value === undefined ? { step: number, did } : { step: number, did, value })
-      } catch (error) {
-        log.push({ step: number, did, error: String(error) })
-      }
     } else if ('wait' in step) {
       await hands.sleep(step.wait)
       log.push({ step: number, did: `wait ${step.wait}ms` })

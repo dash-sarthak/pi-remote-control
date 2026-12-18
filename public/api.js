@@ -1,24 +1,5 @@
 import { readSse } from './sse-reader.js'
 
-let readOnly = false
-
-/**
- * Put this page in the test bench's read-only mode: from then on every
- * request that would change something fails before it is sent, so an
- * agent's test run can open and scroll real chats but never alter them.
- */
-export const enterBench = () => {
-  readOnly = true
-}
-
-/**
- * @param {string} what the refused change, for the message
- * @throws {Error} in the test bench's read-only mode
- */
-const refuseInBench = (what) => {
-  if (readOnly) throw new Error(`the test screen is read-only: ${what} is refused`)
-}
-
 /**
  * @typedef {import('./conversation.js').WireMessage} WireMessage
  * @typedef {import('./conversation.js').WireEvent} WireEvent
@@ -32,7 +13,6 @@ const refuseInBench = (what) => {
  * @returns {Promise<string>} the session id
  */
 export const openSession = async (cwd, id = null) => {
-  if (id === null) refuseInBench('creating a chat')
   const res = await fetch('/api/sessions', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -43,15 +23,14 @@ export const openSession = async (cwd, id = null) => {
 }
 
 /**
- * Create a new session on `choice`, or on its mode's best choice when
- * none was picked. Answers the model and effort it starts on.
+ * Create a new session on `choice`, or on the server's default when none
+ * is given. Answers the model and effort it starts on.
  *
  * @param {string} cwd
- * @param {import('./model-plan.js').Choice | null} choice picked before the session existed
+ * @param {import('./model-plan.js').Choice | null} choice the choice in force on home
  * @returns {Promise<{ id: string, model: import('./state.js').ModelInfo | null, thinking: string | null }>}
  */
 export const createSession = async (cwd, choice) => {
-  refuseInBench('creating a chat')
   const res = await fetch('/api/sessions', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -66,8 +45,8 @@ export const createSession = async (cwd, choice) => {
 }
 
 /**
- * Which plans are out of quota, and until when (ms), for ranking the
- * choices of the folder `cwd`.
+ * Whether the plan is out of quota, and until when (ms). The folder `cwd`
+ * says which mode's ranking the choices go with.
  *
  * @param {string} cwd
  * @returns {Promise<import('./model-plan.js').OutOfQuota>}
@@ -112,7 +91,6 @@ export const fetchDirs = async (path) => {
  * @returns {Promise<string>} the resolved absolute path
  */
 export const createWorkspace = async (path) => {
-  refuseInBench('adding a directory')
   const res = await fetch('/api/workspaces', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -174,7 +152,6 @@ const chunksOf = (stream) => ({
  * @throws {Error} when the session is unknown, its model cannot see photos, or a document is gone
  */
 export const sendPrompt = async (sessionId, text, images = [], documents = []) => {
-  refuseInBench('sending')
   /** @type {Record<string, unknown>} */
   const body = { text }
   if (images.length > 0) body.images = images
@@ -204,7 +181,6 @@ export const sendPrompt = async (sessionId, text, images = [], documents = []) =
  * @throws {Error} with the server's reason when the document is refused, or when cancelled
  */
 export const uploadDocument = async (file, name, onProgress, signal) => {
-  refuseInBench('uploading')
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('PUT', `/api/files?name=${encodeURIComponent(name)}`)
@@ -243,7 +219,6 @@ export const uploadDocument = async (file, name, onProgress, signal) => {
  * @throws {Error} when the session or model is unknown
  */
 export const setSessionChoice = async (sessionId, choice) => {
-  refuseInBench('changing the model')
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/model`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -339,7 +314,6 @@ export const reportBench = async (id, report) => {
  * @returns {Promise<string[]>} the queued messages the stop handed back
  */
 export const abortSession = async (sessionId) => {
-  refuseInBench('stopping a reply')
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/abort`, {
     method: 'POST',
   })
@@ -355,7 +329,6 @@ export const abortSession = async (sessionId) => {
  * @returns {Promise<boolean>} false when the install is no longer waiting
  */
 export const answerInstall = async (toolCallId, install) => {
-  refuseInBench('answering an install')
   const res = await fetch(`/api/installs/${encodeURIComponent(toolCallId)}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -372,7 +345,6 @@ export const answerInstall = async (toolCallId, install) => {
  * @throws {Error} when the server refuses (409 while a run is in flight)
  */
 export const deleteSession = async (sessionId) => {
-  refuseInBench('deleting a chat')
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
   if (!res.ok) {
     const body = /** @type {{ error?: string }} */ (await res.json().catch(() => ({})))
@@ -398,7 +370,6 @@ export const fetchTrash = async () => {
  * @returns {Promise<void>}
  */
 export const restoreSession = async (sessionId) => {
-  refuseInBench('restoring a chat')
   const res = await fetch(`/api/trash/${encodeURIComponent(sessionId)}/restore`, {
     method: 'POST',
   })
@@ -422,3 +393,127 @@ export const searchSessions = async (query, signal) => {
   if (!res.ok) throw new Error(`search: status ${res.status}`)
   return /** @type {{ sessions: import('./state.js').SearchHit[] }} */ (await res.json()).sessions
 }
+
+/**
+ * Run a command of yours in a chat's folder; its output streams on the
+ * chat's stream.
+ *
+ * @param {string} sessionId
+ * @param {string} command
+ * @param {boolean} excluded kept from the model (`!!`)
+ * @returns {Promise<void>}
+ * @throws when the server refuses the command
+ */
+export const runBash = async (sessionId, command, excluded) => {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/bash`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ command, excluded }),
+  })
+  if (!res.ok) throw new Error(`command: status ${res.status}`)
+}
+
+/**
+ * A chat's context-window use and spend, as pi reports them.
+ *
+ * @param {string} sessionId
+ * @returns {Promise<import('./state.js').ChatUsage>}
+ * @throws when the server answers with an error status
+ */
+export const fetchUsage = async (sessionId) => {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/usage`)
+  if (!res.ok) throw new Error(`usage: status ${res.status}`)
+  return /** @type {import('./state.js').ChatUsage} */ (await res.json())
+}
+
+/**
+ * The whisper install's status and any setup progress.
+ *
+ * @returns {Promise<{ cli: boolean, model: boolean, ready: boolean, settingUp: boolean, log: string[] }>}
+ */
+export const fetchVoice = async () => {
+  const res = await fetch('/api/voice')
+  if (!res.ok) throw new Error(`voice: status ${res.status}`)
+  return /** @type {{ cli: boolean, model: boolean, ready: boolean, settingUp: boolean, log: string[] }} */ (
+    await res.json()
+  )
+}
+
+/**
+ * Start the whisper.cpp setup; the server answers at once and the
+ * progress comes from polling `fetchVoice`.
+ */
+export const startVoiceSetup = async () => {
+  const res = await fetch('/api/voice/setup', { method: 'POST' })
+  if (!res.ok) throw new Error(`voice setup: status ${res.status}`)
+}
+
+/**
+ * Decode one chunk of the kept recording: chunk 0 first, its answer
+ * telling how many chunks the recording holds, so a caller walks 0…
+ * chunks-1. The recording never leaves the server: the shell streams it
+ * there directly.
+ *
+ * @param {number} chunk the chunk to decode, in plan order
+ * @returns {Promise<{ text: string, chunks: number }>} the chunk's
+ *   transcript and the recording's chunk total
+ * @throws the server's reason when it could not transcribe
+ */
+export const transcribeChunk = async (chunk = 0) => {
+  const query = chunk > 0 ? `?chunk=${chunk}` : ''
+  const res = await fetch(`/api/voice/transcribe${query}`, { method: 'POST' })
+  const found = /** @type {{ error?: string, text: string, chunks: number }} */ (await res.json())
+  if (!res.ok) throw new Error(found.error ?? `status ${res.status}`)
+  return found
+}
+
+/**
+ * @typedef {{ ok: true } | { ok: false, reason: import('./pairing.js').PairRefusal }} PairStep
+ */
+
+/**
+ * @returns {Promise<boolean>} whether pi-serve already trusts this app
+ */
+export const pairStatus = async () => {
+  const res = await fetch('/api/pair')
+  return /** @type {{ paired?: boolean }} */ (await res.json()).paired === true
+}
+
+/**
+ * POST to a pairing endpoint and fold its answer into a step.
+ *
+ * @param {string} url
+ * @param {string | undefined} body JSON, when the step carries one
+ * @returns {Promise<PairStep>} refusals carry pi-serve's reason; a failed request is `offline`
+ */
+const pairStep = async (url, body) => {
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body }),
+    })
+    if (res.ok) return { ok: true }
+    const { error } = /** @type {{ error: import('./pairing.js').PairRefusal }} */ (
+      await res.json()
+    )
+    return { ok: false, reason: error }
+  } catch {
+    return { ok: false, reason: 'offline' }
+  }
+}
+
+/**
+ * Ask pi-serve to post a fresh pairing code as a notification.
+ *
+ * @returns {Promise<PairStep>}
+ */
+export const requestPairCode = () => pairStep('/api/pair/code', undefined)
+
+/**
+ * Pair this app with the code the person typed; the app's secret rides in
+ * its cookie, set by the shell.
+ *
+ * @param {string} code six digits
+ * @returns {Promise<PairStep>}
+ */
+export const submitPairCode = (code) => pairStep('/api/pair', JSON.stringify({ code }))

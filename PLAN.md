@@ -119,6 +119,48 @@ ever grows.
 - Completion notification: `termux-notification` when `agent_settled` fires
   with no connected SSE client (needs Termux:API app — check when we get there).
 
+#### Page fetching (`fetch` tool, `src/fetch-tool.mjs`)
+
+- A first-class tool, beside `web_search`: one URL in, the page's readable
+  text out — no shell, no curl. The model is told to read pages with `fetch`
+  and never with curl or wget.
+- The chain, in `src/page-reader.mjs`, is Bypass Paywalls Clean's, in the
+  order the extension tries it, then its last resort:
+  1. **Ask as the site's rule says** (`src/bpc.mjs`): BPC's `sites.js` says
+     per site how a request must be shaped to be answered whole — Googlebot's
+     or Facebook's user-agent, Google's referrer, an empty cookie jar, custom
+     headers, a forged `X-Forwarded-For`. Vendored as data
+     (`vendor/bpc/sites.json`, pinned by the package's sha256 in
+     `tools/fetch-bpc.sh`, refreshed by `just bpc`), indexed once at startup.
+  2. **Ask as Googlebot** when the site refuses a plain request.
+  3. **Ask with its own name** (`pichat-fetch/1.0`) when it refuses browsers
+     and crawlers alike — encyclopedias rate-limit browsers, not named agents.
+  4. **Come back with the cookies the site set**, minus the ones its rule
+     drops, when the rule keeps cookies.
+  5. **Read a copy from archive.today, then the Wayback Machine** when the
+     live page shows only its free part (`src/archives.mjs`): what BPC does
+     for the sites it marks "fetch from archive.is".
+- `src/article.mjs` turns HTML into markdown: metadata from JSON-LD and
+  `<meta>`, the article found by Readability's paragraph scoring (any block
+  holding only inline text counts as a paragraph — archive.today rewrites
+  every `<p>` into a styled `<div>`), chrome pruned by tag, role and class
+  name. JSON, plain text and PDFs (poppler's `pdftotext`) come back as text.
+- The result's header tells the model how the text was read, what happened
+  on the way, and — the point — whether it is the whole article or only the
+  free part. Budget 45 s, body ≤ 15 MB, article ≤ 20,000 characters unless
+  the model asks for more.
+- Measured on device (2026-12-16): Guardian (refuses plain requests, admits
+  Googlebot) 1.2 s whole; Business Insider and the NYT directly under BPC's
+  rules, under 1.2 s; FT and Bloomberg (Cloudflare refuses everything) whole
+  from archive.today in 7–12 s; an arXiv PDF in 0.9 s. Sites BPC lists as
+  "no fix" with no archived copy come back as paywalled, said so.
+- What a fetch cannot pass, learned from the first week's 133 calls
+  (STATE.md, 2026-12-18): a Cloudflare managed challenge refuses every
+  client that is not a browser, whatever its headers — 11 of the 29
+  failures — and pages filled in by scripts come back as shells. Until a
+  render route exists (the app's WebView loading what the HTTP chain was
+  refused), the archives are the only recourse for those.
+
 #### Web search (`web_search` tool, `src/web-search.mjs`)
 
 - Every session gets a `web_search` custom tool via `createAgentSession({

@@ -20,6 +20,7 @@ import {
   wireMessage,
 } from '../src/pi-sessions.mjs'
 import { TITLE_PROMPT } from '../src/titles.mjs'
+import { NO_EDITORS_SCRIPT } from '../src/editorless.mjs'
 
 /**
  * @typedef {Object} FakeAgentSession
@@ -43,6 +44,8 @@ import { TITLE_PROMPT } from '../src/titles.mjs'
  * @property {FakeAgentSession | null} lastSession
  * @property {{ create(cwd: string): Promise<FakeAgentSession>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<FakeAgentSession> }} SessionManager
  * @property {(opts: { sessionManager: unknown }) => Promise<{ session: FakeAgentSession }>} createAgentSession
+ * @property {((cwd: string, options?: { shellPath?: string }) => { name: string, shellPath?: string })} [createBashToolDefinition]
+ * @property {((options?: { shellPath?: string }) => { exec: () => Promise<{ exitCode: number }> })} [createLocalBashOperations]
  * @property {new (runtime: unknown) => { find(provider: string, id: string): unknown, getAll(): unknown[] }} ModelRegistry
  */
 
@@ -188,6 +191,58 @@ describe('the pi sessions adapter', () => {
     const pi = makeFakePi()
     await createPiSessions(pi).create('/tmp/demo')
     assert.equal(pi.builtOpts?.customTools, undefined)
+  })
+
+  it('binds every session’s bash tool to the shell pi-serve resolved, ahead of the other tools', async () => {
+    const pi = makeFakePi()
+    /** @type {Array<[string, { shellPath?: string } | undefined]>} */
+    const asked = []
+    pi.createBashToolDefinition = (
+      /** @type {string} */ cwd,
+      /** @type {{ shellPath?: string } | undefined} */ options,
+    ) => {
+      asked.push([cwd, options])
+      return { name: 'bash', ...options }
+    }
+    const port = createPiSessions(pi, {
+      shellPath: '/data/data/com.termux/files/usr/bin/bash',
+      customTools: [{ name: 'web_search' }],
+    })
+    await port.create('/tmp/demo')
+    assert.deepEqual(asked, [
+      ['/tmp/demo', { shellPath: '/data/data/com.termux/files/usr/bin/bash' }],
+    ])
+    const tools = /** @type {Array<{ name: string }>} */ (pi.builtOpts?.customTools)
+    assert.deepEqual(
+      tools.map((tool) => tool.name),
+      ['bash', 'web_search'],
+    )
+    await port.open('a2')
+    assert.equal(asked.length, 2)
+  })
+
+  it('runs the user’s own commands on the same shell', async () => {
+    const pi = makeFakePi()
+    /** @type {Array<{ shellPath?: string } | undefined>} */
+    const locals = []
+    pi.createLocalBashOperations = (/** @type {{ shellPath?: string } | undefined} */ options) => {
+      locals.push(options)
+      return { exec: async () => ({ exitCode: 0 }) }
+    }
+    pi.createBashToolDefinition = (
+      /** @type {string} */ cwd,
+      /** @type {{ shellPath?: string } | undefined} */ options,
+    ) => ({ name: 'bash', cwd, ...options })
+    const handle = await createPiSessions(pi, { shellPath: '/usr/bin/bash' }).create('/tmp/demo')
+    assert.deepEqual(
+      /** @type {Array<{ name: string }>} */ (pi.builtOpts?.customTools).map((tool) => tool.name),
+      ['bash'],
+    )
+    /** @type {any} */
+    const session = pi.lastSession
+    session.executeBash = async () => ({ output: '', exitCode: 0, cancelled: false })
+    await handle.bash('ls', 'bash-1', false)
+    assert.deepEqual(locals, [{ shellPath: '/usr/bin/bash' }])
   })
 
   it('forwards pi stream events in the pichat wire shape', async () => {
@@ -634,6 +689,24 @@ describe('trashing sessions through the pi adapter', () => {
     assert.equal(await port.trash('nope'), false)
     assert.equal(existsSync(join(root, 'unused')), false)
   })
+
+  it("moves the session's artifact folder into the trash with its file", async () => {
+    const sessionsRoot = join(root, 'four-sessions')
+    const slug = join(sessionsRoot, '--home--')
+    mkdirSync(slug, { recursive: true })
+    const file = join(slug, '2026-12-01_doomed.jsonl')
+    writeFileSync(file, '{"type":"session"}\n')
+    const artifacts = join(sessionsRoot, 'doomed', 'artifacts', 'a1')
+    mkdirSync(artifacts, { recursive: true })
+    writeFileSync(join(artifacts, 'index.html'), '<p>hi</p>')
+    const trashDir = join(root, 'four-trash')
+    assert.equal(await createPiSessions(piWithSessionAt(file), { trashDir }).trash('doomed'), true)
+    assert.equal(existsSync(join(sessionsRoot, 'doomed')), false)
+    assert.equal(
+      readFileSync(join(trashDir, 'doomed', 'artifacts', 'a1', 'index.html'), 'utf8'),
+      '<p>hi</p>',
+    )
+  })
 })
 
 describe('the trash through the pi adapter', () => {
@@ -647,17 +720,19 @@ describe('the trash through the pi adapter', () => {
    */
   const infosIn = (dir) =>
     existsSync(dir)
-      ? readdirSync(dir).map((name) => {
-          const header = JSON.parse(readFileSync(join(dir, name), 'utf8'))
-          return {
-            id: header.id,
-            path: join(dir, name),
-            name: header.name,
-            firstMessage: header.first,
-            modified: new Date(header.modified),
-            cwd: header.cwd,
-          }
-        })
+      ? readdirSync(dir, { withFileTypes: true })
+          .filter((entry) => entry.isFile())
+          .map((entry) => {
+            const header = JSON.parse(readFileSync(join(dir, entry.name), 'utf8'))
+            return {
+              id: header.id,
+              path: join(dir, entry.name),
+              name: header.name,
+              firstMessage: header.first,
+              modified: new Date(header.modified),
+              cwd: header.cwd,
+            }
+          })
       : []
 
   /**
@@ -759,6 +834,27 @@ describe('the trash through the pi adapter', () => {
     const { pi } = piOver(join(root, 'none'))
     const port = createPiSessions(pi, { trashDir: join(root, 'none', 'trash') })
     assert.equal(await port.restore('nope'), false)
+  })
+
+  it("brings the session's artifacts back when the chat is restored", async () => {
+    const base = join(root, 'restore-artifacts')
+    const { pi, store, dirFor } = piOver(base)
+    const file = store('painted', '/w/project')
+    const sessions = join(base, 'sessions')
+    const artifacts = join(sessions, 'painted', 'artifacts', 'a1')
+    mkdirSync(artifacts, { recursive: true })
+    writeFileSync(join(artifacts, 'index.html'), '<p>hi</p>')
+    const port = createPiSessions(pi, { trashDir: join(base, 'trash') })
+    await port.trash('painted')
+    assert.equal(existsSync(join(sessions, 'painted')), false)
+    assert.equal(existsSync(file), false)
+    rmSync(dirFor('/w/project'), { recursive: true })
+    assert.equal(await port.restore('painted'), true)
+    assert.equal(
+      readFileSync(join(sessions, 'painted', 'artifacts', 'a1', 'index.html'), 'utf8'),
+      '<p>hi</p>',
+    )
+    assert.deepEqual(readdirSync(join(base, 'trash')), [])
   })
 })
 
@@ -1242,6 +1338,102 @@ describe('messages sent while a reply runs, through the pi adapter', () => {
       ['also check the logs', [{ data: 'aGk', mimeType: 'image/png' }]],
       ['and be brief', undefined],
     ])
+  })
+
+  it('runs a command of yours through pi, in the session, kept from the model on request', async () => {
+    const pi = makeFakePi()
+    const handle = await createPiSessions(pi).create('/tmp/demo')
+    const session = /** @type {any} */ (pi.lastSession)
+    /** @type {unknown[]} */
+    const calls = []
+    session.executeBash = async (
+      /** @type {string} */ command,
+      /** @type {unknown} */ onChunk,
+      /** @type {unknown} */ options,
+    ) => {
+      calls.push([command, onChunk, options])
+      return { output: 'hi\n', exitCode: 0, cancelled: false, truncated: false }
+    }
+    let stopped = false
+    session.abortBash = () => {
+      stopped = true
+    }
+    assert.deepEqual(await handle.bash('echo hi', 'b1', true), {
+      output: 'hi\n',
+      exitCode: 0,
+      cancelled: false,
+    })
+    assert.deepEqual(calls, [['echo hi', undefined, { id: 'b1', excludeFromContext: true }]])
+    handle.abortBash()
+    assert.equal(stopped, true)
+  })
+
+  it("runs your commands on pi's own shell with editors turned off", async () => {
+    const pi = /** @type {any} */ (makeFakePi())
+    /** @type {unknown[]} */
+    const shells = []
+    pi.createLocalBashOperations = (/** @type {{ shellPath?: string }} */ options) => ({
+      exec: async (/** @type {string} */ command) => {
+        shells.push([options.shellPath, command])
+        return { exitCode: 0 }
+      },
+    })
+    pi.createBashToolDefinition = () => ({ name: 'bash' })
+    const handle = await createPiSessions(pi, { shellPath: '/bin/bash' }).create('/tmp/demo')
+    const session = /** @type {any} */ (pi.lastSession)
+    /** @type {any} */
+    let used = null
+    session.executeBash = async (
+      /** @type {string} */ _command,
+      /** @type {unknown} */ _onChunk,
+      /** @type {any} */ options,
+    ) => {
+      used = options.operations
+      return { output: '', exitCode: 0, cancelled: false, truncated: false }
+    }
+    await handle.bash('git commit', 'b1', false)
+    await used.exec('git commit', '/tmp/demo', { onData: () => {} })
+    assert.deepEqual(shells, [['/bin/bash', `. '${NO_EDITORS_SCRIPT}'\ngit commit`]])
+  })
+
+  it('streams a command’s output as it comes, under its id', () => {
+    assert.deepEqual(wireEvent({ type: 'bash_execution_update', id: 'b1', delta: 'hi\n' }), {
+      type: 'bash_output',
+      id: 'b1',
+      delta: 'hi\n',
+    })
+  })
+
+  it('keeps a stored command in the transcript, whether the model sees it or not', () => {
+    const stored = {
+      role: 'bashExecution',
+      command: 'ls',
+      output: 'a\n',
+      exitCode: 0,
+      cancelled: false,
+      truncated: false,
+      timestamp: 1,
+      excludeFromContext: true,
+    }
+    assert.deepEqual(wireMessage(stored), {
+      role: 'bash',
+      command: 'ls',
+      output: 'a\n',
+      exitCode: 0,
+      cancelled: false,
+      excluded: true,
+    })
+    assert.deepEqual(
+      wireMessage({ ...stored, exitCode: undefined, excludeFromContext: undefined }),
+      {
+        role: 'bash',
+        command: 'ls',
+        output: 'a\n',
+        exitCode: null,
+        cancelled: false,
+        excluded: false,
+      },
+    )
   })
 
   it('empties the queue and hands back what was waiting', async () => {

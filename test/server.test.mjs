@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { get as httpsGet } from 'node:https'
 import { homedir } from 'node:os'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { readSse } from '../public/sse-reader.js'
+import { createArtifactStore } from '../src/artifacts.mjs'
+import { ARTIFACT_CSP } from '../src/artifact-page.mjs'
 import { createCaptureBroker } from '../src/captures.mjs'
 import { createInstallDecisions } from '../src/installs.mjs'
-import { createQuotaBook } from '../src/quota-fallback.mjs'
+import { createQuotaBook } from '../src/quota-book.mjs'
+import { loadIdentity } from '../src/identity.mjs'
+import { CLIENT_COOKIE, loadPairing } from '../src/pairing.mjs'
 import { createServer } from '../src/server.mjs'
 
 const publicDir = new URL('../public', import.meta.url).pathname
@@ -186,6 +191,8 @@ const fakeHandle = (id, { settles = true } = {}) => {
       aborted = true
     },
     steer: async () => {},
+    bash: async () => ({ output: '', exitCode: 0, cancelled: false }),
+    abortBash: () => {},
     clearQueue: async () => [],
     usage: async () => ({
       context: { tokens: 34000, window: 200000, percent: 17 },
@@ -287,43 +294,32 @@ describe('the pi-serve HTTP API', () => {
     assert.deepEqual(await res.json(), { id: 's2', model: GLM, thinking: 'off' })
   })
 
-  it("starts a new project chat on the project's best choice when none was picked", async () => {
-    await fetch(`${base}/api/sessions`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ cwd: '/tmp/demo' }),
-    })
-    const handle = fakeSessions.lastHandle
-    assert.deepEqual(
-      [handle?.providerSet, handle?.modelSet, handle?.thinkingSet],
-      ['kimi-coding', 'k3', 'high'],
-    )
+  it('starts a new chat on GLM-5.4 at High when no choice was picked, whatever its folder', async () => {
+    for (const cwd of ['/tmp/demo', defaultWorkspace]) {
+      await fetch(`${base}/api/sessions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cwd }),
+      })
+      const handle = fakeSessions.lastHandle
+      assert.deepEqual(
+        [handle?.providerSet, handle?.modelSet, handle?.thinkingSet],
+        ['zai-coding-cn', 'glm-5.4', 'high'],
+      )
+    }
   })
 
-  it("starts a new conversation on the conversation's best choice", async () => {
-    await fetch(`${base}/api/sessions`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ cwd: defaultWorkspace }),
-    })
-    const handle = fakeSessions.lastHandle
-    assert.deepEqual(
-      [handle?.providerSet, handle?.modelSet, handle?.thinkingSet],
-      ['zai-coding-cn', 'glm-5.3-flash', 'max'],
-    )
-  })
-
-  it('starts a new chat on the plan that still has quota', async () => {
-    quotaBook.mark('kimi-coding', Date.now() + 60_000)
+  it('still starts on the first choice while the plan is out of quota', async () => {
+    quotaBook.mark('zai-coding-cn', Date.now() + 60_000)
     try {
       await fetch(`${base}/api/sessions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ cwd: '/tmp/demo' }),
       })
-      assert.equal(fakeSessions.lastHandle?.providerSet, 'zai-coding-cn')
+      assert.equal(fakeSessions.lastHandle?.modelSet, 'glm-5.4')
     } finally {
-      quotaBook.mark('kimi-coding', 0)
+      quotaBook.mark('zai-coding-cn', 0)
     }
   })
 
@@ -687,19 +683,22 @@ describe('the pi-serve HTTP API', () => {
     assert.deepEqual(await res.json(), { model: GLM })
   })
 
-  it("lists a folder's ranked choices, which one a new chat starts on, and plans out of quota", async () => {
+  it("lists a folder's ranked choices, which one a new chat starts on, and the plan out of quota", async () => {
     const until = Date.now() + 60_000
-    quotaBook.mark('kimi-coding', until)
+    quotaBook.mark('zai-coding-cn', until)
     try {
       const res = await fetch(`${base}/api/models/choices?cwd=${encodeURIComponent('/tmp/demo')}`)
       assert.equal(res.status, 200)
       const body = await res.json()
       assert.equal(body.mode, 'project')
-      assert.equal(body.choices[0].label, 'Kimi K3 · High')
+      assert.deepEqual(
+        body.choices.map((/** @type {{ label: string }} */ choice) => choice.label),
+        ['GLM-5.4 · High', 'GLM-5.3 Flash · Max', 'GLM-5.4 · Medium', 'GLM-5.3 Flash · High'],
+      )
       assert.equal(body.default.label, 'GLM-5.4 · High')
-      assert.equal(body.out['kimi-coding'], until)
+      assert.equal(body.out['zai-coding-cn'], until)
     } finally {
-      quotaBook.mark('kimi-coding', 0)
+      quotaBook.mark('zai-coding-cn', 0)
     }
   })
 
@@ -898,7 +897,7 @@ describe('test bench runs over HTTP', () => {
       body: JSON.stringify(plan),
     })
 
-  const plan = { page: 'app', steps: [{ wait: 10 }] }
+  const plan = { page: 'drawer', steps: [{ wait: 10 }] }
 
   it("plays a posted plan through the app's stream and answers with the page's log and the sheet", async () => {
     const controller = new AbortController()
@@ -959,7 +958,7 @@ describe('test bench runs over HTTP', () => {
   })
 
   it('refuses a plan without a page or steps, and a run when the app is not open', async () => {
-    assert.equal((await start({ page: 'app', steps: [] })).status, 400)
+    assert.equal((await start({ page: 'drawer', steps: [] })).status, 400)
     assert.equal((await start({ steps: [{ wait: 1 }] })).status, 400)
     const closed = await start(plan)
     assert.equal(closed.status, 503)
@@ -1013,7 +1012,7 @@ describe('app captures over HTTP', () => {
     const controller = new AbortController()
     const app = await listen(controller)
     const asked = app.nextRequest()
-    const captured = captures.request({ fixture: null })
+    const captured = captures.request({ fixture: 'models' })
     const id = await asked
     const posted = await fetch(`${at}/api/captures/${id}`, {
       method: 'POST',
@@ -1029,7 +1028,7 @@ describe('app captures over HTTP', () => {
     const controller = new AbortController()
     const app = await listen(controller)
     const asked = app.nextRequest()
-    const captured = assert.rejects(captures.request({ fixture: null }), /PixelCopy failed/)
+    const captured = assert.rejects(captures.request({ fixture: 'models' }), /PixelCopy failed/)
     const id = await asked
     await fetch(`${at}/api/captures/${id}`, {
       method: 'POST',
@@ -1058,6 +1057,35 @@ describe('app captures over HTTP', () => {
     assert.match(module.headers.get('content-type') ?? '', /^text\/javascript/)
     const escape = await fetch(`${at}/tools/visual/%2e%2e%2f%2e%2e%2fpackage.json`)
     assert.equal(escape.status, 404)
+  })
+
+  it('seals a fixture page off from the app: its own opaque origin, no network, the bench agent inside', async () => {
+    const page = await fetch(`${at}/tools/visual/models.html`)
+    const policy = page.headers.get('content-security-policy') ?? ''
+    assert.match(policy, /^sandbox allow-scripts;/)
+    assert.doesNotMatch(policy, /allow-same-origin/)
+    assert.match(policy, /connect-src 'none'/)
+    assert.match(policy, /frame-src 'none'/)
+    const html = await page.text()
+    assert.match(
+      html,
+      /<script type="module" src="\/public\/fixture-agent\.js"><\/script>\s*<\/head>/,
+    )
+  })
+
+  it('lets a sealed fixture load its modules and fonts, which needs CORS from its opaque origin', async () => {
+    for (const path of ['/public/state.js', '/tools/visual/fixture.js']) {
+      const res = await fetch(`${at}${path}`, { headers: { origin: 'null' } })
+      assert.equal(res.headers.get('access-control-allow-origin'), '*', path)
+      assert.equal(res.headers.get('access-control-allow-credentials'), null, path)
+    }
+  })
+
+  it('gives no CORS to the app or its api: only fixture files are shared', async () => {
+    const app = await fetch(`${at}/`, { headers: { origin: 'null' } })
+    assert.equal(app.headers.get('access-control-allow-origin'), null)
+    const api = await fetch(`${at}/api/sessions`, { headers: { origin: 'null' } })
+    assert.equal(api.headers.get('access-control-allow-origin'), null)
   })
 
   it('serves no fixtures when the server has none configured', async () => {
@@ -1112,5 +1140,485 @@ describe('install cards over HTTP', () => {
     assert.equal((await tap('call-9', { install: 'yes' })).status, 400)
     await tap('call-9', { install: false })
     await waiting
+  })
+})
+
+describe('voice input over HTTP', () => {
+  const voice = {
+    ready: false,
+    heard: /** @type {string} */ (''),
+    started: false,
+    askedChunk: /** @type {number | null} */ (null),
+    setupStarts: 0,
+    status() {
+      return { cli: this.ready, model: this.ready, ready: this.ready }
+    },
+    setup: {
+      running: () => false,
+      log: () => ['Downloading whisper.cpp'],
+      start() {
+        voice.setupStarts += 1
+        voice.ready = true
+        return Promise.resolve({ ok: true })
+      },
+    },
+    /**
+     * @param {Buffer} chunk
+     * @param {boolean} start
+     */
+    appendAudio(chunk, start) {
+      if (start) voice.heard = ''
+      voice.started = start
+      voice.heard += chunk.toString('binary')
+      return Promise.resolve()
+    },
+    /**
+     * @param {number} chunk
+     */
+    transcribeChunk(chunk = 0) {
+      voice.askedChunk = chunk
+      return Promise.resolve({ text: 'send this message', chunks: 1 })
+    },
+  }
+  const voiceServer = createServer({
+    sessions: fakeSessions,
+    publicDir,
+    workspacesFile,
+    defaultWorkspace,
+    voice,
+  })
+  /** @type {string} */
+  let at = ''
+  before(async () => {
+    await new Promise((resolveListen) => {
+      voiceServer.listen({ host: '127.0.0.1', port: 0 }, () => resolveListen(null))
+    })
+    at = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (voiceServer.address()).port}`
+  })
+  after(() => voiceServer.close())
+
+  it('answers the whisper status and any setup progress', async () => {
+    voice.ready = false
+    const res = await fetch(`${at}/api/voice`)
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), {
+      cli: false,
+      model: false,
+      ready: false,
+      settingUp: false,
+      log: ['Downloading whisper.cpp'],
+    })
+  })
+
+  it('starts the setup without making the client wait for it', async () => {
+    const before = voice.setupStarts
+    const res = await fetch(`${at}/api/voice/setup`, { method: 'POST' })
+    assert.equal(res.status, 202)
+    assert.equal(voice.setupStarts, before + 1)
+  })
+
+  it('keeps the pcm chunks the shell streams in, in order', async () => {
+    const first = await fetch(`${at}/api/voice/audio`, {
+      method: 'POST',
+      headers: { 'x-voice-start': '1' },
+      body: 'one ',
+    })
+    const second = await fetch(`${at}/api/voice/audio`, { method: 'POST', body: 'two' })
+    assert.equal(first.status, 204)
+    assert.equal(second.status, 204)
+    assert.equal(voice.started, false, 'only the first chunk is a start')
+    assert.equal(voice.heard, 'one two')
+  })
+
+  it('transcribes one chunk of the kept recording, without a body', async () => {
+    const res = await fetch(`${at}/api/voice/transcribe?chunk=1`, { method: 'POST' })
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), { text: 'send this message', chunks: 1 })
+    assert.equal(voice.askedChunk, 1)
+  })
+
+  it('refuses to transcribe before whisper is ready', async () => {
+    voice.ready = false
+    const res = await fetch(`${at}/api/voice/transcribe`, { method: 'POST' })
+    assert.equal(res.status, 409)
+    voice.ready = true
+  })
+})
+
+describe('the artifact view route', () => {
+  const sessionsRoot = mkdtempSync(join(tmpdir(), 'pichat-view-spec-'))
+  after(() => rmSync(sessionsRoot, { recursive: true, force: true }))
+  const artifacts = createArtifactStore(sessionsRoot)
+  const server = createServer({
+    sessions: fakeSessions,
+    publicDir,
+    workspacesFile,
+    defaultWorkspace,
+    quotaBook,
+    artifacts,
+  })
+  /** @type {string} */
+  let at = ''
+  before(async () => {
+    await new Promise((resolveListen) => {
+      server.listen({ host: '127.0.0.1', port: 0 }, () => resolveListen(null))
+    })
+    at = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`
+  })
+  after(() => server.close())
+
+  it('serves a saved html artifact by id behind the sandbox policy', async () => {
+    const saved = await artifacts.save({
+      sessionId: 'viewing',
+      title: 'Clock',
+      language: 'html',
+      code: '<p>12:00</p>',
+    })
+    assert.ok(saved.status === 'ok')
+    if (saved.status !== 'ok') return
+    const res = await fetch(`${at}/view/${saved.artifact.id}`)
+    assert.equal(res.status, 200)
+    assert.match(res.headers.get('content-type') ?? '', /^text\/html/)
+    assert.equal(res.headers.get('content-security-policy'), ARTIFACT_CSP)
+    assert.equal(await res.text(), '<p>12:00</p>')
+  })
+
+  it('serves a react artifact with the vendored builds and its code as data', async () => {
+    const saved = await artifacts.save({
+      sessionId: 'viewing',
+      title: 'Leaf',
+      language: 'react',
+      code: 'export default () => <p>leaf</p>',
+    })
+    assert.ok(saved.status === 'ok')
+    if (saved.status !== 'ok') return
+    const res = await fetch(`${at}/view/${saved.artifact.id}`)
+    const body = await res.text()
+    assert.ok(body.includes('/vendor/artifact/babel.min.js'), 'loads babel')
+    assert.ok(body.includes('\\u003cp>leaf\\u003c/p>'), 'code embedded as data')
+  })
+
+  it('answers 404 for an artifact id nothing saved', async () => {
+    const res = await fetch(`${at}/view/no-such-id`)
+    assert.equal(res.status, 404)
+    assert.ok('error' in (await res.json()))
+  })
+})
+
+describe('pi-serve over TLS', () => {
+  it("serves its API over https with pi-serve's identity to a client that trusts only that identity", async () => {
+    const identity = await loadIdentity(join(stateDir, 'tls-identity'))
+    const tlsServer = createServer({
+      sessions: fakeSessions,
+      publicDir,
+      workspacesFile,
+      defaultWorkspace,
+      tls: { key: identity.key, cert: identity.cert },
+    })
+    await new Promise((resolveListen) => {
+      tlsServer.listen({ host: '127.0.0.1', port: 0 }, () => resolveListen(null))
+    })
+    const port = /** @type {import('node:net').AddressInfo} */ (tlsServer.address()).port
+    try {
+      const status = await new Promise((resolveGet, rejectGet) => {
+        httpsGet({ host: '127.0.0.1', port, path: '/api/workspaces', ca: identity.cert }, (res) => {
+          res.resume()
+          resolveGet(res.statusCode)
+        }).on('error', rejectGet)
+      })
+      assert.equal(status, 200)
+    } finally {
+      tlsServer.closeAllConnections()
+      tlsServer.close()
+    }
+  })
+})
+
+describe('pi-serve answers only paired callers', () => {
+  const secret = 'd'.repeat(64)
+  /** @type {string[]} */
+  const notices = []
+  /** @type {import('node:http').Server} */
+  let gated
+  let at = ''
+  before(async () => {
+    const pairing = await loadPairing({
+      file: join(stateDir, 'paired-clients.json'),
+      notify: (text) => notices.push(text),
+      newCode: () => '482913',
+    })
+    gated = createServer({
+      sessions: fakeSessions,
+      publicDir,
+      workspacesFile,
+      defaultWorkspace,
+      pairing,
+    })
+    await new Promise((resolveListen) => {
+      gated.listen({ host: '127.0.0.1', port: 0 }, () => resolveListen(null))
+    })
+    at = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (gated.address()).port}`
+  })
+  after(() => gated.close())
+
+  const cookie = { cookie: `${CLIENT_COOKIE}=${secret}` }
+
+  it('refuses the API and artifacts to a caller that is not paired', async () => {
+    const api = await fetch(`${at}/api/workspaces`)
+    assert.equal(api.status, 401)
+    assert.deepEqual(await api.json(), { error: 'unpaired' })
+    assert.equal((await fetch(`${at}/view/some-id`)).status, 401)
+    assert.equal((await fetch(`${at}/api/workspaces`, { headers: cookie })).status, 401)
+  })
+
+  it('still serves the static page, so the app can show its pairing screen', async () => {
+    assert.equal((await fetch(`${at}/`)).status, 200)
+  })
+
+  it('pairs the caller whose cookie carries a secret, given the notified code', async () => {
+    assert.deepEqual(await (await fetch(`${at}/api/pair`, { headers: cookie })).json(), {
+      paired: false,
+    })
+    const sent = await fetch(`${at}/api/pair/code`, { method: 'POST' })
+    assert.equal(sent.status, 200)
+    assert.match(notices.at(-1) ?? '', /482 913/)
+    const paired = await fetch(`${at}/api/pair`, {
+      method: 'POST',
+      headers: { ...cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ code: '482913' }),
+    })
+    assert.equal(paired.status, 200)
+    assert.deepEqual(await (await fetch(`${at}/api/pair`, { headers: cookie })).json(), {
+      paired: true,
+    })
+    assert.equal((await fetch(`${at}/api/workspaces`, { headers: cookie })).status, 200)
+  })
+
+  it('refuses even a paired secret when the browser says the request came from another site or a sealed frame', async () => {
+    for (const site of ['cross-site', 'same-site']) {
+      const headers = { ...cookie, 'sec-fetch-site': site }
+      const api = await fetch(`${at}/api/workspaces`, { headers })
+      assert.equal(api.status, 403, site)
+      assert.deepEqual(await api.json(), { error: 'cross-site' })
+      assert.equal((await fetch(`${at}/view/some-id`, { headers })).status, 403, site)
+      const code = await fetch(`${at}/api/pair/code`, { method: 'POST', headers })
+      assert.equal(code.status, 403, site)
+    }
+    for (const site of ['same-origin', 'none']) {
+      const headers = { ...cookie, 'sec-fetch-site': site }
+      assert.equal((await fetch(`${at}/api/workspaces`, { headers })).status, 200, site)
+    }
+  })
+
+  it('answers a code tried when none is waiting with 410 expired', async () => {
+    const res = await fetch(`${at}/api/pair`, {
+      method: 'POST',
+      headers: { cookie: `${CLIENT_COOKIE}=${'e'.repeat(64)}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ code: '000000' }),
+    })
+    assert.equal(res.status, 410)
+    assert.deepEqual(await res.json(), { error: 'expired' })
+  })
+})
+
+describe('the pre-turn pick in the message route', () => {
+  /**
+   * A server whose one chat sees images and remembers what it was prompted.
+   *
+   * @param {{ pick: (ask: any) => Promise<{ text: string, images: Array<{ data: string, mimeType: string }> } | null> } | undefined} retina
+   * @param {boolean} [sees]
+   */
+  const wired = async (retina, sees = true) => {
+    /** @type {Array<{ text: string, images: unknown }>} */
+    const prompts = []
+    /** @type {any[]} */
+    const asked = []
+    const handle = /** @type {any} */ (fakeHandle('r1'))
+    handle.prompt = async (/** @type {string} */ text, /** @type {unknown} */ images) => {
+      prompts.push({ text, images })
+    }
+    handle.model = async () => ({ ...GLM, input: sees ? ['text', 'image'] : ['text'] })
+    handle.transcript = async () => [
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'toolCall',
+            id: 'c1',
+            name: 'watch_video',
+            args: { url: 'https://youtu.be/kQf7sUyjQ_o' },
+          },
+        ],
+      },
+    ]
+    const sessions = /** @type {any} */ ({
+      ...fakeSessions,
+      create: async () => handle,
+      open: async () => handle,
+    })
+    const retinaPort =
+      retina === undefined
+        ? undefined
+        : { pick: (/** @type {any} */ ask) => (asked.push(ask), retina.pick(ask)) }
+    const server = createServer({
+      sessions,
+      publicDir,
+      workspacesFile,
+      defaultWorkspace,
+      retina: retinaPort,
+    })
+    await new Promise((resolveListen) => {
+      server.listen({ host: '127.0.0.1', port: 0 }, () => resolveListen(null))
+    })
+    const base = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`
+    const created = await (
+      await fetch(`${base}/api/sessions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cwd: '/tmp/demo' }),
+      })
+    ).json()
+    /** @param {{ text: string, images?: unknown[] }} body */
+    const send = async (body) =>
+      fetch(`${base}/api/sessions/${created.id}/messages`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    return {
+      prompts,
+      asked,
+      send,
+      close: () => new Promise((resolve) => server.close(() => resolve(null))),
+    }
+  }
+
+  it("adds the pick's line and pictures to the message, the user's photos first", async () => {
+    const { prompts, asked, send, close } = await wired({
+      pick: async () => ({
+        text: '[retina] "the horse" → terms: horse · sent 0:25–0:35 (frames at 0:25)',
+        images: [{ data: 'cmV0aW5h', mimeType: 'image/jpeg' }],
+      }),
+    })
+    const photo = { data: 'cGhvdG8=', mimeType: 'image/jpeg' }
+    const res = await send({ text: 'the horse', images: [photo] })
+    assert.equal(res.status, 202)
+    assert.equal(
+      prompts[0]?.text,
+      'the horse\n\n[retina] "the horse" → terms: horse · sent 0:25–0:35 (frames at 0:25)',
+    )
+    assert.deepEqual(prompts[0]?.images, [photo, { data: 'cmV0aW5h', mimeType: 'image/jpeg' }])
+    assert.equal(asked.length, 1)
+    assert.equal(asked[0].session, 'r1')
+    assert.equal(asked[0].text, 'the horse')
+    assert.equal(asked[0].photos, 1)
+    assert.equal(asked[0].sees, true)
+    assert.deepEqual(asked[0].context, { tokens: 34000, window: 200000, percent: 17 })
+    assert.equal(asked[0].transcript[0].content[0].name, 'watch_video')
+    await close()
+  })
+
+  it('leaves the message alone when the pick has nothing, or when there is no pick', async () => {
+    const quiet = await wired({ pick: async () => null })
+    await quiet.send({ text: 'hello there' })
+    assert.equal(quiet.prompts[0]?.text, 'hello there')
+    assert.deepEqual(quiet.prompts[0]?.images, [])
+    await quiet.close()
+    const bare = await wired(undefined)
+    await bare.send({ text: 'hello there' })
+    assert.equal(bare.asked.length, 0)
+    assert.equal(bare.prompts[0]?.text, 'hello there')
+    await bare.close()
+  })
+
+  it('asks the pick for a text-only model too, and sends only its line', async () => {
+    const { prompts, asked, send, close } = await wired(
+      { pick: async () => ({ text: '[retina] "the horse" → terms: horse', images: [] }) },
+      false,
+    )
+    const res = await send({ text: 'the horse' })
+    assert.equal(res.status, 202)
+    assert.equal(asked[0]?.sees, false)
+    assert.equal(prompts[0]?.text, 'the horse\n\n[retina] "the horse" → terms: horse')
+    assert.deepEqual(prompts[0]?.images, [])
+    await close()
+  })
+
+  it('names the video a message uploads to the pick, by its key', async () => {
+    /** @type {any[]} */
+    const asked = []
+    const id = 'a'.repeat(64)
+    const handle = /** @type {any} */ (fakeHandle('r2'))
+    /** @type {Array<{ text: string, images: unknown }>} */
+    const prompts = []
+    handle.prompt = async (/** @type {string} */ text, /** @type {unknown} */ images) => {
+      prompts.push({ text, images })
+    }
+    handle.model = async () => ({ ...GLM, input: ['text', 'image'] })
+    const server = createServer({
+      sessions: /** @type {any} */ ({
+        ...fakeSessions,
+        create: async () => handle,
+        open: async () => handle,
+      }),
+      publicDir,
+      workspacesFile,
+      defaultWorkspace,
+      files: /** @type {any} */ ({
+        open: async (/** @type {string} */ openId, /** @type {string} */ name) => ({
+          id: openId,
+          name,
+          kind: 'video',
+          bytes: 1,
+          path: `/files/${name}`,
+        }),
+        blockFor: async () =>
+          '<document name="clip.mp4" kind="video" key="aaaaaaaaaaaaaaaa"></document>',
+      }),
+      retina: {
+        pick: (/** @type {any} */ ask) => {
+          asked.push(ask)
+          return Promise.resolve({
+            text: '[retina] the uploaded video "clip.mp4" → sent 0:00–0:45 (shot sheets 1 of 1)',
+            images: [],
+          })
+        },
+      },
+    })
+    await new Promise((resolveListen) => {
+      server.listen({ host: '127.0.0.1', port: 0 }, () => resolveListen(null))
+    })
+    const base = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`
+    const created = await (
+      await fetch(`${base}/api/sessions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cwd: '/tmp/demo' }),
+      })
+    ).json()
+    const res = await fetch(`${base}/api/sessions/${created.id}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'have a look', documents: [{ id, name: 'clip.mp4' }] }),
+    })
+    assert.equal(res.status, 202)
+    assert.deepEqual(asked[0]?.uploads, ['a'.repeat(16)])
+    assert.equal(
+      prompts[0]?.text,
+      '<document name="clip.mp4" kind="video" key="aaaaaaaaaaaaaaaa"></document>\n\nhave a look\n\n[retina] the uploaded video "clip.mp4" → sent 0:00–0:45 (shot sheets 1 of 1)',
+    )
+    await new Promise((resolve) => server.close(() => resolve(null)))
+  })
+
+  it('keeps serving when the pick throws', async () => {
+    const { prompts, send, close } = await wired({
+      pick: async () => {
+        throw new Error('sqlite locked')
+      },
+    })
+    const res = await send({ text: 'the horse' })
+    assert.equal(res.status, 202)
+    assert.equal(prompts[0]?.text, 'the horse')
+    await close()
   })
 })

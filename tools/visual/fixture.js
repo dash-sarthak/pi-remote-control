@@ -1,5 +1,5 @@
 import { buildSkeleton, renderApp } from '../../public/render.js'
-import { isPinnedToBottom, isScrolledUnder } from '../../public/scroll.js'
+import { isPinnedToBottom } from '../../public/scroll.js'
 import * as s from '../../public/state.js'
 
 const HOME = '/data/data/com.termux/files/home'
@@ -35,7 +35,7 @@ export const transcript = [
       { type: 'toolCall', id: 't2', name: 'bash', args: { command: 'git status --short' } },
     ],
   },
-  { role: 'toolResult', toolCallId: 't1', text: "src/server.mjs(24,3): error TS7006: Parameter 'res' implicitly has an 'any' type.", isError: true, durationMs: 4100 },
+  { role: 'toolResult', toolCallId: 't1', text: "src/server.mjs(24,3): error TS7006: Parameter 'res' implicitly has an 'any' type.\n\n\nCommand exited with code 2", isError: true, durationMs: 4100 },
   { role: 'toolResult', toolCallId: 't2', text: Array.from({ length: 40 }, (_, i) => `-rw-------. 1 u0_a476 u0_a476  ${i}  Nov 30 10:52 file-${i}.txt`).join('\n'), isError: false, durationMs: 60 },
   {
     role: 'assistant',
@@ -72,8 +72,6 @@ export const show = (state) => {
     `${refs.composer.getBoundingClientRect().height}px`,
   )
   if (atBottom) refs.transcript.scrollTop = refs.transcript.scrollHeight
-  // the chat fixtures are pinned mid-transcript, so the header is raised
-  refs.header.classList.toggle('raised', isScrolledUnder(refs.transcript))
 }
 
 /** The model a fresh session runs, as the wire carries it. */

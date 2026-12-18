@@ -5,26 +5,32 @@ import {
   createSession,
   createWorkspace,
   deleteSession,
-  enterBench,
   fetchTrash,
   restoreSession,
   fetchOutOfQuota,
   fetchDirs,
   fetchRecent,
+  fetchUsage,
+  fetchVoice,
   fetchWorkspaces,
   openSession,
   searchSessions,
   sendPrompt,
+  runBash,
   setSessionChoice,
+  startVoiceSetup,
+  transcribeChunk,
   uploadDocument,
 } from './api.js'
+import { pairIfNeeded } from './pairing-view.js'
 import { greetingHolder } from './greeting.js'
 import { createDrawerDrag } from './drawerdrag.js'
 import { createFrameBatch } from './frame.js'
 import { createPacer } from './pacing.js'
+import { swipeDirection, tabAfter } from './tabswipe.js'
 import { createClipboard } from './clipboard.js'
 import { createHaptics } from './haptics.js'
-import { keyboardDismissed } from './keyboard.js'
+import { fieldToRelease } from './keyboard.js'
 import { createLongPress } from './longpress.js'
 import { createPhotoGesture } from './photogesture.js'
 import { createSheetDrag } from './sheetdrag.js'
@@ -38,12 +44,11 @@ import {
 } from './textmap.js'
 import { asQuote, boundaryOf, jumpTo, moveBy, pickedText, swapEnds, wordAt } from './textpick.js'
 import { createTrackpad } from './trackpad.js'
-import { segments } from './conversation.js'
+import { commandCopy, parseShell, segments } from './conversation.js'
 import { startCaptures } from './capture.js'
 import { buildSkeleton, renderApp } from './render.js'
 import {
   isPinnedToBottom,
-  isScrolledUnder,
   keepPinned,
   pinnedAfterRender,
   seesStreaming,
@@ -53,19 +58,21 @@ import {
   applyWire,
   backToHome,
   beginTurn,
+  beginShell,
   queueTurn,
   restoredDraft,
   sendButtonMode,
   chooseModel,
   chooseThinking,
+  currentChoice,
   clearError,
   closeContextMenu,
   closeDrawer,
   closeMenu,
   closeModels,
   closePreview,
+  closeViewer,
   closeSearch,
-  closeTrash,
   forgetTrashed,
   pickTrashed,
   toggleTrashedPick,
@@ -93,6 +100,7 @@ import {
   endTextPick,
   openMessagePhoto,
   openPreview,
+  openArtifact,
   openModels,
   pickChoice,
   choicesFor,
@@ -100,6 +108,11 @@ import {
   openRecentMenu,
   openSearch,
   openTrash,
+  openUsage,
+  setUsage,
+  toChatTab,
+  activeTab,
+  tabSwipeBlocked,
   overlayAboveDrawer,
   openTrashedMenu,
   setTrash,
@@ -109,6 +122,11 @@ import {
   resumeSession,
   setComposerFocus,
   setDraft,
+  setVoice,
+  openVoiceSheet,
+  beginRecording,
+  beginTranscribing,
+  finishVoice,
   setOut,
   setPicker,
   setRecents,
@@ -132,14 +150,35 @@ import {
   uploadsPending,
   waitForWork,
 } from './state.js'
+import {
+  micTap,
+  voiceHaptic,
+  barHeight,
+  decodeProgress,
+  peakLevel,
+  guessChunks,
+  tapeBars,
+  tidyTranscript,
+  voiceError,
+  voiceFromStatus,
+  loudness,
+  soundsLikeSpeech,
+  splitSentences,
+  speechTimedOut,
+  spokenQuotes,
+  withTranscript,
+} from './voice.js'
 import { checkDocument, formatSize } from './documents.js'
 import { shrinkPhoto } from './photo-shrink.js'
+import { bridgeOf } from './bridge.js'
 
 /**
  * @typedef {import('./state.js').ChatState} ChatState
  * @typedef {{ kind: 'segment', index: number } | { kind: 'photo', index: number, photo: number }
  *   | { kind: 'recent', id: string } | { kind: 'trashed', id: string }
- *   | { kind: 'thought', segment: number, step: number }} PressTarget
+ *   | { kind: 'thought', segment: number, step: number }
+ *   | { kind: 'command', segment: number, step: number | null }} PressTarget
+ *   `command`: a shell card — `step` names it inside an activity row, null for a command of the user's own
  */
 
 /**
@@ -171,8 +210,10 @@ const PICK_LINE_PX = 22
 const boot = async () => {
   const root = /** @type {HTMLElement | null} */ (document.querySelector('#app'))
   if (root === null) return
-  const inBench = new URLSearchParams(location.search).has('bench')
-  if (inBench) enterBench()
+  const shell = bridgeOf(
+    /** @type {{ PiChatShell?: unknown }} */ (/** @type {unknown} */ (window)).PiChatShell,
+  )
+  await pairIfNeeded(root)
 
   let state = initialState()
   const refs = buildSkeleton(root)
@@ -204,7 +245,6 @@ const boot = async () => {
   }
   const syncJump = () => {
     refs.jumpButton.classList.toggle('shown', showsJumpButton(refs.transcript))
-    refs.header.classList.toggle('raised', isScrolledUnder(refs.transcript))
   }
   const nextGreeting = greetingHolder()
   /**
@@ -222,6 +262,7 @@ const boot = async () => {
         now: Date.now(),
         frozen: transcriptHeld || next.textPick !== null,
       })
+      fitPendingField()
       fitComposerClearance()
       observeRows()
       pinned = pinnedAfterRender(refs.transcript, pinned, holding)
@@ -245,9 +286,24 @@ const boot = async () => {
     state = batch.push(next)
   }
 
+  /**
+   * Set when the field must be fitted by the next render: a field the
+   * render is about to show measures no height while it is hidden.
+   */
+  let fitAfterRender = false
+
+  /** Size the field to its text, up to its cap; a hidden field keeps its size. */
   const fitTextarea = () => {
+    if (refs.textarea.getClientRects().length === 0) return
     refs.textarea.style.height = 'auto'
     refs.textarea.style.height = `${Math.min(refs.textarea.scrollHeight, 160)}px`
+  }
+
+  /** Fit the field a render has just shown, when one asked for it. */
+  const fitPendingField = () => {
+    if (!fitAfterRender) return
+    fitAfterRender = false
+    fitTextarea()
   }
 
   const refreshRecents = async () => {
@@ -260,15 +316,11 @@ const boot = async () => {
   }
 
   const haptic = createHaptics({
-    shell: /** @type {{ PiChatShell?: { haptic?: (kind: string) => void } }} */ (
-      /** @type {unknown} */ (window)
-    ).PiChatShell,
+    shell,
     vibrate: (ms) => navigator.vibrate?.(ms) ?? false,
   })
   const copyText = createClipboard({
-    shell: /** @type {{ PiChatShell?: { copy?: (text: string) => void } }} */ (
-      /** @type {unknown} */ (window)
-    ).PiChatShell,
+    shell,
     writeText: (text) => navigator.clipboard.writeText(text),
   })
 
@@ -298,6 +350,20 @@ const boot = async () => {
   }
 
   /**
+   * Fetch a chat's usage into the state; a failed fetch leaves it as it was.
+   *
+   * @param {string} id
+   */
+  const refreshUsage = async (id) => {
+    try {
+      const usage = await fetchUsage(id)
+      apply((current) => setUsage(current, id, usage))
+    } catch {
+      return
+    }
+  }
+
+  /**
    * Follow a session until its run settles, reconnecting while the page is
    * visible if the stream drops. Only the newest attachment applies events.
    *
@@ -307,6 +373,7 @@ const boot = async () => {
     detach()
     const controller = new AbortController()
     attachment = controller
+    refreshUsage(id)
     while (attachment === controller && state.sessionId === id) {
       pacer.drop()
       try {
@@ -332,12 +399,55 @@ const boot = async () => {
     if (attachment === controller) {
       attachment = null
       refreshRecents()
+      refreshUsage(id)
+    }
+  }
+
+  /**
+   * The chat a send goes to: the open one, or a new one in the picked
+   * folder when on home.
+   *
+   * @returns {Promise<string | null>} its id, or null with no folder to start in
+   */
+  const chatForSend = async () => {
+    if (state.sessionId !== null) return state.sessionId
+    const cwd = state.cwd ?? state.defaultWorkspace
+    if (cwd === null) return null
+    const created = await createSession(cwd, currentChoice(state))
+    apply((current) => {
+      const opened = newSession(current, created.id, cwd, created.model ?? undefined)
+      return created.thinking === null ? opened : chooseThinking(opened, created.thinking)
+    })
+    return created.id
+  }
+
+  /**
+   * Run a command of yours in the chat's folder. On an idle chat it streams
+   * as a run of its own; during a reply it joins the reply's stream.
+   *
+   * @param {{ command: string, excluded: boolean }} shell
+   */
+  const sendShell = async (shell) => {
+    haptic('confirm')
+    try {
+      const id = await chatForSend()
+      if (id === null) return
+      const joining = state.status === 'streaming'
+      if (!joining) apply(beginShell(state))
+      pinned = true
+      refs.transcript.scrollTop = refs.transcript.scrollHeight
+      await runBash(id, shell.command, shell.excluded)
+      if (!joining) attach(id)
+    } catch (error) {
+      apply((current) => fail(current, String(error)))
     }
   }
 
   /** @param {string} text */
   const send = async (text) => {
     if (text.trim() === '' || state.sendWaiting) return
+    const shell = parseShell(text)
+    if (shell !== null) return sendShell(shell)
     if (photosPending(state) || uploadsPending(state)) {
       apply(waitForWork(state, true))
       while (pendingWork.size > 0) await Promise.allSettled([...pendingWork])
@@ -365,16 +475,8 @@ const boot = async () => {
       return
     }
     try {
-      if (state.sessionId === null) {
-        const cwd = state.cwd ?? state.defaultWorkspace
-        if (cwd === null) return
-        const created = await createSession(cwd, state.pick)
-        apply((current) => {
-          const opened = newSession(current, created.id, cwd, created.model ?? undefined)
-          return created.thinking === null ? opened : chooseThinking(opened, created.thinking)
-        })
-      }
-      const id = /** @type {string} */ (state.sessionId)
+      const id = await chatForSend()
+      if (id === null) return
       apply(beginTurn(state, text))
       pinned = true
       refs.transcript.scrollTop = refs.transcript.scrollHeight
@@ -543,46 +645,12 @@ const boot = async () => {
       openStored(item.getAttribute('data-id') ?? '', item.getAttribute('data-cwd') ?? '')
   })
 
-  // the bench drives setup through here, not through touches; navigation
-  // only — a bench page stays read-only
-  if (inBench) {
-    ;/** @type {any} */ (window).__bench = {
-      /**
-       * @param {string} idOrTitle a recent chat's id or exact title
-       * @returns {string}
-       */
-      openChat: (idOrTitle) => {
-        const recent = state.recents.find(
-          (each) => each.id === idOrTitle || each.title === idOrTitle,
-        )
-        if (recent === undefined) throw new Error(`no chat "${idOrTitle}" among the recents`)
-        openStored(recent.id, recent.cwd ?? '')
-        return `opening "${recent.title}"`
-      },
-      /**
-       * @returns {string}
-       */
-      home: () => {
-        apply(backToHome(state))
-        return 'home'
-      },
-      /**
-       * @param {boolean} open
-       * @returns {string}
-       */
-      drawer: (open) => {
-        apply(open ? openDrawer(state) : closeDrawer(state))
-        return open ? 'drawer open' : 'drawer closed'
-      },
-    }
-  }
-
   /** @type {AbortController | null} */
   let searching = null
   const openSearchSheet = () => {
     refs.searchInput.value = ''
     apply(openSearch(state))
-    requestAnimationFrame(() => requestAnimationFrame(() => refs.searchInput.focus()))
+    refreshRecents()
   }
   refs.drawerSearch.addEventListener('click', openSearchSheet)
   refs.drawerMore.addEventListener('click', () => {
@@ -620,9 +688,15 @@ const boot = async () => {
     if (state.search.picked !== null) return apply(togglePicked(state, id))
     openStored(id, item.getAttribute('data-cwd') ?? '')
   })
-  refs.searchClose.addEventListener('click', () => apply(closeSearch(state)))
 
-  refs.drawerTrash.addEventListener('click', async () => {
+  refs.usageButton.addEventListener('click', () => {
+    if (state.sessionId === null) return
+    apply(openUsage(state))
+    refreshUsage(state.sessionId)
+  })
+
+  /** Open the trash and fill it from the server. */
+  const openTrashSheet = async () => {
     apply(openTrash(state))
     try {
       const chats = await fetchTrash()
@@ -630,7 +704,23 @@ const boot = async () => {
     } catch (error) {
       apply((current) => fail(current, `trash: ${String(error)}`))
     }
-  })
+  }
+  refs.drawerTrash.addEventListener('click', openTrashSheet)
+  /**
+   * Open a bottom tab's page, from its button or a swipe; the open tab
+   * stays as it is.
+   *
+   * @param {import('./tabswipe.js').Tab} tab
+   */
+  const goToTab = (tab) => {
+    if (tab === activeTab(state)) return
+    if (tab === 'chat') apply(toChatTab(state))
+    else if (tab === 'sessions') openSearchSheet()
+    else openTrashSheet()
+  }
+  refs.tabChat.addEventListener('click', () => goToTab('chat'))
+  refs.tabSearch.addEventListener('click', () => goToTab('sessions'))
+  refs.tabTrash.addEventListener('click', () => goToTab('trash'))
   refs.trashList.addEventListener('click', (event) => {
     if (!press.takeClick()) return
     const item = /** @type {HTMLElement} */ (event.target).closest('[data-id]')
@@ -638,7 +728,6 @@ const boot = async () => {
     const id = item.getAttribute('data-id') ?? ''
     apply(state.trash.picked !== null ? toggleTrashedPick(state, id) : openTrashedMenu(state, id))
   })
-  refs.trashClose.addEventListener('click', () => apply(closeTrash(state)))
   refs.trashPickClose.addEventListener('click', () => apply(endTrashPicking(state)))
   refs.trashPickRestore.addEventListener('click', () => {
     if (state.trash.picked !== null) restoreChats(state.trash.picked)
@@ -648,6 +737,10 @@ const boot = async () => {
 
   refs.composer.addEventListener('submit', (event) => {
     event.preventDefault()
+    if (state.voice.phase === 'recording') {
+      stopRecording()
+      return
+    }
     const text = refs.textarea.value
     if (text.trim() === '') return
     refs.textarea.value = ''
@@ -665,9 +758,8 @@ const boot = async () => {
   window.addEventListener('resize', () => {
     const before = pageHeight
     pageHeight = window.innerHeight
-    if (keyboardDismissed(before, pageHeight) && document.activeElement === refs.textarea) {
-      refs.textarea.blur()
-    }
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    fieldToRelease(before, pageHeight, active, [refs.textarea, refs.searchInput])?.blur()
   })
   refs.sendButton.addEventListener('pointerdown', (event) => {
     if (document.activeElement === refs.textarea) event.preventDefault()
@@ -681,6 +773,480 @@ const boot = async () => {
       fitTextarea()
       apply(setDraft(state, refs.textarea.value))
     })
+  })
+
+  /**
+   * When the current recording began, in wall-clock milliseconds: the
+   * recording's length the window planner needs, without reading the
+   * audio itself.
+   */
+  let lastSpeechMs = 0
+
+  /** Fold the server's whisper status into the state; a failed fetch changes nothing. */
+  const refreshVoice = async () => {
+    try {
+      const reply = await fetchVoice()
+      apply((current) => setVoice(current, voiceFromStatus(current.voice, reply)))
+    } catch {
+      return
+    }
+  }
+
+  /** Poll the setup's progress until the server says it stopped. */
+  const followSetup = async () => {
+    await refreshVoice()
+    if (state.voice.settingUp) setTimeout(() => void followSetup(), 1000)
+  }
+
+  /**
+   * The dictated region of the draft, and the point in the draft where
+   * the transcript folds in. Chunks decode one after another at stop.
+   */
+  let dictatedAt = 0
+  let dictationPass = 0
+  /** Everything decoded so far, tidied when it folds into the draft. */
+  let dictatedText = ''
+  /** How many of the decoded sentences are already on the page. */
+  let shownSentences = 0
+  /** The fade-beat the next sentence takes, so a chunk staggers in. */
+  let sentenceBeat = 0
+  /** True from stop until the words fold into the draft. */
+  let finalizing = false
+  let finalError = /** @type {string | null} */ (null)
+  let revealTimer = /** @type {ReturnType<typeof setTimeout> | null} */ (null)
+  /** Where the dictated words go inside the transcript layer, between the draft's two halves. */
+  let dictationSlot = /** @type {HTMLElement | null} */ (null)
+  /** Every bar's loudness since the mic tap, oldest first. */
+  let tapeLevels = /** @type {number[]} */ ([])
+  /** The mic's readings since the last bar was laid. */
+  let tapeReadings = /** @type {number[]} */ ([])
+  /** How many bars the decode's tape has, measured at stop. */
+  let tapeCount = 0
+  /** How many bars the decode has lit; it only grows. */
+  let litBars = 0
+  let tapeTimer = /** @type {ReturnType<typeof setInterval> | null} */ (null)
+  let tapeFrame = /** @type {number | null} */ (null)
+  /** When the tape began to scroll, on the document timeline. */
+  let tapeStartMs = 0
+  /** The waveform's width and the next bar's place in the recording, from the first tick. */
+  let tapeWidth = 0
+  let nextBar = 0
+  let recordStartMs = 0
+  let recordedMs = 0
+  /** The decode so far: the chunk total once chunk 0 says it, and the last answer's time. */
+  let decodeChunks = /** @type {number | null} */ (null)
+  let answeredChunks = 0
+  let lastAnswerMs = 0
+
+  /** A bar per this much recording; the mic is read four times a bar. */
+  const TAPE_SAMPLE_MS = 100
+  const TAPE_READ_MS = 25
+  /** A bar's width, and the distance from one bar to the next (Claude's 3 and 5.4). */
+  const TAPE_BAR_PX = 3
+  const TAPE_PITCH_PX = 5.5
+  /** How long a new bar takes to rise, and an old one to sink as it leaves. */
+  const TAPE_GROW_MS = 120
+  const TAPE_SHRINK_MS = 240
+  /** The scroll's length: an hour, far past any dictation the silence stop allows. */
+  const TAPE_SCROLL_MS = 3_600_000
+  /** How long the full tape holds before the words fold into the draft. */
+  const MERGE_BEAT_MS = 600
+
+  /** The strip of bars, pinned to the waveform's right edge. */
+  const tape = () => /** @type {HTMLElement} */ (refs.waveform.firstElementChild)
+
+  /**
+   * Make one bar: its loudness sets its height (once — so its caps stay
+   * round) and whether it is quiet; it sits `x` from the strip's origin.
+   *
+   * @param {number} level 0..1
+   * @param {number} x pixels from the strip's origin
+   * @returns {HTMLElement}
+   */
+  const makeBar = (level, x) => {
+    const bar = document.createElement('i')
+    bar.style.height = `${barHeight(level)}px`
+    bar.style.translate = `${x}px -50%`
+    bar.classList.toggle('quiet', !soundsLikeSpeech(level))
+    return bar
+  }
+
+  /**
+   * Lay the bar for recording moment `index` on the scrolling strip. It
+   * rises as it enters on the right, rides the scroll and sinks as it
+   * leaves on the left, then goes. Its life is pinned to the strip's
+   * clock, so a bar laid late still stands where the scroll put it.
+   *
+   * @param {number} index the bar's place, 0 at the mic tap
+   * @param {number} level 0..1
+   */
+  const layBar = (index, level) => {
+    const bar = makeBar(level, index * TAPE_PITCH_PX - TAPE_BAR_PX)
+    tape().querySelector('.head')?.classList.remove('head')
+    bar.classList.add('head')
+    tape().append(bar)
+    const life = Math.max(
+      ((tapeWidth - TAPE_BAR_PX) / TAPE_PITCH_PX + 1) * TAPE_SAMPLE_MS,
+      TAPE_GROW_MS + TAPE_SHRINK_MS,
+    )
+    const ride = bar.animate(
+      [
+        { scale: '1 0.2', offset: 0 },
+        { scale: '1 1', offset: TAPE_GROW_MS / life },
+        { scale: '1 1', offset: 1 - TAPE_SHRINK_MS / life },
+        { scale: '1 0.3', offset: 1 },
+      ],
+      { duration: life, fill: 'both' },
+    )
+    ride.startTime = tapeStartMs + index * TAPE_SAMPLE_MS
+    ride.finished.then(
+      () => bar.remove(),
+      () => {},
+    )
+  }
+
+  /**
+   * Start the tape: the strip scrolls left on the compositor, a bar's
+   * pitch per sample, and the waveform fills with silent dots that were
+   * already riding it, so it opens full.
+   */
+  const startTape = () => {
+    const strip = tape()
+    strip.getAnimations({ subtree: true }).forEach((running) => running.cancel())
+    strip.replaceChildren()
+    tapeWidth = refs.waveform.clientWidth
+    tapeStartMs = document.timeline.currentTime === null ? 0 : Number(document.timeline.currentTime)
+    const scroll = strip.animate(
+      [
+        { transform: 'translateX(0)' },
+        { transform: `translateX(${(-TAPE_SCROLL_MS / TAPE_SAMPLE_MS) * TAPE_PITCH_PX}px)` },
+      ],
+      { duration: TAPE_SCROLL_MS, easing: 'linear' },
+    )
+    scroll.startTime = tapeStartMs
+    const before = Math.ceil(tapeWidth / TAPE_PITCH_PX)
+    for (let index = -before; index < 0; index++) layBar(index, 0)
+    nextBar = 0
+  }
+
+  /**
+   * One read of the mic while recording: the reading counts toward the
+   * next bar, speech keeps the recording alive, and each bar falls due a
+   * sample apart on the strip's clock.
+   */
+  const tapeTick = () => {
+    if (tapeWidth === 0) {
+      if (refs.waveform.clientWidth === 0) return
+      startTape()
+    }
+    const level = loudness(shellMic?.micLevel?.() ?? 0)
+    if (soundsLikeSpeech(level)) lastSpeechMs = Date.now()
+    if (speechTimedOut(lastSpeechMs, Date.now())) {
+      stopRecording()
+      return
+    }
+    tapeReadings.push(level)
+    const now = document.timeline.currentTime === null ? 0 : Number(document.timeline.currentTime)
+    const due = Math.floor((now - tapeStartMs) / TAPE_SAMPLE_MS)
+    while (nextBar <= due) {
+      const peak = peakLevel(tapeReadings)
+      tapeReadings = []
+      tapeLevels.push(peak)
+      layBar(nextBar, peak)
+      nextBar += 1
+    }
+  }
+
+  /**
+   * Light the bars, left to right, up to this much of the recording.
+   *
+   * @param {number} progress 0..1
+   */
+  const lightTape = (progress) => {
+    const bars = tape().children
+    const lit = Math.min(tapeCount, Math.round(progress * tapeCount))
+    for (let at = litBars; at < lit; at++) bars[at]?.classList.add('lit')
+    litBars = Math.max(litBars, lit)
+  }
+
+  /**
+   * One frame of the decode: the tape fills as far as the chunks have
+   * come, creeping on through the chunk in flight.
+   *
+   * @param {number} now the frame's time
+   */
+  const decodeFrame = (now) => {
+    tapeFrame = requestAnimationFrame(decodeFrame)
+    lightTape(
+      decodeProgress({
+        recordedMs,
+        chunks: decodeChunks ?? guessChunks(recordedMs),
+        answered: answeredChunks,
+        sinceAnswerMs: now - lastAnswerMs,
+      }),
+    )
+  }
+
+  /** Stop the mic reads and the decode's frames, whichever phase runs. */
+  const stopTapeFrames = () => {
+    if (tapeTimer !== null) clearInterval(tapeTimer)
+    tapeTimer = null
+    if (tapeFrame !== null) cancelAnimationFrame(tapeFrame)
+    tapeFrame = null
+  }
+
+  /**
+   * At stop: the scroll ends and the whole recording rises in its place,
+   * left to right, one bar per stretch of it, ready to light as it
+   * decodes.
+   */
+  const settleTape = () => {
+    const strip = tape()
+    strip.getAnimations({ subtree: true }).forEach((running) => running.cancel())
+    const width = refs.waveform.clientWidth
+    tapeCount = Math.max(1, Math.floor((width - TAPE_BAR_PX) / TAPE_PITCH_PX) + 1)
+    const bars = tapeBars(tapeLevels, tapeCount).map((level, at) =>
+      makeBar(level, -TAPE_BAR_PX - (tapeCount - 1 - at) * TAPE_PITCH_PX),
+    )
+    strip.replaceChildren(...bars)
+    bars.forEach((bar, at) =>
+      bar.animate([{ scale: '1 0.2' }, { scale: '1 1' }], {
+        duration: 220,
+        delay: at * 4,
+        easing: 'cubic-bezier(0.2, 0, 0, 1)',
+        fill: 'backwards',
+      }),
+    )
+    litBars = 0
+  }
+
+  /** Pin the caption over the field's exact box, wherever the page put it now. */
+  const pinLayer = () => {
+    const field = refs.textarea.getBoundingClientRect()
+    const layer = refs.dictationText
+    layer.style.top = `${field.top}px`
+    layer.style.left = `${field.left}px`
+    layer.style.width = `${field.width}px`
+    layer.style.height = `${field.height}px`
+  }
+
+  /**
+   * Lay the draft into the transcript layer with an empty slot at the
+   * reveal point: the layer takes the field's exact size from the mic
+   * tap and never grows, so the page holds still while the sentences
+   * fade in where they will land. The tape says the decode is running.
+   */
+  const openDictationLayer = () => {
+    const draft = refs.textarea.value
+    const head = draft.slice(0, dictatedAt)
+    const tail = draft.slice(dictatedAt)
+    const slot = document.createElement('span')
+    dictationSlot = slot
+    refs.dictationText.replaceChildren()
+    if (head !== '') refs.dictationText.append(/\s$/.test(head) ? head : `${head} `)
+    refs.dictationText.append(slot)
+    const rest = tail.replace(/^\s+/, '')
+    if (rest !== '') refs.dictationText.append(` ${rest}`)
+    refs.dictationText.hidden = false
+    pinLayer()
+  }
+
+  /**
+   * Fade one finished sentence in where it will land, a beat after the
+   * one before it, and keep the newest words in view — the layer clips,
+   * so the read position rides its end.
+   *
+   * @param {string} sentence the finished sentence
+   * @param {number} beat its place in the run, for the stagger
+   */
+  const showSentence = (sentence, beat) => {
+    const slot = dictationSlot
+    if (slot === null) return
+    const block = document.createElement('span')
+    block.className = 'dictation-sentence'
+    block.style.animationDelay = `${Math.min(beat * 90, 450)}ms`
+    block.textContent = `${sentence} `
+    slot.append(block)
+    const layer = refs.dictationText
+    pinLayer()
+    layer.scrollTop = layer.scrollHeight
+  }
+
+  /** Halt the chunks, the waveform and the reveal, and void any answer in flight. */
+  const haltDictation = () => {
+    stopTapeFrames()
+    if (revealTimer !== null) clearTimeout(revealTimer)
+    revealTimer = null
+    dictationPass += 1
+  }
+
+  /** Give the field back and drop the transcript layer. */
+  const closeDictationLayer = () => {
+    dictationSlot = null
+    dictatedText = ''
+    shownSentences = 0
+    sentenceBeat = 0
+    finalizing = false
+    refs.textarea.hidden = false
+    refs.dictationText.hidden = true
+    refs.dictationText.style.height = ''
+    refs.dictationText.replaceChildren()
+    fitAfterRender = true
+  }
+
+  /**
+   * Fold the dictated words into the draft at the dictation point and
+   * hand the field back, scrolled and sized as the layer stood — then
+   * send it if send was what stopped the dictation.
+   */
+  const mergeDictation = () => {
+    revealTimer = null
+    const dictated = spokenQuotes(tidyTranscript(dictatedText)).text
+    const next = withTranscript(refs.textarea.value, dictatedAt, dictatedAt, dictated)
+    const draft = dictated === '' ? refs.textarea.value : next.draft
+    refs.textarea.value = draft
+    closeDictationLayer()
+    if (dictated !== '') {
+      refs.textarea.selectionStart = refs.textarea.selectionEnd = next.cursor
+      refs.textarea.scrollTop = refs.textarea.scrollHeight
+    }
+    const error = finalError
+    finalError = null
+    apply((current) => setDraft(finishVoice(current, error), draft))
+    feelVoice(dictated === '' ? 'nothing' : 'landed')
+  }
+
+  /**
+   * Play what this moment of a dictation feels like, if anything.
+   *
+   * @param {Parameters<typeof voiceHaptic>[0]} moment
+   */
+  const feelVoice = (moment) => {
+    const kind = voiceHaptic(moment)
+    if (kind !== null) haptic(kind)
+  }
+
+  /**
+   * Decode the recording in chunks, one after another, and hand each
+   * chunk's words to the layer as it lands. `pass` voids a run a later
+   * tap replaced.
+   *
+   * @param {number} pass the dictation's run number, voided by stop
+   */
+  const runChunks = async (pass) => {
+    for (let chunk = 0; ; chunk++) {
+      let reply
+      try {
+        reply = await transcribeChunk(chunk)
+      } catch (error) {
+        if (pass !== dictationPass) return
+        finalError = error instanceof Error ? error.message : String(error)
+        break
+      }
+      if (pass !== dictationPass) return
+      decodeChunks = reply.chunks
+      answeredChunks = chunk + 1
+      lastAnswerMs = performance.now()
+      dictatedText = dictatedText === '' ? reply.text : `${dictatedText} ${reply.text}`
+      if (dictationSlot === null) openDictationLayer()
+      const { done } = splitSentences(dictatedText)
+      for (const sentence of done.slice(shownSentences)) showSentence(sentence, sentenceBeat++)
+      shownSentences = done.length
+      if (chunk + 1 >= reply.chunks) break
+    }
+    if (pass !== dictationPass) return
+    stopTapeFrames()
+    lightTape(1)
+    const { rest } = splitSentences(dictatedText)
+    if (rest !== '') showSentence(rest, sentenceBeat++)
+    revealTimer = setTimeout(mergeDictation, MERGE_BEAT_MS)
+  }
+
+  /** Record through the shell's mic; the tape scrolls with its loudness. */
+  const startRecording = () => {
+    const refused = shellMic?.micStart === undefined ? 'missing' : shellMic.micStart()
+    if (refused !== null && refused !== undefined && refused !== '') {
+      apply((current) => finishVoice(current, voiceError(refused)))
+      return
+    }
+    dictatedAt = refs.textarea.selectionStart
+    dictatedText = ''
+    shownSentences = 0
+    sentenceBeat = 0
+    finalizing = false
+    finalError = null
+    lastSpeechMs = Date.now()
+    apply((current) => beginRecording(current))
+    feelVoice('start')
+    tape()
+      .getAnimations({ subtree: true })
+      .forEach((running) => running.cancel())
+    tape().replaceChildren()
+    tapeWidth = 0
+    tapeLevels = []
+    tapeReadings = []
+    recordStartMs = performance.now()
+    tapeTimer = setInterval(tapeTick, TAPE_READ_MS)
+  }
+
+  /**
+   * Stop the shell's mic, then decode what it kept: the tape settles into
+   * the whole recording and lights up as the chunks answer, the layer
+   * shows each finished sentence as it lands, and the transcript folds
+   * into the draft once the last one is in.
+   */
+  const stopRecording = () => {
+    if (finalizing) return
+    finalizing = true
+    haltDictation()
+    shellMicStop()
+    feelVoice('stop')
+    recordedMs = performance.now() - recordStartMs
+    decodeChunks = null
+    answeredChunks = 0
+    lastAnswerMs = performance.now()
+    settleTape()
+    apply((current) => beginTranscribing(current))
+    openDictationLayer()
+    tapeFrame = requestAnimationFrame(decodeFrame)
+    void runChunks(dictationPass)
+  }
+
+  /** Throw the recording away: the mic stops and the draft is as it was before. */
+  const discardRecording = () => {
+    haltDictation()
+    shellMicStop()
+    finalError = null
+    closeDictationLayer()
+    apply((current) => finishVoice(current, null))
+  }
+
+  /** The shell's mic bridge: absent when the installed shell predates dictation. */
+  const shellMic = shell
+
+  /** Stop the shell's mic, swallowing an old shell's missing bridge. */
+  const shellMicStop = () => shellMic?.micStop?.()
+
+  refs.mic.addEventListener('click', () => {
+    const action = micTap(state.voice)
+    if (action === 'open-setup') {
+      apply(openVoiceSheet(state))
+      void refreshVoice()
+      return
+    }
+    if (action === 'start') startRecording()
+    if (action === 'stop') stopRecording()
+  })
+
+  refs.dictationCancel.addEventListener('click', discardRecording)
+
+  refs.voiceSetup.addEventListener('click', async () => {
+    try {
+      await startVoiceSetup()
+      void followSetup()
+    } catch (error) {
+      apply((current) => fail(current, `voice setup: ${String(error)}`))
+    }
   })
 
   refs.plus.addEventListener('click', () => apply(toggleMenu(state)))
@@ -836,6 +1402,21 @@ const boot = async () => {
       apply(openMessagePhoto(state, photo.index, photo.photo))
       return
     }
+    const artifact = /** @type {HTMLElement} */ (event.target).closest('[data-artifact]')
+    if (artifact !== null) {
+      if (shell !== undefined && !shell.held()) {
+        apply(fail(state, 'artifact: the app does not hold its bridge token; reopen PiChat'))
+        return
+      }
+      apply(
+        openArtifact(state, {
+          id: artifact.getAttribute('data-artifact') ?? '',
+          title: artifact.getAttribute('data-artifact-title') ?? 'Artifact',
+          language: artifact.getAttribute('data-artifact-lang') ?? '',
+        }),
+      )
+      return
+    }
     const tapped = /** @type {HTMLElement} */ (event.target).closest('[data-install]')
     if (tapped !== null) {
       tapped.closest('.install-card')?.classList.add('answered')
@@ -977,6 +1558,19 @@ const boot = async () => {
       const match = /^a(\d+):(\d+)$/.exec(key)
       if (match === null) return null
       return { kind: 'thought', segment: Number(match[1]), step: Number(match[2]) }
+    }
+    const card = target.closest('.transcript .shell-run')
+    if (card !== null) {
+      // the command's own line carries its key: `c<row>:<step>` inside an activity row, `s<row>` for the user's own
+      const row = card.closest('[data-segment]')
+      if (row === null) return null
+      const key = card.querySelector('.shell-command')?.getAttribute('data-toggle') ?? ''
+      const step = /^c\d+:(\d+)$/.exec(key)
+      return {
+        kind: 'command',
+        segment: Number(row.getAttribute('data-segment')),
+        step: step === null ? null : Number(step[1]),
+      }
     }
     const message = target.closest('.transcript [data-segment]')
     if (message !== null) {
@@ -1330,6 +1924,18 @@ const boot = async () => {
         )
         return
       }
+      if (target.kind === 'command') {
+        const segment = segments(state.turns)[target.segment]
+        if (segment === undefined) return
+        const text = commandCopy(segment, target.step)
+        if (text === null) return
+        haptic('confirm')
+        copyText(text).then(
+          () => {},
+          () => apply(fail(state, 'copy failed: clipboard unavailable')),
+        )
+        return
+      }
       if (target.kind === 'segment') {
         // a static hold only arms picking; the drag that follows starts it
         if (state.textPick === null) {
@@ -1522,6 +2128,60 @@ const boot = async () => {
   document.addEventListener('touchcancel', releaseDrawer)
 
   /**
+   * Whether a touch on `target` lands in something that scrolls sideways
+   * (a code block, a table, command output): its sideways strokes scroll
+   * it, never switch tabs.
+   *
+   * @param {EventTarget | null} target
+   * @returns {boolean}
+   */
+  const scrollsSideways = (target) => {
+    for (
+      let node = target instanceof Element ? target : null;
+      node !== null;
+      node = node.parentElement
+    ) {
+      const overflow = getComputedStyle(node).overflowX
+      if ((overflow === 'auto' || overflow === 'scroll') && node.scrollWidth > node.clientWidth) {
+        return true
+      }
+    }
+    return false
+  }
+
+  /** @type {{ x: number, y: number, t: number } | null} */
+  let swipeStart = null
+  document.addEventListener(
+    'touchstart',
+    (event) => {
+      const touch = event.touches[0]
+      const typing = event.target instanceof Element && event.target.matches('textarea, input')
+      swipeStart =
+        event.touches.length === 1 &&
+        touch !== undefined &&
+        !typing &&
+        !tabSwipeBlocked(state) &&
+        !scrollsSideways(event.target)
+          ? { x: touch.clientX, y: touch.clientY, t: event.timeStamp }
+          : null
+    },
+    { passive: true, capture: true },
+  )
+  document.addEventListener('touchend', (event) => {
+    const start = swipeStart
+    swipeStart = null
+    const touch = event.changedTouches[0]
+    if (start === null || touch === undefined || pressedThisTouch || tabSwipeBlocked(state)) return
+    const direction = swipeDirection(
+      touch.clientX - start.x,
+      touch.clientY - start.y,
+      event.timeStamp - start.t,
+    )
+    const tab = direction === null ? null : tabAfter(activeTab(state), direction)
+    if (tab !== null) goToTab(tab)
+  })
+
+  /**
    * Delete chats one by one, forget those that went, and report any that
    * could not be deleted (a chat mid-run is refused).
    *
@@ -1630,9 +2290,9 @@ const boot = async () => {
     refs.modelSheet,
     refs.menuSheet,
     refs.pickerSheet,
-    refs.searchSheet,
-    refs.trashSheet,
+    refs.usageSheet,
     refs.contextSheet,
+    refs.voiceSheet,
   ]) {
     const panel = /** @type {HTMLElement} */ (sheet.querySelector('.sheet-panel'))
     sheet.addEventListener(
@@ -1727,12 +2387,7 @@ const boot = async () => {
    *
    * @param {boolean} on
    */
-  const immersive = (on) =>
-    inBench
-      ? undefined
-      : /** @type {{ PiChatShell?: { immersive?: (on: boolean) => void } }} */ (
-          /** @type {unknown} */ (window)
-        ).PiChatShell?.immersive?.(on)
+  const immersive = (on) => shell?.immersive?.(on)
 
   /** @param {import('./photogesture.js').Frame} frame */
   const paintPreview = (frame) => {
@@ -1764,6 +2419,8 @@ const boot = async () => {
   }
 
   refs.previewClose.addEventListener('click', closePhotoPreview)
+
+  refs.viewerClose.addEventListener('click', () => apply(closeViewer(state)))
   refs.preview.addEventListener('contextmenu', (event) => event.preventDefault())
   refs.preview.addEventListener('touchstart', (event) => {
     if (/** @type {Element} */ (event.target).closest('button') !== null) return
@@ -1825,13 +2482,7 @@ const boot = async () => {
     },
   })
 
-  if (!inBench) {
-    startCaptures(
-      /** @type {{ PiChatShell?: import('./capture.js').CaptureShell }} */ (
-        /** @type {unknown} */ (window)
-      ).PiChatShell,
-    )
-  }
+  startCaptures(shell)
 
   new ResizeObserver(() => {
     refs.transcript.scrollTop = keepPinned(refs.transcript, followsBottom(), holding)
@@ -1882,6 +2533,9 @@ const boot = async () => {
     (out) => apply((current) => setOut(current, out)),
     (error) => console.warn('plan quota unavailable', error),
   )
+  refreshVoice().then(() => {
+    if (state.voice.settingUp) void followSetup()
+  })
 }
 
 boot().catch((error) => {

@@ -4,6 +4,849 @@ Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and milestones: [PLAN.md](PLAN.md). This file records _done_,
 _decisions_, _gotchas_, and _next_.
 
+## Status snapshot (2026-12-18, midday) — fetch: the first real week's failures, read
+
+**Audit of 133 `fetch` calls in nine chats (16–18 Dec), each failure replayed
+against the live site; five bugs fixed, `just check` green (1,614 specs);
+needs `just restart` to reach the model.** The user's report: fetch fails on
+sites Firefox + BPC opens every time.
+
+- **The 29 errors, by cause.** Session timestamps are batch-end times (pi
+  stamps every result of a parallel tool batch when the slowest one ends —
+  a `yt-dlp` call made two fetches look like 147 s), so each case was
+  re-run live.
+  - **Cloudflare managed challenge: 11 errors, 11 sites** (Ámbito, Búsqueda,
+    El Ciudadano, The Diplomat, Commons Library, ex-ante.cl, Cámara de
+    Chile, OHCHR, Social Blade, speakrj, pcserverandparts): `cf-mitigated:
+challenge`, a 5–6 KB interstitial for every user-agent, Googlebot
+    included. Not BPC's territory: in Firefox the browser passes the
+    challenge with JS; a plain HTTP client has a non-browser TLS
+    fingerprint and no JS. **Structural; open** — the decision is below.
+  - **Our own bugs, fixed today** (8 calls):
+    1. `src/article.mjs`: a page that wraps **every paragraph in a
+       component of its own** (BBC `p < div.GridItem < div.Grid <
+div[data-component=text-block]`, CFR `p < div < div.col-span-8`)
+       scored each wrapper for one paragraph, so the article came back as
+       its longest paragraph and short enough to look walled. A
+       paragraph's score now goes to the nearest ancestor holding more
+       than one element. BBC: 205 → 12,088 characters.
+    2. `CHALLENGE_MARK` took `challenge-platform` for an interstitial;
+       Cloudflare's script detection
+       (`/cdn-cgi/challenge-platform/scripts/jsd/main.js`) rides on every
+       page it proxies. Short real pages (CFR, socialcounts) came back
+       "blocked (HTTP 200)". The mark is gone; `cf-chl`, `__cf_chl`,
+       `cf_chl_opt` and the titles stay.
+    3. `assess` took a subscription **appeal after a whole article** for a
+       cut (Times of Israel closes every article with "For as little as
+       $6 a month…") and sent the reader to the archives for nothing. The
+       prompt now counts only when the text is short, like the other two
+       signs.
+    4. An error said "Nothing was read." and dropped the notes — a connect
+       timeout, a redirect loop and "Googlebot was already refused" were
+       invisible. The error is now `Could not read …: …` then `On the
+way: …` with every note.
+    5. BPC parity: BPC sends `X-Forwarded-For: 66.249.66.1` with every
+       Googlebot request; we sent none. Now both the rule-driven and the
+       fallback Googlebot request do (`GOOGLEBOT_IP`, `headersFor`); the
+       five sites in the logs that admit Googlebot (Guardian ×3, Jewish
+       Chronicle, gov.br) and La Diaria, which asks as Googlebot by rule,
+       still read whole.
+  - **Not the tool's**: 5 × 404 on paths the model guessed (vidiq ×3,
+    youtubers.me, hypeauditor), `maxChars: 200000` past the 100k bound
+    (validation), nexlev 429 ×4 and playboard 453 (SPAs with no text for
+    a fetch), bairesparatodos connect timeout, api.worldbank.org 38–45 s
+    (a slow JSON API at the budget's edge), noxinfluencer redirect loop,
+    Tico Times ×2 — Sucuri's 307 whose script sets a cookie.
+- **False "Paywalled" on text that was whole**: BBC ×2 and Times of Israel
+  (bugs 1 and 3). Al-Monitor was a real wall (BPC: "fetch from
+  archive.is") and even the archive copy held only the free part.
+- **BPC's full potential, measured against the pinned package (4.5.1.5;
+  `just bpc-check` says upstream has not moved).** Request shaping is
+  ported whole: 92 Googlebot rules, 4 Facebook, referers, custom headers,
+  `random_ip`, cookie hold/drop. Not portable, so not ported:
+  `block_regex` (433 rules), `cs_code` (142), overlay removal. **Portable
+  and dropped** — `KEPT` in `src/bpc.mjs` prunes them out: `ld_json_url`
+  (52 rules: WordPress REST `/wp-json/wp/v2/posts/<id>`, whose
+  `content.rendered` is often whole where the page is trimmed),
+  `ld_json` (28: JSON-LD `articleBody` replaces the text; we take it only
+  when the HTML holds under 60% of it), `ld_json_next`/`_source` (6),
+  `ld_archive_is` (3, covered by our generic archive step), `add_ext_link`
+  (80: BPC's own link is `archive.today?run=1&url=`, i.e. _save it now_ —
+  we only look for copies that exist). Deliberately not mirrored: BPC's
+  mobile Googlebot UA (it mirrors the browser's device; desktop Googlebot
+  is what every site in the logs admitted).
+- **Open, for a decision.** (1) A **render route**: when the HTTP chain is
+  refused, the app's own WebView loads the page and hands back the DOM —
+  a real Chromium answers the challenge, carries a browser fingerprint
+  and runs the scripts that fill SPA shells; the capture broker is the
+  pattern; it needs a WebView with no bridge and its own cookie jar.
+  (2) Port `ld_json_url`, and ask archive.today to save when no copy
+  exists (BPC's `run=1`). (3) Sucuri's cookie redirect, decodable without
+  a browser by a whitelisted expression evaluator (string literals,
+  `+`, `String.fromCharCode`) — never `eval` of network text.
+
+## Status snapshot (2026-12-16, morning) — fetch: pages read whole, paywalls bypassed
+
+**Built in one session; `just check` green; needs `just restart` to reach
+the model.** Design: PLAN.md §4.1 "Page fetching". The user's ask: a
+separate `fetch` tool like `watch_video` — no bash, no curl — with Bypass
+Paywalls Clean ([bpc_uploads](https://gitflic.ru/project/magnolia1234/bpc_uploads))
+invoked whenever the agent fetches a URL, so paywalled articles don't stop
+it.
+
+- **The tool** (`src/fetch-tool.mjs`, `fetch`): a url in, the page's
+  markdown out under a header — title, site/byline/date, URL, `Read: …`,
+  `Note: …`, and `Paywalled: …` when only the free part was had. JSON,
+  text and PDFs come back as text. `maxChars` 1k–100k, default 20k.
+  Registered in `main.mjs` beside `youtube_search`; its guideline tells the
+  model never to curl or wget a page.
+- **The chain** (`src/page-reader.mjs`): request shaped by the site's rule
+  → as Googlebot → under its own name (`pichat-fetch/1.0`; a header value
+  must be ASCII — a typographic apostrophe threw) → with the cookies the
+  site set, minus the rule's drops → archive.today → the Wayback Machine.
+  45 s budget, 15 MB body cap (archive.today snapshots inline every
+  graphic: the FT's is 10.8 MB). A copy is taken only when it says more
+  than the live page; an archived challenge page is refused.
+- **BPC as data** (`src/bpc.mjs`): `tools/fetch-bpc.sh` pins
+  `bypass_paywalls_clean-latest.xpi` by sha256 (it caught a mistyped pin),
+  `src/bpc-cli.mjs` evaluates `sites.js` in a vm sandbox **at vendoring
+  time only** and keeps the request-relevant keys as
+  `vendor/bpc/sites.json` (125 KB: 573 default rules, 12 updates, 371
+  custom, 417 no-fix). Precedence mirrors BPC's own setup: an update
+  replaces the default of the same title, a custom rule the default for its
+  domain, an exception the group's rule for its domains. Cross-realm
+  gotcha: sandbox objects fail `instanceof RegExp` and `assert.deepEqual`;
+  they are recognised by `Object.prototype.toString` and copied with
+  `Array.from`. `just bpc` re-vendors, `just bpc-check` reports upstream.
+- **Extraction** (`src/html.mjs` tolerant parser, `src/article.mjs`):
+  Readability-style scoring in which **any block holding only inline text
+  is a paragraph** — archive.today rewrites every `<p>` into
+  `<div style="display:block">` and strips classes, so a page can hold
+  thousands of words and no `<p>`. Chrome pruned by tag, role and class
+  name; standalone ad/share/related lines dropped. Parser: 169 ms for
+  10.8 MB.
+- **Measured live from this phone**: the Guardian answers 403 to a plain
+  request and lets Googlebot through — whole in 1.2 s; Business Insider and
+  the NYT read whole, directly, under BPC's own rules in under 1.2 s; FT
+  and Bloomberg (Cloudflare refuses everything) whole from archive.today in
+  7–12 s; an arXiv PDF in 0.9 s; a JSON API as JSON. The Wayback Machine
+  answers 429 to this IP today (my own CDX probing triggered it) — handled,
+  archive.today is asked first.
+- **Found by the specs, not by reading**: a shared unlisted-plan object
+  leaked one site's headers into the next; a test fake that ignored
+  `redirect` hid a missing `redirect: 'manual'`; `new Response(string)` is
+  `text/plain`, not HTML.
+- **Not done**: rendering `details.route`/`verdict` on the tool card in the
+  UI; a periodic `just bpc-check` nudge.
+
+## Status snapshot (2026-12-15, evening) — retina: agents watch video
+
+**All seven build-order steps built and committed, `just check` green;
+steps 1–4 live since the restarts, 5–7 need another `just restart`.**
+Design: [retina.md](retina.md) (binding; its §12 build order). Done in one
+session (two provider quota cut-offs aside):
+
+- **Shell fix** (073bc17, retina §9): root cause was pi's `which bash`
+  — this Termux has no `which`, so pi fell back to dash. pi-serve
+  resolves bash from PATH once at start (`src/shell-tool.mjs`; the
+  `shellPath` setting wins), registers pi's own `bash` tool bound to it
+  via `customTools` (pi lets a custom tool replace a built-in by name),
+  and runs the user's `!` commands on the same shell. **Verify after
+  restart: ask the model to run `echo $BASH_VERSION; time true`.**
+- **watch_video sees** (cbc7c12): the mobile innertube clients (visionOS,
+  iOS, Android, ANDROID_VR) return `storyboards.playerStoryboardSpecRenderer
+.spec` — three levels, 48×27 / 80×45 / 160×90 (no 320×180 without the
+  web client). `src/storyboards.mjs` parses it, `src/ffmpeg.mjs` runs
+  ffmpeg bytes-in/bytes-out and stamps every tile with its time
+  (drawtext; `text='0\:12'` — the colon must be escaped even quoted),
+  `src/sponsorblock.mjs` fetches segments once (sponsor 4:37–5:35, intro
+  1:02–1:05 on the test video, as measured). For a seeing model
+  (`ctx.model.input` includes `image`) watch_video returns up to 6
+  stamped sheets (800×450 ≈ 460 tokens each; a range picks the covering
+  ones; a long video's are spaced evenly) between the header and the
+  transcript; a text-only model gets none. Sheets are cached under
+  `~/.pichat/videos/<key>/sheets/` and warmed with the link. Live: first
+  watch 2.8 s, a range watch from cache 8 ms. yt-dlp's `sb` formats parse
+  as levels too.
+- **The video index** (fa2ba11, `src/video-index.mjs`): the background
+  worker. yt-dlp downloads ≤480p h264+audio into `~/.pichat/videos/<key>/
+source.mp4`, ffmpeg finds cuts (`scale=160:-2,select='gt(scene\,0.35)'`,
+  full decode 10 s), one tile per shot 500 ms after its cut (halfway
+  through shorter shots), a filler every 10 s inside long shots, flashes
+  <500 ms merged, same-picture tiles dropped (dHash over a 9×8 **RGB**
+  thumbnail + mean colour — a grey hash calls a red card and a blue card
+  the same picture), tiles 320 px wide stamped and tiled 4×4 into sheets,
+  then tone (`silencedetect` pauses, `ebur128` momentary loudness ≥ median
+  +6 LU for ≥1 s, integrated LUFS) → `index.json`. **Measured on
+  kQf7sUyjQ_o (5:40): 24 s** — download 6.8 s (18 MB), detection 10 s,
+  extraction 5 s, 5 sheets 1 s, tone 1 s; 56 shots, 67 tiles. watch_video
+  says how indexing stands and, once ready, shows the shot sheets + the
+  tone line instead of the storyboard. Open: Parakeet for videos without
+  captions (watch_video still refuses those), a UI progress label (only
+  the model reads the status line today).
+- **video_frame** (bdc17a6, `src/frame-tool.mjs`): looks `[{t, crop?,
+size?, span?}]` → one image each (JPEG, `format=yuvj420p`), named in a
+  line. Measured: a seek from the 480p copy ≈ 220 ms, a 4-frame strip
+  300 ms. `full` (≤1568 px) fetches a 1080p stretch with `yt-dlp
+--download-sections` (**11 s**, kept under `<key>/full/`) and **locates
+  the moment by matching the indexed copy's frame** (dHash+colour over the
+  stretch's frames) because yt-dlp cuts where keyframes let it (0.3 s off
+  here); falls back to the copy with a note. Vision-gated via
+  `visionTools`. UI: "Looking closely at the video…", "looked at N video
+  moments". The full chain was run live on the test video (Equus screen
+  readable at 1568×882; strip catches the 3:21.5→3:22 cut).
+- **The pre-turn pick** (d7fe373, `src/retina.mjs`): in the messages
+  route, before `run.start`, every message about a watched video (linked,
+  else the last `watch_video`/`video_frame` call in the transcript) is
+  searched by its words in `<root>/<key>/cues.sqlite` (FTS5 over the
+  caption cues, porter unicode61; terms from `termsOf`: possessives
+  stripped, links and clock times dropped, stop/video words out). Hits
+  cluster 90 s apart (`clustersOf`; a cluster ends at the next cue's
+  start); the densest is the window, others are "also mentioned", a
+  cluster inside a SponsorBlock segment is skipped and labelled (unless
+  it is the only one). Seeing models get the window as frames from the
+  indexed copy (`looksToJpegs`, spread over the budget: ≤30k ctx → 2,
+  ≤100k → 4, above → 8) plus one stamped strip of 320 px tiles for the
+  other mentions (`stripOf`; `hstack` needs ≥2 tiles, one is stamped
+  alone); until the index is ready, the storyboard sheets covering the
+  window (`watch.sheetsFor`); never more than `MAX_PHOTOS` images with
+  the user's photos first. A text-only model gets the `[retina]` line
+  and the matched lines. Deictic follow-ups ("zoom there") resolve to the
+  `[m:ss]` times in the model's last reply (±3/8 s), else the window
+  sent last, kept per session in memory. Live on the test video: "the 28
+  bones" → the wireframe-horse frame at 0:22 (231 ms first time, cached
+  after); "now the horse's hocks" → 4 frames 3:19–4:31 + a 0:35 tile
+  (1.4 s the first time).
+- **Context eviction** (3f8fde3, `src/eviction.mjs`): a pi `context`
+  extension; once the chat's context is half full (100k tokens when the
+  window is unknown) the pictures of every `watch_video`/`video_frame`
+  result but the two most recent become a line saying how to see them
+  again, and stay out; the user's photos are never touched. Not yet seen
+  live (needs a chat that reaches 50%).
+- **Local uploads** (093b2a1): a video picked with + → Document rides the
+  document path. `public/documents.js` knows mp4/mov (ftyp at byte 4),
+  WebM/Matroska (EBML) and AVI, limit 200 MB (`limitFor(head)`;
+  non-videos still stop at 20 MB); the store streams it in, then
+  `prepare` runs `src/local-video.mjs`: the index takes the file in place
+  (`ensure(watched, { source })`), `src/asr.mjs` reads the sound as a
+  16 kHz wav and has Parakeet hear it with word timings (`t0`/`t1`),
+  grouped into cues at pauses; the result is kept as a watched video
+  `<root>/<key>.json` with `upload: { id, path, heard, shots, sheets }`
+  (key = first 16 hex of the sha256, url `upload:<sha>`; a failed hearing
+  is retried next time). The message carries `<document kind="video" … key
+duration shots sheets heard>` with the heard lines; `blockFor` waits up
+  to 8 s for the work, else says it is still being indexed.
+  `watch_video` takes a key as `url`; `video_frame` takes a key as
+  `video` (indexes the file in place via the `kept` dep); the pick takes
+  `uploads` (the server collects video keys from the message's documents),
+  shows the video whole as its shot sheets when the message has no terms,
+  and finds an upload again from the message's `<document kind="video">`
+  block or the session's last video. Live on 20 s of the test video: save
+  12 ms, index + hear 3.3 s, 6 shots, 4 cues ("ThoroughBench" heard as
+  "Thorbench" — the name errors the design predicted); follow-up "gpt 6
+  astra" → frames at 0:04, 0:09.
+- **Guard against the provider's safety filter** (eviction.mjs, same
+  day): GLM's code 1301 is an input-side 400 that kills a chat for good —
+  the refused picture stays in the saved history and every turn re-sends
+  it. The design session died that way at 21:39 IST on the opening
+  segment's contact sheet; the measurements are in retina.md §9. The
+  `context` extension now drops the failed turn's pictures on the next
+  request (then all video pictures, then all pictures), with a note to the
+  model, and resets after a turn succeeds. `src/session-repair-cli.mjs`
+  unbricks a dead file (used on the design session: 9 pictures → notes,
+  original in `~/.pichat/trash/`); restart before opening it again.
+- **Gotcha (toolchain)**: a pi-serve started without `LD_PRELOAD`
+  (no termux-exec) cannot run npm's `.bin` shims (`#!/usr/bin/env`), so
+  `npx prettier`/`npx tsc` fail and `just check` dies with exit 127 —
+  fixed (8898d7f) by running the tools through `node` (paths named once
+  in the Justfile). Run `just restart` from a Termux login shell anyway.
+- **Gotcha (provider)**: the GLM plan's 5-hour cap (HTTP 429, code 1308,
+  "已达到 5 小时的使用上限") ends a hosted turn mid-work; the edits
+  before it are on disk. Long sessions re-send the whole chat every turn.
+- **Open**: ASR for _linked_ videos without captions (uploads are heard;
+  a YouTube video with no captions is still refused by watch_video); a UI
+  label for indexing progress; `siti`/blurdetect upgrades; OCR/captioner;
+  reading accuracy of storyboard vs shot sheets on GLM (§11.2); ingest
+  time on a 30–60 min video (§11.4); the eviction seen live.
+- **Gotcha**: `test/identity.test.mjs` "is refused by a client that
+  trusts a different identity" is flaky (~1 in 20, before these changes);
+  rerun when it bites `just check`.
+
+## Status snapshot (2026-12-14, evening) — security holes
+
+**Built and committed, `just check` green; device check pending (new APK in
+~/shared/outbox + `just restart` from Termux):**
+
+- **Hole 2 closed** (3409ace): `ShellCapability` — every main-frame page
+  start mints a token; only the app page (`https://127.0.0.1:7777/`, path
+  `/`) may claim it, once; every `PiChatShell` method takes it first and
+  refuses without it. `public/bridge.js` claims at boot and fills it in;
+  `held()` claims late if the boot claim raced the page start. Old APK +
+  new page ⇒ no bridge (mic, haptics) until the new APK is installed.
+- **Agent tools see fixtures only** (0c03f31, user's pick "never real"):
+  found while tracing hole 2 — `test_app` ran model scripts inside the real
+  app (`/?bench`, same origin) and returned what they read, and
+  `screenshot_app` captured the live screen. Now refused at tool, broker
+  (`FIXTURES_ONLY`) and page; bench mode, `act` steps and `api.js`'s
+  read-only guard are gone. Fixtures open sealed: iframe
+  `sandbox="allow-scripts"` + pi-serve's `FIXTURE_CSP` (sandbox, connect-src
+  'none', frame-src 'none', 'unsafe-eval' for the runner), CORS `*` without
+  credentials on fixture-route files only (opaque origins need it for
+  modules/fonts), `public/fixture-agent.js` injected before `</head>`,
+  answering `ready`/`insets`/`locate`/`evaluate` by postMessage. The app is
+  `visibility: hidden` under a fixture (`.fixture-up`). Frames (fixtures,
+  artifacts) open only once `shell.held()`.
+- **Cross-site refusal**: `/api/*` and `/view/*` answer 403 `cross-site`
+  when `Sec-Fetch-Site` is present and not `same-origin`/`none` — stops a
+  sealed fixture navigating itself to `/view/<id>`, and websites.
+- **New hole found**: `~/.pichat/identity/clients.json` is writable by any
+  Termux process — rogue code can add its own "paired" hash and is let in
+  after the next restart. The vault below replaces it.
+
+- **Non-dumpable pi-serve** (e502811): `native/nodump.c` built by
+  `just native` (in setup, check, restart); `sealProcess()` is main's first
+  act and fails closed. A sealed process is hidden from pgrep, so pi-serve
+  writes `build/pi-serve.pid` and `tools/pi-serve-pid` finds it (signalable
+  but invisible = ours; a visible pid is a reused one). restart/stop keep a
+  pkill fallback for a pre-seal server. **Re-run `just lifecycle`** so the
+  boot script in ~/.termux/boot picks up the pidfile check.
+- **tools-token removed** (f7f6e26): pi-serve deletes the old file at
+  start; ff-shot shoots fixtures only; ui-smoke retired; `just visual` is
+  fixture-only (no live server).
+
+**Vault — designed, not built (next).** User decisions 2026-12-14:
+fingerprint unlock, tools-token removed, GLM key moves into the vault
+(terminal `pi` loses it), **recovery key**: setup shows a 24-word key once;
+typing it reopens the vault on a fresh install (Keystore keys die with an
+uninstall, cleared data or a removed screen lock).
+
+- **UI split**: the web page shows the unlock / setup views (like today's
+  pairing view, reached via open `GET /api/vault` → none/locked/unlocked);
+  Java does the crypto through bridge calls (`vaultCreate(code)`,
+  `vaultUnlock()`): BiometricPrompt, Keystore wrap/unwrap, native POST of
+  VK over `PiServeLink`, then sets the session cookie and reloads. VK never
+  enters page JS.
+
+- **Boot locked**: pi-serve starts knowing no secret. The app, after a
+  BiometricPrompt, unwraps the vault key (VK, 32 random bytes, wrapped by
+  an Android Keystore AES-GCM key that needs strong auth per use) and posts
+  it over the pinned TLS link. pi-serve checks it against a check blob;
+  then mints a **per-boot session token in memory** — the cookie/bearer
+  for everything after. Impostor (stolen key.pem, pi-serve killed) gets
+  nothing without the fingerprint; an unexpected prompt is the tell.
+  Pairing becomes "create the vault" (still behind the notified code).
+- **Non-dumpable**: `native/nodump.c` (N-API, `prctl(PR_SET_DUMPABLE, 0)`)
+  built by Termux clang with
+  `-shared -fPIC -I$PREFIX/include/node -Wl,--unresolved-symbols=ignore-all`;
+  spiked in ~/tmp/sbx: loads via `process.dlopen`, seals, and a child
+  shell then cannot read the parent's `/proc/<pid>/environ`.
+- **At rest, AES-256-GCM under VK**: transcripts (pi's
+  `SessionManager.inMemory(cwd, options, entries)` fed decrypted entries;
+  pi-serve persists appended entries encrypted itself — no pi patching),
+  trash, artifacts, `~/.pichat/files`, videos; GLM key via
+  `AuthStorage.inMemory()`; auth.json removed after migration. Existing
+  plaintext migrated on first unlock. key.pem stays plaintext (TLS must run
+  before unlock; stealing it only allows impersonation, see above).
+- Order: nodump → tools-token removal → vault core + app unlock → GLM key
+  → transcripts → files/artifacts/videos.
+
+## Status snapshot (2026-12-14)
+
+**pi-serve answers only the paired app — live and proven on the phone.**
+Builds on the pinned identity below (2026-12-13). Hole 1 is closed.
+
+- **Rules** (`src/pairing.mjs`): `/api/*` and `/view/*` answer 401
+  `unpaired` unless the caller presents a paired secret (cookie
+  `pichat_client` or `Authorization: Bearer`); static files and
+  `/api/pair*` stay open. `POST /api/pair/code` posts a six-digit code as a
+  high-priority notification with a **Copy** button (`notifyPairing`,
+  full paths: actions run under `dash -c` without PATH). Each code: one
+  attempt, five minutes. 10 s between codes only while one is still
+  waiting. Five wrong in a row lock pairing until restart (notified).
+  Paired secrets are kept as sha-256 in `~/.pichat/identity/clients.json`
+  (0600, newest five). Dev tools use `~/.pichat/identity/tools-token`
+  (bearer; ff-shot sets it as the cookie for live shots, ui-smoke sends
+  it). Health checks hit the open `/`.
+- **App**: `ClientSecret` — 32 random bytes in the app's private file
+  `client-secret`; set as an HttpOnly, Secure, SameSite=Strict cookie
+  before the first load (load waits for `setCookie`'s callback).
+  `PiServeLink` = pinned connection + bearer for mic, capture, bench.
+  Never baked into the APK: APKs are world-readable.
+- **Page**: `public/pairing-view.js` runs before boot when `GET /api/pair`
+  says unpaired: home layout, "Pair this app", six digit boxes mirroring a
+  transparent numeric input laid over them (taps raise the keyboard,
+  paste works, the sixth digit submits), refusal line, and a
+  "Send a new code" link. Pure logic in `public/pairing.js`. Fixtures
+  `pair`, `pair-wrong` are in `just visual`. Design: option B of
+  `~/shared/renders/pairing/` (user liked the Metro option most, but it
+  needs a full redesign).
+- **Proven on the phone**: paired by typed code, then again by Copy →
+  paste, "Send a new code" worked.
+- **Decision**: the app never runs Termux commands (no RUN_COMMAND,
+  no `allow-external-apps`); recovery stays `just restart` in Termux.
+
+## Status snapshot (2026-12-13)
+
+**pi-serve has an identity the app checks: https only, pinned key.** Spec'd,
+`just check` green, and **live and proven on the phone (2026-12-14)** — new
+APK installed, `just restart` run from a Termux shell, every first-check
+green (see the proof line below).
+
+- **Threat model (user, 2026-12-13)**: a prompt-injected agent or rogue
+  program must not read or send out the user's conversations or keys
+  (e.g. to z.ai or any server). Projects may be seen. Decision: keep pi for
+  now; build security around it.
+- **Identity**: `src/identity.mjs` makes a P-256 key + self-signed cert
+  (CN=pi-serve, SAN IP 127.0.0.1, ten years; written with a tiny DER
+  encoder because Termux has no openssl CLI) in `~/.pichat/identity/`
+  (dir 0700, files 0600; `.pem` is already edit-protected). The pin is
+  base64 sha-256 of the SPKI (curl `--pinnedpubkey` format).
+  `createServer({ tls })` serves https; `main.mjs` always passes it.
+- **App**: `tools/build-apk.sh` writes `node src/identity-cli.mjs` into
+  asset `server-pin`. `ServerPin` trusts only that key; the WebView's
+  `onReceivedSslError` proceeds only for a pi-serve url whose cert matches
+  (needs Android 10 for the cert; older phones refuse), else cancels and
+  shows `IdentityPage` (retries every 5 s). Mic, capture and bench uploads
+  use `ServerPin.open` (pinned `HttpsURLConnection`). Cleartext is off
+  app-wide. A new pi-serve key ⇒ rebuild + reinstall the APK.
+- **Tooling**: health checks and ui-smoke use `https://` with
+  `NODE_EXTRA_CA_CERTS=~/.pichat/identity/cert.pem` (curl: `--cacert`);
+  ff-shot opens its WebDriver session with `acceptInsecureCerts` (it only
+  renders). Fixture identity for specs: `fixtures/identity/` (test-only key).
+- **Proven on the phone (2026-12-14)**: the WebView pin path is green end
+  to end in a real chat — app loads over the pinned https (no IdentityPage),
+  streaming works (SSE through `onReceivedSslError`), dictation works
+  (user-dictated message), `web_search` ran, screenshot captured, and a
+  react artifact opened from its card into the viewer: rendered through
+  babel inside the sandboxed iframe over `/view/<id>`, and a real touch on
+  it fired React handlers (counter 0→1, hue shift, filmed frames).
+- **Refusal proven on the phone (2026-12-14)**: pi-serve stopped, an
+  impostor https server with a fresh key on 7777, app brought forward
+  with `am start`: every handshake aborted by the app (`alert certificate
+unknown`), no HTTP request reached the impostor, retries every 5 s (the
+  identity page's cadence, not the offline page's 2 s). Real pi-serve
+  back via `just restart`.
+- **Holes found, still open (next)**:
+  1. ~~pi-serve authenticates no caller~~ — closed 2026-12-14 by pairing
+     (snapshot above).
+  2. `addJavascriptInterface` injects `PiChatShell` into every frame,
+     artifact iframes included (per Android docs; not tested on-device) —
+     model-written artifacts could call `micStart`/`copy`.
+  3. Same-user Termux processes can read pi-serve's memory
+     (`/proc/<pid>/mem`, verified) and `~/.pichat/identity/key.pem`; TLS
+     pinning does not stop rogue code inside Termux.
+  4. Transcripts are plaintext `.jsonl` under `~/.pi/agent/sessions/`.
+
+## Status snapshot (2026-12-11)
+
+**Artifacts landed server-side and end to end in a throwaway-server probe; the
+app card + viewer are wired and spec'd, phone-side tap check + live probe
+remain.** Commit series on top of 6fba2b3.
+
+- **What an artifact is**: a component the model writes inline in an
+  `artifact` tool call (React JSX or a self-contained HTML page), saved under
+  `~/.pi/agent/sessions/<session-id>/artifacts/<artifact-id>/` (`artifact.json`
+  - `main.jsx` / `index.html`, entry map in `src/artifacts.mjs`). User-requested
+    layout: keyed by session id under .pi; trash/restore move the whole
+    `artifacts/` folder along (pi-sessions `trash`/`restore`, spec'd with the
+    fake pi over real files).
+- **Serving**: `GET /view/<id>` composes a page — react artifacts get the
+  vendored react+react-dom+babel script tags, their code embedded as JSON with
+  every `<` escaped (`\u003c`), and `ARTIFACT_BOOTSTRAP` which babel-transforms
+  (presets env[esmodules]+react), runs with React/ReactDOM/require shims, and
+  renders the **default export** via `createRoot`; failures land on the page,
+  never blank. html artifacts serve verbatim. Every response carries
+  `ARTIFACT_CSP = sandbox allow-scripts; default-src 'none'; script-src 'self'
+'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src 'self'
+data:; connect-src 'none'; base-uri 'none'` — opaque origin, no fetch to
+  `/api` even though pi-serve listens on the LAN IP; the iframe adds
+  `sandbox="allow-scripts"` (no allow-same-origin) as the second layer.
+  `'unsafe-eval'` is required: babel-standalone transforms with eval.
+- **Vendor**: `tools/fetch-artifact-vendor.sh` pins react@18.3.1 UMD,
+  react-dom@18.3.1 UMD (UMD died with 18), @babel/standalone@7.26.4 by sha256
+  into `public/vendor/artifact/` (gitignored, in `just setup`, toolchain specs
+  pin the pins). ~3 MB disk, no CDNs at runtime, works offline. Verified in a
+  vm sandbox: UMD needs `self` in the context; react-dom's CJS branch
+  `require`s react, so browser-style (self→global) is the way to test.
+- **Wire contract**: the tool's result text ends with
+  `pichat-artifact <uuid>` (ARTIFACT_MARKER, lives in `public/conversation.js`
+  — the transcript is what survives restarts, so the card parses it from
+  `artifactOf(step)`, never from runtime details). Tool ctx gives the session:
+  `ctx.sessionManager.getSessionId()`.
+- **App**: artifact card (document-card styling) under the activity row;
+  tap → `openArtifact` → full-screen `.viewer` sheet (z-index above preview,
+  in `dismissTop`, `overlayAboveDrawer`, `tabSwipeBlocked`, `pickerBackPath`,
+  `backToHome`, both state resets) with `view/<id>` in a sandboxed iframe,
+  rebuilt per artifact, emptied on close so a closed artifact stops running.
+  Fixture `tools/visual/artifact.html` (in the visual recipe);
+  `just visual` + ui-smoke green; fixture shot shows the card under "Used
+  artifact".
+- **Proven live**: throwaway server on :7778 + ff-shot — a real photosynthesis
+  React demo (JSX, useState, buttons) rendered correctly from `/view/<id>`,
+  CSP header exact. **Proven live in the real app (2026-12-11)**: asked
+  "show me a small interactive demo of Kubernetes" in this chat; the tool
+  answered with the marker format (pi-serve had been restarted — the tool is
+  registered), the card opened into the viewer, and the phone screenshot
+  shows the artifact running in the sandbox: user scaled desired replicas
+  3→4→5, the events log shows ReplicaSet scheduling and container starts.
+  The full chain — tool call → card → tap → viewer sheet → `/view/<id>` →
+  babel+React → interaction — works on-device.
+- **Gotchas hit**: tsc caught the store taking a loose language string (the
+  boundary is the model — validate, don't trust types); backticks inside the
+  bootstrap template literal needed escaping; the vm spec's helper returned
+  `{ page }` while tests destructured `rendered` (saw red, fixed the shape).
+
+## Status snapshot (2026-12-10, later)
+
+**watch_video landed (b17d515); pi-youtube-tools evaluated, not installed.**
+The previous session's in-flight YouTube stack (`youtube.mjs` innertube
+client, `yt-dlp.mjs` fallback, `captions.mjs`, `watch-tool.mjs`, UI
+labels) is committed; `just check` green end to end (80 JS tests, tsc,
+prettier, Java, APK).
+
+- Live probe on this phone caught a bug every offline fixture missed:
+  all three request sites destructured `text` off the undici Response
+  and called it without a receiver — `TypeError: Illegal invocation`.
+  Red first: the youtube fixture now returns `FakeResponse`s that
+  brand-check like undici; the fix keeps the response and calls
+  `.text()` on it. **Lesson: a fake must honor the platform contract,
+  not just the happy shape** — closures survive destructuring, real
+  undici does not.
+- Verified live after the fix: `dQw4w9WgXcQ` → full metadata, 6 caption
+  tracks, 61 cues, from the phone's own network.
+- **pi-youtube-tools (eiei114, npm) rejected**: two of its three tools
+  (video details, transcript) duplicate strictly worse versions of ours
+  — 8,000-char transcript cap vs our 160K inline + file-backed range
+  reads, 300-char description, needs a Data API key + quota, one
+  transitive dep (`youtube-transcript-plus`), peer-pinned to pi 1.6.0
+  (we run 1.8.0), and `/youtube:login` is a pi-TUI surface PiChat does
+  not have. Its additive third, `youtube_search` (Data API v3, 100
+  quota units per search → ~100/day free), is one GET — if the user
+  wants search it gets built into `youtube.mjs` (BDD, no deps), key via
+  `YOUTUBE_API_KEY`. **Awaiting the user: search wanted? API key
+  creatable?**
+- **Not live yet**: pi-serve was not restarted (never from inside a
+  hosted session — `just restart` from Termux), so `watch_video` is in
+  no session yet. After restart: verify the tool in a real chat, the
+  "Watching a video…" labels, and link prewarm.
+
+**youtube_search landed (896d1cc) — search without any key.** YouTube's
+own `youtubei/v1/search` (same clients and session as a watch, no API
+key), yt-dlp's `ytsearch10` behind it when every client sends nothing.
+Up to ten hits, one per line: length, channel, views, publish time,
+link. The tool ships the conservative guideline (search when the user
+asks for videos on a topic; facts stay with web_search) — loosen only
+if it under-triggers. Live on this phone: `kashmir documentary` served
+10 full hits from the fast path in seconds. **Two live findings, both
+spec'd first:** the four mobile clients answer search with
+`compactVideoRenderer` (not `videoRenderer`) and carry length/views/
+published in `runs` form, not `simpleText`; when YouTube refused
+entirely, the yt-dlp fallback carried the query by itself. Restart
+pending to reach sessions; when live, check the guideline's trigger
+behaviour in a real chat ("find me a video about X").
+
+## Status snapshot (2026-12-10)
+
+**Dictation heat: measured, root-caused, duty fix landed; zipformer
+chosen (2026-12-10).** Complaint: the phone heats whenever the voice
+model runs; an earlier session blamed screen brightness — wrong. A 1 Hz
+sampler (thermal zones, cpu freqs, per-process utime+stime and VmRSS;
+script lives only in `$TMPDIR/voice-watch/sample.sh` — recreate, don't
+look for it) caught a full ~3.8 min dictation:
+
+- `parakeet-serve` (Parakeet TDT 0.6B v3 q8, 668 MB model, CPU-only,
+  2 threads, spawned per dictation, gone ~10 s after the last pass)
+  peaked at 765 MB RSS. Hottest CPU zone 50 °C at mic-open → **95–96 °C
+  within 2 s of the first decode pass**, pinned there for the whole
+  dictation, prime cluster throttling 3.3 → 2.4 GHz; ~58 °C again within
+  seconds of decode stopping. Heat tracks decode, not the screen.
+  pi-serve's node: ~15 s CPU in the window — noise. MemAvailable min
+  2.37 GB — no memory pressure. **128.5 CPU-seconds** for the recording.
+- Root cause: `nextPassDelayMs` (public/voice.js) gave a pass slower
+  than the 500 ms rhythm a delay of 0 — back-to-back passes, decode duty
+  ~100% while speaking. The 15 s window cap + 1.2 s overlap bound each
+  pass; nothing made the phone cool between them.
+- **Fix committed (b6fa321)**: `nextPassDelayMs = max(PASS_EVERY_MS −
+elapsed, elapsed)` — a slow pass rests as long as it worked (duty
+  ≤ ~50%), quick passes keep the 500 ms rhythm. Reaches the app on its
+  next page load; **not yet verified with a real dictation on device**.
+
+**Zipformer REJECTED on real dictation (2026-12-10 07:26) — voice is back
+on Parakeet (9cc3016).** The user's first real take (25 s, natural speech
+with fillers, phone mic, healthy level: peak 18k, rms 1.3k) came out as
+"OKAM DASTING WHAT THE MORE DEARS PERFORM SLAKE ARE…"; Parakeet on the same
+pcm: "Okay, I'm testing what the model performs like. Uh I can already see
+there are some issues…" — near-perfect. The raw unsqueezed wav through the
+zipformer is just as bad, so the pipeline is not the cause. Cause: the
+model is **LibriSpeech-only** (960 h of read audiobooks; HF card → icefall
+`Zengwei/icefall-asr-librispeech-streaming-zipformer-2023-05-17`). The
+jfk smoke test that chose it was the wrong test. **Lesson: judge voice
+models on the user's own takes, not clean samples** (the take is kept at
+`$TMPDIR/user-take.pcm` — ephemeral). `src/zipformer.mjs`, the fetch
+script and `zipformer-serve` stay: the sherpa-onnx install, C API wiring,
+LD_LIBRARY_PATH fix and port are reusable for a better sherpa model. The
+duty-cycle fix (b6fa321) is live on Parakeet and still unmeasured on
+device.
+
+**Voice engine: streaming zipformer (sherpa-onnx) — user approved
+2026-12-10; all-caps accepted for now.** Q4 Parakeet was already tried in
+a previous session and measured slower than q8 on this phone — do not
+retry (dequant overhead; decode is compute-bound). Streaming whisper
+tiny/base rejected as a half-step (autoregressive + per-chunk re-encode,
+worse accuracy). Chosen: **sherpa-onnx v2.0.4 streaming zipformer English
+int8**, drop-in for the live pass; the user wants to see how it performs
+before any polish.
+
+- Smoke-tested on this phone with the official prebuilt Termux binaries
+  (`sherpa-onnx-v2.0.4-android-aarch64-termux-shared.tar.bz2`, 25.5 MB —
+  CLI + shared libs + headers, no build): 11 s jfk.wav, 2 threads —
+  **RTF 0.051** (Parakeet ≈ 0.3, per the comment in
+  `tools/parakeet-serve.cpp` — ~6× less CPU), **peak RSS 144 MB**
+  (Parakeet 765 MB), model 73 MB on disk, recognizer load 1.6 s,
+  transcript near-perfect (2 slips in 20 words) but ALL CAPS, no
+  punctuation; results and per-token timestamps print to stderr.
+- Pins (sha256; probe artifacts sit in `$TMPDIR/sherpa-probe` —
+  ephemeral, the setup step re-fetches): libs tarball
+  `3f4332795bed6fccc0984fc19f715bf6858f0155d285148aa6a3158d6a0a6c31`;
+  `encoder-epoch-99-avg-1-chunk-16-left-64.int8.onnx`
+  `0d072fd4ef956294ba9db9e9a71a541ac70659095ec4934c8453d8b2fe740187`;
+  `decoder…left-64.int8.onnx`
+  `98da299f471e38bb4e1a8df579b8cc9122d6039576a77e357b3c60f17dd83b02`;
+  `joiner…left-64.int8.onnx`
+  `d944208d660d67c8d72cd2acaeac971fa5ceb8c80e76c1968148846fedd6e297`;
+  `tokens.txt`
+  `49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb`.
+  Model files from HF `csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26`
+  (resolve/main); tarball from the GitHub v2.0.4 release.
+- Next session's build order:
+  1. **DONE** `tools/fetch-sherpa.sh [dir]` (default `~/sherpa-onnx`,
+     142 MB installed): libs tarball unpacked to `bin/ lib/ include/`
+     (a `.libs.sha256` stamp records the verified archive; tarball not
+     kept), model as `models/streaming-zipformer-en-2023-06-26/
+{encoder,decoder,joiner}.int8.onnx` + `tokens.txt`. A wrong hash
+     fails the run, nothing half-installed (spec'd in
+     `test/toolchain.test.mjs` with a fake curl). Re-run verifies only.
+     Installed on this phone; installed copy re-smoked: jfk RTF 0.050.
+     Not in `just setup` — `src/zipformer.mjs`'s setup step will run it.
+  2. **DONE** `tools/zipformer-serve.cpp` — `zipformer-serve -m
+<model-dir>`, same line protocol as `parakeet-serve` (wav path per
+     line → `{text, words:[{word,endMs}]}`; unreadable → `{error}`; empty
+     wav → no words; blank line ignored). Fresh stream per wav, whole wav
+     then 0.3 s silent tail + InputFinished, greedy, 2 threads, no
+     endpointing. Word = tokens from a leading-space (or ▁) token on;
+     `endMs` = last token's emission time ×1000. Spec
+     `test/zipformer-serve.test.mjs` compiles it into
+     `build/zipformer-serve-test/` (rebuilt when the source is newer) and
+     drives the real binary on whisper.cpp's `samples/jfk.wav`; skips
+     with "run tools/fetch-sherpa.sh" when the install or sample is
+     missing. ~480 ms per 11 s pass after a 1.6 s load.
+     - **Gotcha — must run with `LD_LIBRARY_PATH=~/sherpa-onnx/lib`.**
+       Termux's clang driver hard-codes `-rpath=$PREFIX/lib` ahead of any
+       `-rpath` given, and Termux's `onnxruntime` package (1.32, in
+       `$PREFIX/lib`) shadows the bundled 1.28.2 → "cannot locate symbol
+       OrtGetApiBase". No `patchelf` on the phone. So link
+       `-lsherpa-onnx-c-api -lonnxruntime` (both, so the exe pins the
+       soname) with no rpath, and the spawner (`serveEnv`, step 3) sets
+       `LD_LIBRARY_PATH`. The stock `bin/sherpa-onnx` CLI needs it too.
+     - **Raw-wav quirk, resolved for the real path:** on the raw jfk wav
+       the serve says "…FOR YOU **AS BUT** YOU CAN DO…" where the stock
+       CLI says "**ASK WHAT**" (tail length, endpointing, chunked feeding
+       all ruled out). Through the port — `transcribeFile` squeezes long
+       pauses first — the serve says "ASK WHAT" too. Not chased further.
+  3. **DONE, LIVE** `src/zipformer.mjs` — `zipformerPaths(home)`
+     (`~/sherpa-onnx`: `lib`, `include`, `model`, `models[4]`, `serve` =
+     `bin/zipformer-serve`), `zipformerStatus` (same `{cli, model,
+ready}` shape: `cli` = built serve, `model` = c-api lib + all four
+     model files), `zipformerSetupSteps` (pkg clang+curl only if missing
+     → `bash tools/fetch-sherpa.sh <dir>` → clang++ `serveBuildArgs`),
+     `serveBuildArgs` / `serveEnv` (one source — the step-2 spec builds
+     and spawns with them), `createZipformerPort` (same face as
+     `createVoicePort`; passes go through `transcribeFile`, so a serve
+     failure falls back to a parakeet-cli spawn when whisper.cpp is
+     installed). `whisper.mjs` gained exports, no behaviour change:
+     `createSetupRun({plan, runner})` (`createVoiceSetup` delegates),
+     `toolsOnPath(env, tools)`, `createServeSession({serve, args, env})`.
+     **Fixed on the way (pre-existing):** the serve child had no `error`
+     listener — a serve binary that exists but cannot exec crashed
+     pi-serve; now the pass rejects and falls back to the cli (spec in
+     whisper.test.mjs). `src/main.mjs` wires `createZipformerPort`;
+     swapping Parakeet back is that one call → `createVoicePort` with
+     `tools/parakeet-serve.cpp`.
+     - Live 2026-12-10 07:23: setup flow run for real (download step
+       verified, serve compiled in ~1 s), `just restart` after checking
+       no run/dictation in flight; `/api/voice` → ready; a jfk pass via
+       `/api/voice/audio` + `/transcribe` → correct text, 22 words,
+       2.1 s first pass incl. load (~260 ms for a 6 s window warm);
+       `zipformer-serve` **146 MB RSS** (Parakeet 765 MB).
+     - Correction to the heat notes above: nothing in the code stops the
+       serve child after a dictation — it lives until pi-serve restarts
+       (`createServeSession` has no idle timer). Fine at 146 MB idle.
+  4. **Next:** all-caps kept (user's explicit call — no normalizer
+     yet). A real dictation on device with the 1 Hz sampler (recreate
+     `$TMPDIR/voice-watch/sample.sh`: thermal zones, cpu freqs, per-process
+     utime+stime and VmRSS) to confirm the duty fix and the engine swap
+     compound — compare against the Parakeet run: 95–96 °C within 2 s,
+     128.5 CPU-s for ~3.8 min.
+
+## Status snapshot (2026-12-09)
+
+**One plan — GLM Coding Pro; Kimi gone (2026-12-09).** The user dropped the
+Kimi subscription and moved to GLM Coding Pro. Each mode keeps a ranking
+of its own; both are, for now, the user's order: **GLM-5.4 · High** (the
+default), GLM-5.3 Flash · Max, GLM-5.4 · Medium, GLM-5.3 Flash · High.
+The user is trying 5.4 · High in conversation; if it proves too slow
+there, Flash · Max moves first in `CHOICES.conversation` — a one-line
+reorder. **GLM-5.3 (not Flash) is out for good** (user: not useful; it is
+also the dearest model on the plan and text-only). **Needs `just
+restart`** — until then the running server serves the old choices route;
+the UI sends the choice in force on every create, so new chats are right
+regardless.
+
+- Facts measured: plan level `pro`, read live from
+  `open.bigmodel.cn/api/monitor/usage/quota/limit` (raw key or Bearer):
+  12,000 credits / 5 h, 60,000 / week; the reply also carries
+  `percentage` and `nextResetTime`. Credit multipliers per 10k tokens
+  (input / cached / output; docs.z.ai/devpack/overview): GLM-5.4
+  4.6 / 1.1 / 16, GLM-5.3 6.9 / 1.7 / 24, 5.3-Flash 1.15 / 0.28 / 4 — a
+  promo rate, half its usual 2.3 / 0.56 / 8, until 2026-12-24. Off-peak is
+  half price: everything but Mon–Fri 14:00–18:00 UTC+8 (11:30–15:30 IST).
+  One quota for every model on the plan: 5.3 costs 1.5× 5.4 per token,
+  Flash ¼ until 12-24 and ½ after — drop the promo clause from Flash's
+  note in `model-plan.js` once it lapses.
+- The user's own use since 11-20 (3,375 GLM calls): credits are dominated
+  by the cached context re-read each call — 5.4 at ~61k cached ≈ 8.9
+  credits/call, 5.3 ≈ 14.1, Flash 2.9–5.2. The last week (≈ 8.4k credits,
+  mostly Flash) would be ≈ 30k on 5.4 and ≈ 47k on 5.3: the weekly cap is
+  the one to watch. 5.3 is the dearest choice on the plan and text-only —
+  dropped at the user's ask.
+- `public/model-plan.js`: `CHOICES` is `Record<ChatMode, readonly [Choice,
+...Choice[]]>`, each mode's list built from four named choices; `PLAN`
+  names the plan; `defaultChoice(mode)` is the mode's first; `choiceOf`
+  / `quotaHit` / `sameChoice` stay. Gone: `fallbackChoice` and the Kimi
+  quota regex. A model appears only at the efforts chosen for it — the
+  user never picks an effort.
+- `src/quota-fallback.mjs` → `src/quota-book.mjs`: the book stays (it
+  drives the sheet's "limit is used up · back at HH:MM"); the extension is
+  `quotaWatchExtension`, hooking only `message_end`. No model switch, no
+  carry-on, no Kimi usage page.
+- Server: `GET /api/models/choices?cwd=` answers
+  `{ mode, choices, default, out }`; a new chat with no choice starts on
+  its mode's first, out of quota or not (nowhere else to go).
+- Sheet: a flat list per mode under "Best for project work first" /
+  "Best for conversations first"; each note says what the choice is for
+  and what it costs against the default; rows dim while the plan is out.
+- pi: `~/.pi/agent/settings.json` → `zai-coding-cn` / `glm-5.4` /
+  `defaultThinkingLevel: high` (read back through `SettingsManager`).
+  **New `~/.pi/agent/models.json`**: `modelOverrides` for
+  `zai-coding-cn/glm-5.4` sets `thinkingLevelMap.medium: "medium"` (the
+  full map — an override replaces it; `max` stays opt-in). pi's catalog
+  hides medium for the GLM coding models, and pi-ai's `clampThinkingLevel`
+  would silently run "medium" as high. Verified: the registry offers
+  low/medium/high/max for 5.4 (Flash keeps low/high/max — its API has no
+  medium); `setThinkingLevel('medium')` sticks through the SDK; the
+  endpoint takes `reasoning_effort: medium` as its own tier (reasoning
+  tokens on one prompt: low 51, medium 80, high 312). Not repo-managed —
+  a fresh device needs it again.
+  **`auth.json` still holds the `kimi-coding` key** — a protected file;
+  the user removes it with `/logout` in pi.
+- Specs: model-plan (11: both modes' order, a ranking per mode, no 5.3,
+  effort pairs, cost note, `choiceOf`, `defaultChoice`), quota-book (4),
+  server (default choice, choices route with `cwd`), state (`choiceMode`,
+  chip on home, the default held while out of quota); the runs specs'
+  fake session now ends on `DEFAULT` (5.4, sees photos), so the
+  photo-refusal specs set the text-only model first. `just check` green
+  (1,148 node specs, JUnit, APK). Seen: the sheet in the live app and on
+  device with three rows; the four-row sheet only in headless fixture
+  shots (`build/shots/models-*-09.png`, both modes, `?out`) — the app was
+  in the background. **Still to see on device**: the four-row sheet, and
+  a real chat on GLM-5.4 · Medium after the restart.
+- Effort data (public, KingBench 4 — one reviewer, six app builds, /60):
+  GLM-5.4 Low 25.2, Medium 24.1, High 28.8, Max 33.2; GLM-5.3 27.5;
+  Claude Opus 5.5 34.7. On a short 25-check probe Low passed 25/25 and
+  High/Max 20/25 (overthinking timeouts). 5.4 · Max is the tier near
+  Opus 5.5, at the price of "marathon thinking" (output at 16×).
+- Not done: the sheet does not show quota left — the endpoint above has
+  it; offered to the user.
+
+**Composer breathes; the chip loses its chevron (2026-12-09, later).**
+User: now the chip stands as tall as the buttons, the expanded composer
+feels congested — the draft sat 4 px above the button row. Built:
+`.composer-shell` top padding space-3 → space-4, `.composer-bar` gains
+`margin-top: var(--space-2)` (compact mode lays the bar out as
+`display: contents`, so it is untouched); the model chip drops its
+chevron — the pill already reads as a button. Measured on device through
+`test_app`: draft-to-bar gap 4 → 12 px, room above the draft 12 → 17 px,
+box 88 → 101 px tall; the chip holds one icon. Two shell specs pin it
+(red → green). New fixture `tools/visual/composer.html` (expanded by
+default, `?compact` for the resting layout; it joins `screenshot_app`'s
+list only after the next restart). **Not yet seen by the user on device**
+— the CSS reaches the app on its next page load. Next if asked: a
+two-line minimum for the empty draft (`fitTextarea` and `.dictation-text`
+must keep the same box). User-verified on device the same day: dictation
+keeps recording across app switches, message intact.
+
+**A touch more opaque box, red recording, one Stop (2026-12-09, later).**
+`--surface-alpha` 98% → 99% in tokens and the composer's own 96% override
+is gone, so the box and the flyout tops share one value by construction
+(no menu can be more see-through than the box). `.round.mic.recording`
+is `--destructive-subtle` / `--destructive` again (it had become a plain
+stop square in 8384c37). `sendButtonMode` never stops a reply while the
+mic records — the mic is the one Stop, send still sends the dictation.
+Measured on device: box alpha 99%, one "Stop dictation" in the bar over a
+streaming reply.
+
+**Rail off the icons; the agent's commands draw like the composer's; tool
+photos square (2026-12-09, later still).** User screenshots: (1) a line
+ran through every step icon — the rail started at the icon's centre and
+its "mask" (an unpositioned icon's background) paints under a positioned
+line. Now the rail runs from below its own icon to just above the next
+one (3px of air, offsets pinned on a 40px head; `.step-head .icon` is
+pinned to the head's first line — `align-self: flex-start` plus a margin
+— so a wrapped head cannot move it); the mask is gone. (2) A failed bash
+step was a wall of pink: red title over red output, the command
+indistinguishable from the error. Now a bash step expands into the card a
+command from the composer gets (`shellRun`, one builder for both; the
+`thought` fixture's bash result carries pi's exit line). The whole
+command wraps in the card's head (capped at 12rem, scrolls), the output
+stays neutral, and only the status is red: `exit N`, read by
+`shellOutcome` (conversation.js) from pi's trailing "Command exited with
+code N"; `failed` when a refusal carries no code; a tick plus the time
+when it worked. The step's title stays one line when expanded
+(`.step.open .step-title:not(.mono)`). (3) A photo a tool hands back is
+a square thumbnail again, three to a row, `object-fit: cover`, tap opens
+it whole — the squares came in with the metro commit (5ad210e) and left
+with its revert (0d82b09). 8 shell specs + 4 conversation specs, red →
+green; `just check` green (1,159 node specs). Headless only so far
+(`build/shots/t3-{thought,screenshot,shell}-09.png`): **still to see on
+device** — the rail across a run of collapsed steps and the bash card's
+head (the app was in the background).
+
+**Command card, second pass (2026-12-09, noon).** User: the command folds
+to one line and opens on tap; no tick and nothing spinning — "Running…"
+stands where the output goes until it arrives; a long press anywhere on a
+command card copies command + output, as a long press on a thought copies
+it; your own photos are the same squares. Built:
+
+- `shellRun` takes `commandKey` / `commandOpen`; the command line is a
+  `data-toggle` of its own — `c<row>:<step>` inside an activity row,
+  `s<row>` for the composer's — and `stepPrint` and the shell row's print
+  carry the flag, so the row rebuilds when it folds or opens. `.shell-command`
+  is `nowrap` + ellipsis; `.shell-run.command-open .shell-command` wraps,
+  capped at 12rem.
+- Status: `exit N · time` (red), `failed`, `stopped`, the bare time, or
+  nothing; while running with nothing printed, `p.shell-waiting` says
+  "Running…" (plain).
+- `commandCopy(segment, step)` (conversation.js): the command, then what
+  it printed as the card shows it. app.js gains the `command` press
+  target (`.transcript .shell-run`; step read off the command line's
+  key), confirmed by a haptic like a thought.
+- `.message.user .photo` is the tool thumbnail rule; the `:only-child`
+  and `.wide` rows are gone.
+- 5 shell specs + 6 conversation specs, red → green; `just check` green
+  (1,168 node specs). Headless: shell + photos fixtures
+  (`build/shots/t4-*-09.png`). **Not exercised on device**: the tap on
+  the command line, the long-press copy, the "Running…" line.
+
 ## Status snapshot (2026-12-07)
 
 **Live labels + "Thought for Ns" — finished the dead session's work (2026-12-07,
@@ -314,6 +1157,32 @@ estimate. Add a phase in the CLI whenever the edit tool changes. Baseline:
 468 edit calls, 85.0% success (not found 33, refused 29), 2.18 changes per
 edit turn, ~50k context per change, edit turns 24% of context. Check-ins
 scheduled for 2026-12-12 and 2026-12-19.
+
+**One-week check-in 2026-12-12** (grouped phase, 1,589 edit calls, five
+models): success 94.6% overall — glm-5.3-flash 95.8%, glm-5.4 96.6%,
+kimi-for-coding 98.7%, k3.1-pro 100% (10), k3 83.3%. Not-found misses
+recover 31/31 (29 on the very next call) and ambiguity 3/3 — the
+nearest-text error works. What failed to recover: bad arguments, 22 of
+39 — all 24 path-only calls are k3 (it says it will fill the values in,
+then sends path alone again; loops of 4, 3 and 17, the 17 in a chat also
+run in the pi CLI, whose built-in edit takes an `edits` array, so its
+history held two edit schemas). Also: newText without oldText meaning a
+new file (every traced case — the next call created it), one glm-5.4
+response writing four whole files that hit the output limit (pi ran none
+of them), and 2 pi-CLI sessions on pi's built-in edit. Tokens: per change
+~102k context vs ~50k — edit turns now sit in longer chats (181k vs 109k
+context), and glm-5.3-flash groups little (1.30 changes per edit turn;
+40% of its edit turns are followed straight by another edit-only turn;
+glm-5.4 2.48). The $84 cost estimate is mostly glm-5.4 ($35.60) and k3
+($26.02), not the tool. Fixes (phase "plus grouping tip…", from 14:00Z,
+needs `just restart`): a broken call gets both call shapes filled in for
+its path, and from the 2nd in a row a plain "the text did not reach the
+tool — do not resend the same call"; newText alone creates a missing
+file (an existing one is refused, not wiped); after two edit-only
+responses in a row the result tips once per prompt to group edits; a
+guideline puts long whole files one per response. Checked in real pi
+with the faux model. Open, for the user: pi CLI sessions still get pi's
+built-in edit.
 
 **Done 2026-12-05 — edits grouped per response to save turns (live since 06:49):**
 Token check (logs): edit turns are ~20% of turns and ~24% of input
@@ -1166,6 +2035,15 @@ smoke.
 
 ## Decisions made (don't relitigate without cause)
 
+1. **No Instagram/reels support — DECLINED by the user, 2026-12-10.** The
+   probe showed it workable (yt-dlp reads public reels without login;
+   audio download + local Parakeet transcription took ~2 s for an
+   18 s reel), but the user's reels are mostly **Hindi and Parakeet is
+   English/European-only**, so transcription would be word-salad where
+   it matters. YouTube-only is the scope; its caption tracks cover
+   Hindi. If video transcription in Hindi ever matters, that is a
+   Whisper-sized decision, not a Parakeet bolt-on.
+
 - **Brand mark = the pi logo** the user supplied (white 4×4 pixel grid
   `###. / #.#. / ##.# / #..#`, transparent bg). Drawn as one even-odd
   path, `LOGO_PATH` in `public/icons.js`, shared by the web logo (home +
@@ -1202,8 +2080,30 @@ smoke.
 - Restart-proof server: session ids re-open from disk on demand; the UI
   reattaches and replays the persisted transcript after any restart.
   `just restart` is the only supported restart path.
+- Voice engine (2026-12-10): streaming zipformer English int8 via
+  sherpa-onnx v2.0.4 becomes the dictation engine — ~6× less CPU and
+  ~5× less RAM than Parakeet q8 on this phone, English-only, all-caps
+  no-punctuation output accepted until judged on device. Parakeet q4 is
+  dead (slower than q8 here — tried in a previous session). Parakeet q8
+  stays as the fallback engine; whisper.cpp is not dropped.
+- Dictation pass rhythm (2026-12-10): a pass that overruns the 500 ms
+  cadence rests as long as it ran (`nextPassDelayMs`) — decode duty is
+  capped at ~50% so a fanless phone never pins its thermal wall through
+  a dictation. Word-settle latency yields to thermals.
 
 ## Gotchas learned (these bit us)
+
+- **Android renames process main threads**: `/proc/<pid>/comm` reads
+  "MainThread" for pi-serve's node (and any child that renames) — a
+  process filter on comm silently misses them. Enumerate by the first
+  token of `/proc/<pid>/cmdline` instead (bit the 2026-12-10 monitor).
+
+- **Thermals and cpu freqs are readable without root on this phone**:
+  `/sys/class/thermal/thermal_zone*/{type,temp}` (hottest zones under
+  load: `cpu-1-2-*`, the prime cluster) and
+  `/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq`. A 1 Hz sampler
+  over these plus `/proc/<pid>/stat` utime+stime and `status` VmRSS
+  attributes heat and CPU precisely (the 2026-12-10 dictation trace).
 
 - **Found by the test bench on device (2026-12-04)** — the first bench run
   (`test_app` / `POST /api/bench`) caught three bugs no headless check had:
@@ -1387,12 +2287,52 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
 
 ## Next (in rough order)
 
-1. **Header + photo viewer — BUILT 2026-12-04** (see Done). Device checks: header keyboard
+**Order set by the user, 2026-12-14** (overrides the numbering below):
+
+1. **Security holes 2–4, now** (2026-12-13 snapshot). Decided:
+   - Hole 2 — the shell bridge answers only the main frame: a per-load
+     capability the main frame alone receives; artifact frames get nothing.
+   - Holes 3 + 4 — a **vault**: transcripts, uploaded files, the GLM API
+     key and the server key encrypted at rest; the vault key lives in the
+     app (Android Keystore, another UID) and is handed to pi-serve after
+     every start over the pinned + paired link, kept only in memory.
+     pi-serve marks itself **non-dumpable** (`prctl(PR_SET_DUMPABLE, 0)`
+     via a ~20-line C addon built with Termux clang; verified on this
+     phone: other same-user processes then cannot read its
+     `/proc/<pid>/{mem,environ,maps}` and do not even see the pid).
+     No Landlock here (`landlock_create_ruleset` → ENOSYS), no root, no
+     proot — the agent's bash cannot be fenced off, so encryption +
+     non-dumpable is the boundary.
+   - **Unlock = fingerprint prompt** in the app after each pi-serve
+     start (user's pick). An unexpected prompt is the tell that something
+     restarted pi-serve.
+   - **tools-token removed** (user's pick): dev tools run only against
+     throwaway servers with fixture data; live shots come from the phone.
+   - Residual, not closable without root (told the user): code that
+     rewrites pi-serve itself, or kills and impersonates it.
+2. **Memory** (item 3 below) — after security.
+3. **Documents** (passage picker, `file` tool, tables) — later.
+4. **Dropped**: prompt pieces (1b, user: not required); voice (8 and the
+   low-heat model hunt — user: dictation is fixed, committed d5db8ee).
+
+5. **watch_video goes live — VERIFIED 2026-12-10** (b17d515 + restart): a
+   real chat call on `cvhddK3tWNY` through the user's VPN returned full
+   metadata, the en track, 41 stamped paragraphs, kept under
+   `~/.pichat/videos/`. Without the VPN the same video is blocked by a
+   government removal order — both paths answered with the same
+   readable reason, so the error path is verified too (environment
+   fact: video availability follows the phone's exit country). Not yet
+   exercised: range paging (needs a transcript over one message),
+   chapters (this video has none), the "Watching a video…" label (user
+   to eyeball). Then the open user question: build `youtube_search`
+   into `youtube.mjs` (needs a Data API v3 key from the user,
+   `YOUTUBE_API_KEY`)? See the 2026-12-10 later snapshot.
+6. **Header + photo viewer — BUILT 2026-12-04** (see Done). Device checks: header keyboard
    open/close, scroll feel, error banner placement; photo dismiss slide + tap-chrome feel.
    Optional / blocked: model sheet could show
    provider grouping once more than one provider exists; collapse
    animations (rows snap shut) — polish, not asked for.
-   1b. **Prompt pieces: a mechanism, not new wording** (user, 2026-12-04).
+   1b. **DROPPED 2026-12-14 (user: not required).** **Prompt pieces: a mechanism, not new wording** (user, 2026-12-04).
    The user does not want a big gap between conversation and project
    behaviour, but explicitly wants NO prompt-text changes for now — only
    the mechanism. Split the framing in `src/chat-context.mjs` into named
@@ -1405,7 +2345,7 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
    (AGENTS.md "settle once"). What goes in the pieces, and whether a
    shared personality piece is used at all, is the user's later call —
    do not draft one.
-2. **Memory — conversations only** (`~/conversations` cwd; never projects).
+7. **Memory — conversations only** (`~/conversations` cwd; never projects).
    Agreed design (2026-12-04), not built:
    - Core facts, Claude Code style: one file per fact + `MEMORY.md` index
      in `~/.pichat/memory/`, small (~1–2K tokens), kept stable in the
@@ -1426,7 +2366,7 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
      most turns); attach best sentences only (~100–250 tokens), in the
      user turn, never the system prompt. Terse `recall` tool for explicit
      asks. Rejected: MiniCPM / Gemma 4 / hosted "System 1" models.
-3. **Incognito — conversations only** (DECIDED 2026-12-04: build it,
+8. **Incognito — conversations only** (DECIDED 2026-12-04: build it,
    limitations accepted). Pseudonymous,
    not anonymous: in-memory pi session (`SessionManager.inMemory`), temp
    jail cwd + extension blocking file/bash access outside it, no context
@@ -1435,210 +2375,210 @@ type: 'chat'}`; prompt accepts `(text, { images })`;
    Can't hide: the API key ties chats to the account (provider is
    `zai-coding-cn` → `open.bigmodel.cn`, mainland platform, terms unread);
    IP needs a VPN. Docker/VM rejected (no root, too heavy).
-4. **Mode awareness** — DONE 2026-12-04 (see Done).
-5. **Photos + documents** (DECIDED 2026-12-05, replaces the 2026-12-04
-   "any file" sketch; goals: private, extremely fast, token-cheap).
-   Scope is photos and documents only — no video/audio/other files.
-   - **Why not "model pulls detail via tools"**: every tool call is a
-     whole turn that re-sends the context (~109k tokens measured), so a
-     PDF question cost ~3 turns. Instead pick what to send **locally,
-     before the turn**: small file (under ~4k tokens of text) → sent
-     whole; large → the best passages for the question (SQLite FTS5 via
-     `node:sqlite`, the engine memory recall will reuse) with page
-     numbers; weak match → outline + summary line and the `file` tool
-     (search, page/sheet range, page image) as the fallback only.
-   - **+ menu = Photo + Document.** Document opens the picker with all
-     files shown (Android tags .md/.py/.json as octet-stream, so a MIME
-     filter hides wanted files); the client sniffs the first bytes and
-     refuses unsupported kinds on the chip before uploading. Kinds:
-     **text** (valid UTF-8, no NUL — txt, md, json, code…), **table**
-     (xlsx via a small zip reader on `node:zlib`; csv/tsv — header
-     repeated in every row chunk), **PDF** (poppler). Not now: .xls,
-     .docx (cheap later — same zip reader), anything else.
-   - **Documents ≤ 20 MB, ≤ 4 per message.** Bigger → refused with "put
-     it in shared/inbox and tell me its name"; adapters work on any path,
-     so inbox files get the same handling. Uploads stream (no base64, no
-     buffering, progress) into `~/.pichat/files/<sha256>/`, private,
-     deduped, derived artifacts beside the file; processing starts the
-     moment the upload ends (while the user types). The message carries
-     one summary line (`[Document: x.pdf · PDF · 14 pages · 2.3 MB]`);
-     the transcript renders it as a file card.
-   - **Photos — step 1 BUILT 2026-12-05** (`public/photo-size.js`,
-     `public/photo-shrink.js`): longest edge **1568 px**, JPEG 0.9 on
-     white, high-quality smoothing, metadata dropped by the re-encode;
-     ≤ 10 per message (state + server share `MAX_PHOTOS`; the old four had
-     no recorded reason). pi's own resize (max 2000, q80) leaves these
-     untouched. Measured with synthetic images (scripts in
-     `~/tmp/photo-size/`): a 1081×2401 screenshot (14 refs + amounts +
-     9px footer) and a 3000×4000 simulated document photo (26 SKUs +
-     amounts + 7.5px fine print). Image tokens / what was read:
+9. **Mode awareness** — DONE 2026-12-04 (see Done).
+10. **Photos + documents** (DECIDED 2026-12-05, replaces the 2026-12-04
+    "any file" sketch; goals: private, extremely fast, token-cheap).
+    Scope is photos and documents only — no video/audio/other files.
+    - **Why not "model pulls detail via tools"**: every tool call is a
+      whole turn that re-sends the context (~109k tokens measured), so a
+      PDF question cost ~3 turns. Instead pick what to send **locally,
+      before the turn**: small file (under ~4k tokens of text) → sent
+      whole; large → the best passages for the question (SQLite FTS5 via
+      `node:sqlite`, the engine memory recall will reuse) with page
+      numbers; weak match → outline + summary line and the `file` tool
+      (search, page/sheet range, page image) as the fallback only.
+    - **+ menu = Photo + Document.** Document opens the picker with all
+      files shown (Android tags .md/.py/.json as octet-stream, so a MIME
+      filter hides wanted files); the client sniffs the first bytes and
+      refuses unsupported kinds on the chip before uploading. Kinds:
+      **text** (valid UTF-8, no NUL — txt, md, json, code…), **table**
+      (xlsx via a small zip reader on `node:zlib`; csv/tsv — header
+      repeated in every row chunk), **PDF** (poppler). Not now: .xls,
+      .docx (cheap later — same zip reader), anything else.
+    - **Documents ≤ 20 MB, ≤ 4 per message.** Bigger → refused with "put
+      it in shared/inbox and tell me its name"; adapters work on any path,
+      so inbox files get the same handling. Uploads stream (no base64, no
+      buffering, progress) into `~/.pichat/files/<sha256>/`, private,
+      deduped, derived artifacts beside the file; processing starts the
+      moment the upload ends (while the user types). The message carries
+      one summary line (`[Document: x.pdf · PDF · 14 pages · 2.3 MB]`);
+      the transcript renders it as a file card.
+    - **Photos — step 1 BUILT 2026-12-05** (`public/photo-size.js`,
+      `public/photo-shrink.js`): longest edge **1568 px**, JPEG 0.9 on
+      white, high-quality smoothing, metadata dropped by the re-encode;
+      ≤ 10 per message (state + server share `MAX_PHOTOS`; the old four had
+      no recorded reason). pi's own resize (max 2000, q80) leaves these
+      untouched. Measured with synthetic images (scripts in
+      `~/tmp/photo-size/`): a 1081×2401 screenshot (14 refs + amounts +
+      9px footer) and a 3000×4000 simulated document photo (26 SKUs +
+      amounts + 7.5px fine print). Image tokens / what was read:
 
-     | longest edge | screenshot        | document photo        |
-     | ------------ | ----------------- | --------------------- |
-     | original     | 3356 / all        | 7933 / all (41 s)     |
-     | 2048         | 2444 / all        | 4072 / all            |
-     | **1568**     | **1458 / all**    | **2354 / all**        |
-     | 1280         | 968 / 13–14 of 14 | 1612 / 24–26, no fine |
-     | 1024         | 631 / 11 of 14    | 1038 / 14 of 26       |
+      | longest edge | screenshot        | document photo        |
+      | ------------ | ----------------- | --------------------- |
+      | original     | 3356 / all        | 7933 / all (41 s)     |
+      | 2048         | 2444 / all        | 4072 / all            |
+      | **1568**     | **1458 / all**    | **2354 / all**        |
+      | 1280         | 968 / 13–14 of 14 | 1612 / 24–26, no fine |
+      | 1024         | 631 / 11 of 14    | 1038 / 14 of 26       |
 
-     1568 was perfect on 3 runs over GLM-5.3-Flash and GLM-5.4; tokens ≈
-     pixels / 784 (28 px patches). Quality 0.8 + bilinear at 1568 misread
-     a 7 as Z, hence 0.9 + smoothing.
+      1568 was perfect on 3 runs over GLM-5.3-Flash and GLM-5.4; tokens ≈
+      pixels / 784 (28 px patches). Quality 0.8 + bilinear at 1568 misread
+      a 7 as Z, hence 0.9 + smoothing.
 
-   - **Photos feel instant (user, 2026-12-05)**: a picked photo shows at
-     once from its object URL as a processing chip (dimmed + spinning
-     ring, `state.photoJobs`), and one module worker
-     (`public/photo-worker.js`, OffscreenCanvas) shrinks photos one at a
-     time in pick order (~170 ms per 12 MP photo in headless Firefox);
-     the page shrinks them itself if the worker cannot start. Sending
-     while photos process or documents upload shows a ring on the send
-     button and sends the moment the work ends (`waitForWork`). Ten
-     chips wrap to two rows (a sideways row would fight the drawer drag).
-   - **Documents — step 2 BUILT 2026-12-05**: + → Document (any file
-     shown; checked on the phone from its first 8 KB, refusals in the
-     banner), XHR upload with progress to `PUT /api/files`
-     (`src/files.mjs`), up to 4 per message as `{id, name}`. Cards:
-     built as look **A** (tile with extension, name, size; approved from the round-2 renders 2026-12-05: "Looks great"); in
-     the composer the × sits inside the card (the corner badge collided
-     with wide cards) and a 2px bar shows progress. The composer row is
-     rebuilt only when its items change; progress updates in place.
-     Fixture: `tools/visual/documents.html` (`?waiting` for the send
-     ring). **Device check pending** (needs `just restart`): pick
-     photos (instant chips), send while processing, attach + send a
-     text file, cancel an upload, a refused PDF.
-   - **Installs: app features only** (DECIDED by the user 2026-12-05,
-     replaces "anything else when the user asked in that chat"): PiChat
-     installs ONLY the packages its own features use
-     (`SCRIPTED_PACKAGES` in `public/installs.js`; today just poppler),
-     after the user taps Install. Nothing else, ever — every other
-     install, upgrade or removal the user runs in Termux themselves; GLM
-     only gives them the command. A new feature that needs a package
-     adds it to `SCRIPTED_PACKAGES`. System prompt wording ("Install
-     packages with `pkg`") left alone; the guard covers it.
-   - **Order**: 1 photo standard size (DONE) → 2 document upload + text
-     adapter (DONE, device-checked by the user 2026-12-05) → **3 in
-     progress**: installs (BUILT, 8427b60) → PDF reading (BUILT, b236cd9)
-     → passage picker → `file` tool → 4 table adapter.
-   - **PDF reading — BUILT 2026-12-05** (`src/pdf.mjs`, `src/files.mjs`
-     `prepare`/`pdfBlock`): upload → `files.prepare` runs `pdftotext
+    - **Photos feel instant (user, 2026-12-05)**: a picked photo shows at
+      once from its object URL as a processing chip (dimmed + spinning
+      ring, `state.photoJobs`), and one module worker
+      (`public/photo-worker.js`, OffscreenCanvas) shrinks photos one at a
+      time in pick order (~170 ms per 12 MP photo in headless Firefox);
+      the page shrinks them itself if the worker cannot start. Sending
+      while photos process or documents upload shows a ring on the send
+      button and sends the moment the work ends (`waitForWork`). Ten
+      chips wrap to two rows (a sideways row would fight the drawer drag).
+    - **Documents — step 2 BUILT 2026-12-05**: + → Document (any file
+      shown; checked on the phone from its first 8 KB, refusals in the
+      banner), XHR upload with progress to `PUT /api/files`
+      (`src/files.mjs`), up to 4 per message as `{id, name}`. Cards:
+      built as look **A** (tile with extension, name, size; approved from the round-2 renders 2026-12-05: "Looks great"); in
+      the composer the × sits inside the card (the corner badge collided
+      with wide cards) and a 2px bar shows progress. The composer row is
+      rebuilt only when its items change; progress updates in place.
+      Fixture: `tools/visual/documents.html` (`?waiting` for the send
+      ring). **Device check pending** (needs `just restart`): pick
+      photos (instant chips), send while processing, attach + send a
+      text file, cancel an upload, a refused PDF.
+    - **Installs: app features only** (DECIDED by the user 2026-12-05,
+      replaces "anything else when the user asked in that chat"): PiChat
+      installs ONLY the packages its own features use
+      (`SCRIPTED_PACKAGES` in `public/installs.js`; today just poppler),
+      after the user taps Install. Nothing else, ever — every other
+      install, upgrade or removal the user runs in Termux themselves; GLM
+      only gives them the command. A new feature that needs a package
+      adds it to `SCRIPTED_PACKAGES`. System prompt wording ("Install
+      packages with `pkg`") left alone; the guard covers it.
+    - **Order**: 1 photo standard size (DONE) → 2 document upload + text
+      adapter (DONE, device-checked by the user 2026-12-05) → **3 in
+      progress**: installs (BUILT, 8427b60) → PDF reading (BUILT, b236cd9)
+      → passage picker → `file` tool → 4 table adapter.
+    - **PDF reading — BUILT 2026-12-05** (`src/pdf.mjs`, `src/files.mjs`
+      `prepare`/`pdfBlock`): upload → `files.prepare` runs `pdftotext
 -layout` at once (memoised per sha; a missing poppler is retried next
-     time) → `<sha>/.pages.txt` with `--- page N of M ---` lines. Block:
-     ≤ `INLINE_TEXT_CHARS` → pages inline; longer → `pages`/`text` attrs
-     - note to read/rg the text file; scanned (no page ≥ 16 visible
-       chars) → pdftoppm note; poppler missing → install-tool note.
-     - **First real run 2026-12-05** (user installed poppler through the
-       card, then sent a 10-page dossier): install 4 turns / 12.4k input
-       (2 wasted on GLM checking before + verifying after); PDF over the
-       old 16k limit → 3 `read` calls, 4 turns, 26k input, $0.004;
-       summary accurate (spot-checked). Fixes (decided same day, aaca131):
-       PDFs inline up to `INLINE_PDF_CHARS` 45k (~10k tokens — whole is
-       never worse when a summary reads it all; only narrow questions on
-       big PDFs lose, which is the picker's job); long-PDF note says the
-       text was extracted fine; install tool says no checking before or
-       verifying after, and Installed says attached PDFs now work (GLM had
-       said "drop PDFs in shared/inbox"); tapping an Install card lists
-       every package (renders round2). Real store run: dossier inline
-       (76 ms), 101-page manual long path (225 ms), 469 MB repertory
-       refused (> 20 MB).
-     - **Passage picker — BUILT 2026-12-05** (`src/passages.mjs`,
-       bb9fc0a): PDFs over 45k chars are cut into ≤ 800-char passages and
-       indexed at upload in `<sha>/.passages.sqlite` (FTS5, porter
-       unicode61). `blockFor(file, question)` gets what the user typed;
-       passages must hold ≥ half the question's words and ≥ best − 1 (all
-       of a 1–2 word question); stop/meta words ("summarise", "manual",
-       "pdf"…) dropped; best first up to `PICKED_CHARS` 12k (~3k tokens),
-       page order. No match → opening pages (contents). Note names the
-       pages and points at `.pages.txt` for more. Manual check (101 pages):
-       index 0.25 s, picks 2–7 ms; off-topic → contents; "polar analysis" →
-       5 pages / 1.2k tokens. Known gap: only the first message's question
-       picks; follow-ups rely on GLM reading/rg-ing `.pages.txt`. Open
-       question for the user: is the `file` tool still needed (rg + read
-       cover search and page ranges; pdftoppm note covers page images)?
-   - **Installs — BUILT 2026-12-05** (`src/installs.mjs`,
-     `public/installs.js`): `install` tool (flat `packages`; anything off the list refused before apt runs):
-     `apt-get update` → `apt-get -s install` → card waits for the tap
-     (10 min, Stop = no) → `apt-get install -y`. Refused before asking
-     when the dry run upgrades/removes anything. Install guard: pkg/apt/
-     dpkg installs → "use install"; upgrades, removals, pip, `npm -g` →
-     refused, give the user the command. Tap: `POST /api/installs/<call
+      time) → `<sha>/.pages.txt` with `--- page N of M ---` lines. Block:
+      ≤ `INLINE_TEXT_CHARS` → pages inline; longer → `pages`/`text` attrs
+      - note to read/rg the text file; scanned (no page ≥ 16 visible
+        chars) → pdftoppm note; poppler missing → install-tool note.
+      - **First real run 2026-12-05** (user installed poppler through the
+        card, then sent a 10-page dossier): install 4 turns / 12.4k input
+        (2 wasted on GLM checking before + verifying after); PDF over the
+        old 16k limit → 3 `read` calls, 4 turns, 26k input, $0.004;
+        summary accurate (spot-checked). Fixes (decided same day, aaca131):
+        PDFs inline up to `INLINE_PDF_CHARS` 45k (~10k tokens — whole is
+        never worse when a summary reads it all; only narrow questions on
+        big PDFs lose, which is the picker's job); long-PDF note says the
+        text was extracted fine; install tool says no checking before or
+        verifying after, and Installed says attached PDFs now work (GLM had
+        said "drop PDFs in shared/inbox"); tapping an Install card lists
+        every package (renders round2). Real store run: dossier inline
+        (76 ms), 101-page manual long path (225 ms), 469 MB repertory
+        refused (> 20 MB).
+      - **Passage picker — BUILT 2026-12-05** (`src/passages.mjs`,
+        bb9fc0a): PDFs over 45k chars are cut into ≤ 800-char passages and
+        indexed at upload in `<sha>/.passages.sqlite` (FTS5, porter
+        unicode61). `blockFor(file, question)` gets what the user typed;
+        passages must hold ≥ half the question's words and ≥ best − 1 (all
+        of a 1–2 word question); stop/meta words ("summarise", "manual",
+        "pdf"…) dropped; best first up to `PICKED_CHARS` 12k (~3k tokens),
+        page order. No match → opening pages (contents). Note names the
+        pages and points at `.pages.txt` for more. Manual check (101 pages):
+        index 0.25 s, picks 2–7 ms; off-topic → contents; "polar analysis" →
+        5 pages / 1.2k tokens. Known gap: only the first message's question
+        picks; follow-ups rely on GLM reading/rg-ing `.pages.txt`. Open
+        question for the user: is the `file` tool still needed (rg + read
+        cover search and page ranges; pdftoppm note covers page images)?
+    - **Installs — BUILT 2026-12-05** (`src/installs.mjs`,
+      `public/installs.js`): `install` tool (flat `packages`; anything off the list refused before apt runs):
+      `apt-get update` → `apt-get -s install` → card waits for the tap
+      (10 min, Stop = no) → `apt-get install -y`. Refused before asking
+      when the dry run upgrades/removes anything. Install guard: pkg/apt/
+      dpkg installs → "use install"; upgrades, removals, pip, `npm -g` →
+      refused, give the user the command. Tap: `POST /api/installs/<call
 id>`. The card's state is read from the tool output's first line
-     (`INSTALL_HEADLINES`, shared). Real apt run checked (declined; ~3.4 s
-     to the card). Look **A approved 2026-12-05** ("A looks good"; renders in `~/shared/renders/pichat-install/round1/`). Not live until `just restart`.
-   - **Step 3 starting points**: PDFs are already recognised
-     (`%PDF-`) and refused by `READY` in `public/documents.js` —
-     add 'pdf' there once the adapter exists. `src/files.mjs`
-     `blockFor` is where a kind's adapter decides what the model gets
-     (today: text whole up to `INLINE_TEXT_CHARS`, else details + path).
-     Derived artifacts (extracted text, FTS index) go beside the file in
-     its `<sha256>/` folder, started right after upload (see
-     instant-feel rule: work begins on pick, while the user types).
-     poppler is not installed; the Install card (scripted list, user's
-     tap, dry run refuses if it would upgrade installed packages) and the
-     bash guard for install commands are part of this step. Later: "save big file to shared" from the app.
-     5b. **Photo analyzer** (user, 2026-12-05, later, separate project):
-     extremely fast, token-cheap photo analysis that copes with
-     low-quality photos; builds on the step-1 standard size.
-6. **Code-quality pass** (user, 2026-12-04, later): the app is in
-   production and the user feels the code has grown bloated — review
-   `public/` for size and clarity without new features.
-7. **M4 — voice**: whisper.cpp in Termux, mic in APK, POST audio → text.
+      (`INSTALL_HEADLINES`, shared). Real apt run checked (declined; ~3.4 s
+      to the card). Look **A approved 2026-12-05** ("A looks good"; renders in `~/shared/renders/pichat-install/round1/`). Not live until `just restart`.
+    - **Step 3 starting points**: PDFs are already recognised
+      (`%PDF-`) and refused by `READY` in `public/documents.js` —
+      add 'pdf' there once the adapter exists. `src/files.mjs`
+      `blockFor` is where a kind's adapter decides what the model gets
+      (today: text whole up to `INLINE_TEXT_CHARS`, else details + path).
+      Derived artifacts (extracted text, FTS index) go beside the file in
+      its `<sha256>/` folder, started right after upload (see
+      instant-feel rule: work begins on pick, while the user types).
+      poppler is not installed; the Install card (scripted list, user's
+      tap, dry run refuses if it would upgrade installed packages) and the
+      bash guard for install commands are part of this step. Later: "save big file to shared" from the app.
+      5b. **Photo analyzer** (user, 2026-12-05, later, separate project):
+      extremely fast, token-cheap photo analysis that copes with
+      low-quality photos; builds on the step-1 standard size.
+11. **Code-quality pass** (user, 2026-12-04, later): the app is in
+    production and the user feels the code has grown bloated — review
+    `public/` for size and clarity without new features.
+12. **M4 — voice — DONE** (user, 2026-12-14: dictation is fixed; d5db8ee).
 
-8. **User's queue, decided 2026-12-04** (after the drawer drag landed):
-   - **a. BUILT 2026-12-04, awaiting first device run** (needs the new APK +
-     `just restart`). `test_app` pi tool and `POST /api/bench` (loopback;
-     body `{page, steps}`, answers `{log, sheet: base64 png | null}`):
-     `curl -s 127.0.0.1:7777/api/bench -d '{"page":"app","steps":[...]}'`.
-     Steps: `{touch: [[x,y,ms]...], film?}` / `{wait}` / `{frame}` /
-     `{run: "<async fn body>"}` (public/bench.js). Flow: broker sends
-     `bench` on the app's capture stream → capture.js lays the test
-     screen (iframe: `/?bench` = real app with api.js read-only via
-     `enterBench`, or a fixture) → runBench plays it: Java
-     `PiChatShell.touch` = MotionEvent (TOOL_TYPE_FINGER, touchscreen)
-     into the WebView, `frame` = PixelCopy kept as a 270 px cell (≤48),
-     scripts via the iframe's own `Function` → page posts its log to
-     `/api/bench/<id>/log` → `benchDone` → Java draws the contact sheet
-     (Bench/BenchSheet, specced) and posts `/api/bench/<id>/frames` →
-     `piChatBenchDone` removes the screen. The bench app skips captures
-     and immersive. Decided design below.
-   - **a (design). In-app agent testing (no Firefox)** — a pi tool alongside
-     `screenshot_app` that drives the REAL WebView: Java injects
-     MotionEvents into its own WebView (Chrome's real touch path —
-     scroll claims, touch-action, pointercancel; no adb needed), runs a
-     script in the page and returns JSON, and records (PixelCopy frames
-     at ~10–20 fps + a JS timeline of events/scroll/state). Runs on a
-     separate **test screen** that pops over the app with a fixture or a
-     copy of a chat, then closes — never the user's live screen (user's
-     pick). Cannot reach Android system gestures (edge back).
-   - **b. Text selection = thumb trackpad** (user's pick over tap-tap and
-     native+magnifier): long-press picks the word under the finger; a
-     bottom strip slides the active end word by word with a haptic tick
-     per word; start/end swap; chips word/sentence/paragraph/all; tap a
-     word to jump the active end; Copy. Text never under the thumb.
-   - **c. Java extras**: share into PiChat (text/links/screenshots → new
-     chat), share out (reply, code block, photo via the share sheet), and
-     "handling updates" (user's words — read as in-app APK self-update
-     instead of installing from `~/shared/outbox` by hand; confirm
-     before building).
+13. **User's queue, decided 2026-12-04** (after the drawer drag landed):
+    - **a. BUILT 2026-12-04, awaiting first device run** (needs the new APK +
+      `just restart`). `test_app` pi tool and `POST /api/bench` (loopback;
+      body `{page, steps}`, answers `{log, sheet: base64 png | null}`):
+      `curl -s 127.0.0.1:7777/api/bench -d '{"page":"app","steps":[...]}'`.
+      Steps: `{touch: [[x,y,ms]...], film?}` / `{wait}` / `{frame}` /
+      `{run: "<async fn body>"}` (public/bench.js). Flow: broker sends
+      `bench` on the app's capture stream → capture.js lays the test
+      screen (iframe: `/?bench` = real app with api.js read-only via
+      `enterBench`, or a fixture) → runBench plays it: Java
+      `PiChatShell.touch` = MotionEvent (TOOL_TYPE_FINGER, touchscreen)
+      into the WebView, `frame` = PixelCopy kept as a 270 px cell (≤48),
+      scripts via the iframe's own `Function` → page posts its log to
+      `/api/bench/<id>/log` → `benchDone` → Java draws the contact sheet
+      (Bench/BenchSheet, specced) and posts `/api/bench/<id>/frames` →
+      `piChatBenchDone` removes the screen. The bench app skips captures
+      and immersive. Decided design below.
+    - **a (design). In-app agent testing (no Firefox)** — a pi tool alongside
+      `screenshot_app` that drives the REAL WebView: Java injects
+      MotionEvents into its own WebView (Chrome's real touch path —
+      scroll claims, touch-action, pointercancel; no adb needed), runs a
+      script in the page and returns JSON, and records (PixelCopy frames
+      at ~10–20 fps + a JS timeline of events/scroll/state). Runs on a
+      separate **test screen** that pops over the app with a fixture or a
+      copy of a chat, then closes — never the user's live screen (user's
+      pick). Cannot reach Android system gestures (edge back).
+    - **b. Text selection = thumb trackpad** (user's pick over tap-tap and
+      native+magnifier): long-press picks the word under the finger; a
+      bottom strip slides the active end word by word with a haptic tick
+      per word; start/end swap; chips word/sentence/paragraph/all; tap a
+      word to jump the active end; Copy. Text never under the thumb.
+    - **c. Java extras**: share into PiChat (text/links/screenshots → new
+      chat), share out (reply, code block, photo via the share sheet), and
+      "handling updates" (user's words — read as in-app APK self-update
+      instead of installing from `~/shared/outbox` by hand; confirm
+      before building).
 
-9. **Tapping a reply notification opens that chat** (user, 2026-12-05;
-   todo, not started — user said not now). Today pi-serve posts it
-   through `termux-notification` (src/notify.mjs) with no tap action, so
-   a tap opens nothing. Decided direction: the APK owns notifications.
-   pi-serve sends an explicit `am broadcast` to an exported receiver in
-   `local.pichat`, carrying the chat's id, cwd and name (checked:
-   Termux's `am broadcast` works on this phone);
-   it posts a per-chat notification whose PendingIntent opens
-   ShellActivity (singleTask → onNewIntent) and the web UI opens that
-   chat (`openSession(cwd, id)` + `resumeSession`); opening the chat
-   cancels its notification. Needs POST_NOTIFICATIONS (targetSdk 34,
-   runtime ask), a channel, keep the quiet-while-watching rule. Rejected:
-   `termux-notification --action "am start …"` — Android blocks
-   background activity starts from Termux here (termux-open never raised
-   the installer) unless Termux gets "display over other apps". Caveats:
-   a force-stopped app gets no broadcasts until opened once; OnePlus may
-   need PiChat exempted from battery optimisation. Proof is on device.
+14. **Tapping a reply notification opens that chat** (user, 2026-12-05;
+    todo, not started — user said not now). Today pi-serve posts it
+    through `termux-notification` (src/notify.mjs) with no tap action, so
+    a tap opens nothing. Decided direction: the APK owns notifications.
+    pi-serve sends an explicit `am broadcast` to an exported receiver in
+    `local.pichat`, carrying the chat's id, cwd and name (checked:
+    Termux's `am broadcast` works on this phone);
+    it posts a per-chat notification whose PendingIntent opens
+    ShellActivity (singleTask → onNewIntent) and the web UI opens that
+    chat (`openSession(cwd, id)` + `resumeSession`); opening the chat
+    cancels its notification. Needs POST_NOTIFICATIONS (targetSdk 34,
+    runtime ask), a channel, keep the quiet-while-watching rule. Rejected:
+    `termux-notification --action "am start …"` — Android blocks
+    background activity starts from Termux here (termux-open never raised
+    the installer) unless Termux gets "display over other apps". Caveats:
+    a force-stopped app gets no broadcasts until opened once; OnePlus may
+    need PiChat exempted from battery optimisation. Proof is on device.
 
-10. **Filed 2026-12-07 (user: not priority, agent picks when)**:
+15. **Filed 2026-12-07 (user: not priority, agent picks when)**:
 
 - **Sent photos missing from the transcript.** A user message sent
   with photos shows only its text bubble; the gallery above it never

@@ -8,6 +8,8 @@
 
 export const MAX_DOCUMENTS = 4
 export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
+/** A video is indexed, not read: the limit is what the phone can decode in a minute or two, not what fits a message. */
+export const MAX_VIDEO_BYTES = 200 * 1024 * 1024
 /** About four thousand tokens: cheaper to send whole than one tool round trip. */
 export const INLINE_TEXT_CHARS = 16000
 /**
@@ -19,16 +21,17 @@ export const INLINE_TEXT_CHARS = 16000
  */
 export const INLINE_PDF_CHARS = 45000
 
-/** @typedef {'text' | 'pdf' | 'xlsx'} DocumentKind */
+/** @typedef {'text' | 'pdf' | 'xlsx' | 'video'} DocumentKind */
 /**
- * @typedef {{ name: string, kind: DocumentKind, size: string, lines: number, path: string, pages?: number, text?: string }} DocumentDetails
- *   `pages` and `text` are a PDF's page count and the path of its extracted text
+ * @typedef {{ name: string, kind: DocumentKind, size: string, lines: number, path: string, pages?: number, text?: string, extra?: Record<string, string> }} DocumentDetails
+ *   `pages` and `text` are a PDF's page count and the path of its extracted text;
+ *   `extra` holds what a video says of itself (its key, length, shots, how its indexing stands)
  */
 /** @typedef {{ name: string, kind: string, size: string }} DocumentCard */
 
 /** Kinds that can be sent today; the rest are recognised but refused. */
-const READY = new Set(['text', 'pdf'])
-const PLURAL = { text: 'text files', pdf: 'PDFs', xlsx: 'Excel sheets' }
+const READY = new Set(['text', 'pdf', 'video'])
+const PLURAL = { text: 'text files', pdf: 'PDFs', xlsx: 'Excel sheets', video: 'videos' }
 
 /**
  * A size the way people read it: bytes, then KB and MB with one decimal
@@ -42,6 +45,16 @@ export const formatSize = (bytes) => {
   const [value, unit] = bytes < 1024 * 1024 ? [bytes / 1024, 'KB'] : [bytes / 1024 / 1024, 'MB']
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${unit}`
 }
+
+/**
+ * The most a file may weigh, told from its first bytes: a video ten times
+ * a document. A file too short to tell yet is held to a document's limit.
+ *
+ * @param {Uint8Array} head
+ * @returns {number} bytes
+ */
+export const limitFor = (head) =>
+  kindOf(head, '') === 'video' ? MAX_VIDEO_BYTES : MAX_DOCUMENT_BYTES
 
 /**
  * @param {string} text
@@ -80,26 +93,46 @@ const kindOf = (head, name) => {
     signature.every((byte, i) => head[i] === byte)
   if (starts([0x25, 0x50, 0x44, 0x46, 0x2d])) return 'pdf'
   if (starts([0x50, 0x4b, 0x03, 0x04])) return /\.xlsx$/i.test(name) ? 'xlsx' : null
+  // an ISO base media file (mp4, mov, m4v) carries `ftyp` at its 5th byte; WebM and Matroska open with EBML's ID; AVI is a RIFF chunk named AVI
+  if (
+    head.length >= 12 &&
+    head[4] === 0x66 &&
+    head[5] === 0x74 &&
+    head[6] === 0x79 &&
+    head[7] === 0x70
+  )
+    return 'video'
+  if (starts([0x1a, 0x45, 0xdf, 0xa3])) return 'video'
+  if (
+    starts([0x52, 0x49, 0x46, 0x46]) &&
+    head[8] === 0x41 &&
+    head[9] === 0x56 &&
+    head[10] === 0x49 &&
+    head[11] === 0x20
+  )
+    return 'video'
   return isText(head) ? 'text' : null
 }
 
 /**
  * Whether a picked file can be sent, judged from its name, size and first
- * bytes (a few KB), before anything is uploaded.
+ * bytes (a few KB), before anything is uploaded. A video may be ten times
+ * a document's size.
  *
  * @param {{ name: string, size: number, head: Uint8Array }} file
  * @returns {{ kind: DocumentKind } | { error: string }}
  */
 export const checkDocument = ({ name, size, head }) => {
-  if (size > MAX_DOCUMENT_BYTES) {
+  const kind = kindOf(head, name)
+  const limit = kind === 'video' ? MAX_VIDEO_BYTES : MAX_DOCUMENT_BYTES
+  if (size > limit) {
     return {
-      error: `${name} is ${formatSize(size)} — too big for the app (limit 20 MB). Put it in shared/inbox and tell me its name.`,
+      error: `${name} is ${formatSize(size)} — too big for the app (limit ${limit / 1024 / 1024} MB). Put it in shared/inbox and tell me its name.`,
     }
   }
   if (size === 0) return { error: `${name} is empty.` }
-  const kind = kindOf(head, name)
   if (kind === null) {
-    return { error: `PiChat can't read ${name} — it takes text files, PDFs and Excel sheets.` }
+    return { error: `PiChat can't read ${name} — it takes text files, PDFs and videos.` }
   }
   if (!READY.has(kind)) {
     return { error: `Reading ${PLURAL[kind]} isn't built yet — ${name} can't be sent.` }
@@ -138,14 +171,17 @@ const NOT_INCLUDED =
  * @returns {string}
  */
 export const documentBlock = (
-  { name, kind, size, lines, path, pages, text },
+  { name, kind, size, lines, path, pages, text, extra },
   content,
   note = content === null ? NOT_INCLUDED : undefined,
 ) => {
   const pdf =
     (pages === undefined ? '' : ` pages="${pages}"`) +
     (text === undefined ? '' : ` text="${escape(text)}"`)
-  const head = `<document name="${escape(name)}" kind="${kind}" size="${size}" lines="${lines}" path="${escape(path)}"${pdf}`
+  const more = Object.entries(extra ?? {})
+    .map(([key, value]) => ` ${key}="${escape(value)}"`)
+    .join('')
+  const head = `<document name="${escape(name)}" kind="${kind}" size="${size}" lines="${lines}" path="${escape(path)}"${pdf}${more}`
   const noted = note === undefined ? '' : ` note="${escape(note)}"`
   return content === null
     ? `${head} chars="0"${noted}></document>`

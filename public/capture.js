@@ -16,14 +16,11 @@ const SHOWN_MS = 15000
 /** Time for a loaded fixture's photos to decode and its layout to settle. */
 const SETTLE_MS = 250
 
-/** Time for the real app on the test screen to fetch its first data and render. */
-const APP_BOOT_MS = 1500
-
 /** How long to wait before reopening a dropped request stream. */
 const RETRY_MS = 1000
 
 /**
- * @typedef {{ id: string, fixture: string | null }} CaptureRequest
+ * @typedef {{ id: string, fixture: string }} CaptureRequest
  * @typedef {{
  *   capture?: (id: string) => void,
  *   touch?: (kind: string, x: number, y: number) => void,
@@ -45,68 +42,123 @@ export const captureRequestOf = (data) => {
   if (data === null || typeof data !== 'object') return null
   const { id, fixture } = /** @type {{ id?: unknown, fixture?: unknown }} */ (data)
   if (typeof id !== 'string' || !ID.test(id)) return null
-  if (fixture === null || fixture === undefined) return { id, fixture: null }
   return typeof fixture === 'string' && FIXTURE.test(fixture) ? { id, fixture } : null
 }
 
 /** @param {number} ms */
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** How long the fixture agent may take to answer one call; a test script may run a while. */
+const CALL_MS = 30000
+
+/** The class on the root while a fixture covers the app; app.css hides the app under it. */
+const COVERED = 'fixture-up'
+
 /**
- * Where a gesture's target sits on the test screen: a named surface, a
- * point inside one, a labelled control inside one, or a transcript row.
- * Null when it is not on screen (absent, or hidden at zero size).
+ * Open a fixture page in a sealed frame over the app: `sandbox` without
+ * `allow-same-origin` gives it an opaque origin (pi-serve's FIXTURE_CSP
+ * says the same), so nothing that runs in it — a test script included —
+ * can reach the app's window, cookies or api. The app is hidden under it,
+ * so no frame of it can show a conversation.
  *
- * @param {any} page the test screen's window
- * @param {import('./bench.js').BenchTarget} target
- * @returns {{ x: number, y: number, w: number, h: number } | null}
+ * @param {string} name a fixture's name
+ * @returns {Promise<HTMLIFrameElement>} once the page has loaded
  */
-const locateIn = (page, target) => {
-  const doc = /** @type {Document} */ (page.document)
-  /** @type {Element | null} */
-  let node = null
-  if (typeof target === 'string') {
-    node = doc.querySelector(`[data-component="${target}"]`)
-  } else if ('segment' in target) {
-    node = doc.querySelector(`.transcript [data-segment="${target.segment}"]`)
-  } else {
-    const surface = doc.querySelector(`[data-component="${target.surface}"]`)
-    node =
-      target.label !== undefined && surface !== null
-        ? surface.querySelector(`[aria-label="${CSS.escape(target.label)}"]`)
-        : surface
+const openSealed = async (name) => {
+  const frame = /** @type {HTMLIFrameElement} */ (document.createElement('iframe'))
+  frame.className = 'capture-frame'
+  frame.setAttribute('aria-hidden', 'true')
+  frame.setAttribute('sandbox', 'allow-scripts')
+  frame.src = `/tools/visual/${name}.html`
+  const loaded = new Promise((resolve, reject) => {
+    frame.addEventListener('load', resolve, { once: true })
+    setTimeout(() => reject(new Error('the fixture page did not load in time')), LOAD_MS)
+  })
+  document.documentElement.classList.add(COVERED)
+  document.body.append(frame)
+  try {
+    await loaded
+  } catch (error) {
+    closeSealed(frame)
+    throw error
   }
-  if (node === null) return null
-  const rect = node.getBoundingClientRect()
-  if (rect.width === 0 && rect.height === 0) return null
-  return { x: rect.left, y: rect.top, w: rect.width, h: rect.height }
+  return frame
 }
 
 /**
- * A setup action on the test screen, through the app's bench hook: open a
- * chat, go home, set the drawer. Fixtures take no actions.
+ * Take a sealed frame down; the app shows again once none is left.
  *
- * @param {any} page the test screen's window
- * @param {import('./bench.js').BenchAct['act']} what
- * @returns {Promise<unknown>} what the hook says it did
+ * @param {HTMLIFrameElement} frame
  */
-const actIn = async (page, what) => {
-  const bench = page.__bench
-  if (bench === undefined) throw new Error('this page takes no actions')
-  if ('chat' in what) return bench.openChat(what.chat)
-  if ('home' in what) return bench.home()
-  return bench.drawer(what.drawer === 'open')
+const closeSealed = (frame) => {
+  frame.remove()
+  if (document.querySelector('.capture-frame') === null) {
+    document.documentElement.classList.remove(COVERED)
+  }
+}
+
+let calls = 0
+
+/**
+ * Ask the fixture agent inside a sealed frame (public/fixture-agent.js)
+ * to do something there, and wait for its answer.
+ *
+ * @param {HTMLIFrameElement} frame
+ * @param {Record<string, unknown>} call an `op` and its fields
+ * @returns {Promise<unknown>} what the agent answered
+ * @throws {Error} what the agent reported, or when it did not answer in time
+ */
+const callSealed = (frame, call) =>
+  new Promise((resolve, reject) => {
+    const id = ++calls
+    const target = frame.contentWindow
+    if (target === null) return reject(new Error('the fixture page is gone'))
+    /** @param {MessageEvent} event */
+    const onReply = (event) => {
+      const reply =
+        /** @type {{ pichatFixtureReply?: unknown, value?: unknown, error?: unknown }} */ (
+          event.data ?? {}
+        )
+      if (event.source !== target || reply.pichatFixtureReply !== id) return
+      window.removeEventListener('message', onReply)
+      clearTimeout(timer)
+      if (typeof reply.error === 'string') reject(new Error(reply.error))
+      else resolve(reply.value)
+    }
+    const timer = setTimeout(() => {
+      window.removeEventListener('message', onReply)
+      reject(new Error('the fixture page did not answer'))
+    }, CALL_MS)
+    window.addEventListener('message', onReply)
+    target.postMessage({ ...call, pichatFixture: id }, '*')
+  })
+
+/**
+ * Settle a sealed fixture for a capture or a run: the shell's insets
+ * passed in, fonts loaded, photos decoded.
+ *
+ * @param {HTMLIFrameElement} frame
+ */
+const settleSealed = async (frame) => {
+  const insets = getComputedStyle(document.documentElement)
+  await callSealed(frame, {
+    op: 'insets',
+    top: insets.getPropertyValue('--shell-inset-top'),
+    bottom: insets.getPropertyValue('--shell-inset-bottom'),
+  })
+  await callSealed(frame, { op: 'ready' })
+  await sleep(SETTLE_MS)
 }
 
 /**
- * Take pi-serve's screenshot requests while the page is visible. The shell
- * captures its own window and posts the PNG to pi-serve itself, then calls
- * `window.piChatCaptured(id)`. A fixture request first covers the app with
- * the fixture page, which the shell's report takes down again. Pages that
- * cannot capture (a browser tab, an older app) answer every request with
- * the reason.
+ * Take pi-serve's screenshot requests while the page is visible. Each asks
+ * for a UI fixture, never the app itself: the app covers itself with the
+ * fixture in a sealed frame, the shell captures its window and posts the
+ * PNG to pi-serve itself, then calls `window.piChatCaptured(id)`, which
+ * takes the fixture down. Pages that cannot capture (a browser tab, an
+ * older app) answer every request with the reason.
  *
- * @param {CaptureShell | undefined} shell `window.PiChatShell`
+ * @param {(CaptureShell & { held?: () => boolean }) | undefined} shell the app's bridge (public/bridge.js)
  */
 export const startCaptures = (shell) => {
   /** @type {Map<string, () => void>} */
@@ -124,59 +176,29 @@ export const startCaptures = (shell) => {
     },
   })
 
+  /** Why a sealed frame may not open: the app must hold the bridge's token first. */
+  const unheld = () =>
+    shell?.held?.() === true ? null : 'the app does not hold its bridge token; reopen PiChat'
+
   /** @param {CaptureRequest} request */
   const showFixture = async (request) => {
-    const frame = /** @type {HTMLIFrameElement} */ (document.createElement('iframe'))
-    frame.className = 'capture-frame'
-    frame.setAttribute('aria-hidden', 'true')
-    frame.src = `/tools/visual/${request.fixture}.html`
-    const loaded = new Promise((resolve, reject) => {
-      frame.addEventListener('load', resolve, { once: true })
-      setTimeout(() => reject(new Error('the fixture page did not load in time')), LOAD_MS)
-    })
-    document.body.append(frame)
-    await loaded
-    const page = frame.contentDocument
-    if (page === null) throw new Error('the fixture page is not readable')
-    const insets = getComputedStyle(document.documentElement)
-    for (const name of ['--shell-inset-top', '--shell-inset-bottom']) {
-      page.documentElement.style.setProperty(name, insets.getPropertyValue(name))
+    const frame = await openSealed(request.fixture)
+    try {
+      await settleSealed(frame)
+    } catch (error) {
+      closeSealed(frame)
+      throw error
     }
-    await page.fonts.ready
-    await sleep(SETTLE_MS)
-    shown.set(request.id, () => frame.remove())
+    shown.set(request.id, () => closeSealed(frame))
     setTimeout(() => {
-      if (shown.delete(request.id)) frame.remove()
+      if (shown.delete(request.id)) closeSealed(frame)
     }, SHOWN_MS)
   }
 
   /**
-   * Cover the app with the test screen for a run: the real app in read-only
-   * bench mode, or a fixture, settled and ready for touches.
-   *
-   * @param {string} page `app` or a fixture name
-   * @returns {Promise<HTMLIFrameElement>}
-   */
-  const showBench = async (page) => {
-    const frame = /** @type {HTMLIFrameElement} */ (document.createElement('iframe'))
-    frame.className = 'capture-frame'
-    frame.setAttribute('aria-hidden', 'true')
-    frame.src = page === 'app' ? '/?bench' : `/tools/visual/${page}.html`
-    const loaded = new Promise((resolve, reject) => {
-      frame.addEventListener('load', resolve, { once: true })
-      setTimeout(() => reject(new Error('the test page did not load in time')), LOAD_MS)
-    })
-    document.body.append(frame)
-    await loaded
-    await frame.contentDocument?.fonts.ready
-    await sleep(page === 'app' ? APP_BOOT_MS : SETTLE_MS)
-    return frame
-  }
-
-  /**
-   * Play a test run on the test screen and report it: the page's log to
+   * Play a test run on a sealed fixture and report it: the page's log to
    * pi-serve, then the shell uploads its frames and calls
-   * `window.piChatBenchDone(id)`, which takes the test screen down.
+   * `window.piChatBenchDone(id)`, which takes the fixture down.
    *
    * @param {unknown} data
    */
@@ -186,7 +208,8 @@ export const startCaptures = (shell) => {
     if (request === null) {
       if (typeof id === 'string' && ID.test(id)) {
         await reportBench(id, {
-          error: 'the app cannot play that plan: a step is malformed or out of range',
+          error:
+            'the app cannot play that plan: a step is malformed or out of range, or it asks for the real app',
         })
       }
       return
@@ -203,29 +226,33 @@ export const startCaptures = (shell) => {
       })
       return
     }
+    const refused = unheld()
+    if (refused !== null) return void (await reportBench(request.id, { error: refused }))
     /** @type {HTMLIFrameElement | null} */
     let screen = null
     try {
-      screen = await showBench(request.page)
-      const page = /** @type {any} */ (screen.contentWindow)
+      screen = await openSealed(request.page)
+      await settleSealed(screen)
+      const sealed = screen
       const log = await runBench(request.steps, {
         touch: (kind, x, y) => touch.call(shell, kind, x, y),
         frame: (label) => keepFrame.call(shell, label),
         sleep,
-        evaluate: (source) => new page.Function(`return (async () => {\n${source}\n})()`)(),
-        locate: async (target) => locateIn(page, target),
-        viewport: () => ({ w: page.innerWidth, h: page.innerHeight }),
-        act: (what) => actIn(page, what),
+        evaluate: (source) => callSealed(sealed, { op: 'evaluate', source }),
+        locate: async (target) =>
+          /** @type {{ x: number, y: number, w: number, h: number } | null} */ (
+            await callSealed(sealed, { op: 'locate', target })
+          ),
+        viewport: () => ({ w: sealed.clientWidth, h: sealed.clientHeight }),
       })
-      const shown = screen
-      benchShown.set(request.id, () => shown.remove())
+      benchShown.set(request.id, () => closeSealed(sealed))
       setTimeout(() => {
-        if (benchShown.delete(request.id)) shown.remove()
+        if (benchShown.delete(request.id)) closeSealed(sealed)
       }, SHOWN_MS)
       await reportBench(request.id, { log })
       benchDone.call(shell, request.id)
     } catch (error) {
-      screen?.remove()
+      if (screen !== null) closeSealed(screen)
       await reportBench(request.id, { error: String(error) })
       benchDone.call(shell, request.id)
     }
@@ -243,11 +270,12 @@ export const startCaptures = (shell) => {
       )
       return
     }
+    const refused = unheld()
+    if (refused !== null) return void (await reportCaptureFailure(request.id, refused))
     try {
-      if (request.fixture !== null) await showFixture(request)
+      await showFixture(request)
       capture.call(shell, request.id)
     } catch (error) {
-      document.querySelector('.capture-frame')?.remove()
       shown.delete(request.id)
       await reportCaptureFailure(request.id, String(error))
     }

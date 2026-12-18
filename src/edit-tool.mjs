@@ -37,7 +37,7 @@ import { defaultRules } from './edit-rules.mjs'
 /**
  * @typedef {import('./edit-rules.mjs').EditRule} EditRule
  * @typedef {{ oldText: string, newText: string }} Change
- * @typedef {{ action: 'write', content: string } | { action: 'edits', changes: Change[] }} Plan
+ * @typedef {{ action: 'write', content: string, fromNewText?: boolean } | { action: 'edits', changes: Change[] }} Plan
  */
 
 /**
@@ -175,20 +175,48 @@ export const prepareEditArguments = (args) => {
 }
 
 /**
+ * Both call shapes, filled in for one path — what a model that sent a
+ * broken call should send instead.
+ *
+ * @param {string} path as the model gave it
+ */
+const exampleCalls = (path) =>
+  `For example: {"path": ${JSON.stringify(path)}, "oldText": "<a few exact lines from the file>", "newText": "<the same lines as they should read>"}, or {"path": ${JSON.stringify(path)}, "content": "<the whole file>"}.`
+
+/**
+ * An error in the call's shape, as opposed to its text: what a model
+ * that keeps sending broken calls is told about more firmly.
+ *
+ * @param {string} message
+ */
+const shapeError = (message) => Object.assign(new Error(message), { shape: true })
+
+/**
  * The call as a plan: a whole-file write, or replacements in order.
+ * newText alone becomes a write that only a missing file accepts.
  *
  * @param {Record<string, unknown>} params
+ * @param {string} path as the model gave it, for examples
  * @returns {Plan}
  * @throws {Error} naming the right shape when the call has the wrong one
  */
-const parsePlan = (params) => {
-  const shape =
-    'edit takes either oldText + newText (replace that text) or content (write the whole file).'
-  const replacing = params.oldText !== undefined || params.newText !== undefined
+const parsePlan = (params, path) => {
   const batched = Array.isArray(params.edits)
   const writing = params.content !== undefined
-  if ([replacing, batched, writing].filter(Boolean).length !== 1) {
-    throw new Error(`edit: give either oldText + newText, or content — ${shape}`)
+  if (!batched && !writing && params.oldText === undefined && typeof params.newText === 'string') {
+    return { action: 'write', content: params.newText, fromNewText: true }
+  }
+  const replacing = params.oldText !== undefined || params.newText !== undefined
+  const given = [replacing, batched, writing].filter(Boolean).length
+  if (given === 0) {
+    throw shapeError(
+      `edit: this call carries only path — give oldText + newText to replace text, or content to write the whole file. ${exampleCalls(path)}`,
+    )
+  }
+  if (given > 1) {
+    throw shapeError(
+      `edit: give either oldText + newText (replace that text) or content (write the whole file), not both. ${exampleCalls(path)}`,
+    )
   }
   if (writing) {
     if (typeof params.content !== 'string') throw new Error('edit: content must be a string.')
@@ -220,6 +248,24 @@ export const createEditExtension = ({ type, rules = defaultRules(), home = homed
     /** toolCallId → absPath, for reads and edits in flight */
     const tracked = new Map()
     const cwdOf = (/** @type {{ cwd?: string } | undefined} */ ctx) => ctx?.cwd ?? process.cwd()
+    /** Broken-shape edit calls in a row; any other outcome ends the run. */
+    let shapeStreak = 0
+    /** Whether the previous and the current assistant response only edited files; tipped once per prompt. */
+    const responses = { previousEditOnly: false, currentEditOnly: false, tipped: false }
+
+    pi.on('message_end', async (/** @type {any} */ event) => {
+      const message = event.message
+      if (message?.role === 'user') {
+        responses.previousEditOnly = false
+        responses.currentEditOnly = false
+        responses.tipped = false
+      }
+      if (message?.role !== 'assistant') return
+      const calls = (message.content ?? []).filter((/** @type {any} */ c) => c.type === 'toolCall')
+      responses.previousEditOnly = responses.currentEditOnly
+      responses.currentEditOnly =
+        calls.length > 0 && calls.every((/** @type {any} */ c) => c.name === 'edit')
+    })
 
     pi.on(
       'tool_call',
@@ -252,7 +298,16 @@ export const createEditExtension = ({ type, rules = defaultRules(), home = homed
      * @param {Record<string, unknown>} params
      */
     const editFile = async (abs, displayPath, cwd, params) => {
-      const plan = parsePlan(params)
+      const plan = parsePlan(params, displayPath)
+      if (
+        plan.action === 'write' &&
+        plan.fromNewText === true &&
+        (await signatureOf(abs).catch(() => undefined)) !== undefined
+      ) {
+        throw shapeError(
+          `edit: ${displayPath} exists, and this call has newText but no oldText — give the oldText it replaces, or content to replace the whole file. ${exampleCalls(displayPath)}`,
+        )
+      }
       const current = await signatureOf(abs).catch(() => undefined)
       const before = await readFile(abs, 'utf8').catch(() => null)
       const action = plan.action === 'write' ? (before === null ? 'create' : 'rewrite') : 'edits'
@@ -298,6 +353,12 @@ export const createEditExtension = ({ type, rules = defaultRules(), home = homed
       for (const rule of rules) {
         if (rule.transform !== undefined) content = rule.transform({ ...ruleCtx, content })
       }
+      if (responses.previousEditOnly && responses.currentEditOnly && !responses.tipped) {
+        responses.tipped = true
+        notes.push(
+          'tip: your last two responses only edited files — when several changes are ready, send them as several edit calls in one response (each response re-sends the whole chat)',
+        )
+      }
       const told = notes.map((note) => `\n- ${note}`).join('')
       if (content === before) {
         return {
@@ -330,6 +391,7 @@ export const createEditExtension = ({ type, rules = defaultRules(), home = homed
         'Change files only with edit: path + oldText + newText to replace text, path + content to write a whole file.',
         'Copy oldText from the file as it is now, with enough lines to match one place. To insert, put a nearby line in oldText and that line plus the new lines in newText.',
         'One change per edit call. For several changes, make several edit calls in the same response — they run together, and each succeeds or fails on its own.',
+        'Write long whole-file content one per response: a response cut off at its output limit loses every call in it.',
         'Never change files through bash (sed -i, > or >> into a file, python/node scripts that rewrite a file): those changes are invisible in the app and refused.',
       ],
       parameters: type.Object({
@@ -362,9 +424,23 @@ export const createEditExtension = ({ type, rules = defaultRules(), home = homed
         const displayPath = stripAt(String(params.path))
         const abs = resolveToolPath(displayPath, cwd, home)
         return /** @type {any} */ (
-          queued(abs, () => editFile(abs, displayPath, cwd, params)).catch((error) => {
-            throw new Error(`${/** @type {Error} */ (error).message}\nNothing was written.`)
-          })
+          queued(abs, () => editFile(abs, displayPath, cwd, params)).then(
+            (result) => {
+              shapeStreak = 0
+              return result
+            },
+            (error) => {
+              const shape = /** @type {{ shape?: boolean }} */ (error).shape === true
+              shapeStreak = shape ? shapeStreak + 1 : 0
+              const firmly =
+                shapeStreak >= 2
+                  ? `edit: ${shapeStreak} edit calls in a row arrived with only path or a broken shape — the text arguments did not reach the tool. Do not resend the same call: write oldText and newText (or content) out in full, keeping oldText to a few lines.\n`
+                  : ''
+              throw new Error(
+                `${firmly}${/** @type {Error} */ (error).message}\nNothing was written.`,
+              )
+            },
+          )
         )
       },
     })

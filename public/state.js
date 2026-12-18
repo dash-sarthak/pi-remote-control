@@ -2,6 +2,7 @@ import { applyEvent, fromWire, segmentPhotos, segments, transcriptPrint } from '
 import { MAX_DOCUMENTS } from './documents.js'
 import { CHOICES, choiceOf, defaultChoice } from './model-plan.js'
 import { MAX_PHOTOS } from './photo-size.js'
+import { idleVoice } from './voice.js'
 
 /**
  * The app state machine: conversation, streaming status, drawer, composer
@@ -12,6 +13,7 @@ import { MAX_PHOTOS } from './photo-size.js'
  * @typedef {{ provider: string, id: string, name: string, input: string[], thinkingLevels: string[] }} ModelInfo
  * @typedef {{ id: string, title: string, modified: number, cwd: string, snippet: string }} SearchHit
  * @typedef {import('../src/server.mjs').TrashedChat} TrashedChat
+ * @typedef {import('../src/server.mjs').ChatUsage} ChatUsage
  * @typedef {{ kind: 'recent', id: string, title: string, confirming: boolean }
  *   | { kind: 'chats', ids: string[] }
  *   | { kind: 'trashed', id: string, title: string }} ContextMenu
@@ -53,10 +55,15 @@ import { MAX_PHOTOS } from './photo-size.js'
  *     picked: string[] | null,
  *   },
  *   trash: { open: boolean, chats: TrashedChat[] | null, picked: string[] | null },
+ *   usage: ChatUsage | null,
+ *   usageOpen: boolean,
  *   preview: PhotoPreview | null,
- *   composer: { focused: boolean, empty: boolean },
+ *   viewer: ArtifactView | null,
+ *   composer: { focused: boolean, empty: boolean, shell: 'shared' | 'private' | null },
+ *   voice: import('./voice.js').VoiceState,
  * }} ChatState
  * @typedef {{ photos: import('./conversation.js').WireImage[], index: number }} PhotoPreview
+ * @typedef {{ id: string, title: string, language: string }} ArtifactView the artifact the viewer has open
  * @typedef {{ key: string, url: string }} PhotoJob a picked photo still being shrunk; `url` shows the original meanwhile
  * @typedef {{ key: string, name: string, kind: string, size: string }} PickedDocument
  * @typedef {PickedDocument & { status: 'uploading' | 'ready', progress: number, id: string | null }} ComposerDocument
@@ -115,8 +122,12 @@ export const initialState = () => ({
   textPick: null,
   search: { open: false, query: '', results: [], answered: null, picked: null },
   trash: { open: false, chats: null, picked: null },
+  usage: null,
+  usageOpen: false,
   preview: null,
-  composer: { focused: false, empty: true },
+  viewer: null,
+  composer: { focused: false, empty: true, shell: null },
+  voice: idleVoice(),
 })
 
 /**
@@ -267,11 +278,13 @@ export const pickerBackPath = (state) => {
     return null
   }
   if (
+    state.viewer !== null ||
     state.preview !== null ||
     state.textPick !== null ||
     state.contextMenu !== null ||
     state.search.open ||
     state.trash.open ||
+    state.usageOpen ||
     state.modelSheet.open
   ) {
     return null
@@ -398,19 +411,39 @@ export const setComposerFocus = (state, focused) => ({
 })
 
 /**
+ * Take the composer's draft: whether it is empty, and whether it is a
+ * shell command — `!` shares its output with pi, `!!` keeps it private.
+ *
  * @param {ChatState} state
  * @param {string} text the composer's current draft
  * @returns {ChatState}
  */
-export const setDraft = (state, text) => ({
+export const setDraft = (state, text) => {
+  const trimmed = text.trimStart()
+  /** @type {ChatState['composer']['shell']} */
+  const shell = trimmed.startsWith('!!') ? 'private' : trimmed.startsWith('!') ? 'shared' : null
+  return { ...state, composer: { ...state.composer, empty: text.trim() === '', shell } }
+}
+
+/**
+ * A command of yours is running: the chat streams until it settles; the
+ * command's own row arrives with its first event.
+ *
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const beginShell = (state) => ({
   ...state,
-  composer: { ...state.composer, empty: text.trim() === '' },
+  status: 'streaming',
+  menuOpen: false,
+  error: null,
 })
 
 /**
  * How the composer lays out: one compact row at rest, two rows (text over
  * the + / model / send bar) while the user is engaged — focused, or
- * holding a draft or photos.
+ * holding a draft or photos. Dictation never changes it: the waveform
+ * takes the row the composer already has.
  *
  * @param {ChatState} state
  * @returns {'compact' | 'expanded'}
@@ -611,7 +644,10 @@ export const newSession = (state, sessionId, cwd, model) => ({
   sessionCwd: cwd,
   sessionTitle: null,
   queued: [],
+  usage: sessionId === state.sessionId ? state.usage : null,
+  usageOpen: false,
   preview: null,
+  viewer: null,
   textPick: null,
   turns: [],
   expanded: [],
@@ -671,13 +707,15 @@ export const queueTurn = (state) => ({
 /**
  * What the send button does: Stop only while a reply streams and the
  * composer is empty; otherwise it sends, which mid-reply queues the
- * message for the agent's next step.
+ * message for the agent's next step. While the mic records it never
+ * stops: the mic is the one Stop then, and send still sends the dictation.
  *
  * @param {ChatState} state
  * @returns {'send' | 'stop'}
  */
 export const sendButtonMode = (state) =>
   state.status === 'streaming' &&
+  state.voice.phase !== 'recording' &&
   state.composer.empty &&
   state.attachments.length === 0 &&
   state.photoJobs.length === 0 &&
@@ -867,16 +905,16 @@ export const choiceMode = (state) => {
 /**
  * The ranked choice in force: in a chat, the one its model and effort
  * match (null when they match none); on home, the one picked, else the
- * mode's best on a plan with quota.
+ * mode's first. The first stays so while the plan is out of quota, since
+ * every choice draws on that one quota.
  *
  * @param {ChatState} state
- * @param {number} now
  * @returns {import('./model-plan.js').Choice | null}
  */
-export const currentChoice = (state, now) => {
+export const currentChoice = (state) => {
   const mode = choiceMode(state)
   if (state.sessionId !== null) return choiceOf(mode, state.model, state.thinking ?? '')
-  return state.pick ?? defaultChoice(mode, state.out, now)
+  return state.pick ?? defaultChoice(mode)
 }
 
 /**
@@ -884,11 +922,10 @@ export const currentChoice = (state, now) => {
  * and effort.
  *
  * @param {ChatState} state
- * @param {number} now
  * @returns {string}
  */
-export const chipLabel = (state, now) => {
-  const choice = currentChoice(state, now)
+export const chipLabel = (state) => {
+  const choice = currentChoice(state)
   if (choice !== null) return choice.label
   if (state.model === null) return ''
   const level = state.thinking ?? ''
@@ -897,7 +934,7 @@ export const chipLabel = (state, now) => {
     : `${state.model.name} · ${level.charAt(0).toUpperCase()}${level.slice(1)}`
 }
 
-/** The ranked choices for the mode whose ranking applies. */
+/** The choices of the mode whose ranking applies, its best first. */
 export const choicesFor = (/** @type {ChatState} */ state) => CHOICES[choiceMode(state)]
 
 /**
@@ -1066,14 +1103,16 @@ export const confirmDeletePicked = (state) =>
     : { ...state, contextMenu: { kind: 'chats', ids: state.search.picked } }
 
 /**
- * Open the chat search sheet, empty, over whatever is open.
+ * Open the chat search page, empty, in place of the drawer or the trash page.
  *
  * @param {ChatState} state
  * @returns {ChatState}
  */
 export const openSearch = (state) => ({
   ...state,
+  drawerOpen: false,
   menuOpen: false,
+  trash: { ...state.trash, open: false, picked: null },
   search: { open: true, query: '', results: [], answered: null, picked: null },
 })
 
@@ -1114,7 +1153,7 @@ export const setSearchResults = (state, query, results) =>
 export const closeSearch = (state) => ({ ...state, search: { ...state.search, open: false } })
 
 /**
- * Open the trash sheet over whatever is open. The last list it showed
+ * Open the trash page in place of the drawer or the search page. The last list it showed
  * stays until a fresh one arrives (`null` before the first load).
  *
  * @param {ChatState} state
@@ -1122,7 +1161,9 @@ export const closeSearch = (state) => ({ ...state, search: { ...state.search, op
  */
 export const openTrash = (state) => ({
   ...state,
+  drawerOpen: false,
   menuOpen: false,
+  search: { ...state.search, open: false },
   trash: { ...state.trash, open: true, picked: null },
 })
 
@@ -1140,6 +1181,53 @@ export const setTrash = (state, chats) => ({ ...state, trash: { ...state.trash, 
  * @returns {ChatState}
  */
 export const closeTrash = (state) => ({ ...state, trash: { ...state.trash, open: false } })
+
+/**
+ * @param {ChatState} state
+ * @returns {'chat' | 'sessions' | 'trash'} the bottom tab on its pill: the
+ *   page that is open (sessions is the search page), else the chat
+ */
+export const activeTab = (state) => {
+  if (state.trash.open) return 'trash'
+  if (state.search.open) return 'sessions'
+  return 'chat'
+}
+
+/**
+ * Whether a sideways swipe must not switch tabs: anything open over the
+ * tab pages (photo preview, text being picked, a menu or sheet, the
+ * drawer, the + menu or picker) or picking chats in a list owns the touch.
+ *
+ * @param {ChatState} state
+ * @returns {boolean}
+ */
+export const tabSwipeBlocked = (state) =>
+  state.viewer !== null ||
+  state.preview !== null ||
+  state.textPick !== null ||
+  state.contextMenu !== null ||
+  state.drawerOpen ||
+  state.usageOpen ||
+  state.modelSheet.open ||
+  state.picker.open ||
+  state.menuOpen ||
+  state.search.picked !== null ||
+  state.trash.picked !== null
+
+/**
+ * The chat tab: back to the chat from search or the trash.
+ *
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const toChatTab = (state) => closeTrash(closeSearch(state))
+
+/**
+ * @param {ChatState} state
+ * @returns {boolean} whether the bottom tabs show: not while the keyboard
+ *   is up for the chat box, nor while text is being picked
+ */
+export const showsTabs = (state) => !state.composer.focused && state.textPick === null
 
 /**
  * Open the restore menu of a deleted chat; unchanged when it is not listed.
@@ -1205,6 +1293,29 @@ export const toggleTrashedPick = (state, id) => {
 export const endTrashPicking = (state) => ({ ...state, trash: { ...state.trash, picked: null } })
 
 /**
+ * Adopt a chat's usage, unless another chat opened while it was fetched.
+ *
+ * @param {ChatState} state
+ * @param {string} sessionId the chat the usage belongs to
+ * @param {ChatUsage} usage
+ * @returns {ChatState}
+ */
+export const setUsage = (state, sessionId, usage) =>
+  sessionId === state.sessionId ? { ...state, usage } : state
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const openUsage = (state) => ({ ...state, usageOpen: true, menuOpen: false })
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const closeUsage = (state) => ({ ...state, usageOpen: false })
+
+/**
  * Show a set of photos full screen, starting at one of them.
  *
  * @param {ChatState} state
@@ -1250,17 +1361,76 @@ export const openMessagePhoto = (state, index, photo) => {
 export const closePreview = (state) => ({ ...state, preview: null })
 
 /**
+ * Open the viewer on an artifact the model made; it sits over everything.
+ *
+ * @param {ChatState} state
+ * @param {ArtifactView} artifact
+ * @returns {ChatState}
+ */
+export const openArtifact = (state, artifact) => ({ ...state, viewer: artifact })
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const closeViewer = (state) => ({ ...state, viewer: null })
+
+/**
  * Close the topmost open overlay, as Android's Back does: photo preview, text being picked,
- * context menu, picking in search, search, picking in the trash, trash, model sheet, directory picker, + menu,
+ * context menu, picking in search, search, picking in the trash, trash, usage, model sheet, directory picker, + menu,
  * then the drawer. The directory picker first closes its new-folder field, then leaves its folder
  * browser for the recent folders, when
  * it has any (going up through folders happens before this, via `pickerBackPath`).
  * Returns the same state object when nothing is open.
  *
+/**
+ * Merge what the server said about whisper into the voice state.
+ *
+ * @param {ChatState} state
+ * @param {Partial<import('./voice.js').VoiceState>} patch
+ * @returns {ChatState}
+ */
+export const setVoice = (state, patch) => ({ ...state, voice: { ...state.voice, ...patch } })
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const openVoiceSheet = (state) => setVoice(state, { open: true })
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const closeVoiceSheet = (state) => setVoice(state, { open: false })
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const beginRecording = (state) => setVoice(state, { phase: 'recording', error: null })
+
+/**
+ * @param {ChatState} state
+ * @returns {ChatState}
+ */
+export const beginTranscribing = (state) => setVoice(state, { phase: 'transcribing' })
+
+/**
+ * Back to idle; a non-null error stays on screen until the next tap.
+ *
+ * @param {ChatState} state
+ * @param {string | null} error
+ * @returns {ChatState}
+ */
+export const finishVoice = (state, error) => setVoice(state, { phase: 'idle', error })
+
+/**
  * @param {ChatState} state
  * @returns {ChatState}
  */
 export const dismissTop = (state) => {
+  if (state.viewer !== null) return closeViewer(state)
   if (state.preview !== null) return closePreview(state)
   if (state.textPick !== null) return endTextPick(state)
   if (state.contextMenu !== null) return closeContextMenu(state)
@@ -1268,7 +1438,9 @@ export const dismissTop = (state) => {
   if (state.search.open) return closeSearch(state)
   if (state.trash.picked !== null) return endTrashPicking(state)
   if (state.trash.open) return closeTrash(state)
+  if (state.usageOpen) return closeUsage(state)
   if (state.modelSheet.open) return closeModels(state)
+  if (state.voice.open) return closeVoiceSheet(state)
   if (state.picker.open && state.picker.naming) return setNaming(state, false)
   if (state.picker.open && state.picker.exploring && recentFolders(state).length > 0) {
     return { ...state, picker: { ...closedPicker(), open: true } }
@@ -1281,13 +1453,14 @@ export const dismissTop = (state) => {
 
 /**
  * Whether any overlay sits above the drawer in the stack: the photo preview, text being picked,
- * context menu, picking in search, search, picking in the trash, trash, model sheet,
+ * context menu, picking in search, search, picking in the trash, trash, usage, model sheet,
  * directory picker or the + menu. The drawer swipe defers to all of them.
  *
  * @param {ChatState} state
  * @returns {boolean}
  */
 export const overlayAboveDrawer = (state) =>
+  state.viewer !== null ||
   state.preview !== null ||
   state.textPick !== null ||
   state.contextMenu !== null ||
@@ -1295,7 +1468,9 @@ export const overlayAboveDrawer = (state) =>
   state.search.open ||
   state.trash.picked !== null ||
   state.trash.open ||
+  state.usageOpen ||
   state.modelSheet.open ||
+  state.voice.open ||
   state.picker.open ||
   state.menuOpen
 
@@ -1308,8 +1483,9 @@ export const overlayAboveDrawer = (state) =>
  * @typedef {{ print: string[], status: ChatState['status'], sessionId: ChatState['sessionId'],
  *   queued: ChatState['queued'], closing: string }} TranscriptInputs
  * @param {ChatState} state
- * @param {string} closing the blocks still animating closed, joined, since their
- *   content stays shown until the animation ends
+ * @param {string} closing the disclosure keys still animating out, raw (no
+ *   session prefix), joined — their content stays shown and their rows print
+ *   a closing marker so the rebuild remakes them
  * @returns {TranscriptInputs}
  */
 export const transcriptInputs = (state, closing) => {
@@ -1318,7 +1494,7 @@ export const transcriptInputs = (state, closing) => {
   const laid = segments(state.turns)
   const liveIndex = state.status === 'streaming' ? laid.length - 1 : -1
   return {
-    print: transcriptPrint(laid, shown, liveIndex),
+    print: transcriptPrint(laid, shown, shownClosing, liveIndex),
     status: state.status,
     sessionId: state.sessionId,
     queued: state.queued,
@@ -1390,7 +1566,10 @@ export const backToHome = (state) => ({
   sessionCwd: null,
   sessionTitle: null,
   thinking: null,
+  usage: null,
+  usageOpen: false,
   preview: null,
+  viewer: null,
   textPick: null,
   turns: [],
   expanded: [],
@@ -1402,7 +1581,9 @@ export const backToHome = (state) => ({
 })
 
 /**
- * The header's title and subtitle: an invitation on home; in a chat, its
+ * The header's title and subtitle: the open page's name while search or
+ * the trash is open; otherwise New chat on home, over the picked
+ * directory when it is not the default (else no subtitle); in a chat, its
  * name (from the server, else the recents entry, else the first message)
  * over its directory,
  * or "Conversation" for the default directory.
@@ -1411,11 +1592,13 @@ export const backToHome = (state) => ({
  * @returns {{ title: string, subtitle: string }}
  */
 export const headerText = (state) => {
+  if (state.trash.open) return { title: 'Trash', subtitle: '' }
+  if (state.search.open) return { title: 'Sessions', subtitle: '' }
   if (state.view === 'home') {
     const picked = chatDirectory(state)
     return {
       title: 'New chat',
-      subtitle: picked ?? 'Ask pi to read, run or change anything.',
+      subtitle: picked ?? '',
     }
   }
   const recent = state.recents.find((entry) => entry.id === state.sessionId)

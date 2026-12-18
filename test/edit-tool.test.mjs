@@ -95,9 +95,9 @@ describe('the standard edit tool', () => {
     writeFileSync(toolPath('f.txt'), 'one\n')
     await assert.rejects(
       () => run({ path: 'f.txt', oldText: 'one', newText: 'x', content: 'y' }),
-      /either oldText \+ newText, or content/,
+      /either oldText \+ newText .* or content .*not both/,
     )
-    await assert.rejects(() => run({ path: 'f.txt' }), /either oldText \+ newText, or content/)
+    await assert.rejects(() => run({ path: 'f.txt' }), /only path/)
     await assert.rejects(() => run({ path: 'f.txt', oldText: 'one' }), /newText/)
   })
 
@@ -222,6 +222,79 @@ describe('the standard edit tool', () => {
     const edit = /** @type {any} */ (tools.edit)
     const told = [edit.description, ...edit.promptGuidelines].join('\n')
     assert.match(told, /several edit calls in the same response/)
+  })
+
+  it('asks for long whole files one per response, so no response runs past its output limit', () => {
+    const { tools } = extWith()
+    const edit = /** @type {any} */ (tools.edit)
+    assert.match(edit.promptGuidelines.join('\n'), /long.*content.*one per response/is)
+  })
+
+  it('creates a missing file from newText alone — there is no oldText it could have meant', async () => {
+    const { run, toolPath, textOf } = extWith()
+    const result = await run({ path: 'notes/new.md', newText: '# hi\n' })
+    assert.equal(readFileSync(toolPath('notes/new.md'), 'utf8'), '# hi\n')
+    assert.match(textOf(result), /Created notes\/new\.md/)
+  })
+
+  it('refuses newText alone on an existing file, with both call shapes for that path', async () => {
+    const { run, toolPath } = extWith()
+    writeFileSync(toolPath('f.txt'), 'keep\n')
+    await assert.rejects(
+      () => run({ path: 'f.txt', newText: 'gone\n' }),
+      /oldText[\s\S]*"path": "f\.txt", "oldText"[\s\S]*"content"/,
+    )
+    assert.equal(readFileSync(toolPath('f.txt'), 'utf8'), 'keep\n')
+  })
+
+  it('answers a call that carries only path with a filled-in example for that path', async () => {
+    const { run, toolPath } = extWith()
+    writeFileSync(toolPath('f.txt'), 'one\n')
+    await assert.rejects(
+      () => run({ path: 'f.txt' }),
+      /only path[\s\S]*\{"path": "f\.txt", "oldText": "<a few exact lines/,
+    )
+  })
+
+  it('says plainly that the text is not arriving when path-only calls repeat', async () => {
+    const { run, toolPath } = extWith()
+    writeFileSync(toolPath('f.txt'), 'one\n')
+    await assert.rejects(() => run({ path: 'f.txt' }))
+    await assert.rejects(
+      () => run({ path: 'f.txt' }),
+      /2 edit calls in a row arrived with only path[\s\S]*do not resend the same call/i,
+    )
+    await run({ path: 'f.txt', oldText: 'one', newText: 'two' })
+    await assert.rejects(
+      () => run({ path: 'f.txt' }),
+      (error) => !/in a row/.test(/** @type {Error} */ (error).message),
+    )
+  })
+
+  it('nudges toward one response when two responses in a row only edited files', async () => {
+    const { handlers, run, toolPath, textOf } = extWith()
+    writeFileSync(toolPath('f.txt'), 'a\nb\nc\n')
+    const editOnly = { role: 'assistant', content: [{ type: 'toolCall', name: 'edit' }] }
+    const ended = (/** @type {unknown} */ message) => handlers.get('message_end')({ message })
+    await ended({ role: 'user', content: 'go' })
+    await ended(editOnly)
+    assert.doesNotMatch(textOf(await run({ path: 'f.txt', oldText: 'a', newText: 'A' })), /tip/)
+    await ended(editOnly)
+    assert.match(
+      textOf(await run({ path: 'f.txt', oldText: 'b', newText: 'B' })),
+      /tip: .*several edit calls in one response/,
+    )
+    await ended(editOnly)
+    assert.doesNotMatch(
+      textOf(await run({ path: 'f.txt', oldText: 'B', newText: 'b' })),
+      /tip/,
+      'once per prompt',
+    )
+    await ended({ role: 'user', content: 'again' })
+    await ended(editOnly)
+    await ended({ role: 'assistant', content: [{ type: 'toolCall', name: 'bash' }] })
+    await ended(editOnly)
+    assert.doesNotMatch(textOf(await run({ path: 'f.txt', oldText: 'c', newText: 'C' })), /tip/)
   })
 
   it('offers the model four string parameters and nothing nested', () => {

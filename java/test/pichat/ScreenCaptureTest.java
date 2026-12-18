@@ -29,7 +29,7 @@ class ScreenCaptureTest {
   @Test
   @DisplayName("posts the capture back to pi-serve on loopback")
   void uploads_to_pi_serve() {
-    assertEquals("http://127.0.0.1:7777/api/captures/" + ID, ScreenCapture.uploadUrl(ID));
+    assertEquals("https://127.0.0.1:7777/api/captures/" + ID, ScreenCapture.uploadUrl(ID));
   }
 
   @Test

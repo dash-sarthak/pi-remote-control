@@ -1,0 +1,13 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Prints the running pi-serve's pid, from the pidfile the server writes
+# (src/pidfile.mjs); exits 1 when there is none. pi-serve seals itself
+# non-dumpable, which hides it from other processes' /proc — pgrep cannot
+# see it, but kill can still signal it. That same hiding tells it apart
+# from an unrelated process that reused a stale pid: one we can signal
+# but cannot see is sealed; one we can see is someone else.
+ROOT="${PICHAT_ROOT:-$HOME/projects/pichat}"
+pid=$(cat "$ROOT/build/pi-serve.pid" 2>/dev/null) || exit 1
+[[ "$pid" =~ ^[0-9]+$ ]] || exit 1
+kill -0 "$pid" 2>/dev/null || exit 1
+[ -e "/proc/$pid/cmdline" ] && exit 1
+echo "$pid"

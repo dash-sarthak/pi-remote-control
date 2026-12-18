@@ -2,12 +2,16 @@ import * as md from './markdown.js'
 import {
   activityChanges,
   activityLabel,
+  artifactOf,
+  commandOf,
   editDiff,
   liveLabel,
+  showsThinking,
   replyCopies,
   reusedRows,
   segmentPhotos,
   segments,
+  shellOutcome,
   toolSummary,
 } from './conversation.js'
 import { relativeTime } from './format.js'
@@ -15,9 +19,12 @@ import { highlightRanges } from './fuzzy.js'
 import { highlight, languageLabel } from './highlight.js'
 import { LOGO_PATH, icon } from './icons.js'
 import { installCard } from './installs.js'
-import { sameChoice } from './model-plan.js'
+import { PLAN, sameChoice } from './model-plan.js'
 import { buildTextMap, pickedMarkdown, rangeOf } from './textmap.js'
 import { wordAt } from './textpick.js'
+import { sessionGroups } from './sessions.js'
+import { tabDirection } from './tabswipe.js'
+import { usageSummary } from './usage.js'
 import { composerMorphsHeight, createDisclosures, createEntrances, titleLands } from './motion.js'
 import { keepPinned } from './scroll.js'
 import {
@@ -36,6 +43,8 @@ import {
   visibleRecents,
   sameTranscript,
   transcriptInputs,
+  activeTab,
+  showsTabs,
 } from './state.js'
 
 /**
@@ -49,7 +58,10 @@ import {
  * @typedef {{
  *   header: HTMLElement, menu: HTMLButtonElement, title: HTMLElement, subtitle: HTMLElement,
  *   banner: HTMLElement,
- *   drawerMore: HTMLButtonElement, composerLayout: { value: 'compact' | 'expanded' | null },
+ *   usageButton: HTMLButtonElement, usageSheet: HTMLElement, usagePanel: HTMLElement,
+ *   tabBar: HTMLElement, tabChat: HTMLButtonElement, tabSearch: HTMLButtonElement,
+ *   tabTrash: HTMLButtonElement,
+ *   drawerMore:HTMLButtonElement, composerLayout: { value: 'compact' | 'expanded' | null },
  *   composerFocus: { value: boolean | null },
  *   homePane: HTMLElement, greetingEl: HTMLElement, chatPane: HTMLElement, transcript: HTMLElement,
  *   jumpButton: HTMLButtonElement,
@@ -57,7 +69,12 @@ import {
  *   photoRow: HTMLElement, photoInput: HTMLInputElement, menuPhoto: HTMLButtonElement,
  *   documentInput: HTMLInputElement, menuDocument: HTMLButtonElement, shownRow: { value: string | null },
  *   modelChip: HTMLButtonElement, modelLabel: HTMLElement,
+ *   composerShell: HTMLElement, shellWhere: HTMLElement,
  *   modelSheet: HTMLElement, modelList: HTMLElement,
+ *   mic: HTMLButtonElement, voiceNote: HTMLElement,
+ *   waveform: HTMLElement, dictationText: HTMLElement, dictationCancel: HTMLButtonElement,
+ *   voiceSheet: HTMLElement, voiceBody: HTMLElement, voiceSetup: HTMLButtonElement,
+ *   voiceLog: HTMLElement,
  *   sendButton: HTMLButtonElement, attachMenu: HTMLElement, menuDirectory: HTMLButtonElement,
  *   menuSheet: HTMLElement, pickerSheet: HTMLElement,
  *   drawerPane: HTMLElement, drawerNew: HTMLButtonElement, recentsList: HTMLElement, scrim: HTMLElement,
@@ -68,8 +85,8 @@ import {
  *   pickerActions: HTMLElement, pickerUp: HTMLButtonElement, pickerUse: HTMLButtonElement,
  *   newFolderButton: HTMLButtonElement,
  *   contextSheet: HTMLElement, contextPanel: HTMLElement, drawerSearch: HTMLButtonElement,
- *   searchSheet: HTMLElement, searchInput: HTMLInputElement, searchClose: HTMLButtonElement,
- *   drawerTrash: HTMLButtonElement, trashSheet: HTMLElement, trashClose: HTMLButtonElement,
+ *   searchSheet: HTMLElement, searchInput: HTMLInputElement,
+ *   drawerTrash: HTMLButtonElement, trashSheet: HTMLElement,
  *   trashList: HTMLElement, trashPickBar: HTMLElement, trashPickCount: HTMLElement,
  *   trashPickClose: HTMLButtonElement, trashPickRestore: HTMLButtonElement,
  *   searchResults: HTMLElement, pickBar: HTMLElement, pickCount: HTMLElement,
@@ -79,9 +96,12 @@ import {
  *   preview: HTMLElement, previewTrack: HTMLElement, previewCount: HTMLElement,
  *   previewClose: HTMLButtonElement,
  *   shownPreview: { value: import('./conversation.js').WireImage[] | null },
+ *   viewer: HTMLElement, viewerTitle: HTMLElement, viewerClose: HTMLButtonElement,
+ *   viewerHost: HTMLElement, shownViewer: { value: string | null },
  *   entrances: ReturnType<typeof createEntrances>, disclosures: ReturnType<typeof createDisclosures>,
  *   recentTitles: ReturnType<typeof createEntrances>,
  *   shownTitle: { value: import('./motion.js').ShownTitle | null },
+ *   shownTab: { value: import('./tabswipe.js').Tab },
  *   transcriptBuilt: { value: import('./state.js').TranscriptInputs | null },
  *   transcriptRows: { value: Array<{ print: string, nodes: HTMLElement[] }> },
  * }} Refs
@@ -93,7 +113,7 @@ import {
  * @param {...(Node | string)} children
  * @returns {HTMLElement}
  */
-const el = (tag, className, ...children) => {
+export const el = (tag, className, ...children) => {
   const node = document.createElement(tag)
   node.className = className
   for (const child of children) {
@@ -136,7 +156,7 @@ const button = (className, label, ...children) => {
 }
 
 /** @returns {HTMLElement} the inline π mark */
-const logo = () => {
+export const logo = () => {
   const span = el('span', 'logo')
   span.innerHTML = `<svg viewBox="0 0 4 4" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${LOGO_PATH}"/></svg>`
   return span
@@ -391,12 +411,47 @@ const stepView = (step, key, disclose) => {
     return item
   }
   const body = el('div', 'step-body')
+  if (step.name === 'bash') {
+    // the step's key is `a<row>:<step>`; its command's own line folds under `c<row>:<step>`
+    const commandKey = `c${key.slice(1)}`
+    body.append(
+      shellRun({
+        ...shellOutcome(step),
+        command: commandOf(step),
+        commandKey,
+        commandOpen: disclose(commandKey).open,
+        cancelled: false,
+        running: step.status === 'running' || step.status === 'pending',
+        durationMs: step.durationMs,
+      }),
+    )
+    item.append(disclosure(body, key, motion))
+    return item
+  }
   if (diff !== null) body.append(diffView(diff.lines))
   else if (step.output !== '')
     body.append(el('pre', `tool-output${step.status === 'error' ? ' error' : ''}`, step.output))
   body.append(el('div', 'tool-meta', toolStatus(step)))
   item.append(disclosure(body, key, motion))
   return item
+}
+
+/**
+ * Retire a finished opening: the phase class and its delay leave the node,
+ * which then rests in its base state — a rebuild that re-inserts the node
+ * must not find an animation to replay. The closing phase keeps its class:
+ * it holds the box shut (fill both) until the rebuild that remakes the row.
+ *
+ * @param {HTMLElement} node the animated element
+ * @param {string} animation the animation name whose end settles the phase
+ * @returns {void}
+ */
+const settleAtAnimationEnd = (node, animation) => {
+  node.addEventListener('animationend', (/** @type {AnimationEvent} */ event) => {
+    if (event.target !== node || event.animationName !== animation) return
+    node.classList.remove('opening')
+    node.style.animationDelay = ''
+  })
 }
 
 /**
@@ -415,7 +470,10 @@ const disclosure = (content, key, motion) => {
     el('div', 'disclosure-inner', content),
   )
   box.setAttribute('data-toggle', key)
-  if (motion !== undefined) box.style.animationDelay = `${motion.delay}ms`
+  if (motion !== undefined) {
+    box.style.animationDelay = `${motion.delay}ms`
+    if (motion.phase === 'opening') settleAtAnimationEnd(box, 'disclose-open')
+  }
   return box
 }
 
@@ -436,6 +494,7 @@ const activityView = (steps, index, live, disclose) => {
   if (motion !== undefined) {
     chevron.classList.add(motion.phase)
     chevron.style.animationDelay = `${motion.delay}ms`
+    if (motion.phase === 'opening') settleAtAnimationEnd(chevron, 'chevron-open')
   }
   const row = button(
     `activity${live ? ' live' : ''}`,
@@ -464,7 +523,45 @@ const activityView = (steps, index, live, disclose) => {
       step.type === 'tool' && step.name === 'install' ? [installView(step, disclose)] : [],
     ),
   )
+  wrap.append(...steps.flatMap((step) => artifactCardsOf(artifactOf(step))))
   return wrap
+}
+
+/**
+ * The artifact card a finished `artifact` step shows: tap it to open the
+ * artifact in the viewer; an empty list for a step that made none.
+ *
+ * @param {ReturnType<typeof artifactOf>} artifact
+ * @returns {HTMLElement[]}
+ */
+const artifactCardsOf = (artifact) => (artifact === null ? [] : [artifactCard(artifact)])
+
+/**
+ * A tappable card for one artifact: its tile, its name and what it is.
+ *
+ * @param {{ id: string, title: string, language: string }} artifact
+ * @returns {HTMLElement}
+ */
+const artifactCard = (artifact) => {
+  const card = button(
+    'document-card artifact-card',
+    `Open ${artifact.title}`,
+    el('span', 'document-tile', icon('file')),
+    el(
+      'span',
+      'document-text',
+      el('span', 'document-name', artifact.title),
+      el(
+        'span',
+        'document-detail',
+        `${artifact.language === 'react' ? 'React' : 'HTML'} — tap to open and interact`,
+      ),
+    ),
+  )
+  card.setAttribute('data-artifact', artifact.id)
+  card.setAttribute('data-artifact-title', artifact.title)
+  card.setAttribute('data-artifact-lang', artifact.language)
+  return card
 }
 
 /**
@@ -534,6 +631,7 @@ const installView = (tool, disclose) => {
     if (motion !== undefined) {
       chevron.classList.add(motion.phase)
       chevron.style.animationDelay = `${motion.delay}ms`
+      if (motion.phase === 'opening') settleAtAnimationEnd(chevron, 'chevron-open')
     }
     const head = button('install-head', 'Show packages', tile, text, chevron)
     head.setAttribute('data-toggle', key)
@@ -649,8 +747,7 @@ const transcriptRows = (state, disclose, previousRows, laid, prints, reuse) => {
  */
 const trailingNodes = (state, laid, session) => {
   const nodes = []
-  const last = laid.at(-1)
-  if (state.status === 'streaming' && (last === undefined || last.kind !== 'activity')) {
+  if (showsThinking(state.status === 'streaming', laid)) {
     const live = el(
       'div',
       'activity-wrap',
@@ -695,6 +792,10 @@ const queuedNodes = (queued, session) =>
  */
 const segmentView = (segment, index, live, disclose) => {
   if (segment.kind === 'error') return el('div', 'message error', icon('alert'), segment.text)
+  if (segment.kind === 'shell') {
+    const commandKey = `s${index}`
+    return shellRun({ ...segment, commandKey, commandOpen: disclose(commandKey).open })
+  }
   if (segment.kind === 'activity') {
     const node = activityView(segment.steps, index, live, disclose)
     node.setAttribute('data-segment', String(index))
@@ -714,6 +815,63 @@ const segmentView = (segment, index, live, disclose) => {
       : el('div', 'message assistant md', ...markdownNodes(segment.text))
   node.setAttribute('data-segment', String(index))
   return node
+}
+
+/**
+ * A shell command and how it ended: a card headed by the command — one
+ * line until that line is tapped, then all of it — and how it ended, then
+ * its output, with "Running…" standing where the output goes until it
+ * arrives. A command run from the composer and a command the agent ran
+ * both draw with it; only a failure is ever red, so the command and what
+ * it printed always read apart from it.
+ *
+ * @param {{
+ *   command: string,
+ *   commandKey: string,
+ *   commandOpen: boolean,
+ *   output: string,
+ *   exitCode: number | null,
+ *   cancelled: boolean,
+ *   running: boolean,
+ *   durationMs?: number | null,
+ *   excluded?: boolean,
+ * }} run `commandKey` is the disclosure key of the command's own line
+ * @returns {HTMLElement}
+ */
+const shellRun = (run) => {
+  const failed = !run.running && !run.cancelled && run.exitCode !== 0
+  const took = typeof run.durationMs === 'number' ? `${(run.durationMs / 1000).toFixed(1)}s` : ''
+  const status = run.running
+    ? null
+    : run.cancelled
+      ? el('span', 'shell-status failed', 'stopped')
+      : failed
+        ? el(
+            'span',
+            'shell-status failed',
+            [run.exitCode === null ? 'failed' : `exit ${run.exitCode}`, took]
+              .filter((part) => part !== '')
+              .join(' · '),
+          )
+        : took === ''
+          ? null
+          : el('span', 'shell-status', took)
+  const command = el('code', 'shell-command', run.command)
+  command.setAttribute('data-toggle', run.commandKey)
+  command.setAttribute('aria-expanded', String(run.commandOpen))
+  const output =
+    run.output !== ''
+      ? el('pre', 'shell-output', run.output)
+      : run.running
+        ? el('p', 'shell-waiting', 'Running…')
+        : null
+  return el(
+    'div',
+    `shell-run${run.commandOpen ? ' command-open' : ''}`,
+    el('div', 'shell-head', icon('terminal'), command, ...(status === null ? [] : [status])),
+    ...(output === null ? [] : [output]),
+    ...(run.excluded ? [el('p', 'shell-note', 'Not shared with pi')] : []),
+  )
 }
 
 /**
@@ -916,8 +1074,9 @@ const searchHitView = (hit, query, state, now) => {
 }
 
 /**
- * The search sheet's list: recent chats for an empty query, else the
- * results, else — once the query is answered — a no-match note.
+ * The sessions page's list: every recent chat grouped by day for an empty
+ * query, else the search results, else — once the query is answered — a
+ * no-match note.
  *
  * @param {ChatState} state
  * @param {number} now
@@ -926,10 +1085,10 @@ const searchHitView = (hit, query, state, now) => {
 const searchRows = (state, now) => {
   const { query, results, answered } = state.search
   if (query.trim() === '') {
-    return [
-      el('li', 'picker-label', 'Recent'),
-      ...state.recents.map((recent) => searchHitView(recent, '', state, now)),
-    ]
+    return sessionGroups(state.recents, now).flatMap((group) => [
+      el('li', 'picker-label', group.label),
+      ...group.sessions.map((recent) => searchHitView(recent, '', state, now)),
+    ])
   }
   if (results.length === 0) {
     return answered === query ? [el('li', 'search-empty', 'No chats match')] : []
@@ -1092,10 +1251,18 @@ const contextActions = (menu, inSearch) => {
  * @returns {Refs}
  */
 export const buildSkeleton = (root) => {
-  const menu = button('icon-button outlined', 'Open menu', icon('menu'))
+  const menu = button('icon-button filled', 'Open menu', icon('menu'))
   const title = el('h1', 'title', '')
   const subtitle = el('p', 'subtitle', '')
-  const header = el('header', 'app-header surface bar', menu, el('div', 'heading', title, subtitle))
+  const usageButton = button('icon-button filled usage-button', 'Usage')
+  usageButton.hidden = true
+  const header = el(
+    'header',
+    'app-header',
+    menu,
+    el('div', 'heading', title, subtitle),
+    usageButton,
+  )
   const banner = el(
     'div',
     'banner hidden',
@@ -1111,6 +1278,11 @@ export const buildSkeleton = (root) => {
   const chatPane = el('main', 'chat', transcript)
   chatPane.hidden = true
 
+  const tabChat = button('tab', 'Chat', icon('chat'))
+  const tabSearch = button('tab', 'Sessions', icon('sessions'))
+  const tabTrash = button('tab', 'Trash', icon('archive'))
+  const tabBar = el('nav', 'tab-bar', tabChat, tabSearch, tabTrash)
+
   const textarea = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'))
   textarea.rows = 1
   textarea.placeholder = 'Message pi…'
@@ -1124,17 +1296,46 @@ export const buildSkeleton = (root) => {
   documentInput.type = 'file'
   documentInput.multiple = true
   documentInput.hidden = true
-  const plus = button('round ghost', 'Add', icon('plus'))
+  const plus = button('round ghost composer-plus', 'Add', icon('plus'))
   const modelLabel = el('span', 'model-label', '')
-  const modelChip = button(
-    'model-chip',
-    'Switch model',
-    icon('thought'),
-    modelLabel,
-    icon('chevronDown'),
+  const modelChip = button('model-chip', 'Switch model', icon('thought'), modelLabel)
+  const shellWhere = el('span', 'shell-where', '')
+  const shellBanner = el(
+    'div',
+    'shell-banner',
+    icon('terminal'),
+    el('span', 'shell-name', 'Shell'),
+    shellWhere,
   )
   const sendButton = button('round send', 'Send', icon('arrowUp'))
   sendButton.type = 'submit'
+  const mic = button('round ghost mic', 'Dictate', icon('mic'))
+  mic.type = 'button'
+  const waveform = el('div', 'waveform', el('div', 'tape'))
+  waveform.hidden = true
+  const dictationCancel = button('round ghost dictation-cancel', 'Discard dictation', icon('x'))
+  dictationCancel.type = 'button'
+  dictationCancel.hidden = true
+  const dictationText = el('div', 'dictation-text')
+  dictationText.hidden = true
+  const voiceNote = el('div', 'voice-note', '')
+  voiceNote.hidden = true
+  const voiceBody = el('p', 'voice-about', '')
+  const voiceSetup = button('voice-setup', 'Set up voice input')
+  const voiceLog = el('ol', 'voice-log')
+  const voiceSheet = el(
+    'div',
+    'sheet',
+    el(
+      'div',
+      'sheet-panel flyout',
+      el('div', 'sheet-head', el('span', 'sheet-title', 'Voice input')),
+      voiceBody,
+      voiceSetup,
+      voiceLog,
+    ),
+  )
+  voiceSheet.hidden = true
   const tile = (/** @type {string} */ label, /** @type {Parameters<typeof icon>[0]} */ name) =>
     button('tray-tile', label, icon(name), el('span', '', label))
   const menuPhoto = tile('Photo', 'image')
@@ -1144,16 +1345,27 @@ export const buildSkeleton = (root) => {
   const menuSheet = el('div', 'sheet', el('div', 'sheet-panel tray-sheet flyout', attachMenu))
   menuSheet.hidden = true
   const composer = /** @type {HTMLFormElement} */ (el('form', 'composer'))
-  composer.append(
-    jumpButton,
+  const composerShell = el(
+    'div',
+    'composer-shell surface',
+    shellBanner,
+    photoRow,
+    textarea,
+    dictationText,
+    voiceNote,
     el(
       'div',
-      'composer-shell surface',
-      photoRow,
-      textarea,
-      el('div', 'composer-bar', plus, modelChip, el('span', 'spacer'), sendButton),
+      'composer-bar',
+      plus,
+      dictationCancel,
+      modelChip,
+      waveform,
+      el('span', 'spacer'),
+      mic,
+      sendButton,
     ),
   )
+  composer.append(jumpButton, composerShell)
 
   const drawerSearch = button('icon-button outlined', 'Search chats', icon('search'))
   const drawerTrash = button('icon-button outlined', 'Trash', icon('archive'))
@@ -1234,13 +1446,25 @@ export const buildSkeleton = (root) => {
   )
   modelSheet.hidden = true
 
+  const usagePanel = el('div', 'usage-body')
+  const usageSheet = el(
+    'div',
+    'sheet',
+    el(
+      'div',
+      'sheet-panel flyout usage-panel',
+      el('div', 'sheet-head', el('span', 'sheet-title', 'Usage')),
+      usagePanel,
+    ),
+  )
+  usageSheet.hidden = true
+
   const searchInput = /** @type {HTMLInputElement} */ (document.createElement('input'))
   searchInput.type = 'search'
-  searchInput.placeholder = 'Search chats'
+  searchInput.placeholder = 'Search sessions'
   searchInput.autocomplete = 'off'
   searchInput.spellcheck = false
   searchInput.enterKeyHint = 'search'
-  const searchClose = button('icon-button outlined', 'Close search', icon('x'))
   const searchResults = el('ul', 'search-results')
   const pickClose = button('icon-button', 'Stop selecting', icon('x'))
   const pickCount = el('span', 'pick-count', '')
@@ -1249,23 +1473,17 @@ export const buildSkeleton = (root) => {
   pickBar.hidden = true
   const searchSheet = el(
     'div',
-    'sheet',
+    'sheet page',
     el(
       'div',
       'sheet-panel search-panel',
-      el(
-        'div',
-        'search-head',
-        el('label', 'search-field', icon('search'), searchInput),
-        searchClose,
-      ),
       pickBar,
       searchResults,
+      el('div', 'search-head', el('label', 'search-field', icon('search'), searchInput)),
     ),
   )
   searchSheet.hidden = true
 
-  const trashClose = button('icon-button outlined', 'Close trash', icon('x'))
   const trashList = el('ul', 'search-results trash-results')
   const trashPickClose = button('icon-button', 'Stop selecting', icon('x'))
   const trashPickCount = el('span', 'pick-count', '')
@@ -1274,18 +1492,12 @@ export const buildSkeleton = (root) => {
   trashPickBar.hidden = true
   const trashSheet = el(
     'div',
-    'sheet',
-    el(
-      'div',
-      'sheet-panel search-panel',
-      el('div', 'search-head', el('h2', 'trash-title', 'Trash'), trashClose),
-      trashPickBar,
-      trashList,
-    ),
+    'sheet page',
+    el('div', 'sheet-panel search-panel', trashPickBar, trashList),
   )
   trashSheet.hidden = true
 
-  const contextPanel = el('div', 'sheet-panel action-sheet flyout')
+  const contextPanel = el('div', 'sheet-panel flyout action-sheet card-menu')
   const contextSheet = el('div', 'sheet', contextPanel)
   contextSheet.hidden = true
 
@@ -1317,12 +1529,19 @@ export const buildSkeleton = (root) => {
   )
   preview.hidden = true
 
+  const viewerTitle = el('span', 'viewer-title')
+  const viewerClose = button('icon-button outlined', 'Close artifact', icon('x'))
+  const viewerHost = el('div', 'viewer-host')
+  const viewer = el('div', 'viewer', el('div', 'viewer-head', viewerTitle, viewerClose), viewerHost)
+  viewer.hidden = true
+
   scrim.hidden = true
   root.replaceChildren(
     header,
     banner,
     homePane,
     chatPane,
+    tabBar,
     drawerPane,
     scrim,
     modelSheet,
@@ -1330,8 +1549,11 @@ export const buildSkeleton = (root) => {
     pickerSheet,
     searchSheet,
     trashSheet,
+    usageSheet,
     contextSheet,
+    voiceSheet,
     preview,
+    viewer,
   )
   homePane.append(composer)
   /** The bench's named surfaces: every place a test can point a gesture at. */
@@ -1353,9 +1575,14 @@ export const buildSkeleton = (root) => {
     'picker-sheet': pickerSheet,
     'search-sheet': searchSheet,
     'trash-sheet': trashSheet,
+    'usage-sheet': usageSheet,
+    tabs: tabBar,
+    usage: usageButton,
     'context-sheet': contextSheet,
     'pick-strip': pickStrip,
+    'voice-sheet': voiceSheet,
     preview,
+    viewer,
   }
   for (const [name, node] of Object.entries(components)) {
     node.setAttribute('data-component', name)
@@ -1366,6 +1593,11 @@ export const buildSkeleton = (root) => {
     previewCount,
     previewClose,
     shownPreview: { value: null },
+    viewer,
+    viewerTitle,
+    viewerClose,
+    viewerHost,
+    shownViewer: { value: null },
     header,
     menu,
     title,
@@ -1386,9 +1618,20 @@ export const buildSkeleton = (root) => {
     menuDocument,
     shownRow: { value: null },
     modelChip,
+    composerShell,
+    shellWhere,
     modelLabel,
     modelSheet,
     modelList,
+    mic,
+    waveform,
+    dictationText,
+    dictationCancel,
+    voiceNote,
+    voiceSheet,
+    voiceBody,
+    voiceSetup,
+    voiceLog,
     sendButton,
     attachMenu,
     menuSheet,
@@ -1416,13 +1659,18 @@ export const buildSkeleton = (root) => {
     contextPanel,
     drawerSearch,
     drawerMore,
+    usageButton,
+    usageSheet,
+    usagePanel,
+    tabBar,
+    tabChat,
+    tabSearch,
+    tabTrash,
     searchSheet,
     searchInput,
-    searchClose,
     searchResults,
     drawerTrash,
     trashSheet,
-    trashClose,
     trashList,
     trashPickBar,
     trashPickCount,
@@ -1441,6 +1689,7 @@ export const buildSkeleton = (root) => {
     disclosures: createDisclosures({ duration: ENTER_MS }),
     recentTitles: createEntrances({ duration: LAND_MS, burst: 1 }),
     shownTitle: { value: null },
+    shownTab: { value: 'chat' },
     composerLayout: { value: null },
     transcriptBuilt: { value: null },
     transcriptRows: { value: [] },
@@ -1605,6 +1854,141 @@ const renderPreview = (refs, preview) => {
   refs.previewCount.textContent = many ? `${preview.index + 1} / ${preview.photos.length}` : ''
 }
 
+/**
+ * The full-screen artifact viewer: a sandboxed frame over `/view/<id>`,
+ * rebuilt only when a different artifact opens and emptied on close so a
+ * closed artifact stops running.
+ *
+ * @param {Refs} refs
+ * @param {import('./state.js').ArtifactView | null} viewer
+ */
+const renderViewer = (refs, viewer) => {
+  setPresence(refs.viewer, viewer !== null)
+  if (viewer === null) {
+    if (refs.shownViewer.value !== null) {
+      refs.shownViewer.value = null
+      refs.viewerHost.replaceChildren()
+    }
+    return
+  }
+  if (refs.shownViewer.value !== viewer.id) {
+    refs.shownViewer.value = viewer.id
+    refs.viewerTitle.textContent = viewer.title
+    const frame = document.createElement('iframe')
+    frame.className = 'viewer-frame'
+    frame.setAttribute('sandbox', 'allow-scripts')
+    frame.setAttribute('title', viewer.title)
+    frame.src = `view/${viewer.id}`
+    refs.viewerHost.replaceChildren(frame)
+  }
+}
+
+/**
+ * The header's small context ring; red from 90%. An empty ring draws no
+ * fill at all, since a round line cap would still show a dot.
+ *
+ * @param {number} percent 0–100
+ * @returns {HTMLElement}
+ */
+const ring = (percent) => {
+  const filled = Math.max(0, Math.min(100, Math.round(percent)))
+  const span = el('span', `ring${filled >= 90 ? ' high' : ''}`)
+  span.innerHTML =
+    '<svg viewBox="0 0 36 36" aria-hidden="true">' +
+    '<circle class="ring-track" cx="18" cy="18" r="14" pathLength="100"/>' +
+    (filled === 0
+      ? ''
+      : `<circle class="ring-fill" cx="18" cy="18" r="14" pathLength="100" stroke-dasharray="${filled} 100" transform="rotate(-90 18 18)"/>`) +
+    '</svg>'
+  return span
+}
+
+/**
+ * The usage sheet's contents: the context window as one line over a slim
+ * meter, then the four rows of `usageSummary`.
+ *
+ * @param {import('./state.js').ChatUsage | null} usage
+ * @returns {HTMLElement[]}
+ */
+const usageView = (usage) => {
+  if (usage === null) return [el('p', 'usage-loading', 'Loading…')]
+  const summary = usageSummary(usage)
+  const percent = summary.percent ?? 0
+  const fill = el('span', `usage-meter-fill${percent >= 90 ? ' high' : ''}`)
+  fill.style.width = `${Math.min(100, percent)}%`
+  return [
+    el(
+      'div',
+      'usage-context',
+      el('span', 'usage-label', 'Context'),
+      el('span', 'usage-value', summary.context),
+      el('span', 'usage-percent', summary.percent === null ? '–' : `${summary.percent}%`),
+    ),
+    el('span', 'usage-meter', fill),
+    el(
+      'dl',
+      'usage-rows',
+      ...summary.rows.flatMap(([label, value]) => [el('dt', '', label), el('dd', '', value)]),
+    ),
+  ]
+}
+
+/** tokens.css `--tab-slide`: how long a change of tab takes. */
+const TAB_SLIDE_MS = 300
+
+/** tokens.css `--tab-shift` to the left: where the chat's content drifts as it fades. */
+const TAB_SHIFTED = 'translateX(-1.875rem)'
+
+/** tokens.css `--ease-standard`, the pages' easing, so the chat moves in step. */
+const TAB_EASE = 'cubic-bezier(0.2, 0, 0, 1)'
+
+/**
+ * The chat's content leaving on the shared axis (app.css `axis-out-left`):
+ * faded and drifted left by 30% of the way, then held there.
+ */
+const CHAT_OUT = [
+  { opacity: 1, transform: 'none' },
+  { offset: 0.3, opacity: 0, transform: TAB_SHIFTED },
+  { opacity: 0, transform: TAB_SHIFTED },
+]
+
+/** The chat's content coming back (app.css `axis-in-left`): waits out 30%, then glides in. */
+const CHAT_IN = [
+  { opacity: 0, transform: TAB_SHIFTED },
+  { offset: 0.3, opacity: 0 },
+  { opacity: 1, transform: 'none' },
+]
+
+/**
+ * Animate a change of tab along the bar. The app root carries the
+ * direction, which app.css reads to move the pages on a shared axis. The
+ * chat is no page: its card stays put and its content moves the same way
+ * here, on the left of every page.
+ *
+ * @param {Refs} refs
+ * @param {import('./tabswipe.js').Tab} tab the tab now open
+ * @param {ChatState['view']} view which of home and chat shows under the pages
+ * @returns {void}
+ */
+const slideTabs = (refs, tab, view) => {
+  const direction = tabDirection(refs.shownTab.value, tab)
+  const from = refs.shownTab.value
+  refs.shownTab.value = tab
+  if (direction === null) return
+  refs.tabBar.parentElement?.setAttribute('data-tab-motion', direction)
+  refs.tabBar.parentElement?.setAttribute(
+    'data-tab-span',
+    tab !== 'chat' && from !== 'chat' ? 'pages' : 'chat',
+  )
+  if (tab !== 'chat' && from !== 'chat') return
+  if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true) return
+  const content = view === 'home' ? refs.greetingEl.parentElement : refs.transcript
+  content?.animate(direction === 'next' ? CHAT_OUT : CHAT_IN, {
+    duration: TAB_SLIDE_MS,
+    easing: TAB_EASE,
+  })
+}
+
 /** How long a chat name takes to land (app.css `title-land`). */
 const LAND_MS = 450
 
@@ -1676,12 +2060,6 @@ const paintTextPick = (refs, state) => {
   else highlights.set('text-pick-anchor', new Highlight(anchorRange))
 }
 
-/** The plan a provider bills, as the sheet names it. */
-const PLAN_NAMES = /** @type {Record<string, string>} */ ({
-  'kimi-coding': 'Kimi',
-  'zai-coding-cn': 'GLM',
-})
-
 /**
  * A moment as the phone's clock shows it, such as 01:01.
  *
@@ -1692,9 +2070,10 @@ const clockTime = (at) =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 
 /**
- * The model sheet's rows: a line saying what the ranking is for (or which
- * plan is out of quota), then each ranked choice with why it ranks there
- * and its plan; the choice in force is filled, a plan out of quota dims.
+ * The model sheet's rows: a line saying what the ranking is for (or that
+ * the quota is used up, and when it is back), then each ranked choice with
+ * what it is for and what it costs against the default. The choice in
+ * force is filled; every row dims while the plan is out of quota.
  *
  * @param {ChatState} state
  * @param {number} now
@@ -1702,44 +2081,33 @@ const clockTime = (at) =>
  */
 const choiceRows = (state, now) => {
   const choices = choicesFor(state)
-  const outUntil = (/** @type {string} */ provider) => {
-    const until = state.out[provider] ?? 0
-    return until > now ? until : null
-  }
-  const spent = [...new Set(choices.map((choice) => choice.provider))].flatMap((provider) => {
-    const until = outUntil(provider)
-    return until === null
-      ? []
-      : [`${PLAN_NAMES[provider] ?? provider}'s limit is used up · back at ${clockTime(until)}`]
-  })
+  const spentAt = state.out[PLAN.provider] ?? 0
+  const backAt = spentAt > now ? spentAt : null
   const lead =
-    spent.length > 0
-      ? spent.join(' · ')
+    backAt !== null
+      ? `${PLAN.name}'s limit is used up · back at ${clockTime(backAt)}`
       : choiceMode(state) === 'project'
         ? 'Best for project work first'
         : 'Best for conversations first'
-  const current = currentChoice(state, now)
+  const current = currentChoice(state)
   return [
     el('li', 'picker-label', lead),
     ...choices.map((choice, index) => {
-      const until = outUntil(choice.provider)
-      const plan = `${PLAN_NAMES[choice.provider] ?? choice.provider} plan`
       const item = el(
         'li',
         [
-          'picker-item choice',
-          current !== null && sameChoice(current, choice) ? ' current' : '',
-          until === null ? '' : ' out',
-        ].join(''),
+          'picker-item',
+          'choice',
+          current !== null && sameChoice(current, choice) ? 'current' : '',
+          backAt === null ? '' : 'out',
+        ]
+          .filter(Boolean)
+          .join(' '),
         el(
           'span',
           'recent-text',
           el('span', 'recent-title', choice.label),
-          el(
-            'span',
-            'recent-meta',
-            until === null ? `${choice.note} · ${plan}` : `${plan} · back at ${clockTime(until)}`,
-          ),
+          el('span', 'recent-meta', choice.note),
         ),
       )
       item.setAttribute('data-choice', String(index))
@@ -1840,24 +2208,42 @@ export const renderApp = (
   }
   if (titleLands(refs.shownTitle.value, shown)) land(refs.title)
   refs.shownTitle.value = shown
+  refs.usageButton.hidden =
+    state.view !== 'chat' || state.sessionId === null || activeTab(state) !== 'chat'
+  refs.usageButton.replaceChildren(ring(state.usage?.context?.percent ?? 0))
+  if (state.usageOpen) refs.usagePanel.replaceChildren(...usageView(state.usage))
+  setPresence(refs.usageSheet, state.usageOpen)
+  const tabs = showsTabs(state)
+  refs.tabBar.hidden = !tabs
+  refs.tabBar.parentElement?.classList.toggle('with-tabs', tabs)
+  const active = activeTab(state)
+  slideTabs(refs, active, state.view)
+  refs.tabChat.classList.toggle('active', active === 'chat')
+  refs.tabSearch.classList.toggle('active', active === 'sessions')
+  refs.tabTrash.classList.toggle('active', active === 'trash')
 
   refs.banner.querySelector('.banner-text')?.replaceChildren(String(state.error ?? ''))
   refs.banner.classList.toggle('hidden', state.error === null)
   refs.greetingEl.textContent = greeting
 
-  const chip = chipLabel(state, now)
+  const chip = chipLabel(state)
   refs.modelChip.hidden = chip === ''
   refs.modelLabel.textContent = chip
+  refs.composerShell.classList.toggle('shell-mode', state.composer.shell !== null)
+  refs.shellWhere.textContent =
+    state.composer.shell === 'private' ? 'output stays with you' : 'output goes to pi'
   const focusChanged = state.composer.focused !== refs.composerFocus.value
   refs.composerFocus.value = state.composer.focused
   renderPreview(refs, state.preview)
+  renderViewer(refs, state.viewer)
   refs.menuDirectory.hidden = inChat
   const stops = sendButtonMode(state) === 'stop'
   refs.sendButton.replaceChildren(icon(stops ? 'stop' : 'arrowUp'))
   refs.sendButton.setAttribute('aria-label', stops ? 'Stop' : 'Send')
   refs.sendButton.classList.toggle('stop', stops)
   refs.sendButton.classList.toggle('waiting', state.sendWaiting)
-  refs.sendButton.disabled = state.sendWaiting
+  refs.sendButton.classList.toggle('held', state.voice.phase !== 'idle')
+  refs.sendButton.disabled = state.sendWaiting || state.voice.phase !== 'idle'
 
   if (!state.drawerOpen) {
     refs.drawerPane.classList.remove('held')
@@ -1897,6 +2283,31 @@ export const renderApp = (
   showUploadProgress(refs.photoRow, state)
   setPresence(refs.modelSheet, state.modelSheet.open)
   if (state.modelSheet.open) refs.modelList.replaceChildren(...choiceRows(state, now))
+  const recording = state.voice.phase === 'recording'
+  const transcribing = state.voice.phase === 'transcribing'
+  const dictating = recording || transcribing
+  refs.mic.replaceChildren(icon(recording ? 'stop' : 'mic'))
+  refs.mic.setAttribute('aria-label', recording ? 'Stop dictation' : 'Dictate')
+  refs.mic.classList.toggle('recording', recording)
+  refs.mic.classList.toggle('busy', transcribing)
+  refs.composer.classList.toggle('dictating', dictating)
+  refs.waveform.classList.toggle('decoding', transcribing)
+  refs.waveform.hidden = !dictating
+  refs.dictationCancel.hidden = !dictating
+  refs.textarea.readOnly = dictating
+  refs.voiceNote.hidden = state.voice.error === null
+  refs.voiceNote.textContent = state.voice.error ?? ''
+  setPresence(refs.voiceSheet, state.voice.open)
+  if (state.voice.open) {
+    refs.voiceBody.textContent =
+      state.voice.status === 'ready'
+        ? 'Voice input is ready. Tap the mic, talk, tap stop — the words land in the composer.'
+        : 'PiChat hears you through Parakeet, built and run on this phone by whisper.cpp — nothing leaves it. Setting it up downloads the source, builds it and fetches the model (about 700 MB); it takes a few minutes.'
+    refs.voiceSetup.hidden = state.voice.status === 'ready'
+    refs.voiceSetup.disabled = state.voice.settingUp
+    refs.voiceSetup.textContent = state.voice.settingUp ? 'Setting up…' : 'Set up voice input'
+    refs.voiceLog.replaceChildren(...state.voice.log.map((line) => el('li', '', line)))
+  }
   setPresence(refs.menuSheet, state.menuOpen)
   // A closed picker keeps what it last showed while its sheet slides away.
   if (state.picker.open) renderPicker(refs, state)
@@ -1908,6 +2319,7 @@ export const renderApp = (
   refs.pickBar.hidden = state.search.picked === null
   refs.pickCount.textContent = `${state.search.picked?.length ?? 0} selected`
   setPresence(refs.searchSheet, state.search.open)
+  if (!state.search.open && document.activeElement === refs.searchInput) refs.searchInput.blur()
   if (state.trash.open) refs.trashList.replaceChildren(...trashRows(state, now))
   refs.trashPickBar.hidden = state.trash.picked === null
   refs.trashPickCount.textContent = `${state.trash.picked?.length ?? 0} selected`
@@ -1929,7 +2341,7 @@ export const renderApp = (
   }
   const closing = [...moving]
     .filter(([, motion]) => motion.phase === 'closing')
-    .map(([key]) => key)
+    .map(([key]) => key.slice(session.length + 1))
     .join()
   const inputs = transcriptInputs(state, closing)
   if (!frozen && !sameTranscript(refs.transcriptBuilt.value, inputs)) {

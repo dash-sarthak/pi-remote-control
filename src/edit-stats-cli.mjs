@@ -14,6 +14,7 @@ const PHASES = [
   { name: "baseline: pi's edit + read-guard", from: '2026-11-01T00:00:00Z' },
   { name: 'flat edit, one call per turn', from: '2026-12-05T00:47:48Z' },
   { name: 'flat edit, calls grouped per response', from: '2026-12-05T01:19:22Z' },
+  { name: 'plus grouping tip, call examples, newText creates', from: '2026-12-12T14:00:00Z' },
 ]
 
 /**

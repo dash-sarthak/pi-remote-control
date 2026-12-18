@@ -16,7 +16,7 @@ const stateDir = join(tmpdir(), 'pichat-runs-spec')
 mkdirSync(stateDir, { recursive: true })
 after(() => rmSync(stateDir, { recursive: true, force: true }))
 
-/** The text-only model a fresh fake session runs. */
+/** A model that cannot see photos. */
 const GLM = {
   provider: 'zai-coding-cn',
   id: 'glm-5.3',
@@ -24,6 +24,9 @@ const GLM = {
   input: ['text'],
   thinkingLevels: ['low', 'high', 'max'],
 }
+
+/** The model a fresh fake session ends on: the server sets the default choice. */
+const DEFAULT = { ...GLM, id: 'glm-5.4', name: 'GLM 5.4', input: ['text', 'image'] }
 
 /**
  * A session whose prompt stays in flight until the spec finishes it.
@@ -67,7 +70,7 @@ const controllableHandle = (id) => {
     },
     async setModel(/** @type {string} */ modelId) {
       if (modelId !== 'glm-5.4') throw new Error(`no such model: ${modelId}`)
-      handle.modelInfo = { ...GLM, id: modelId, name: 'GLM 5.4', input: ['text', 'image'] }
+      handle.modelInfo = { ...DEFAULT, id: modelId }
     },
     /** Settle the in-flight prompt the way pi does. */
     settle() {
@@ -94,6 +97,25 @@ const controllableHandle = (id) => {
       if (handle.steerGate !== null) await handle.steerGate
       handle.steers.push([text, images])
       handle.queued.push(text)
+    },
+    /** Commands run, each held until the spec finishes it. */
+    bashes: /** @type {Array<{ command: string, id: string, excluded: boolean }>} */ ([]),
+    /** @type {(result: { output: string, exitCode: number | null, cancelled: boolean }) => void} */
+    finishBash: () => {},
+    bashStopped: 0,
+    async bash(
+      /** @type {string} */ command,
+      /** @type {string} */ bashId,
+      /** @type {boolean} */ excluded,
+    ) {
+      handle.bashes.push({ command, id: bashId, excluded })
+      return new Promise((resolve) => {
+        handle.finishBash = resolve
+      })
+    },
+    abortBash() {
+      handle.bashStopped += 1
+      handle.finishBash({ output: '', exitCode: null, cancelled: true })
     },
     queued: /** @type {string[]} */ ([]),
     cleared: 0,
@@ -264,7 +286,7 @@ describe('a session run', () => {
         data: {
           running: true,
           messages: [{ role: 'user', text: 'earlier' }],
-          model: GLM,
+          model: DEFAULT,
           title: null,
           thinking: 'off',
         },
@@ -302,7 +324,7 @@ describe('a session run', () => {
         data: {
           running: false,
           messages: [{ role: 'user', text: 'earlier' }],
-          model: GLM,
+          model: DEFAULT,
           title: null,
           thinking: 'off',
         },
@@ -392,7 +414,7 @@ describe('a session run', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ cwd: '/tmp/demo', id: handle.id }),
     })
-    assert.deepEqual(await res.json(), { id: handle.id, model: GLM, thinking: 'off' })
+    assert.deepEqual(await res.json(), { id: handle.id, model: DEFAULT, thinking: 'off' })
     assert.equal(opens, before)
   })
 
@@ -415,6 +437,7 @@ describe('a session run', () => {
 
   it('refuses photos for a model that cannot see them, without prompting', async () => {
     const handle = await newSession()
+    handle.modelInfo = GLM
     const res = await prompt(handle.id, 'see', [{ data: 'aGk', mimeType: 'image/png' }])
     assert.equal(res.status, 422)
     const body = await res.json()
@@ -424,6 +447,7 @@ describe('a session run', () => {
 
   it('allows photos once the model is switched to one that sees them', async () => {
     const handle = await newSession()
+    handle.modelInfo = GLM
     await fetch(`${base}/api/sessions/${handle.id}/model`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -494,6 +518,71 @@ const promptWithDocuments = (id, text, documents) =>
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ text, documents }),
   })
+
+describe('a shell command of yours', () => {
+  /**
+   * @param {string} id
+   * @param {unknown} body
+   */
+  const runBash = (id, body) =>
+    fetch(`${base}/api/sessions/${id}/bash`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+
+  it('runs as a run of its own: started, its output, how it ended, then settled', async () => {
+    const handle = await newSession()
+    const res = await runBash(handle.id, { command: 'ls', excluded: true })
+    assert.equal(res.status, 202)
+    const ran = /** @type {{ command: string, id: string, excluded: boolean }} */ (handle.bashes[0])
+    assert.deepEqual({ ...ran, id: '' }, { command: 'ls', id: '', excluded: true })
+    const stream = await attach(handle.id)
+    handle.emit({ type: 'bash_output', id: ran.id, delta: 'a\n' })
+    handle.finishBash({ output: 'a\n', exitCode: 0, cancelled: false })
+    const frames = await framesOf(stream)
+    assert.deepEqual(frames.slice(1), [
+      { event: 'bash_start', data: { id: ran.id, command: 'ls', excluded: true } },
+      { event: 'bash_output', data: { id: ran.id, delta: 'a\n' } },
+      { event: 'bash_end', data: { id: ran.id, output: 'a\n', exitCode: 0, cancelled: false } },
+      { event: 'settled', data: {} },
+    ])
+  })
+
+  it('refuses a command that is not a non-empty string', async () => {
+    const handle = await newSession()
+    assert.equal((await runBash(handle.id, { command: '  ' })).status, 400)
+    assert.equal((await runBash(handle.id, {})).status, 400)
+    assert.deepEqual(handle.bashes, [])
+  })
+
+  it('stops a running command with the stop button', async () => {
+    const handle = await newSession()
+    await runBash(handle.id, { command: 'sleep 99' })
+    await fetch(`${base}/api/sessions/${handle.id}/abort`, { method: 'POST' })
+    assert.equal(handle.bashStopped, 1)
+    await tick()
+    assert.deepEqual(
+      (await framesOf(await attach(handle.id))).map((frame) => frame.event),
+      ['snapshot', 'settled'],
+      'the stopped command settled its run',
+    )
+  })
+
+  it('runs inside a reply that is streaming, leaving the reply to settle the run', async () => {
+    const handle = await newSession()
+    await prompt(handle.id, 'go')
+    const stream = await attach(handle.id)
+    await runBash(handle.id, { command: 'pwd' })
+    handle.finishBash({ output: '/tmp\n', exitCode: 0, cancelled: false })
+    await tick()
+    handle.settle()
+    assert.deepEqual(
+      (await framesOf(stream)).map((frame) => frame.event),
+      ['snapshot', 'user_message', 'bash_start', 'bash_end', 'settled'],
+    )
+  })
+})
 
 describe('documents with a prompt', () => {
   it('stores an uploaded text file and answers with how to send it', async () => {

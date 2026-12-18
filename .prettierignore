@@ -4,3 +4,4 @@ tools/
 build/
 java/
 node_modules/
+vendor/bpc/sites.json

@@ -10,7 +10,8 @@
 # Logs: ~/projects/pichat/build/daemon.log (old copies kept as .1 .2 .3 .4)
 PATH=/data/data/com.termux/files/usr/bin:$PATH
 termux-wake-lock
-pgrep -f '^(bash .*tools/pi-serve-daemon|node src/main[.]mjs)' >/dev/null 2>&1 && exit 0
+pgrep -f '^bash .*tools/pi-serve-daemon' >/dev/null 2>&1 && exit 0
+bash "$HOME/projects/pichat/tools/pi-serve-pid" >/dev/null 2>&1 && exit 0
 D="$HOME/projects/pichat/build/daemon.log"
 mkdir -p "$HOME/projects/pichat/build"
 for i in 4 3 2 1; do [ -f "$D.$i" ] && mv -f "$D.$i" "$D.$((i + 1))"; done

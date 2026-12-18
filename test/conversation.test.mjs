@@ -4,12 +4,17 @@ import {
   activityChanges,
   activityLabel,
   applyEvent,
+  artifactOf,
   editDiff,
   fromWire,
   liveLabel,
+  parseShell,
   replyCopies,
   reusedRows,
   segments,
+  commandCopy,
+  shellOutcome,
+  showsThinking,
   toolSummary,
   transcriptPrint,
 } from '../public/conversation.js'
@@ -221,6 +226,24 @@ describe('tool call summaries', () => {
     assert.equal(
       toolSummary('install', { packages: 'poppler', reason: 'to read your PDF' }),
       'install poppler',
+    )
+  })
+
+  it('shows a watched video by its link, without the language or range asked for', () => {
+    assert.equal(
+      toolSummary('watch_video', {
+        url: 'https://youtu.be/M7lc1UVf-VE',
+        lang: 'en',
+        range: '0:00-20:00',
+      }),
+      'watch_video https://youtu.be/M7lc1UVf-VE',
+    )
+  })
+
+  it('shows a youtube search by its query', () => {
+    assert.equal(
+      toolSummary('youtube_search', { query: 'neural networks' }),
+      'youtube_search "neural networks"',
     )
   })
 
@@ -457,7 +480,7 @@ describe('which rows a rebuild keeps', () => {
     const streaming = (/** @type {import('../public/conversation.js').Segment[]} */ laid) => ({
       sessionId: 's1',
       status: /** @type {const} */ ('streaming'),
-      print: transcriptPrint(laid, () => false, laid.length - 1),
+      print: transcriptPrint(laid, () => false, undefined, laid.length - 1),
     })
     const before = streaming([activity])
     const after = streaming([activity, { kind: 'text', text: 'Hi' }])
@@ -486,6 +509,9 @@ describe('the live activity label', () => {
     assert.equal(liveLabel([tool('edit', 'running')]), 'Editing a file…')
     assert.equal(liveLabel([tool('write', 'running')]), 'Editing a file…')
     assert.equal(liveLabel([tool('web_search', 'running')]), 'Running a command…')
+    assert.equal(liveLabel([tool('watch_video', 'running')]), 'Watching a video…')
+    assert.equal(liveLabel([tool('video_frame', 'running')]), 'Looking closely at the video…')
+    assert.equal(liveLabel([tool('youtube_search', 'running')]), 'Searching YouTube…')
   })
 })
 
@@ -624,6 +650,25 @@ describe('activity labels', () => {
     assert.equal(
       activityLabel([tool('edit'), tool('write'), tool('grep')]),
       'Edited 2 files, used grep',
+    )
+  })
+
+  it('counts videos watched', () => {
+    assert.equal(activityLabel([tool('watch_video'), tool('watch_video')]), 'Watched 2 videos')
+  })
+
+  it('counts video moments looked at closely', () => {
+    assert.equal(
+      activityLabel([tool('video_frame'), tool('video_frame')]),
+      'Looked at 2 video moments',
+    )
+    assert.equal(activityLabel([tool('video_frame')]), 'Looked at 1 video moment')
+  })
+
+  it('says searched youtube, without a count', () => {
+    assert.equal(
+      activityLabel([tool('youtube_search'), tool('youtube_search')]),
+      'Searched YouTube',
     )
   })
 
@@ -835,5 +880,285 @@ describe('the diff of a file edit', () => {
 
   it('totals nothing for an activity row without edits', () => {
     assert.equal(activityChanges([{ type: 'thinking', text: 'hm' }]), null)
+  })
+})
+
+describe('shell commands you run', () => {
+  const ran = {
+    role: /** @type {const} */ ('bash'),
+    command: 'ls',
+    output: 'a\nb\n',
+    exitCode: 0,
+    cancelled: false,
+    excluded: false,
+  }
+
+  it('reads !command or !!command, the second kept from the model', () => {
+    assert.deepEqual(parseShell('!ls -la'), { command: 'ls -la', excluded: false })
+    assert.deepEqual(parseShell('  !!git status '), { command: 'git status', excluded: true })
+  })
+
+  it('shows no Thinking row under a command that is still running', () => {
+    const running = segments(play([], [{ type: 'bash_start', id: 'b1', command: 'ls' }]))
+    assert.equal(showsThinking(true, running), false)
+    const done = segments(fromWire([ran]))
+    assert.equal(showsThinking(true, done), true, 'a reply may follow a finished command')
+    assert.equal(showsThinking(true, []), true)
+    assert.equal(showsThinking(false, []), false)
+  })
+
+  it('reads nothing from plain text or a bare !', () => {
+    assert.equal(parseShell('hello !there'), null)
+    assert.equal(parseShell('!'), null)
+    assert.equal(parseShell('!!  '), null)
+  })
+
+  it('reopens a stored command as a finished shell turn', () => {
+    assert.deepEqual(fromWire([ran]), [{ ...ran, id: '', running: false }])
+  })
+
+  it('streams a command: started, output growing, then its exit', () => {
+    const turns = play(
+      [],
+      [
+        { type: 'bash_start', id: 'b1', command: 'ls', excluded: true },
+        { type: 'bash_output', id: 'b1', delta: 'a\n' },
+        { type: 'bash_output', id: 'b1', delta: 'b\n' },
+      ],
+    )
+    assert.deepEqual(turns, [
+      {
+        role: 'bash',
+        id: 'b1',
+        command: 'ls',
+        output: 'a\nb\n',
+        exitCode: null,
+        cancelled: false,
+        excluded: true,
+        running: true,
+      },
+    ])
+    const done = applyEvent(turns, {
+      type: 'bash_end',
+      id: 'b1',
+      output: 'a\nb\n',
+      exitCode: 2,
+      cancelled: false,
+    })
+    assert.deepEqual(done.at(-1), {
+      role: 'bash',
+      id: 'b1',
+      command: 'ls',
+      output: 'a\nb\n',
+      exitCode: 2,
+      cancelled: false,
+      excluded: true,
+      running: false,
+    })
+  })
+
+  it('lays a command out as its own row, and a reply after it copies on its own', () => {
+    const laid = segments([
+      ...fromWire([ran]),
+      { role: 'assistant', blocks: [{ type: 'text', text: 'Two files.' }], error: null },
+    ])
+    assert.deepEqual(laid[0], {
+      kind: 'shell',
+      command: 'ls',
+      output: 'a\nb\n',
+      exitCode: 0,
+      cancelled: false,
+      excluded: false,
+      running: false,
+    })
+    assert.deepEqual(replyCopies(laid), [{ after: 1, text: 'Two files.' }])
+  })
+
+  it('reprints a command row as its output grows, so the rebuild remakes it', () => {
+    const before = transcriptPrint(segments(fromWire([ran])), () => false)
+    const after = transcriptPrint(
+      segments(fromWire([{ ...ran, output: 'a\nb\nc\n' }])),
+      () => false,
+    )
+    assert.notDeepEqual(before, after)
+  })
+})
+
+describe('how a command the agent ran ended', () => {
+  /**
+   * @param {import('../public/conversation.js').ToolBlock['status']} status
+   * @param {string} output
+   * @returns {import('../public/conversation.js').ToolBlock}
+   */
+  const ran = (status, output) => ({
+    type: 'tool',
+    id: 't1',
+    name: 'bash',
+    args: { command: 'ls nope' },
+    status,
+    output,
+    durationMs: 1200,
+  })
+
+  it("lifts pi's exit line out of a failed result, so it can stand as the status", () => {
+    const failed = ran(
+      'error',
+      'ls: cannot access \u2018nope\u2019\n\n\nCommand exited with code 2\n',
+    )
+    assert.deepEqual(shellOutcome(failed), {
+      output: 'ls: cannot access \u2018nope\u2019',
+      exitCode: 2,
+    })
+  })
+
+  it('leaves a failed result that never got to run whole, with no code', () => {
+    const refused = ran('error', 'edit-guard: this command rewrites files in place')
+    assert.deepEqual(shellOutcome(refused), {
+      output: 'edit-guard: this command rewrites files in place',
+      exitCode: null,
+    })
+  })
+
+  it('counts a result that finished as exit 0, whatever its text says', () => {
+    const done = ran('done', 'tail of a log\n\nCommand exited with code 1')
+    assert.deepEqual(shellOutcome(done), {
+      output: 'tail of a log\n\nCommand exited with code 1',
+      exitCode: 0,
+    })
+  })
+
+  it('knows nothing yet while the command runs', () => {
+    assert.deepEqual(shellOutcome(ran('running', 'so far')), { output: 'so far', exitCode: null })
+  })
+})
+
+describe('a command card', () => {
+  /** @type {import('../public/conversation.js').ToolBlock} */
+  const failed = {
+    type: 'tool',
+    id: 't1',
+    name: 'bash',
+    args: { command: 'ls nope' },
+    status: 'error',
+    output: 'ls: cannot access \u2018nope\u2019\n\n\nCommand exited with code 2',
+    durationMs: 900,
+  }
+  /** @type {import('../public/conversation.js').Segment} */
+  const mine = {
+    kind: 'shell',
+    command: 'ls',
+    output: 'a\nb\n',
+    exitCode: 0,
+    cancelled: false,
+    excluded: false,
+    running: false,
+  }
+  /** @type {import('../public/conversation.js').Segment} */
+  const agentCommand = { kind: 'activity', steps: [failed] }
+  /**
+   * @param {...string} keys disclosures whose content is on screen
+   * @returns {(key: string) => boolean}
+   */
+  const showing =
+    (...keys) =>
+    (key) =>
+      keys.includes(key)
+
+  it('copies a command of your own with what it printed on a long press', () => {
+    assert.equal(commandCopy(mine, null), 'ls\na\nb\n')
+  })
+
+  it("copies a command the agent ran with what it printed, without pi's exit line", () => {
+    assert.equal(commandCopy(agentCommand, 0), 'ls nope\nls: cannot access \u2018nope\u2019')
+  })
+
+  it('copies only the command while nothing has printed yet', () => {
+    assert.equal(commandCopy({ ...mine, output: '' }, null), 'ls')
+    const running = /** @type {import('../public/conversation.js').Segment} */ ({
+      kind: 'activity',
+      steps: [{ ...failed, status: 'running', output: '' }],
+    })
+    assert.equal(commandCopy(running, 0), 'ls nope')
+  })
+
+  it('has nothing to copy from a step that is not a command, or when no step is named', () => {
+    const thought = /** @type {import('../public/conversation.js').Segment} */ ({
+      kind: 'activity',
+      steps: [{ type: 'thinking', text: 'hm' }],
+    })
+    assert.equal(commandCopy(thought, 0), null)
+    assert.equal(commandCopy(agentCommand, null), null)
+    assert.equal(commandCopy({ kind: 'text', text: 'nothing' }, null), null)
+  })
+
+  it('reprints a command of your own when its line expands or folds, so the rebuild remakes the row', () => {
+    const laid = [mine]
+    assert.notDeepEqual(transcriptPrint(laid, showing()), transcriptPrint(laid, showing('s0')))
+  })
+
+  it('reprints an activity row when one of its commands expands', () => {
+    const steps = ['a0', 'a0:0']
+    assert.notDeepEqual(
+      transcriptPrint([agentCommand], showing(...steps)),
+      transcriptPrint([agentCommand], showing(...steps, 'c0:0')),
+    )
+  })
+})
+
+describe('artifact results', () => {
+  const ARTIFACT_ID = '3f2c7a52-8fd1-4a44-9d31-8e08a416b1f5'
+  /** A finished artifact tool step, as the tool writes its output. */
+  const artifactBlock = (/** @type {Record<string, unknown>} */ overrides = {}) => ({
+    type: 'tool',
+    id: 't1',
+    name: 'artifact',
+    args: { title: 'Leaf', language: 'react' },
+    status: 'done',
+    durationMs: 420,
+    output: `Artifact “Leaf” (react) saved — open it from the card in the chat.\npichat-artifact ${ARTIFACT_ID}`,
+    ...overrides,
+  })
+
+  it('reads an artifact card from a finished artifact step', () => {
+    assert.deepEqual(artifactOf(/** @type {any} */ (artifactBlock())), {
+      id: ARTIFACT_ID,
+      title: 'Leaf',
+      language: 'react',
+    })
+  })
+
+  it('reads an html artifact and its title', () => {
+    const block = artifactBlock({
+      output: `Artifact “Clock” (html) saved — open it from the card in the chat.\npichat-artifact ${ARTIFACT_ID}`,
+    })
+    assert.deepEqual(artifactOf(/** @type {any} */ (block)), {
+      id: ARTIFACT_ID,
+      title: 'Clock',
+      language: 'html',
+    })
+  })
+
+  it('reads nothing from a step still running, failed, or another tool', () => {
+    assert.equal(
+      artifactOf(/** @type {any} */ (artifactBlock({ status: 'running', output: '' }))),
+      null,
+    )
+    assert.equal(
+      artifactOf(/** @type {any} */ (artifactBlock({ status: 'pending', output: '' }))),
+      null,
+    )
+    assert.equal(
+      artifactOf(/** @type {any} */ (artifactBlock({ status: 'error', output: 'nope' }))),
+      null,
+    )
+    assert.equal(artifactOf(/** @type {any} */ (artifactBlock({ name: 'bash' }))), null)
+    assert.equal(
+      artifactOf(/** @type {any} */ ({ type: 'thinking', text: `pichat-artifact ${ARTIFACT_ID}` })),
+      null,
+    )
+  })
+
+  it('reads nothing from a result without the marker', () => {
+    assert.equal(artifactOf(/** @type {any} */ (artifactBlock({ output: 'saved somehow' }))), null)
   })
 })

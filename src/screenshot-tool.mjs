@@ -1,6 +1,8 @@
+import { FIXTURES_ONLY } from './captures.mjs'
+
 /**
  * @typedef {{ type: 'text', text: string } | { type: 'image', data: string, mimeType: string }} ToolContent
- * @typedef {{ content: ToolContent[], details: { fixture: string | null, width: number, height: number } | null, isError?: boolean }} ScreenshotResult
+ * @typedef {{ content: ToolContent[], details: { fixture: string, width: number, height: number } | null, isError?: boolean }} ScreenshotResult
  */
 
 /** A fixture is named by its file in tools/visual, without `.html`. */
@@ -24,10 +26,10 @@ const pngSize = (png) =>
 const failed = (text) => ({ content: [{ type: 'text', text }], details: null, isError: true })
 
 /**
- * Build the `screenshot_app` ToolDefinition: a screenshot of the PiChat app
- * on the user's phone, taken by the app itself (real WebView, real fonts,
- * device pixels), of the screen as it is or of a UI fixture page the app
- * shows for the moment of the capture.
+ * Build the `screenshot_app` ToolDefinition: a screenshot of a UI fixture
+ * page the PiChat app on the user's phone shows for the moment of the
+ * capture, taken by the app itself (real WebView, real fonts, device
+ * pixels). Never the real app: see FIXTURES_ONLY.
  *
  * @param {{
  *   type: { Object: (properties: Record<string, any>) => unknown, String: (opts?: Record<string, any>) => unknown, Optional: (schema: any) => unknown },
@@ -39,18 +41,15 @@ export const createScreenshotTool = ({ type, captures, fixtures }) => ({
   name: 'screenshot_app',
   label: 'App Screenshot',
   description:
-    "Take a screenshot of the PiChat app on the user's phone, rendered by the phone's own WebView with the real fonts and pixel density. Without `fixture`, captures what the app shows right now. With `fixture`, the app briefly shows the UI fixture page tools/visual/<fixture>.html and captures that, for states you cannot open yourself (a sheet, a menu, a long conversation). Fails when the app is not open in the foreground.",
-  promptSnippet: 'screenshot_app — screenshot the PiChat app as it renders on the phone',
+    "Take a screenshot of a PiChat UI fixture page, rendered by the phone's own WebView with the real fonts and pixel density: the app briefly shows tools/visual/<fixture>.html (made-up chats, sealed off from the app) and captures that. The real app is never captured: it holds the user's conversations. Fails when the app is not open in the foreground.",
+  promptSnippet: 'screenshot_app — screenshot a PiChat UI fixture as it renders on the phone',
   promptGuidelines: [
     'For PiChat UI work, use screenshot_app and look at the image before reasoning from CSS or measuring pixels; the phone is the ground truth, headless browser shots are not.',
   ],
   parameters: type.Object({
-    fixture: type.Optional(
-      type.String({
-        description:
-          'A fixture page in tools/visual, named without .html (e.g. "models"). Omit to capture the screen as it is.',
-      }),
-    ),
+    fixture: type.String({
+      description: 'A fixture page in tools/visual, named without .html (e.g. "models").',
+    }),
   }),
   /**
    * @param {string} _toolCallId
@@ -61,17 +60,16 @@ export const createScreenshotTool = ({ type, captures, fixtures }) => ({
    * @returns {Promise<ScreenshotResult>}
    */
   execute: async (_toolCallId, params, signal, _onUpdate, _ctx) => {
-    const fixture = typeof params.fixture === 'string' ? params.fixture : null
-    if (fixture !== null) {
-      const known = await fixtures()
-      if (!FIXTURE_NAME.test(fixture) || !known.includes(fixture)) {
-        return failed(`No fixture "${fixture}". Fixtures: ${known.join(', ')}.`)
-      }
+    const fixture = params.fixture
+    if (typeof fixture !== 'string') return failed(FIXTURES_ONLY)
+    const known = await fixtures()
+    if (!FIXTURE_NAME.test(fixture) || !known.includes(fixture)) {
+      return failed(`No fixture "${fixture}". Fixtures: ${known.join(', ')}.`)
     }
     try {
       const png = await captures.request({ fixture }, signal)
       const { width, height } = pngSize(png)
-      const what = fixture === null ? 'the app as it is on screen' : `fixture "${fixture}"`
+      const what = `fixture "${fixture}"`
       return {
         content: [
           { type: 'text', text: `Screenshot of ${what}, ${width}×${height} device pixels.` },

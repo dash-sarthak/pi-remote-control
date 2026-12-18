@@ -4,8 +4,8 @@ import { sseFrame } from './sse.mjs'
 /**
  * @typedef {{ log: unknown, sheet: Buffer | null }} BenchResult
  * @typedef {{ fixture: string | null }} CaptureRequest
- *   `fixture` names a UI fixture page to show and capture; null captures
- *   the app as it is on screen
+ *   `fixture` names a UI fixture page to show and capture; null (the app
+ *   as it is on screen) is refused, see FIXTURES_ONLY
  * @typedef {{
  *   writeHead(status: number, headers?: Record<string, string>): unknown,
  *   write(chunk: string): unknown,
@@ -21,6 +21,13 @@ import { sseFrame } from './sse.mjs'
  *
  * @param {{ timeoutMs?: number, benchTimeoutMs?: number }} [options]
  */
+/**
+ * Why the real app is never shown to the model: it holds the user's
+ * conversations, and a prompt-injected agent must not read them.
+ */
+export const FIXTURES_ONLY =
+  'Only UI fixture pages (tools/visual) can be captured or tested; the real app holds the user’s conversations and is never shown to the model.'
+
 export const createCaptureBroker = ({ timeoutMs = 20_000, benchTimeoutMs = 180_000 } = {}) => {
   /** @type {AppStream[]} */
   const apps = []
@@ -120,6 +127,7 @@ export const createCaptureBroker = ({ timeoutMs = 20_000, benchTimeoutMs = 180_0
      *   time, or the signal aborts
      */
     request(request, signal) {
+      if (request.fixture === null) return Promise.reject(new Error(FIXTURES_ONLY))
       const app = apps.at(-1)
       if (app === undefined) {
         return Promise.reject(
@@ -169,6 +177,7 @@ export const createCaptureBroker = ({ timeoutMs = 20_000, benchTimeoutMs = 180_0
      *   or the signal aborts
      */
     bench(plan, signal) {
+      if (plan.page === 'app') return Promise.reject(new Error(FIXTURES_ONLY))
       const app = apps.at(-1)
       if (app === undefined) {
         return Promise.reject(

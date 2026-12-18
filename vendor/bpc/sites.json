@@ -1,0 +1,5252 @@
+{
+  "source": {
+    "project": "https://gitflic.ru/project/magnolia1234/bpc_uploads",
+    "file": "bypass_paywalls_clean-latest.xpi",
+    "version": "4.5.1.5",
+    "sha256": "3d5a3d6571711d406c4b86022fa69d2da0de5309c11784769070a17191bae5a5"
+  },
+  "defaultSites": {
+    "* BPC settings": {
+      "domain": "###"
+    },
+    "Show options on update": {
+      "domain": "#options_on_update"
+    },
+    "Enable new sites by default": {
+      "domain": "#options_enable_new_sites"
+    },
+    "Check for update rules at startup": {
+      "domain": "#options_optin_update_rules"
+    },
+    "* Default sites": {
+      "domain": "###"
+    },
+    "11Freunde.de (fetch from archive.is)": {
+      "domain": "11freunde.de",
+      "allow_cookies": 1
+    },
+    "60 Millions de consommateurs": {
+      "domain": "60millions-mag.com",
+      "allow_cookies": 1
+    },
+    "Abcmais.com": {
+      "domain": "abcmais.com",
+      "allow_cookies": 1
+    },
+    "Actu.fr": {
+      "domain": "actu.fr",
+      "allow_cookies": 1
+    },
+    "Advance Local (for external epaper-domains opt-in to custom sites)": {
+      "domain": "###_usa_adv_local",
+      "group": [
+        "al.com",
+        "cleveland.com",
+        "lehighvalleylive.com",
+        "masslive.com",
+        "mlive.com",
+        "nj.com",
+        "oregonlive.com",
+        "pennlive.com",
+        "silive.com",
+        "syracuse.com"
+      ],
+      "exception": [
+        {
+          "domain": [
+            "al.com",
+            "masslive.com",
+            "oregonlive.com"
+          ],
+          "allow_cookies": 1
+        }
+      ],
+      "allow_cookies": 1
+    },
+    "Adweek": {
+      "domain": "adweek.com",
+      "remove_cookies_select_drop": [
+        "blaize_session"
+      ]
+    },
+    "Al-Monitor (fetch from archive.is)": {
+      "domain": "al-monitor.com",
+      "allow_cookies": 1
+    },
+    "Albuquerque Journal": {
+      "domain": "abqjournal.com",
+      "allow_cookies": 1
+    },
+    "Alternatives Economiques": {
+      "domain": "alternatives-economiques.fr",
+      "allow_cookies": 1
+    },
+    "Ámbito": {
+      "domain": "ambito.com",
+      "remove_cookies_select_drop": [
+        "TDNotesRead"
+      ]
+    },
+    "America's Test Kitchen": {
+      "domain": "americastestkitchen.com",
+      "allow_cookies": 1
+    },
+    "American Affairs": {
+      "domain": "americanaffairsjournal.org",
+      "allow_cookies": 1
+    },
+    "American Banker (+ Arizent/opt-in to custom sites)": {
+      "domain": "americanbanker.com",
+      "allow_cookies": 1
+    },
+    "American Purpose": {
+      "domain": "americanpurpose.com",
+      "allow_cookies": 1
+    },
+    "Anandabazar Patrika (not epaper)": {
+      "domain": "anandabazar.com",
+      "allow_cookies": 1
+    },
+    "Anchorage Daily News": {
+      "domain": "adn.com",
+      "allow_cookies": 1
+    },
+    "Aoc.media": {
+      "domain": "aoc.media",
+      "allow_cookies": 1
+    },
+    "ARA": {
+      "domain": "###_cat_ara",
+      "group": [
+        "ara.cat",
+        "arabalears.cat"
+      ],
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Arena Holdings (ZA)": {
+      "domain": "###_za_arena",
+      "group": [
+        "businessday.co.za",
+        "timeslive.co.za"
+      ],
+      "allow_cookies": 1
+    },
+    "Artforum": {
+      "domain": "artforum.com"
+    },
+    "Artnet": {
+      "domain": "artnet.com",
+      "allow_cookies": 1
+    },
+    "Ärzte Zeitung": {
+      "domain": "aerztezeitung.de",
+      "allow_cookies": 1
+    },
+    "Atavist Magazine": {
+      "domain": "atavist.com"
+    },
+    "Atlantico.fr": {
+      "domain": "atlantico.fr",
+      "allow_cookies": 1
+    },
+    "Australia News Corp": {
+      "domain": "###_au_news_corp",
+      "group": [
+        "adelaidenow.com.au",
+        "cairnspost.com.au",
+        "codesports.com.au",
+        "couriermail.com.au",
+        "dailytelegraph.com.au",
+        "geelongadvertiser.com.au",
+        "goldcoastbulletin.com.au",
+        "heraldsun.com.au",
+        "ntnews.com.au",
+        "theaustralian.com.au",
+        "thechronicle.com.au",
+        "themercury.com.au",
+        "townsvillebulletin.com.au",
+        "weeklytimesnow.com.au"
+      ],
+      "allow_cookies": 1
+    },
+    "Australian Community Media (opt-in to custom sites for unlisted)": {
+      "domain": "###_au_comm_media",
+      "group": [
+        "bendigoadvertiser.com.au",
+        "bordermail.com.au",
+        "canberratimes.com.au",
+        "centralwesterndaily.com.au",
+        "dailyadvertiser.com.au",
+        "dailyliberal.com.au",
+        "examiner.com.au",
+        "illawarramercury.com.au",
+        "newcastleherald.com.au",
+        "northerndailyleader.com.au",
+        "standard.net.au",
+        "theadvocate.com.au",
+        "thecourier.com.au",
+        "westernadvocate.com.au"
+      ],
+      "allow_cookies": 1
+    },
+    "Australia Nine Entertainment": {
+      "domain": "###_au_nine_ent",
+      "group": [
+        "afr.com",
+        "brisbanetimes.com.au",
+        "smh.com.au",
+        "theage.com.au",
+        "watoday.com.au"
+      ],
+      "exception": [
+        {
+          "domain": "afr.com",
+          "allow_cookies": 1
+        }
+      ],
+      "allow_cookies": 1
+    },
+    "Autocar.co.uk": {
+      "domain": "autocar.co.uk",
+      "allow_cookies": 1
+    },
+    "AutoHebdo.fr": {
+      "domain": "autohebdo.fr",
+      "allow_cookies": 1
+    },
+    "Automobilwoche": {
+      "domain": "automobilwoche.de",
+      "allow_cookies": 1
+    },
+    "AutoPlus.fr": {
+      "domain": "autoplus.fr",
+      "allow_cookies": 1
+    },
+    "Autosport (free articles only)": {
+      "domain": "autosport.com",
+      "allow_cookies": 1
+    },
+    "Axios": {
+      "domain": "axios.com",
+      "allow_cookies": 1
+    },
+    "Balkan Insight": {
+      "domain": "balkaninsight.com",
+      "allow_cookies": 1
+    },
+    "Bangkok Post": {
+      "domain": "bangkokpost.com",
+      "allow_cookies": 1
+    },
+    "Bar and Bench": {
+      "domain": "barandbench.com",
+      "allow_cookies": 1
+    },
+    "BBC History Extra": {
+      "domain": "historyextra.com",
+      "allow_cookies": 1
+    },
+    "BBC USA": {
+      "domain": "bbc.com",
+      "allow_cookies": 1
+    },
+    "BDU media.nl (opt-in to custom sites)": {
+      "domain": "###_nl_bdumedia",
+      "group": [],
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Benzinga": {
+      "domain": "benzinga.com"
+    },
+    "Bergens Tidende": {
+      "domain": "bt.no",
+      "allow_cookies": 1,
+      "useragent": "facebookbot"
+    },
+    "Berliner & Ostdeutscher Verlag (opt-in to custom sites for unlisted)": {
+      "domain": "###_de_berliner_verlag",
+      "group": [
+        "berliner-zeitung.de",
+        "ostdeutscheallgemeine.com"
+      ],
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Berlingske Media": {
+      "domain": "###_dk_berlingske_media",
+      "group": [
+        "berlingske.dk",
+        "weekendavisen.dk"
+      ],
+      "allow_cookies": 1
+    },
+    "Bhaskar": {
+      "domain": "bhaskar.com",
+      "allow_cookies": 1
+    },
+    "Bild der Wissenschaft": {
+      "domain": "wissenschaft.de",
+      "remove_cookies_select_drop": [
+        "pw_session"
+      ]
+    },
+    "Blaze Media": {
+      "domain": "theblaze.com",
+      "allow_cookies": 1
+    },
+    "Bloomberg (not Terminal)": {
+      "domain": "bloomberg.com",
+      "allow_cookies": 1
+    },
+    "BNP Media (opt-in to custom sites)": {
+      "domain": "###_usa_bnp_media",
+      "group": [],
+      "allow_cookies": 1
+    },
+    "Bonnier News Group (SE: fetch from archive.is; opt-in to custom sites for unlisted)": {
+      "domain": "###_se_bonnier_group",
+      "group": [
+        "dagensmedicin.se",
+        "dn.se",
+        "hd.se",
+        "sydsvenskan.se"
+      ],
+      "exception": [
+        {
+          "domain": "dagensmedicin.se",
+          "allow_cookies": 1,
+          "useragent": "googlebot"
+        }
+      ],
+      "allow_cookies": 1
+    },
+    "Börsen-Zeitung": {
+      "domain": "boersen-zeitung.de",
+      "allow_cookies": 1
+    },
+    "Bridge Tower Media (opt-in to custom sites)": {
+      "domain": "###_usa_bridge_tower",
+      "group": [],
+      "allow_cookies": 1
+    },
+    "Bulletin of the Atomic Scientists": {
+      "domain": "thebulletin.org",
+      "allow_cookies": 1
+    },
+    "BusinessAM.be": {
+      "domain": "businessam.be",
+      "allow_cookies": 1
+    },
+    "BusinessDesk.co.nz": {
+      "domain": "businessdesk.co.nz",
+      "allow_cookies": 1
+    },
+    "Business Insider": {
+      "domain": "businessinsider.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Business Insider Deutschland": {
+      "domain": "businessinsider.de",
+      "allow_cookies": 1
+    },
+    "Business Insider Japan": {
+      "domain": "businessinsider.jp",
+      "allow_cookies": 1
+    },
+    "Business Insider Nederland": {
+      "domain": "businessinsider.nl",
+      "allow_cookies": 1
+    },
+    "Business Post.ie": {
+      "domain": "businesspost.ie",
+      "allow_cookies": 1
+    },
+    "Business Standard": {
+      "domain": "business-standard.com",
+      "remove_cookies_select_drop": [
+        "userUid"
+      ]
+    },
+    "California Business Journals": {
+      "domain": "###_usa_cbj",
+      "group": [
+        "labusinessjournal.com",
+        "ocbj.com",
+        "sdbj.com",
+        "sfvbj.com"
+      ],
+      "allow_cookies": 1
+    },
+    "Capital.bg (not archive)": {
+      "domain": "capital.bg",
+      "remove_cookies_select_drop": [
+        "PHPSESSID",
+        "uhash"
+      ]
+    },
+    "Capital.fr": {
+      "domain": "capital.fr",
+      "allow_cookies": 1
+    },
+    "CaravanMagazine.in": {
+      "domain": "caravanmagazine.in",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "CartaCapital": {
+      "domain": "cartacapital.com.br",
+      "allow_cookies": 1
+    },
+    "Causeur": {
+      "domain": "causeur.fr",
+      "allow_cookies": 1
+    },
+    "Cerveau et Psycho.fr": {
+      "domain": "cerveauetpsycho.fr",
+      "allow_cookies": 1
+    },
+    "Challenges": {
+      "domain": "challenges.fr",
+      "allow_cookies": 1
+    },
+    "Charlie Hebdo": {
+      "domain": "charliehebdo.fr",
+      "allow_cookies": 1
+    },
+    "Chemical & Engineering News": {
+      "domain": "cen.acs.org"
+    },
+    "Chicago Sun-Times": {
+      "domain": "chicago.suntimes.com",
+      "allow_cookies": 1
+    },
+    "Chunichi Shimbun Group": {
+      "domain": "###_jp_chunichi_shimbun",
+      "group": [
+        "chunichi.co.jp",
+        "tokyo-np.co.jp"
+      ],
+      "exception": [
+        {
+          "domain": "tokyo-np.co.jp",
+          "allow_cookies": 1,
+          "useragent": "googlebot"
+        }
+      ],
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Cicero.de (fetch from archive.is)": {
+      "domain": "cicero.de",
+      "allow_cookies": 1
+    },
+    "Citeline Insights": {
+      "domain": "insights.citeline.com",
+      "allow_cookies": 1
+    },
+    "Citywire": {
+      "domain": "citywire.com",
+      "allow_cookies": 1,
+      "useragent": "facebookbot"
+    },
+    "CNBC (news only)": {
+      "domain": "cnbc.com",
+      "allow_cookies": 1
+    },
+    "CNHI Group (opt-in to custom sites)": {
+      "domain": "###_usa_cnhi",
+      "group": [],
+      "allow_cookies": 1
+    },
+    "CNN": {
+      "domain": "cnn.com",
+      "allow_cookies": 1
+    },
+    "Commentary Magazine": {
+      "domain": "commentary.org"
+    },
+    "CommonWealth Magazine Taiwan (free articles only)": {
+      "domain": "cw.com.tw"
+    },
+    "Condé Nast magazines": {
+      "domain": "###_usa_conde_nast",
+      "group": [
+        "architecturaldigest.com",
+        "bonappetit.com",
+        "cntraveler.com",
+        "epicurious.com",
+        "gq.com",
+        "newyorker.com",
+        "pitchfork.com",
+        "vanityfair.com",
+        "vogue.co.uk",
+        "vogue.com",
+        "wired.com"
+      ],
+      "exception": [
+        {
+          "domain": "pitchfork.com",
+          "remove_cookies_select_drop": [
+            "pay_ent_msmp"
+          ]
+        }
+      ],
+      "allow_cookies": 1
+    },
+    "Connaissance des Arts": {
+      "domain": "connaissancedesarts.com",
+      "allow_cookies": 1
+    },
+    "Correio do Povo": {
+      "domain": "correiodopovo.com.br",
+      "allow_cookies": 1
+    },
+    "Corriere della Sera": {
+      "domain": "corriere.it",
+      "allow_cookies": 1
+    },
+    "Corriere dello Sport": {
+      "domain": "corrieredellosport.it",
+      "allow_cookies": 1
+    },
+    "Cosmopolitan.fr": {
+      "domain": "cosmopolitan.fr",
+      "allow_cookies": 1
+    },
+    "Courrier international": {
+      "domain": "courrierinternational.com",
+      "allow_cookies": 1
+    },
+    "Cox First Media (opt-in to custom sites for unlisted)": {
+      "domain": "###_usa_cox_first_media",
+      "group": [
+        "daytondailynews.com"
+      ],
+      "allow_cookies": 1
+    },
+    "Crain Communications": {
+      "domain": "###_usa_craincomm",
+      "group": [
+        "360dx.com",
+        "adage.com",
+        "autonews.com",
+        "chicagobusiness.com",
+        "crainscleveland.com",
+        "crainsdetroit.com",
+        "crainsgrandrapids.com",
+        "crainsnewyork.com",
+        "european-rubber-journal.com",
+        "genomeweb.com",
+        "modernhealthcare.com",
+        "pionline.com",
+        "plasticsnews.com",
+        "precisionmedicineonline.com",
+        "rubbernews.com",
+        "tirebusiness.com",
+        "utech-polyurethane.com"
+      ],
+      "exception": [
+        {
+          "domain": [
+            "360dx.com",
+            "genomeweb.com",
+            "precisionmedicineonline.com"
+          ],
+          "allow_cookies": 1
+        },
+        {
+          "domain": "european-rubber-journal.com",
+          "allow_cookies": 1
+        }
+      ],
+      "allow_cookies": 1
+    },
+    "Crusoe.com.br": {
+      "domain": "crusoe.com.br",
+      "allow_cookies": 1
+    },
+    "Dagsavisen.no": {
+      "domain": "dagsavisen.no",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Daily Herald (USA)": {
+      "domain": "dailyherald.com",
+      "allow_cookies": 1
+    },
+    "Daily Mail Group UK": {
+      "domain": "###_uk_dmg_media",
+      "group": [
+        "dailymail.com",
+        "thisismoney.co.uk"
+      ],
+      "allow_cookies": 1
+    },
+    "De Tijd": {
+      "domain": "tijd.be",
+      "allow_cookies": 1
+    },
+    "Decanter (not reviews)": {
+      "domain": "decanter.com",
+      "allow_cookies": 1
+    },
+    "Defector": {
+      "domain": "defector.com",
+      "allow_cookies": 1
+    },
+    "Denik.cz": {
+      "domain": "denik.cz",
+      "allow_cookies": 1
+    },
+    "Der Freitag": {
+      "domain": "freitag.de",
+      "allow_cookies": 1
+    },
+    "Der Spiegel (fetch from archive.is)": {
+      "domain": "spiegel.de",
+      "allow_cookies": 1
+    },
+    "Der Standard.at": {
+      "domain": "derstandard.at",
+      "allow_cookies": 1
+    },
+    "Der Tagesspiegel (fetch from archive.is; not background/checkpoint)": {
+      "domain": "tagesspiegel.de",
+      "allow_cookies": 1
+    },
+    "Deutscher Fachverlag Mediengruppe (opt-in to custom sites)": {
+      "domain": "###_de_dfv_medien",
+      "group": [],
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Diario de Navarra (text only)": {
+      "domain": "diariodenavarra.es",
+      "allow_cookies": 1
+    },
+    "Diário de Notícias (dn.pt)": {
+      "domain": "dn.pt",
+      "allow_cookies": 1
+    },
+    "Diario Financiero (df.cl)": {
+      "domain": "df.cl",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Die Presse (AT)": {
+      "domain": "diepresse.com",
+      "allow_cookies": 1
+    },
+    "Die Rheinpfalz": {
+      "domain": "rheinpfalz.de",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Die Welt (fetch from archive.is)": {
+      "domain": "welt.de",
+      "allow_cookies": 1
+    },
+    "Die Zeit (fetch from archive.is)": {
+      "domain": "zeit.de",
+      "allow_cookies": 1
+    },
+    "Digiday Media": {
+      "domain": "###_usa_digiday",
+      "group": [
+        "digiday.com",
+        "glossy.co",
+        "modernretail.co"
+      ],
+      "allow_cookies": 1
+    },
+    "Discover Magazine": {
+      "domain": "discovermagazine.com"
+    },
+    "Dnevnik.bg": {
+      "domain": "dnevnik.bg",
+      "allow_cookies": 1
+    },
+    "Domani": {
+      "domain": "editorialedomani.it",
+      "allow_cookies": 1
+    },
+    "Doorbraak.be": {
+      "domain": "doorbraak.be",
+      "allow_cookies": 1
+    },
+    "DPG Media (not ADR)": {
+      "domain": "###_nl_dpg_media",
+      "group": [
+        "demorgen.be",
+        "flair.nl",
+        "humo.be",
+        "libelle.nl",
+        "margriet.nl",
+        "parool.nl",
+        "trouw.nl",
+        "volkskrant.nl"
+      ],
+      "remove_cookies_select_drop": [
+        "TID_ID"
+      ]
+    },
+    "DVV Media International (opt-in to custom sites)": {
+      "domain": "###_uk_dvv_media",
+      "group": [],
+      "exception": [
+        {
+          "domain": "railwaygazette.com",
+          "allow_cookies": 1,
+          "useragent": "googlebot"
+        }
+      ],
+      "remove_cookies_select_drop": [
+        "AnonUserCookie"
+      ]
+    },
+    "Dwell": {
+      "domain": "dwell.com",
+      "allow_cookies": 1
+    },
+    "Eastwest.eu": {
+      "domain": "eastwest.eu",
+      "allow_cookies": 1
+    },
+    "El Confidencial": {
+      "domain": "elconfidencial.com",
+      "allow_cookies": 1
+    },
+    "El Cronista": {
+      "domain": "cronista.com",
+      "allow_cookies": 1
+    },
+    "El Deber.com.bo": {
+      "domain": "eldeber.com.bo",
+      "allow_cookies": 1
+    },
+    "El Diario.es": {
+      "domain": "eldiario.es",
+      "allow_cookies": 1
+    },
+    "El Español": {
+      "domain": "elespanol.com",
+      "allow_cookies": 1
+    },
+    "El Espectador": {
+      "domain": "elespectador.com",
+      "allow_cookies": 1
+    },
+    "El Mercurio (digital only)": {
+      "domain": "elmercurio.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "El Observador.com.uy": {
+      "domain": "elobservador.com.uy",
+      "allow_cookies": 1
+    },
+    "El País": {
+      "domain": "elpais.com",
+      "allow_cookies": 1
+    },
+    "El País.com.uy": {
+      "domain": "elpais.com.uy",
+      "allow_cookies": 1
+    },
+    "El Tiempo (CO)": {
+      "domain": "eltiempo.com",
+      "allow_cookies": 1
+    },
+    "El Tribuno (AR)": {
+      "domain": "eltribuno.com",
+      "allow_cookies": 1
+    },
+    "El Universal.com.mx": {
+      "domain": "eluniversal.com.mx",
+      "allow_cookies": 1
+    },
+    "El Universo (EC)": {
+      "domain": "eluniverso.com",
+      "allow_cookies": 1
+    },
+    "Elle.fr": {
+      "domain": "elle.fr",
+      "allow_cookies": 1
+    },
+    "Encyclopedia Britannica": {
+      "domain": "britannica.com"
+    },
+    "eNotes": {
+      "domain": "enotes.com",
+      "remove_cookies_select_drop": [
+        "ENOTESID"
+      ]
+    },
+    "Enter media.nl (opt-in to custom sites)": {
+      "domain": "###_nl_enter_media",
+      "group": [],
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Entrepreneur": {
+      "domain": "entrepreneur.com",
+      "allow_cookies": 1
+    },
+    "Erna Media.se (opt-in to custom sites)": {
+      "domain": "###_se_erna_media",
+      "group": [],
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "ESPN USA (news only; fetch from archive.is)": {
+      "domain": "espn.com",
+      "allow_cookies": 1
+    },
+    "Esprit": {
+      "domain": "esprit.presse.fr",
+      "allow_cookies": 1
+    },
+    "Estado de Minas": {
+      "domain": "em.com.br",
+      "allow_cookies": 1
+    },
+    "Evening Standard (UK)": {
+      "domain": "standard.co.uk",
+      "allow_cookies": 1
+    },
+    "Exame": {
+      "domain": "exame.com",
+      "allow_cookies": 1
+    },
+    "Expresso.pt (not Tribuna)": {
+      "domain": "expresso.pt",
+      "allow_cookies": 1
+    },
+    "Falter.at": {
+      "domain": "falter.at",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Fast Company": {
+      "domain": "fastcompany.com",
+      "allow_cookies": 1
+    },
+    "Field & Stream": {
+      "domain": "fieldandstream.com",
+      "allow_cookies": 1
+    },
+    "Financial News (London)": {
+      "domain": "fnlondon.com",
+      "allow_cookies": 1
+    },
+    "Financial Times (not cn subdomain)": {
+      "domain": "ft.com",
+      "referer": "google"
+    },
+    "First Things": {
+      "domain": "firstthings.com",
+      "allow_cookies": 1
+    },
+    "FMR": {
+      "domain": "fmrmagazine.com",
+      "allow_cookies": 1
+    },
+    "FocusPlus.de": {
+      "domain": "focusplus.de",
+      "allow_cookies": 1
+    },
+    "Fokus.se": {
+      "domain": "fokus.se",
+      "allow_cookies": 1
+    },
+    "Follow the Money (ftm.nl & ftm.eu)": {
+      "domain": "###_nl_eu_ftm",
+      "group": [
+        "ftm.eu",
+        "ftm.nl"
+      ],
+      "allow_cookies": 1
+    },
+    "Forbes (not newsletters)": {
+      "domain": "forbes.com",
+      "allow_cookies": 1
+    },
+    "Forbes.ua (text only)": {
+      "domain": "forbes.ua",
+      "allow_cookies": 1
+    },
+    "Foreign Affairs (not reader)": {
+      "domain": "foreignaffairs.com",
+      "allow_cookies": 1
+    },
+    "Foreign Policy": {
+      "domain": "foreignpolicy.com",
+      "allow_cookies": 1
+    },
+    "Fortune": {
+      "domain": "fortune.com",
+      "allow_cookies": 1
+    },
+    "Forum Communications (opt-in to custom sites)": {
+      "domain": "###_usa_forum_comm",
+      "group": [],
+      "allow_cookies": 1
+    },
+    "Fox News (regwall)": {
+      "domain": "foxnews.com",
+      "allow_cookies": 1
+    },
+    "Franc-Tireur.fr": {
+      "domain": "franc-tireur.fr",
+      "allow_cookies": 1
+    },
+    "Frankfurter Allgemeine Zeitung": {
+      "domain": "faz.net",
+      "allow_cookies": 1
+    },
+    "Freie Presse.de": {
+      "domain": "freiepresse.de",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Funke Mediengruppe": {
+      "domain": "###_de_funke_medien",
+      "group": [
+        "abendblatt.de",
+        "braunschweiger-zeitung.de",
+        "harzkurier.de",
+        "ikz-online.de",
+        "morgenpost.de",
+        "nrz.de",
+        "otz.de",
+        "thueringer-allgemeine.de",
+        "tlz.de",
+        "waz.de",
+        "wp.de",
+        "wr.de"
+      ],
+      "allow_cookies": 1
+    },
+    "Future Group (UK & USA)": {
+      "domain": "###_usa_future",
+      "group": [
+        "cyclingnews.com",
+        "livescience.com",
+        "theweek.com",
+        "tomshardware.com"
+      ],
+      "allow_cookies": 1
+    },
+    "Gannett Group (fetch from archive.is; opt-in to custom sites for unlisted)": {
+      "domain": "###_usa_gannett",
+      "group": [
+        "azcentral.com",
+        "cincinnati.com",
+        "commercialappeal.com",
+        "courier-journal.com",
+        "democratandchronicle.com",
+        "desmoinesregister.com",
+        "detroitnews.com",
+        "dispatch.com",
+        "freep.com",
+        "indystar.com",
+        "jacksonville.com",
+        "jsonline.com",
+        "knoxnews.com",
+        "news-press.com",
+        "northjersey.com",
+        "oklahoman.com",
+        "palmbeachpost.com",
+        "tennessean.com"
+      ],
+      "allow_cookies": 1
+    },
+    "GaúchaZH": {
+      "domain": "gauchazh.clicrbs.com.br",
+      "allow_cookies": 1
+    },
+    "Gazeta do Povo": {
+      "domain": "gazetadopovo.com.br",
+      "allow_cookies": 1
+    },
+    "GB News": {
+      "domain": "gbnews.com",
+      "allow_cookies": 1
+    },
+    "Glassdoor (regwall)": {
+      "domain": "glassdoor.com"
+    },
+    "Globes": {
+      "domain": "globes.co.il"
+    },
+    "Granta Magazine": {
+      "domain": "granta.com",
+      "allow_cookies": 1
+    },
+    "GremiMedia.pl Group": {
+      "domain": "###_pl_gremi_media",
+      "group": [
+        "parkiet.com",
+        "rp.pl"
+      ]
+    },
+    "Groene Amsterdammer": {
+      "domain": "groene.nl",
+      "remove_cookies_select_hold": [
+        "accept-cookies",
+        "popunder-hidden"
+      ],
+      "useragent": "googlebot"
+    },
+    "Groupe Capitales Médias (+ regional/opt-in to custom sites)": {
+      "domain": "###_ca_gcm",
+      "group": [
+        "lesoleil.com"
+      ],
+      "allow_cookies": 1
+    },
+    "Groupe Centre France (opt-in to custom sites for unlisted)": {
+      "domain": "###_fr_gcf",
+      "group": [
+        "lamontagne.fr"
+      ],
+      "allow_cookies": 1
+    },
+    "Groupe EBRA": {
+      "domain": "###_fr_groupe_ebra",
+      "group": [
+        "bienpublic.com",
+        "dna.fr",
+        "estrepublicain.fr",
+        "lalsace.fr",
+        "ledauphine.com",
+        "lejsl.com",
+        "leprogres.fr",
+        "republicain-lorrain.fr",
+        "vosgesmatin.fr"
+      ],
+      "allow_cookies": 1
+    },
+    "Groupe ESH Médias": {
+      "domain": "###_ch_esh_medias",
+      "group": [
+        "arcinfo.ch",
+        "lacote.ch",
+        "lenordvaudois.ch",
+        "lenouvelliste.ch"
+      ],
+      "allow_cookies": 1
+    },
+    "Groupe Infopro Digital (opt-in to custom sites for unlisted)": {
+      "domain": "###_fr_groupe_infopro",
+      "group": [
+        "usinenouvelle.com"
+      ],
+      "exception": [
+        {
+          "domain": [
+            "argusdelassurance.com",
+            "cahiers-techniques-batiment.fr"
+          ],
+          "allow_cookies": 1,
+          "useragent": "googlebot"
+        }
+      ],
+      "allow_cookies": 1
+    },
+    "Groupe IPM": {
+      "domain": "###_be_groupe_ipm",
+      "group": [
+        "dhnet.be",
+        "lalibre.be",
+        "lavenir.net",
+        "moustique.be"
+      ],
+      "allow_cookies": 1
+    },
+    "Groupe La Dépêche": {
+      "domain": "###_fr_groupe_la_depeche",
+      "group": [
+        "centrepresseaveyron.fr",
+        "journaldemillau.fr",
+        "ladepeche.fr",
+        "lindependant.fr",
+        "midilibre.fr",
+        "nrpyrenees.fr",
+        "petitbleu.fr",
+        "rugbyrama.fr"
+      ],
+      "allow_cookies": 1
+    },
+    "Groupe La Manche Libre": {
+      "domain": "###_fr_groupe_la_manche_libre",
+      "group": [
+        "lamanchelibre.fr"
+      ],
+      "allow_cookies": 1
+    },
+    "Groupe MacGeneration": {
+      "domain": "###_fr_groupe_macg",
+      "group": [
+        "igen.fr",
+        "macg.co",
+        "watchgeneration.fr"
+      ],
+      "allow_cookies": 1
+    },
+    "Groupe Nice-Matin": {
+      "domain": "###_fr_groupe_nice_matin",
+      "group": [
+        "monacomatin.mc",
+        "nicematin.com",
+        "varmatin.com"
+      ],
+      "allow_cookies": 1
+    },
+    "Groupe Profession Santé": {
+      "domain": "###_fr_groupe_prof_sante",
+      "group": [
+        "lequotidiendumedecin.fr",
+        "lequotidiendupharmacien.fr"
+      ],
+      "allow_cookies": 1
+    },
+    "Groupe Québecor": {
+      "domain": "###_ca_groupe_quebecor",
+      "group": [
+        "journaldemontreal.com",
+        "journaldequebec.com"
+      ],
+      "allow_cookies": 1
+    },
+    "Groupe Rossel": {
+      "domain": "###_fr_be_groupe_rossel",
+      "group": [
+        "aisnenouvelle.fr",
+        "courrier-picard.fr",
+        "lardennais.fr",
+        "lavoixdunord.fr",
+        "lemessager.fr",
+        "lesoir.be",
+        "lest-eclair.fr",
+        "liberation-champagne.fr",
+        "lunion.fr",
+        "nordlittoral.fr",
+        "paris-normandie.fr",
+        "sudinfo.be"
+      ],
+      "allow_cookies": 1
+    },
+    "Groupe Sud Ouest": {
+      "domain": "###_fr_groupe_sud_ouest",
+      "group": [
+        "sudouest.fr",
+        "charentelibre.fr",
+        "larepubliquedespyrenees.fr"
+      ],
+      "exception": [
+        {
+          "domain": "sudouest.fr",
+          "allow_cookies": 1
+        }
+      ],
+      "allow_cookies": 1
+    },
+    "Groupe SynerJ Media (opt-in to custom sites)": {
+      "domain": "###_fr_synerj",
+      "group": [],
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Groupe Télégramme": {
+      "domain": "###_fr_groupe_telegramme",
+      "group": [
+        "letelegramme.fr",
+        "meretmarine.com"
+      ],
+      "allow_cookies": 1
+    },
+    "Grupo Abril": {
+      "domain": "abril.com.br",
+      "allow_cookies": 1
+    },
+    "Grupo Clarín": {
+      "domain": "###_ar_grupo_clarin",
+      "group": [
+        "clarin.com",
+        "lavoz.com.ar",
+        "losandes.com.ar",
+        "ole.com.ar"
+      ],
+      "exception": [
+        {
+          "domain": "losandes.com.ar",
+          "allow_cookies": 1
+        }
+      ],
+      "allow_cookies": 1
+    },
+    "Grupo El Comercio": {
+      "domain": "###_pe_grupo_elcomercio",
+      "group": [
+        "diariocorreo.pe",
+        "elcomercio.pe",
+        "gestion.pe"
+      ],
+      "allow_cookies": 1
+    },
+    "Grupo Joly (ES; opt-in to custom sites for unlisted)": {
+      "domain": "###_es_grupo_joly",
+      "group": [
+        "diariodesevilla.es"
+      ],
+      "allow_cookies": 1
+    },
+    "Grupo Prensa Ibérica (opt-in to custom sites for unlisted)": {
+      "domain": "###_es_epiberica",
+      "group": [
+        "diariodemallorca.es",
+        "eldia.es",
+        "elperiodico.com",
+        "epe.es",
+        "farodevigo.es",
+        "informacion.es",
+        "laprovincia.es",
+        "levante-emv.com",
+        "lne.es",
+        "mallorcazeitung.es",
+        "superdeporte.es"
+      ],
+      "allow_cookies": 1
+    },
+    "Grupo Unidad Editorial": {
+      "domain": "###_es_unidad",
+      "group": [
+        "elmundo.es",
+        "expansion.com",
+        "marca.com"
+      ],
+      "allow_cookies": 1
+    },
+    "Grupo Vocento": {
+      "domain": "###_es_grupo_vocento",
+      "group": [
+        "abc.es",
+        "canarias7.es",
+        "diariosur.es",
+        "diariovasco.com",
+        "elcomercio.es",
+        "elcorreo.com",
+        "eldiariomontanes.es",
+        "elnortedecastilla.es",
+        "hoy.es",
+        "ideal.es",
+        "larioja.com",
+        "lasprovincias.es",
+        "laverdad.es",
+        "lavozdigital.es"
+      ],
+      "allow_cookies": 1
+    },
+    "Gruppo GEDI.it": {
+      "domain": "###_it_gedi",
+      "group": [
+        "italian.tech",
+        "lastampa.it",
+        "lescienze.it",
+        "repubblica.it"
+      ],
+      "exception": [
+        {
+          "domain": "lastampa.it"
+        },
+        {
+          "domain": "repubblica.it",
+          "allow_cookies": 1
+        }
+      ],
+      "remove_cookies_select_drop": [
+        "blaize_session"
+      ],
+      "useragent": "googlebot"
+    },
+    "Gruppo SAE.it (free articles only; opt-in to custom sites for unlisted)": {
+      "domain": "###_it_gruppo_sae",
+      "group": [
+        "iltirreno.it",
+        "lanuovasardegna.it"
+      ]
+    },
+    "Haaretz Group (article no menu/footer/comments)": {
+      "domain": "###_il_haaretz_group",
+      "group": [
+        "haaretz.co.il",
+        "haaretz.com",
+        "themarker.com"
+      ],
+      "remove_cookies_select_drop": [
+        "ra"
+      ],
+      "useragent_custom": "Mozilla/5.0 (Linux; Android 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36 haaretz/5.0.49",
+      "headers_custom": {
+        "ismobileapp": "true",
+        "platform": "app",
+        "renderingkind": "opened"
+      }
+    },
+    "Handelsblatt": {
+      "domain": "handelsblatt.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot",
+      "headers_filter": {
+        "regex": "\\.handelsblatt\\.com\\/.+\\.html",
+        "flags": ""
+      }
+    },
+    "Harper's Magazine": {
+      "domain": "harpers.org",
+      "useragent": "googlebot"
+    },
+    "Harvard Business Review (not case-selections/pdf)": {
+      "domain": "hbr.org",
+      "allow_cookies": 1
+    },
+    "Haymarket Media Group (opt-in to custom sites)": {
+      "domain": "###_uk_haymarket",
+      "group": [],
+      "useragent": "googlebot"
+    },
+    "Haymarket Medical Network (opt-in to custom sites)": {
+      "domain": "###_uk_haymarket_medical",
+      "group": [],
+      "allow_cookies": 1
+    },
+    "Hearst Communications (newspapers; opt-in to custom sites for unlisted)": {
+      "domain": "###_usa_hearst_comm",
+      "group": [
+        "ctinsider.com",
+        "ctpost.com",
+        "expressnews.com",
+        "houstonchronicle.com",
+        "nhregister.com",
+        "sfchronicle.com",
+        "statesman.com",
+        "timesunion.com"
+      ],
+      "allow_cookies": 1
+    },
+    "Hearst Communications magazines": {
+      "domain": "###_usa_hearst_comm_mag",
+      "group": [
+        "bicycling.com",
+        "cosmopolitan.com",
+        "countryliving.com",
+        "delish.com",
+        "elle.com",
+        "elledecor.com",
+        "esquire.com",
+        "goodhousekeeping.com",
+        "harpersbazaar.com",
+        "housebeautiful.com",
+        "menshealth.com",
+        "oprahdaily.com",
+        "popularmechanics.com",
+        "prevention.com",
+        "roadandtrack.com",
+        "runnersworld.com",
+        "townandcountrymag.com",
+        "womenshealthmag.com"
+      ],
+      "allow_cookies": 1
+    },
+    "Heise online (fetch from archive.is)": {
+      "domain": "heise.de",
+      "allow_cookies": 1
+    },
+    "Hindustan Times (not epaper)": {
+      "domain": "hindustantimes.com",
+      "allow_cookies": 1
+    },
+    "History Today (app only)": {
+      "domain": "historytoday.com",
+      "allow_cookies": 1
+    },
+    "Hola": {
+      "domain": "hola.com",
+      "allow_cookies": 1
+    },
+    "Honolulu Star-Advertiser": {
+      "domain": "staradvertiser.com",
+      "allow_cookies": 1
+    },
+    "HotNews.ro": {
+      "domain": "hotnews.ro",
+      "allow_cookies": 1
+    },
+    "Iconic Media Group (UK; opt-in to custom sites for unlisted)": {
+      "domain": "###_uk_iconic_media",
+      "group": [
+        "scotsman.com",
+        "yorkshirepost.co.uk"
+      ],
+      "allow_cookies": 1
+    },
+    "Il Fatto Quotidiano (free articles only)": {
+      "domain": "ilfattoquotidiano.it",
+      "allow_cookies": 1
+    },
+    "Il Foglio": {
+      "domain": "ilfoglio.it",
+      "allow_cookies": 1
+    },
+    "Il Manifesto": {
+      "domain": "ilmanifesto.it",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Il Messaggero (+ regional)": {
+      "domain": "###_it_ilmessaggero",
+      "group": [
+        "corriereadriatico.it",
+        "ilgazzettino.it",
+        "ilmattino.it",
+        "ilmessaggero.it",
+        "quotidianodipuglia.it"
+      ],
+      "allow_cookies": 1
+    },
+    "Il Sole 24 Ore (24+ only)": {
+      "domain": "ilsole24ore.com",
+      "allow_cookies": 1
+    },
+    "Inc.com": {
+      "domain": "inc.com"
+    },
+    "Inc42": {
+      "domain": "inc42.com",
+      "allow_cookies": 1
+    },
+    "India Today": {
+      "domain": "indiatoday.in",
+      "allow_cookies": 1
+    },
+    "Industry Dive (opt-in to custom sites)": {
+      "domain": "###_usa_industrydive",
+      "group": [],
+      "allow_cookies": 1
+    },
+    "iNews (UK)": {
+      "domain": "inews.co.uk",
+      "allow_cookies": 1
+    },
+    "InfoLibre.es": {
+      "domain": "infolibre.es",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Inkl": {
+      "domain": "inkl.com"
+    },
+    "Inside Higher Ed": {
+      "domain": "insidehighered.com",
+      "allow_cookies": 1
+    },
+    "Inside Retail (opt-in to custom sites)": {
+      "domain": "###_au_inside_retail",
+      "group": []
+    },
+    "Institute of Art and Ideas (articles only)": {
+      "domain": "iai.tv",
+      "allow_cookies": 1
+    },
+    "Interesting Engineering (text only)": {
+      "domain": "interestingengineering.com",
+      "allow_cookies": 1
+    },
+    "Internazionale.it": {
+      "domain": "internazionale.it",
+      "allow_cookies": 1
+    },
+    "Investor's Business Daily": {
+      "domain": "investors.com"
+    },
+    "Investors' Chronicle (UK)": {
+      "domain": "investorschronicle.co.uk",
+      "allow_cookies": 1,
+      "referer": "google"
+    },
+    "iPolitics.ca": {
+      "domain": "ipolitics.ca",
+      "allow_cookies": 1
+    },
+    "Ippen.media (opt-in to custom sites for unlisted)": {
+      "domain": "###_de_ippen_media",
+      "group": [
+        "fr.de",
+        "merkur.de",
+        "ovb-online.de"
+      ],
+      "allow_cookies": 1
+    },
+    "Italia Oggi": {
+      "domain": "italiaoggi.it",
+      "allow_cookies": 1
+    },
+    "Jacobin.de (fetch from archive.is)": {
+      "domain": "jacobin.de",
+      "allow_cookies": 1
+    },
+    "Jazzwise": {
+      "domain": "jazzwise.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Kathimerini.gr": {
+      "domain": "kathimerini.gr",
+      "allow_cookies": 1
+    },
+    "Kölner Stadt-Anzeiger": {
+      "domain": "ksta.de",
+      "remove_cookies_select_drop": [
+        "anon_cookie"
+      ]
+    },
+    "Kölnische Rundschau": {
+      "domain": "rundschau-online.de",
+      "remove_cookies_select_drop": [
+        "anon_cookie"
+      ]
+    },
+    "Krautreporter.de": {
+      "domain": "krautreporter.de",
+      "allow_cookies": 1
+    },
+    "Kurier.at": {
+      "domain": "kurier.at",
+      "allow_cookies": 1
+    },
+    "L'Écho": {
+      "domain": "lecho.be",
+      "allow_cookies": 1
+    },
+    "L'Équipe.fr": {
+      "domain": "lequipe.fr",
+      "allow_cookies": 1
+    },
+    "L'Oeil de la Photographie": {
+      "domain": "loeildelaphotographie.com",
+      "allow_cookies": 1
+    },
+    "L'Opinion (not Le Journal)": {
+      "domain": "lopinion.fr",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "La Croix": {
+      "domain": "la-croix.com",
+      "allow_cookies": 1
+    },
+    "La Diaria.com.uy": {
+      "domain": "ladiaria.com.uy",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "La Gaceta.com.ar (no menu)": {
+      "domain": "lagaceta.com.ar",
+      "allow_cookies": 1,
+      "useragent": "facebookbot"
+    },
+    "La Gazzetta dello Sport (text only)": {
+      "domain": "gazzetta.it",
+      "allow_cookies": 1
+    },
+    "La Nación": {
+      "domain": "lanacion.com.ar",
+      "allow_cookies": 1
+    },
+    "La Segunda (not digital)": {
+      "domain": "lasegunda.com",
+      "allow_cookies": 1
+    },
+    "La Tercera": {
+      "domain": "latercera.com",
+      "allow_cookies": 1
+    },
+    "La Vanguardia": {
+      "domain": "lavanguardia.com",
+      "allow_cookies": 1
+    },
+    "Lance.com.br": {
+      "domain": "lance.com.br",
+      "allow_cookies": 1
+    },
+    "Landwirtschaftsverlag (lv.de)": {
+      "domain": "###_de_lv",
+      "group": [
+        "profi.de",
+        "topagrar.com"
+      ],
+      "allow_cookies": 1
+    },
+    "Las Vegas Review-Journal": {
+      "domain": "reviewjournal.com",
+      "allow_cookies": 1
+    },
+    "Las Vegas Sun": {
+      "domain": "lasvegassun.com",
+      "allow_cookies": 1
+    },
+    "Law.com (not archive)": {
+      "domain": "law.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Le Courrier des Stratèges": {
+      "domain": "lecourrierdesstrateges.fr",
+      "allow_cookies": 1
+    },
+    "Le Devoir": {
+      "domain": "ledevoir.com",
+      "remove_cookies_select_drop": [
+        "pw6"
+      ]
+    },
+    "Le Figaro (no video)": {
+      "domain": "lefigaro.fr",
+      "allow_cookies": 1
+    },
+    "Le Grand Continent": {
+      "domain": "legrandcontinent.eu",
+      "allow_cookies": 1
+    },
+    "Le Journal du Dimanche": {
+      "domain": "lejdd.fr",
+      "allow_cookies": 1
+    },
+    "Le Journal du Net": {
+      "domain": "journaldunet.com",
+      "allow_cookies": 1
+    },
+    "Le Monde.fr": {
+      "domain": "lemonde.fr",
+      "allow_cookies": 1
+    },
+    "Le Monde Diplomatique Brasil": {
+      "domain": "diplomatique.org.br",
+      "allow_cookies": 1
+    },
+    "Le Parisien": {
+      "domain": "leparisien.fr",
+      "allow_cookies": 1,
+      "useragent": "googlebot",
+      "headers_filter": {
+        "regex": "\\/www\\.leparisien\\.fr\\/",
+        "flags": ""
+      }
+    },
+    "Le Point": {
+      "domain": "lepoint.fr",
+      "allow_cookies": 1
+    },
+    "Le Revenu": {
+      "domain": "lerevenu.com",
+      "allow_cookies": 1
+    },
+    "Le Temps.ch (fetch from archive.is)": {
+      "domain": "letemps.ch",
+      "allow_cookies": 1
+    },
+    "Le1Hebdo.fr": {
+      "domain": "le1hebdo.fr",
+      "allow_cookies": 1
+    },
+    "Lee Enterprises Group (opt-in to custom sites for unlisted)": {
+      "domain": "###_usa_lee_ent",
+      "group": [
+        "buffalonews.com",
+        "journalnow.com",
+        "journalstar.com",
+        "madison.com",
+        "nwitimes.com",
+        "omaha.com",
+        "richmond.com",
+        "stltoday.com",
+        "tucson.com",
+        "tulsaworld.com"
+      ],
+      "allow_cookies": 1
+    },
+    "Les Inrockuptibles": {
+      "domain": "lesinrocks.com",
+      "allow_cookies": 1
+    },
+    "Libération.fr": {
+      "domain": "liberation.fr",
+      "allow_cookies": 1
+    },
+    "Literary Review (UK)": {
+      "domain": "literaryreview.co.uk",
+      "allow_cookies": 1
+    },
+    "Live Law": {
+      "domain": "livelaw.in",
+      "allow_cookies": 1
+    },
+    "LiveMint (not epaper)": {
+      "domain": "livemint.com",
+      "allow_cookies": 1
+    },
+    "Loeb Classical Library": {
+      "domain": "loebclassics.com",
+      "remove_cookies_select_drop": [
+        "hupLclFreeReadsCookie"
+      ]
+    },
+    "London Review of Books": {
+      "domain": "lrb.co.uk",
+      "allow_cookies": 1
+    },
+    "Los Angeles Times": {
+      "domain": "latimes.com",
+      "allow_cookies": 1
+    },
+    "MacroBusiness.com.au": {
+      "domain": "macrobusiness.com.au",
+      "allow_cookies": 1
+    },
+    "Madsack Mediengruppe (opt-in to custom sites for unlisted)": {
+      "domain": "###_de_madsack",
+      "group": [
+        "haz.de",
+        "kn-online.de",
+        "ln-online.de",
+        "lvz.de",
+        "maz-online.de",
+        "neuepresse.de",
+        "ostsee-zeitung.de",
+        "rnd.de",
+        "saechsische.de"
+      ],
+      "allow_cookies": 1
+    },
+    "Maine Trust for Local News (opt-in to custom sites)": {
+      "domain": "###_usa_maine_trust",
+      "group": [],
+      "allow_cookies": 1
+    },
+    "Malayala Manorama": {
+      "domain": "manoramaonline.com",
+      "allow_cookies": 1
+    },
+    "Manager-magazin.de (fetch from archive.is)": {
+      "domain": "manager-magazin.de",
+      "allow_cookies": 1
+    },
+    "MarketWatch": {
+      "domain": "marketwatch.com",
+      "allow_cookies": 1,
+      "referer_custom": "https://www.drudgereport.com/"
+    },
+    "McClatchy Group (opt-in to custom sites for unlisted)": {
+      "domain": "###_usa_mcc",
+      "group": [
+        "bnd.com",
+        "charlotteobserver.com",
+        "elnuevoherald.com",
+        "fresnobee.com",
+        "kansas.com",
+        "kansascity.com",
+        "kentucky.com",
+        "mcclatchydc.com",
+        "miamiherald.com",
+        "newsobserver.com",
+        "sacbee.com",
+        "star-telegram.com",
+        "thestate.com",
+        "tri-cityherald.com"
+      ],
+      "allow_cookies": 1
+    },
+    "McPherson Media Group (opt-in to custom sites)": {
+      "domain": "###_au_mmg",
+      "group": [],
+      "allow_cookies": 1
+    },
+    "Mediahuis België (fetch from archive.is)": {
+      "domain": "###_be_mediahuis",
+      "group": [
+        "gva.be",
+        "hbvl.be",
+        "nieuwsblad.be",
+        "standaard.be"
+      ],
+      "remove_cookies_select_drop": [
+        "mh_pw_se"
+      ]
+    },
+    "Mediahuis Ireland (fetch from archive.is)": {
+      "domain": "###_ie_mediahuis",
+      "group": [
+        "belfasttelegraph.co.uk",
+        "independent.ie"
+      ],
+      "allow_cookies": 1
+    },
+    "MediaNews Group (opt-in to custom sites for unlisted)": {
+      "domain": "###_usa_mng",
+      "group": [
+        "bostonherald.com",
+        "denverpost.com",
+        "eastbaytimes.com",
+        "mercurynews.com",
+        "ocregister.com",
+        "pressenterprise.com",
+        "sandiegouniontribune.com",
+        "twincities.com"
+      ],
+      "allow_cookies": 1
+    },
+    "Medium (opt-in to custom sites for custom domains)": {
+      "domain": "###_medium",
+      "group": [
+        "medium.com",
+        "betterprogramming.pub"
+      ],
+      "allow_cookies": 1
+    },
+    "Medscape (regwall)": {
+      "domain": "medscape.com",
+      "allow_cookies": 1
+    },
+    "Mexico News Daily": {
+      "domain": "mexiconewsdaily.com",
+      "allow_cookies": 1
+    },
+    "Mid-Day (not epaper)": {
+      "domain": "mid-day.com",
+      "allow_cookies": 1
+    },
+    "MilanoFinanza.it": {
+      "domain": "milanofinanza.it",
+      "allow_cookies": 1
+    },
+    "Milenio": {
+      "domain": "milenio.com",
+      "allow_cookies": 1
+    },
+    "MIT Sloan Management Review": {
+      "domain": "sloanreview.mit.edu",
+      "allow_cookies": 1
+    },
+    "MIT Technology Review": {
+      "domain": "technologyreview.com",
+      "allow_cookies": 1
+    },
+    "Mittelbayerische Zeitung (fetch from archive.is)": {
+      "domain": "mittelbayerische.de",
+      "allow_cookies": 1
+    },
+    "Monocle": {
+      "domain": "monocle.com",
+      "useragent": "googlebot"
+    },
+    "Motor Presse Stuttgart": {
+      "domain": "###_de_motor_presse",
+      "group": [
+        "aerokurier.de",
+        "auto-motor-und-sport.de",
+        "flugrevue.de",
+        "motorradonline.de",
+        "womenshealth.de"
+      ],
+      "allow_cookies": 1
+    },
+    "Motor Sport Magazine (UK)": {
+      "domain": "motorsportmagazine.com",
+      "allow_cookies": 1
+    },
+    "Mountain View Voice": {
+      "domain": "mv-voice.com"
+    },
+    "Mundo Deportivo": {
+      "domain": "mundodeportivo.com",
+      "allow_cookies": 1
+    },
+    "MusicOMH": {
+      "domain": "musicomh.com",
+      "allow_cookies": 1
+    },
+    "Nation Media Group (Kenya; opt-in to custom sites for unlisted)": {
+      "domain": "###_ke_nation_media",
+      "group": [
+        "businessdailyafrica.com",
+        "nation.africa"
+      ],
+      "allow_cookies": 1
+    },
+    "National Geographic ES": {
+      "domain": "nationalgeographic.com.es",
+      "allow_cookies": 1
+    },
+    "National Geographic IT": {
+      "domain": "nationalgeographic.it",
+      "allow_cookies": 1
+    },
+    "National Geographic NL": {
+      "domain": "nationalgeographic.nl",
+      "allow_cookies": 1
+    },
+    "National Geographic USA": {
+      "domain": "nationalgeographic.com",
+      "allow_cookies": 1,
+      "random_ip": "eu"
+    },
+    "National Review": {
+      "domain": "nationalreview.com",
+      "remove_cookies_select_drop": [
+        "nr_meter"
+      ]
+    },
+    "Nautilus": {
+      "domain": "nautil.us",
+      "allow_cookies": 1
+    },
+    "Nature (regwall only; fetch from archive.is)": {
+      "domain": "nature.com",
+      "allow_cookies": 1
+    },
+    "NBC News": {
+      "domain": "nbcnews.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "NDTV Profit": {
+      "domain": "ndtvprofit.com",
+      "allow_cookies": 1
+    },
+    "Neue Zürcher Zeitung": {
+      "domain": "nzz.ch",
+      "allow_cookies": 1
+    },
+    "New Scientist": {
+      "domain": "newscientist.com",
+      "allow_cookies": 1
+    },
+    "New Voice (nv.ua)": {
+      "domain": "nv.ua",
+      "allow_cookies": 1
+    },
+    "New York Post": {
+      "domain": "nypost.com",
+      "allow_cookies": 1
+    },
+    "New Zealand Geographic": {
+      "domain": "nzgeo.com",
+      "remove_cookies_select_drop": [
+        "visits"
+      ]
+    },
+    "New Zealand Herald": {
+      "domain": "nzherald.co.nz",
+      "allow_cookies": 1
+    },
+    "Newsday": {
+      "domain": "newsday.com",
+      "allow_cookies": 1
+    },
+    "Newslaundry": {
+      "domain": "newslaundry.com",
+      "allow_cookies": 1
+    },
+    "Newsquest Media Group (UK; opt-in to custom sites)": {
+      "domain": "###_uk_newsquest",
+      "group": [],
+      "allow_cookies": 1
+    },
+    "Newsweek": {
+      "domain": "newsweek.com",
+      "allow_cookies": 1
+    },
+    "Nikkei Asian Review": {
+      "domain": "asia.nikkei.com",
+      "allow_cookies": 1
+    },
+    "Nordwest Zeitung": {
+      "domain": "nwzonline.de",
+      "allow_cookies": 1
+    },
+    "NOZ/MHN Mediengruppe (fetch from archive.is)": {
+      "domain": "###_de_noz_mhn",
+      "group": [
+        "noz.de",
+        "shz.de"
+      ],
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "NRC Handelsblad": {
+      "domain": "nrc.nl",
+      "remove_cookies_select_drop": [
+        "counter"
+      ]
+    },
+    "NSC Total": {
+      "domain": "nsctotal.com.br",
+      "allow_cookies": 1
+    },
+    "NyTeknik": {
+      "domain": "nyteknik.se",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "O Estado de S. Paulo": {
+      "domain": "estadao.com.br",
+      "allow_cookies": 1
+    },
+    "O Globo (& Valor Econômico)": {
+      "domain": "globo.com",
+      "allow_cookies": 1
+    },
+    "Observador.pt": {
+      "domain": "observador.pt",
+      "allow_cookies": 1
+    },
+    "Oil & Gas Journal": {
+      "domain": "ogj.com",
+      "allow_cookies": 1
+    },
+    "OKO.press (PL)": {
+      "domain": "oko.press",
+      "allow_cookies": 1
+    },
+    "Ouest-France.fr (not subdomains)": {
+      "domain": "ouest-france.fr",
+      "allow_cookies": 1
+    },
+    "Outdoor Life": {
+      "domain": "outdoorlife.com",
+      "allow_cookies": 1
+    },
+    "Outlook Business": {
+      "domain": "outlookbusiness.com",
+      "allow_cookies": 1
+    },
+    "Outlook India": {
+      "domain": "outlookindia.com",
+      "allow_cookies": 1
+    },
+    "Outside magazines": {
+      "domain": "###_usa_outside_mag",
+      "group": [
+        "backpacker.com",
+        "betamtb.com",
+        "betternutrition.com",
+        "cleaneatingmag.com",
+        "climbing.com",
+        "outsideonline.com",
+        "oxygenmag.com",
+        "skimag.com",
+        "trailrunnermag.com",
+        "triathlete.com",
+        "vegetariantimes.com",
+        "womensrunning.com",
+        "yogajournal.com"
+      ],
+      "allow_cookies": 1
+    },
+    "Oxford University Press (not oup.com; opt-in to custom sites)": {
+      "domain": "###_uk_oup",
+      "group": [],
+      "allow_cookies": 1
+    },
+    "Palo Alto Online": {
+      "domain": "paloaltoonline.com"
+    },
+    "Paris Match": {
+      "domain": "parismatch.com",
+      "allow_cookies": 1
+    },
+    "Passauer Neue Presse (fetch from archive.is)": {
+      "domain": "pnp.de",
+      "allow_cookies": 1
+    },
+    "Paste Magazine": {
+      "domain": "pastemagazine.com",
+      "allow_cookies": 1
+    },
+    "Penske Media Corporation": {
+      "domain": "###_usa_penske_media",
+      "group": [
+        "billboard.com",
+        "rollingstone.com",
+        "sourcingjournal.com",
+        "sportico.com",
+        "variety.com",
+        "wwd.com"
+      ],
+      "allow_cookies": 1
+    },
+    "PhiloMag.com": {
+      "domain": "philomag.com",
+      "allow_cookies": 1
+    },
+    "PhiloMag.de": {
+      "domain": "philomag.de",
+      "allow_cookies": 1
+    },
+    "Philonomist": {
+      "domain": "philonomist.com",
+      "allow_cookies": 1
+    },
+    "Philosophy Now": {
+      "domain": "philosophynow.org"
+    },
+    "Pittsburgh Post Gazette": {
+      "domain": "post-gazette.com"
+    },
+    "Política Exterior": {
+      "domain": "politicaexterior.com",
+      "allow_cookies": 1
+    },
+    "Politico (regwall; not pro)": {
+      "domain": "politico.com",
+      "allow_cookies": 1
+    },
+    "Polityka.pl": {
+      "domain": "polityka.pl",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Popular Science": {
+      "domain": "popsci.com",
+      "allow_cookies": 1
+    },
+    "Postmedia Network (opt-in to custom sites for unlisted)": {
+      "domain": "###_ca_postmedia",
+      "group": [
+        "calgaryherald.com",
+        "edmontonjournal.com",
+        "financialpost.com",
+        "halifaxherald.com",
+        "montrealgazette.com",
+        "nationalpost.com",
+        "ottawacitizen.com",
+        "theprovince.com",
+        "torontosun.com",
+        "vancouversun.com"
+      ],
+      "allow_cookies": 1
+    },
+    "Pour l'Éco": {
+      "domain": "pourleco.com",
+      "allow_cookies": 1
+    },
+    "Pour la Science.fr": {
+      "domain": "pourlascience.fr",
+      "allow_cookies": 1
+    },
+    "Private Media AU": {
+      "domain": "###_au_private_media",
+      "group": [
+        "crikey.com.au",
+        "smartcompany.com.au",
+        "themandarin.com.au"
+      ],
+      "remove_cookies_select_drop": [
+        "blaize_session"
+      ]
+    },
+    "Profil.at": {
+      "domain": "profil.at",
+      "allow_cookies": 1
+    },
+    "Project Syndicate (not onpoint; fetch from archive.is)": {
+      "domain": "project-syndicate.org",
+      "allow_cookies": 1
+    },
+    "ProMedia.nl Group (opt-in to custom sites)": {
+      "domain": "###_nl_promedia",
+      "group": [],
+      "useragent": "googlebot"
+    },
+    "Prospect Magazine": {
+      "domain": "prospectmagazine.co.uk",
+      "allow_cookies": 1
+    },
+    "Público.es": {
+      "domain": "publico.es",
+      "allow_cookies": 1
+    },
+    "Puck.news (fetch from archive.is; refresh)": {
+      "domain": "puck.news",
+      "allow_cookies": 1
+    },
+    "Puls Biznesu": {
+      "domain": "pb.pl",
+      "allow_cookies": 1
+    },
+    "Quartz (newsletter)": {
+      "domain": "qz.com",
+      "allow_cookies": 1
+    },
+    "Quora": {
+      "domain": "quora.com",
+      "allow_cookies": 1
+    },
+    "Quotidiano.net (+ regional)": {
+      "domain": "###_it_quotidiano",
+      "group": [
+        "ilgiorno.it",
+        "ilrestodelcarlino.it",
+        "iltelegrafolivorno.it",
+        "lanazione.it",
+        "quotidiano.net"
+      ],
+      "allow_cookies": 1
+    },
+    "Rane Worldview": {
+      "domain": "worldview.ranenetwork.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Reach Group UK": {
+      "domain": "###_uk_reach",
+      "group": [
+        "dailyrecord.co.uk",
+        "express.co.uk",
+        "irishmirror.ie",
+        "mirror.co.uk"
+      ],
+      "allow_cookies": 1
+    },
+    "Réforme.net": {
+      "domain": "reforme.net",
+      "allow_cookies": 1
+    },
+    "Reuters": {
+      "domain": "reuters.com",
+      "allow_cookies": 1
+    },
+    "Revista Oeste": {
+      "domain": "revistaoeste.com",
+      "allow_cookies": 1
+    },
+    "Revue Conflits": {
+      "domain": "revueconflits.com",
+      "allow_cookies": 1
+    },
+    "Revue21.fr": {
+      "domain": "revue21.fr",
+      "allow_cookies": 1
+    },
+    "Rheinische Post Mediengruppe (fetch from archive.is)": {
+      "domain": "###_de_rp_medien",
+      "group": [
+        "ga.de",
+        "rp-online.de",
+        "saarbruecker-zeitung.de",
+        "volksfreund.de"
+      ],
+      "allow_cookies": 1
+    },
+    "Ringier Gruppe (CH)": {
+      "domain": "###_ch_ringier",
+      "group": [
+        "beobachter.ch",
+        "blick.ch",
+        "handelszeitung.ch"
+      ],
+      "exception": [
+        {
+          "domain": "blick.ch",
+          "allow_cookies": 1
+        }
+      ],
+      "allow_cookies": 1
+    },
+    "Ringier Axel Springer Polska": {
+      "domain": "###_pl_ringier",
+      "group": [
+        "auto-swiat.pl",
+        "businessinsider.com.pl",
+        "forbes.pl",
+        "komputerswiat.pl",
+        "newsweek.pl",
+        "onet.pl"
+      ],
+      "allow_cookies": 1
+    },
+    "Rotowire": {
+      "domain": "rotowire.com",
+      "allow_cookies": 1
+    },
+    "RugbyPass": {
+      "domain": "rugbypass.com",
+      "allow_cookies": 1
+    },
+    "S&P Global": {
+      "domain": "spglobal.com",
+      "remove_cookies_select_drop": [
+        "count"
+      ]
+    },
+    "Sábado (not video)": {
+      "domain": "sabado.pt",
+      "allow_cookies": 1
+    },
+    "Scholastic": {
+      "domain": "scholastic.com",
+      "allow_cookies": 1
+    },
+    "Schweizer Monat": {
+      "domain": "schweizermonat.ch",
+      "allow_cookies": 1
+    },
+    "Science (free articles only)": {
+      "domain": "science.org",
+      "allow_cookies": 1
+    },
+    "Science & Vie": {
+      "domain": "science-et-vie.com"
+    },
+    "ScienceNews.org": {
+      "domain": "sciencenews.org",
+      "remove_cookies_select_drop": [
+        "blaize_session"
+      ]
+    },
+    "Sciences et Avenir": {
+      "domain": "sciencesetavenir.fr",
+      "allow_cookies": 1
+    },
+    "Scientific American": {
+      "domain": "scientificamerican.com",
+      "remove_cookies_select_drop": [
+        "article_meter"
+      ]
+    },
+    "Semana (CO)": {
+      "domain": "semana.com",
+      "allow_cookies": 1
+    },
+    "Sky.it (sport & tg24 only)": {
+      "domain": "sky.it",
+      "allow_cookies": 1
+    },
+    "Slate": {
+      "domain": "slate.com",
+      "allow_cookies": 1
+    },
+    "SlideShare": {
+      "domain": "slideshare.net",
+      "allow_cookies": 1
+    },
+    "SOFREP": {
+      "domain": "sofrep.com"
+    },
+    "Sound Publishing (opt-in to custom sites)": {
+      "domain": "###_usa_sound_publishing",
+      "group": [],
+      "allow_cookies": 1
+    },
+    "South China Morning Post": {
+      "domain": "scmp.com",
+      "allow_cookies": 1
+    },
+    "Southern Weekly (fetch from archive.is)": {
+      "domain": "infzm.com",
+      "allow_cookies": 1
+    },
+    "Spektrum.de": {
+      "domain": "spektrum.de",
+      "allow_cookies": 1
+    },
+    "SPH Media (SG)": {
+      "domain": "###_sg_sph_media",
+      "group": [
+        "businesstimes.com.sg",
+        "straitstimes.com"
+      ],
+      "exception": [
+        {
+          "domain": "straitstimes.com",
+          "allow_cookies": 1
+        }
+      ],
+      "allow_cookies": 1
+    },
+    "Sport Life Ibérica (text only; opt-in to custom sites)": {
+      "domain": "###_es_sport_life",
+      "group": [],
+      "allow_cookies": 1
+    },
+    "Sports Illustrated": {
+      "domain": "si.com",
+      "allow_cookies": 1
+    },
+    "Springer Medizin": {
+      "domain": "springermedizin.de",
+      "allow_cookies": 1
+    },
+    "Standardmedia.co.ke (text only)": {
+      "domain": "standardmedia.co.ke",
+      "allow_cookies": 1
+    },
+    "Star Tribune": {
+      "domain": "startribune.com",
+      "allow_cookies": 1
+    },
+    "StatNews (fetch from archive.is)": {
+      "domain": "statnews.com",
+      "allow_cookies": 1
+    },
+    "Stereogum (no comments)": {
+      "domain": "stereogum.com",
+      "allow_cookies": 1
+    },
+    "Stern.de (fetch from archive.is)": {
+      "domain": "stern.de",
+      "allow_cookies": 1
+    },
+    "Stock News": {
+      "domain": "stocknews.com",
+      "allow_cookies": 1
+    },
+    "Study.com (only lessons; no videos)": {
+      "domain": "study.com",
+      "allow_cookies": 1
+    },
+    "Stylist.co.uk": {
+      "domain": "stylist.co.uk",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Südwest Media Network (fetch from archive.is; opt-in to custom sites)": {
+      "domain": "###_de_smn",
+      "group": [],
+      "allow_cookies": 1
+    },
+    "Suomen Sotilas": {
+      "domain": "suomensotilas.fi",
+      "allow_cookies": 1
+    },
+    "Süddeutsche Zeitung (fetch from archive.is)": {
+      "domain": "sueddeutsche.de",
+      "allow_cookies": 1
+    },
+    "Swarajyamag": {
+      "domain": "swarajyamag.com",
+      "allow_cookies": 1
+    },
+    "Tampa Bay Times": {
+      "domain": "tampabay.com",
+      "allow_cookies": 1
+    },
+    "Tech in Asia": {
+      "domain": "techinasia.com",
+      "allow_cookies": 1
+    },
+    "TechTarget Group": {
+      "domain": "###_usa_techtarget",
+      "group": [
+        "computerweekly.com",
+        "lemagit.fr",
+        "techtarget.com"
+      ],
+      "allow_cookies": 1
+    },
+    "Telegram.hr": {
+      "domain": "telegram.hr",
+      "allow_cookies": 1
+    },
+    "Télérama.fr": {
+      "domain": "telerama.fr",
+      "allow_cookies": 1
+    },
+    "Tes Magazine": {
+      "domain": "tes.com",
+      "remove_cookies_select_drop": [
+        "tg_paywall"
+      ]
+    },
+    "Texas Monthly": {
+      "domain": "texasmonthly.com",
+      "allow_cookies": 1
+    },
+    "The (New Orleans) Advocate": {
+      "domain": "###_usa_theadvocate",
+      "group": [
+        "nola.com",
+        "shreveportbossieradvocate.com",
+        "theadvocate.com"
+      ],
+      "allow_cookies": 1
+    },
+    "The American Conservative": {
+      "domain": "theamericanconservative.com",
+      "allow_cookies": 1
+    },
+    "The American Interest": {
+      "domain": "the-american-interest.com",
+      "allow_cookies": 1
+    },
+    "The American Scholar": {
+      "domain": "theamericanscholar.org",
+      "allow_cookies": 1
+    },
+    "The Art Newspaper": {
+      "domain": "theartnewspaper.com",
+      "allow_cookies": 1
+    },
+    "The Atlanta Journal-Constitution": {
+      "domain": "ajc.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "The Atlantic": {
+      "domain": "theatlantic.com",
+      "allow_cookies": 1
+    },
+    "The Baffler": {
+      "domain": "thebaffler.com",
+      "allow_cookies": 1
+    },
+    "The Baltimore Banner": {
+      "domain": "thebanner.com",
+      "allow_cookies": 1
+    },
+    "The Boston Globe": {
+      "domain": "bostonglobe.com",
+      "allow_cookies": 1
+    },
+    "The Business Journals (free articles only)": {
+      "domain": "bizjournals.com",
+      "allow_cookies": 1
+    },
+    "The Business of Fashion": {
+      "domain": "businessoffashion.com",
+      "allow_cookies": 1
+    },
+    "The Christian Science Monitor": {
+      "domain": "csmonitor.com",
+      "allow_cookies": 1
+    },
+    "The Chronicle of Higher Education (& Philanthropy)": {
+      "domain": "###_usa_chronicle",
+      "group": [
+        "chronicle.com",
+        "philanthropy.com"
+      ],
+      "allow_cookies": 1
+    },
+    "The Columbian (fetch from archive.is)": {
+      "domain": "columbian.com",
+      "allow_cookies": 1
+    },
+    "The Critic": {
+      "domain": "thecritic.co.uk"
+    },
+    "The Daily Beast": {
+      "domain": "thedailybeast.com",
+      "remove_cookies_select_drop": [
+        "blaize_session"
+      ],
+      "useragent": "googlebot"
+    },
+    "The Dallas Morning News": {
+      "domain": "dallasnews.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "The Diplomat": {
+      "domain": "thediplomat.com",
+      "allow_cookies": 1
+    },
+    "The Dispatch (not newsletters; do not block TinyPass-script externally)": {
+      "domain": "thedispatch.com",
+      "remove_cookies_select_drop": [
+        "xbc"
+      ]
+    },
+    "The Economic Times (ET Prime)": {
+      "domain": "###_economictimes",
+      "group": [
+        "economictimes.com",
+        "economictimes.indiatimes.com",
+        "epaper.indiatimes.com"
+      ],
+      "exception": [
+        {
+          "domain": "economictimes.com",
+          "allow_cookies": 1,
+          "useragent": "googlebot",
+          "headers_filter": {
+            "regex": "\\.economictimes\\.com\\/.+\\.cms",
+            "flags": ""
+          }
+        },
+        {
+          "domain": "epaper.indiatimes.com",
+          "allow_cookies": 1
+        }
+      ],
+      "allow_cookies": 1,
+      "useragent": "googlebot",
+      "headers_filter": {
+        "regex": "\\/economictimes\\.indiatimes\\.com\\/.+\\.cms",
+        "flags": ""
+      }
+    },
+    "The Economist (no video/insider & podcast)": {
+      "domain": "economist.com",
+      "allow_cookies": 1
+    },
+    "The Epoch Times (+ cz|de|fr|jp; opt-in to custom sites)": {
+      "domain": "###_usa_epochtimes",
+      "group": [
+        "epoch.org.il",
+        "theepochtimes.com"
+      ],
+      "exception": [
+        {
+          "domain": "epoch.org.il",
+          "allow_cookies": 1,
+          "useragent": "googlebot"
+        }
+      ],
+      "allow_cookies": 1
+    },
+    "The Financial Express": {
+      "domain": "financialexpress.com",
+      "allow_cookies": 1
+    },
+    "The Globe and Mail": {
+      "domain": "theglobeandmail.com",
+      "allow_cookies": 1
+    },
+    "The Hill": {
+      "domain": "thehill.com",
+      "allow_cookies": 1
+    },
+    "The Hindu (not epaper)": {
+      "domain": "thehindu.com",
+      "allow_cookies": 1
+    },
+    "The Hindu BusinessLine (not epaper)": {
+      "domain": "thehindubusinessline.com",
+      "allow_cookies": 1
+    },
+    "The Independent (UK & USA)": {
+      "domain": "###_uk_independent",
+      "group": [
+        "independent.co.uk",
+        "the-independent.com"
+      ],
+      "allow_cookies": 1
+    },
+    "The Indian Express": {
+      "domain": "indianexpress.com",
+      "allow_cookies": 1
+    },
+    "The Intercept (regwall)": {
+      "domain": "theintercept.com",
+      "allow_cookies": 1
+    },
+    "The Irish Examiner": {
+      "domain": "irishexaminer.com",
+      "remove_cookies_select_drop": [
+        "blaize_session"
+      ]
+    },
+    "The Irish News": {
+      "domain": "irishnews.com",
+      "allow_cookies": 1
+    },
+    "The Irish Times": {
+      "domain": "irishtimes.com",
+      "allow_cookies": 1
+    },
+    "The Japan Times (do not block TinyPass-script externally)": {
+      "domain": "japantimes.co.jp",
+      "remove_cookies_select_drop": [
+        "xbc"
+      ]
+    },
+    "The Jerusalem Post": {
+      "domain": "jpost.com",
+      "allow_cookies": 1
+    },
+    "The Juggernaut": {
+      "domain": "###_usa_thejuggernaut",
+      "group": [
+        "thejuggernaut.com",
+        "jgnt.co"
+      ],
+      "allow_cookies": 1
+    },
+    "The Lamp Magazine": {
+      "domain": "thelampmagazine.com",
+      "allow_cookies": 1
+    },
+    "The Lawyer (UK; not mda)": {
+      "domain": "thelawyer.com",
+      "allow_cookies": 1
+    },
+    "The Leaflet.in": {
+      "domain": "theleaflet.in",
+      "allow_cookies": 1
+    },
+    "The Local Group (EU)": {
+      "domain": "###_eu_thelocal",
+      "group": [],
+      "allow_cookies": 1
+    },
+    "The Logic.co (do not block TinyPass-script externally)": {
+      "domain": "thelogic.co",
+      "remove_cookies_select_drop": [
+        "firstarticle"
+      ]
+    },
+    "The Market.ch": {
+      "domain": "themarket.ch",
+      "allow_cookies": 1
+    },
+    "The Nation": {
+      "domain": "thenation.com",
+      "allow_cookies": 1
+    },
+    "The New Atlantis": {
+      "domain": "thenewatlantis.com",
+      "allow_cookies": 1
+    },
+    "The New Criterion": {
+      "domain": "newcriterion.com",
+      "allow_cookies": 1
+    },
+    "The New Republic": {
+      "domain": "newrepublic.com",
+      "allow_cookies": 1
+    },
+    "The New Statesman": {
+      "domain": "newstatesman.com",
+      "allow_cookies": 1
+    },
+    "The New World (UK)": {
+      "domain": "thenewworld.co.uk",
+      "allow_cookies": 1
+    },
+    "The New York Review of Books": {
+      "domain": "nybooks.com",
+      "allow_cookies": 1
+    },
+    "The New York Sun (text only)": {
+      "domain": "nysun.com",
+      "allow_cookies": 1
+    },
+    "The New York Times": {
+      "domain": "nytimes.com",
+      "allow_cookies": 1,
+      "useragent_custom": "Mozilla/5.0 (compatible; Google-InspectionTool/1.0)"
+    },
+    "The News Lens (JP)": {
+      "domain": "thenewslens.com",
+      "allow_cookies": 1
+    },
+    "The News Minute": {
+      "domain": "thenewsminute.com",
+      "allow_cookies": 1
+    },
+    "The Observer UK": {
+      "domain": "observer.co.uk",
+      "allow_cookies": 1
+    },
+    "The Past": {
+      "domain": "the-past.com"
+    },
+    "The Philadelphia Inquirer": {
+      "domain": "inquirer.com",
+      "allow_cookies": 1
+    },
+    "The Point Magazine": {
+      "domain": "thepointmag.com",
+      "remove_cookies_select_drop": [
+        "monthly_history"
+      ]
+    },
+    "The Post and Courier": {
+      "domain": "postandcourier.com",
+      "allow_cookies": 1
+    },
+    "The Quint": {
+      "domain": "thequint.com",
+      "allow_cookies": 1
+    },
+    "The San Francisco Standard": {
+      "domain": "sfstandard.com",
+      "remove_cookies_select_drop": [
+        "sfs-experiment-bucketing"
+      ],
+      "useragent": "googlebot"
+    },
+    "The Saturday Paper (AU)": {
+      "domain": "thesaturdaypaper.com.au",
+      "allow_cookies": 1
+    },
+    "The Scientist (archive)": {
+      "domain": "the-scientist.com",
+      "allow_cookies": 1
+    },
+    "The Seattle Times": {
+      "domain": "seattletimes.com",
+      "allow_cookies": 1
+    },
+    "The Spectator Group (UK)": {
+      "domain": "###_uk_spectator",
+      "group": [
+        "spectator.com",
+        "spectator.com.au",
+        "apollo-magazine.com"
+      ],
+      "allow_cookies": 1
+    },
+    "The Spokesman-Review": {
+      "domain": "spokesman.com",
+      "allow_cookies": 1
+    },
+    "The Stage Media (UK)": {
+      "domain": "###_uk_thestage_media",
+      "group": [
+        "thebookseller.com",
+        "thestage.co.uk"
+      ],
+      "exception": [
+        {
+          "domain": "thebookseller.com",
+          "allow_cookies": 1,
+          "useragent": "googlebot"
+        }
+      ],
+      "allow_cookies": 1
+    },
+    "The Star.co.ke": {
+      "domain": "the-star.co.ke",
+      "allow_cookies": 1
+    },
+    "The Sun Group (UK)": {
+      "domain": "###_uk_thesun",
+      "group": [
+        "thescottishsun.co.uk",
+        "thesun.co.uk",
+        "thesun.ie"
+      ],
+      "allow_cookies": 1
+    },
+    "The Telegraph": {
+      "domain": "telegraph.co.uk",
+      "allow_cookies": 1
+    },
+    "The Times Literary Supplement": {
+      "domain": "the-tls.com",
+      "allow_cookies": 1
+    },
+    "The Toronto Star (+ local TorStar sites)": {
+      "domain": "###_ca_torstar",
+      "group": [
+        "niagarafallsreview.ca",
+        "stcatharinesstandard.ca",
+        "thepeterboroughexaminer.com",
+        "therecord.com",
+        "thespec.com",
+        "thestar.com",
+        "wellandtribune.ca"
+      ],
+      "allow_cookies": 1
+    },
+    "The Wall Street Journal (not pro)": {
+      "domain": "wsj.com",
+      "allow_cookies": 1,
+      "referer_custom": "https://www.drudgereport.com/"
+    },
+    "The Washington Post": {
+      "domain": "washingtonpost.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "The West Australian (+ regional/opt-in to custom sites)": {
+      "domain": "thewest.com.au",
+      "allow_cookies": 1
+    },
+    "The Wrap": {
+      "domain": "thewrap.com",
+      "remove_cookies_select_drop": [
+        "blaize_session"
+      ]
+    },
+    "Times Higher Education": {
+      "domain": "timeshighereducation.com",
+      "allow_cookies": 1
+    },
+    "Times of India": {
+      "domain": "timesofindia.indiatimes.com",
+      "allow_cookies": 1
+    },
+    "Towards Data Science (regwall)": {
+      "domain": "towardsdatascience.com",
+      "allow_cookies": 1
+    },
+    "Tribune Publishing Company": {
+      "domain": "###_usa_tribune",
+      "group": [
+        "baltimoresun.com",
+        "capitalgazette.com",
+        "chicagotribune.com",
+        "courant.com",
+        "dailypress.com",
+        "mcall.com",
+        "nydailynews.com",
+        "orlandosentinel.com",
+        "pilotonline.com",
+        "sun-sentinel.com"
+      ],
+      "allow_cookies": 1
+    },
+    "Tuttosport": {
+      "domain": "tuttosport.com",
+      "allow_cookies": 1
+    },
+    "UnHerd": {
+      "domain": "unherd.com",
+      "allow_cookies": 1
+    },
+    "UOL.com.br": {
+      "domain": "uol.com.br",
+      "allow_cookies": 1,
+      "useragent": "googlebot",
+      "headers_filter": {
+        "regex": "\\.folha\\.uol\\.com\\.br\\/",
+        "flags": ""
+      }
+    },
+    "USA Today (fetch from archive.is)": {
+      "domain": "usatoday.com",
+      "allow_cookies": 1
+    },
+    "Vanity Fair Italia": {
+      "domain": "vanityfair.it",
+      "allow_cookies": 1
+    },
+    "Valeurs Actuelles (text only)": {
+      "domain": "valeursactuelles.com",
+      "allow_cookies": 1
+    },
+    "Valnet Group (regwall; opt-in to custom sites)": {
+      "domain": "###_ca_valnet",
+      "group": [],
+      "remove_cookies_select_drop": [
+        "articlesLimitDepth",
+        "articlesReadPerDay"
+      ]
+    },
+    "Verlagsgruppe Rhein Main (fetch from archive.is; opt-in to custom sites for unlisted)": {
+      "domain": "###_de_vrm",
+      "group": [
+        "allgemeine-zeitung.de",
+        "echo-online.de",
+        "wiesbadener-kurier.de"
+      ],
+      "allow_cookies": 1
+    },
+    "Vice": {
+      "domain": "vice.com",
+      "allow_cookies": 1
+    },
+    "Vibilagare.se": {
+      "domain": "vibilagare.se",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Vikatan": {
+      "domain": "vikatan.com",
+      "allow_cookies": 1
+    },
+    "VmnMedia.nl Group (opt-in to custom sites)": {
+      "domain": "###_nl_vmnmedia",
+      "group": [],
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Vorarlberg Nachrichten": {
+      "domain": "vn.at",
+      "allow_cookies": 1
+    },
+    "Vorarlberg Online": {
+      "domain": "vol.at",
+      "allow_cookies": 1
+    },
+    "Vox Media Group": {
+      "domain": "###_usa_vox_media",
+      "group": [
+        "curbed.com",
+        "grubstreet.com",
+        "nymag.com",
+        "thecut.com",
+        "theverge.com",
+        "vox.com",
+        "vulture.com"
+      ],
+      "allow_cookies": 1
+    },
+    "Vrij Nederland": {
+      "domain": "vn.nl",
+      "allow_cookies": 1
+    },
+    "War on the Rocks": {
+      "domain": "warontherocks.com",
+      "allow_cookies": 1
+    },
+    "Washington Examiner": {
+      "domain": "washingtonexaminer.com",
+      "allow_cookies": 1
+    },
+    "Weltkunst": {
+      "domain": "weltkunst.de",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Weser-Kurier": {
+      "domain": "weser-kurier.de",
+      "allow_cookies": 1
+    },
+    "William Reed Group (opt-in to custom sites)": {
+      "domain": "###_uk_william_reed",
+      "group": []
+    },
+    "Winnipeg Free Press": {
+      "domain": "winnipegfreepress.com",
+      "allow_cookies": 1
+    },
+    "WirtschaftsWoche": {
+      "domain": "wiwo.de",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Wonderzine": {
+      "domain": "wonderzine.com",
+      "allow_cookies": 1,
+      "useragent": "facebookbot"
+    },
+    "World Economics": {
+      "domain": "worldeconomics.com",
+      "allow_cookies": 1
+    },
+    "Wyborcza.pl Group": {
+      "domain": "###_pl_wyborcza_group",
+      "group": [
+        "wyborcza.biz",
+        "wyborcza.pl",
+        "wysokieobcasy.pl"
+      ],
+      "allow_cookies": 1,
+      "random_ip": "private_lan"
+    },
+    "Ynet": {
+      "domain": "ynet.co.il",
+      "allow_cookies": 1
+    },
+    "ZeroHedge": {
+      "domain": "zerohedge.com",
+      "allow_cookies": 1
+    },
+    "* Block general paywall-scripts (opt-in to custom sites to enable also for unlisted sites)": {
+      "domain": "###"
+    },
+    "Amp-access": {
+      "domain": "cdn.ampproject.org",
+      "allow_cookies": 1
+    },
+    "Amplitude": {
+      "domain": "amplitude.com",
+      "allow_cookies": 1
+    },
+    "Arc XP": {
+      "domain": "###_arcxp.com",
+      "allow_cookies": 1
+    },
+    "Axate.io": {
+      "domain": "###_uk_axate.io",
+      "allow_cookies": 1
+    },
+    "Azure Connext Loader": {
+      "domain": "###_azure_connext",
+      "allow_cookies": 1
+    },
+    "BlueConic": {
+      "domain": "blueconic.net",
+      "allow_cookies": 1
+    },
+    "Cxense": {
+      "domain": "cxense.com",
+      "allow_cookies": 1
+    },
+    "Ensighten": {
+      "domain": "ensighten.com",
+      "allow_cookies": 1
+    },
+    "EverCookie": {
+      "domain": "###_evercookie",
+      "allow_cookies": 1
+    },
+    "Evolok": {
+      "domain": "evolok.net",
+      "allow_cookies": 1
+    },
+    "Evolok WordPress": {
+      "domain": "###_wp_evolok",
+      "allow_cookies": 1
+    },
+    "FewCents": {
+      "domain": "fewcents.co",
+      "allow_cookies": 1
+    },
+    "Leaky Paywall (WordPress plugin)": {
+      "domain": "###_wp_leaky_paywall",
+      "group": []
+    },
+    "MatherAnalytics": {
+      "domain": "matheranalytics.com",
+      "allow_cookies": 1
+    },
+    "NewsMemory": {
+      "domain": "newsmemory.com",
+      "allow_cookies": 1
+    },
+    "Memberstack": {
+      "domain": "memberstack.com",
+      "group": [],
+      "allow_cookies": 1
+    },
+    "Newspack (WordPress plugin)": {
+      "domain": "###_wp_newspack_gate",
+      "allow_cookies": 1
+    },
+    "Omeda Olytics": {
+      "domain": "omeda.com",
+      "allow_cookies": 1
+    },
+    "OneCount": {
+      "domain": "onecount.net",
+      "allow_cookies": 1
+    },
+    "Pelcro": {
+      "domain": "pelcro.com",
+      "allow_cookies": 1
+    },
+    "Piano.io (+ TinyPass)": {
+      "domain": "piano.io",
+      "allow_cookies": 1
+    },
+    "Pico.tools": {
+      "domain": "pico.tools",
+      "allow_cookies": 1
+    },
+    "Pigeon (WordPress plugin)": {
+      "domain": "###_wp_pigeon",
+      "allow_cookies": 1
+    },
+    "Pmpro Limit Post Views (WordPress plugin)": {
+      "domain": "###_wp_pmpro_limit_post_views",
+      "allow_cookies": 1
+    },
+    "Poool.fr": {
+      "domain": "poool.fr",
+      "allow_cookies": 1
+    },
+    "Qiota": {
+      "domain": "qiota.com",
+      "allow_cookies": 1
+    },
+    "RCP-View Limit (WordPress plugin)": {
+      "domain": "###_rcp_view_limit",
+      "allow_cookies": 1
+    },
+    "Sophi.io": {
+      "domain": "sophi.io",
+      "allow_cookies": 1
+    },
+    "Steady": {
+      "domain": "steadyhq.com",
+      "allow_cookies": 1
+    },
+    "TownNews sites (Blox CMS)": {
+      "domain": "###_usa_townnews",
+      "exception": [
+        {
+          "domain": "berkshireeagle.com",
+          "useragent": "googlebot"
+        }
+      ]
+    },
+    "Wallkit (WordPress plugin)": {
+      "domain": "###_wp_wallkit",
+      "group": [],
+      "allow_cookies": 1
+    },
+    "Zephr": {
+      "domain": "zephr.com",
+      "allow_cookies": 1
+    }
+  },
+  "updatedSites": {
+    "Alternatives Economiques": {
+      "domain": "alternatives-economiques.fr",
+      "allow_cookies": 1
+    },
+    "Arena Holdings (ZA)": {
+      "domain": "###_za_arena",
+      "group": [
+        "businessday.co.za",
+        "timeslive.co.za"
+      ],
+      "allow_cookies": 1
+    },
+    "Australia News Corp (removed)": {
+      "domain": "###_au_news_corp",
+      "group": [],
+      "allow_cookies": 1,
+      "nofix": 1
+    },
+    "AutoHebdo.fr": {
+      "domain": "autohebdo.fr",
+      "allow_cookies": 1
+    },
+    "CaravanMagazine.in": {
+      "domain": "caravanmagazine.in",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Foreign Policy": {
+      "domain": "foreignpolicy.com",
+      "allow_cookies": 1
+    },
+    "Il Sole 24 Ore": {
+      "domain": "ilsole24ore.com",
+      "allow_cookies": 1
+    },
+    "iNews": {
+      "domain": "inews.co.uk",
+      "allow_cookies": 1
+    },
+    "Postmedia Network": {
+      "domain": "###_ca_postmedia",
+      "group": [
+        "calgaryherald.com",
+        "edmontonjournal.com",
+        "financialpost.com",
+        "halifaxherald.com",
+        "montrealgazette.com",
+        "nationalpost.com",
+        "ottawacitizen.com",
+        "theprovince.com",
+        "torontosun.com",
+        "vancouversun.com"
+      ],
+      "allow_cookies": 1
+    },
+    "The Economist": {
+      "domain": "economist.com",
+      "allow_cookies": 1
+    },
+    "Daily Herald": {
+      "domain": "dailyherald.com",
+      "allow_cookies": 1
+    },
+    "Tribune Publishing Company": {
+      "domain": "###_usa_tribune",
+      "group": [
+        "baltimoresun.com",
+        "capitalgazette.com",
+        "chicagotribune.com",
+        "courant.com",
+        "dailypress.com",
+        "mcall.com",
+        "nydailynews.com",
+        "orlandosentinel.com",
+        "pilotonline.com",
+        "sun-sentinel.com"
+      ],
+      "allow_cookies": 1
+    }
+  },
+  "customSites": {
+    "###_remove_sites": {
+      "domain": "###"
+    },
+    "21news.be": {
+      "domain": "21news.be",
+      "allow_cookies": 1
+    },
+    "404media.co (regwall only)": {
+      "domain": "404media.co",
+      "allow_cookies": 1
+    },
+    "Aachener-zeitung.de": {
+      "domain": "aachener-zeitung.de",
+      "allow_cookies": 1
+    },
+    "Abajournal.com": {
+      "domain": "abajournal.com",
+      "allow_cookies": 1
+    },
+    "Abendzeitung-muenchen.de": {
+      "domain": "abendzeitung-muenchen.de",
+      "allow_cookies": 1
+    },
+    "Acadienouvelle.com": {
+      "domain": "acadienouvelle.com",
+      "allow_cookies": 1
+    },
+    "Actu-environnement.com": {
+      "domain": "actu-environnement.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Adformatie.nl": {
+      "domain": "adformatie.nl",
+      "allow_cookies": 1
+    },
+    "Aefinfo.fr": {
+      "domain": "aefinfo.fr",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Aftenposten.no": {
+      "domain": "aftenposten.no",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Aftermath.site": {
+      "domain": "aftermath.site",
+      "allow_cookies": 1
+    },
+    "Aftonbladet.se": {
+      "domain": "aftonbladet.se",
+      "allow_cookies": 1
+    },
+    "Airmail.news": {
+      "domain": "airmail.news",
+      "allow_cookies": 1
+    },
+    "Algonquinbeyond.com": {
+      "domain": "algonquinbeyond.com",
+      "allow_cookies": 1
+    },
+    "Arabianbusiness.com": {
+      "domain": "arabianbusiness.com",
+      "allow_cookies": 1
+    },
+    "Argaam.com": {
+      "domain": "argaam.com",
+      "allow_cookies": 1
+    },
+    "Artsprofessional.co.uk": {
+      "domain": "artsprofessional.co.uk"
+    },
+    "Athensreviewofbooks.com": {
+      "domain": "athensreviewofbooks.com",
+      "allow_cookies": 1
+    },
+    "Baseballamerica.com": {
+      "domain": "baseballamerica.com",
+      "allow_cookies": 1
+    },
+    "Beauxarts.com": {
+      "domain": "beauxarts.com",
+      "allow_cookies": 1
+    },
+    "Bisnow.com": {
+      "domain": "bisnow.com",
+      "allow_cookies": 1
+    },
+    "Bizwest.com": {
+      "domain": "bizwest.com",
+      "allow_cookies": 1
+    },
+    "Bm-online.de": {
+      "domain": "bm-online.de",
+      "allow_cookies": 1
+    },
+    "Bonasavoir.ch": {
+      "domain": "bonasavoir.ch",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Bookriot.com": {
+      "domain": "bookriot.com",
+      "allow_cookies": 1
+    },
+    "Booksandpublishing.com.au": {
+      "domain": "booksandpublishing.com.au",
+      "allow_cookies": 1
+    },
+    "Boredpanda.com": {
+      "domain": "boredpanda.com",
+      "allow_cookies": 1
+    },
+    "Boston.com": {
+      "domain": "boston.com",
+      "allow_cookies": 1
+    },
+    "Bostonmagazine.com": {
+      "domain": "bostonmagazine.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Bote.ch": {
+      "domain": "bote.ch",
+      "allow_cookies": 1
+    },
+    "Brainly.com": {
+      "domain": "brainly.com"
+    },
+    "Brandonsun.com": {
+      "domain": "brandonsun.com",
+      "allow_cookies": 1
+    },
+    "Brusselstimes.com": {
+      "domain": "brusselstimes.com",
+      "allow_cookies": 1
+    },
+    "Btc-echo.de": {
+      "domain": "btc-echo.de",
+      "allow_cookies": 1
+    },
+    "Bulletinquotidien.fr (refresh)": {
+      "domain": "bulletinquotidien.fr",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Businesslive.co.za": {
+      "domain": "businesslive.co.za",
+      "allow_cookies": 1
+    },
+    "Businesstoday.in": {
+      "domain": "businesstoday.in",
+      "allow_cookies": 1,
+      "remove_cookies": 1
+    },
+    "CH Media (flex)": {
+      "domain": "###_ch_media",
+      "group": "aargauerzeitung.ch,luzernerzeitung.ch,tagblatt.ch",
+      "allow_cookies": 1
+    },
+    "Cafe.com (articles only)": {
+      "domain": "cafe.com",
+      "allow_cookies": 1
+    },
+    "Cambiocolombia.com": {
+      "domain": "cambiocolombia.com",
+      "allow_cookies": 1
+    },
+    "Cannabiz.com.au": {
+      "domain": "cannabiz.com.au",
+      "allow_cookies": 1
+    },
+    "Capitalaberto.com.br": {
+      "domain": "capitalaberto.com.br",
+      "allow_cookies": 1
+    },
+    "Cardiologie-pratique.com (text only)": {
+      "domain": "cardiologie-pratique.com",
+      "allow_cookies": 1
+    },
+    "Catholicherald.co.uk": {
+      "domain": "catholicherald.co.uk",
+      "allow_cookies": 1
+    },
+    "Cdt.ch": {
+      "domain": "cdt.ch",
+      "allow_cookies": 1
+    },
+    "Christianitytoday.com": {
+      "domain": "christianitytoday.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Churchtimes.co.uk": {
+      "domain": "churchtimes.co.uk",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Clareecho.ie": {
+      "domain": "clareecho.ie",
+      "allow_cookies": 1
+    },
+    "Climatechangenews.com": {
+      "domain": "climatechangenews.com"
+    },
+    "Cnv-medien.de": {
+      "domain": "cnv-medien.de",
+      "allow_cookies": 1
+    },
+    "Commercialobserver.com": {
+      "domain": "commercialobserver.com",
+      "allow_cookies": 1
+    },
+    "Connexionfrance.com": {
+      "domain": "connexionfrance.com"
+    },
+    "Cornwallreports.co.uk": {
+      "domain": "cornwallreports.co.uk",
+      "allow_cookies": 1
+    },
+    "Corren.se": {
+      "domain": "corren.se",
+      "allow_cookies": 1
+    },
+    "Craftscouncil.org.uk": {
+      "domain": "craftscouncil.org.uk",
+      "allow_cookies": 1
+    },
+    "DK Medier Group (flex)": {
+      "domain": "###_dk_medier",
+      "allow_cookies": 1
+    },
+    "Dagen.no": {
+      "domain": "dagen.no",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Dailycaller.com": {
+      "domain": "dailycaller.com",
+      "allow_cookies": 1
+    },
+    "Dailymaverick.co.za (regwall)": {
+      "domain": "dailymaverick.co.za",
+      "allow_cookies": 1
+    },
+    "Dailysceptic.org": {
+      "domain": "dailysceptic.org",
+      "allow_cookies": 1
+    },
+    "Dasinvestment.com (regwall)": {
+      "domain": "dasinvestment.com",
+      "allow_cookies": 1
+    },
+    "Denhaagcentraal.net": {
+      "domain": "denhaagcentraal.net",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Denikn.cz (audio only)": {
+      "domain": "denikn.cz",
+      "allow_cookies": 1
+    },
+    "Dennikn.sk (audio only)": {
+      "domain": "dennikn.sk",
+      "allow_cookies": 1
+    },
+    "Derpatriot.de": {
+      "domain": "derpatriot.de",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Di.se": {
+      "domain": "di.se",
+      "allow_cookies": 1
+    },
+    "Diabeteshealth.co.in (refresh)": {
+      "domain": "diabeteshealth.co.in",
+      "allow_cookies": 1
+    },
+    "Diariodonordeste.verdesmares.com.br": {
+      "domain": "diariodonordeste.verdesmares.com.br",
+      "allow_cookies": 1
+    },
+    "Die-tagespost.de": {
+      "domain": "die-tagespost.de",
+      "allow_cookies": 1
+    },
+    "Digiday.jp": {
+      "domain": "digiday.jp",
+      "allow_cookies": 1
+    },
+    "Dk-online.de": {
+      "domain": "dk-online.de",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Dn.no": {
+      "domain": "dn.no",
+      "allow_cookies": 1
+    },
+    "Document.no": {
+      "domain": "document.no",
+      "allow_cookies": 1
+    },
+    "E24.no": {
+      "domain": "e24.no",
+      "allow_cookies": 1
+    },
+    "Ecran-total.fr": {
+      "domain": "ecran-total.fr",
+      "allow_cookies": 1
+    },
+    "Edweek.org (not Market Brief)": {
+      "domain": "edweek.org",
+      "allow_cookies": 1
+    },
+    "Ekuriren.se": {
+      "domain": "ekuriren.se",
+      "allow_cookies": 1
+    },
+    "Eldiarioar.com": {
+      "domain": "eldiarioar.com"
+    },
+    "Eleconomista.com.ar (regwall)": {
+      "domain": "eleconomista.com.ar",
+      "allow_cookies": 1
+    },
+    "Elfinancierocr.com": {
+      "domain": "elfinancierocr.com",
+      "allow_cookies": 1
+    },
+    "Emma.de": {
+      "domain": "emma.de",
+      "allow_cookies": 1
+    },
+    "Endpoints.news": {
+      "domain": "endpoints.news",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Energeia.nl": {
+      "domain": "energeia.nl",
+      "allow_cookies": 1
+    },
+    "Engineersireland.ie": {
+      "domain": "engineersireland.ie",
+      "allow_cookies": 1
+    },
+    "Euroinvestor.dk (regwall)": {
+      "domain": "euroinvestor.dk",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Euromoney.com": {
+      "domain": "euromoney.com",
+      "allow_cookies": 1
+    },
+    "Eurotransport.de (refresh)": {
+      "domain": "eurotransport.de",
+      "allow_cookies": 1
+    },
+    "Eviemagazine.com": {
+      "domain": "eviemagazine.com",
+      "allow_cookies": 1
+    },
+    "Farmersjournal.ie": {
+      "domain": "farmersjournal.ie"
+    },
+    "Finance.si": {
+      "domain": "finance.si",
+      "allow_cookies": 1
+    },
+    "Flamman.se": {
+      "domain": "flamman.se",
+      "allow_cookies": 1
+    },
+    "Flz.de": {
+      "domain": "flz.de",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Fnarena.com": {
+      "domain": "fnarena.com",
+      "allow_cookies": 1
+    },
+    "Football-italia.net": {
+      "domain": "football-italia.net",
+      "allow_cookies": 1
+    },
+    "Forbes.sk": {
+      "domain": "forbes.sk",
+      "allow_cookies": 1
+    },
+    "Fraenkischertag.de": {
+      "domain": "fraenkischertag.de",
+      "allow_cookies": 1
+    },
+    "Frieze.com": {
+      "domain": "frieze.com",
+      "allow_cookies": 1
+    },
+    "Gea.de": {
+      "domain": "gea.de",
+      "allow_cookies": 1
+    },
+    "Gocomics.com": {
+      "domain": "gocomics.com",
+      "allow_cookies": 1
+    },
+    "Golem.de": {
+      "domain": "golem.de",
+      "allow_cookies": 1
+    },
+    "Golf.com": {
+      "domain": "golf.com",
+      "allow_cookies": 1
+    },
+    "Gothamist.com (regwall)": {
+      "domain": "gothamist.com",
+      "allow_cookies": 1
+    },
+    "Gplanet.co.il (not lectures)": {
+      "domain": "gplanet.co.il",
+      "allow_cookies": 1
+    },
+    "Gramophone.co.uk (reviews)": {
+      "domain": "gramophone.co.uk",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Ground.news": {
+      "domain": "ground.news",
+      "allow_cookies": 1
+    },
+    "Group_be_roularta": {
+      "domain": "group_be_roularta",
+      "group": "beleggersbelangen.nl,femmesdaujourdhui.be,flair.be,knack.be,kw.be,levif.be,libelle.be",
+      "allow_cookies": 1
+    },
+    "Group_cat_epa": {
+      "domain": "group_cat_epa",
+      "group": "elpuntavui.cat,lesportiudecatalunya.cat",
+      "allow_cookies": 1
+    },
+    "Group_ch_agrarmedien": {
+      "domain": "group_ch_agrarmedien",
+      "group": "bauernzeitung.ch,diegruene.ch",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Group_ch_freiaemter": {
+      "domain": "group_ch_freiaemter",
+      "group": "bremgarterbezirksanzeiger.ch,derfreiaemter.ch,wohleranzeiger.ch",
+      "allow_cookies": 1
+    },
+    "Group_de_mg_pressedruck": {
+      "domain": "group_de_mg_pressedruck",
+      "group": "allgaeuer-zeitung.de,augsburger-allgemeine.de,mainpost.de,suedkurier.de",
+      "allow_cookies": 1
+    },
+    "Group_es_serra (regwall)": {
+      "domain": "group_es_serra",
+      "group": "menorca.info,ultimahora.es",
+      "allow_cookies": 1
+    },
+    "Group_eu_historienet": {
+      "domain": "group_eu_historienet",
+      "group": "historianet.fi,historianet.nl,historienet.dk,historienet.no,varldenshistoria.se",
+      "allow_cookies": 1
+    },
+    "Group_eus_naiz": {
+      "domain": "group_eus_naiz",
+      "group": "naiz.eus,mediabask.eus",
+      "allow_cookies": 1
+    },
+    "Group_fi_sanoma": {
+      "domain": "group_fi_sanoma",
+      "group": "aamulehti.fi,hs.fi,is.fi",
+      "allow_cookies": 1
+    },
+    "Group_fr_gazettes_associees": {
+      "domain": "group_fr_gazettes_associees",
+      "group": "lagazettedemontpellier.fr,lagazettedenimes.fr",
+      "allow_cookies": 1
+    },
+    "Group_fr_indigo": {
+      "domain": "group_fr_indigo",
+      "group": "africaintelligence.com,africaintelligence.fr,glitz.paris,intelligenceonline.com,intelligenceonline.fr,lalettre.fr",
+      "allow_cookies": 1
+    },
+    "Group_fr_sogemedia": {
+      "domain": "group_fr_sogemedia",
+      "group": "lasemainedespyrenees.fr,lavoixdelain.fr,lobservateur.fr",
+      "allow_cookies": 1
+    },
+    "Group_int_autohebdo": {
+      "domain": "group_int_autohebdo",
+      "group": "autohebdo.de,autohebdo.it,autohebdo.jp,autohebdo.nl,autohebdo.pl,autohebdof1.com",
+      "allow_cookies": 1
+    },
+    "Group_it_gedi": {
+      "domain": "group_it_gedi",
+      "group": "gelocal.it,huffingtonpost.it,limesonline.com",
+      "allow_cookies": 1
+    },
+    "Group_media_source_inc": {
+      "domain": "group_media_source_inc",
+      "group": "hbook.com,libraryjournal.com,slj.com",
+      "allow_cookies": 1
+    },
+    "Group_nl_mediahuis_regional (flex)": {
+      "domain": "group_nl_mediahuis_regional",
+      "group": "dvhn.nl,haarlemsdagblad.nl,lc.nl,leidschdagblad.nl,limburger.nl,noordhollandsdagblad.nl,telegraaf.nl",
+      "remove_cookies_select_drop": "mh_pw_se"
+    },
+    "Group_no_lydogbilde": {
+      "domain": "group_no_lydogbilde",
+      "group": "lydogbillede.dk,lydogbilde.no"
+    },
+    "Group_no_mentor_media": {
+      "domain": "group_no_mentor_media",
+      "group": "morgenbladet.no,vl.no",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Group_nz_stuff": {
+      "domain": "group_nz_stuff",
+      "group": "stuff.co.nz,thepost.co.nz,thepress.co.nz,waikatotimes.co.nz",
+      "allow_cookies": 1
+    },
+    "Group_se_impactloop": {
+      "domain": "group_se_impactloop",
+      "group": "impactloop.com,impactloop.se",
+      "allow_cookies": 1
+    },
+    "Group_uk_dcthomson": {
+      "domain": "group_uk_dcthomson",
+      "group": "energyvoice.com,pressandjournal.co.uk,sundaypost.com,thecourier.co.uk",
+      "allow_cookies": 1
+    },
+    "Group_uk_incisive_media": {
+      "domain": "group_uk_incisive_media",
+      "group": "businessgreen.com,internationalinvestment.net,investmentweek.co.uk,professionaladviser.com,professionalpensions.com",
+      "allow_cookies": 1
+    },
+    "Group_uk_key_publishing": {
+      "domain": "group_uk_key_publishing",
+      "group": "key.aero,keymodelworld.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Group_uk_retreading_business": {
+      "domain": "group_uk_retreading_business",
+      "group": "commercialtyrebusiness.com,retreadingbusiness.com,truckandbusnews.net,tyremanmagazine.com",
+      "allow_cookies": 1
+    },
+    "Group_usa_colorado_gazette": {
+      "domain": "group_usa_colorado_gazette",
+      "group": "coloradopolitics.com,denvergazette.com,gazette.com",
+      "allow_cookies": 1
+    },
+    "Group_usa_ibj_media": {
+      "domain": "group_usa_ibj_media",
+      "group": "ibj.com,insideindianabusiness.com,theindianalawyer.com",
+      "allow_cookies": 1
+    },
+    "Group_usa_informa_connect": {
+      "domain": "group_usa_informa_connect",
+      "group": "cspdailynews.com,restaurantbusinessonline.com",
+      "allow_cookies": 1
+    },
+    "Group_usa_oahu_publications": {
+      "domain": "group_usa_oahu_publications",
+      "group": "hawaiitribune-herald.com,thegardenisland.com,westhawaiitoday.com",
+      "allow_cookies": 1
+    },
+    "Group_usa_royal_media (news only)": {
+      "domain": "group_usa_royal_media",
+      "group": "autofinancenews.net,cargofacts.com,finainews.com",
+      "allow_cookies": 1
+    },
+    "Group_usa_wehco_media": {
+      "domain": "group_usa_wehco_media",
+      "group": "arkansasonline.com,nwaonline.com,timesfreepress.com"
+    },
+    "Gulfnews.com": {
+      "domain": "gulfnews.com",
+      "allow_cookies": 1
+    },
+    "Gutepillen-schlechtepillen.de": {
+      "domain": "gutepillen-schlechtepillen.de",
+      "allow_cookies": 1
+    },
+    "Haller-kreisblatt.de": {
+      "domain": "haller-kreisblatt.de",
+      "allow_cookies": 1
+    },
+    "Hartenergy.com": {
+      "domain": "hartenergy.com",
+      "allow_cookies": 1
+    },
+    "Hartfordbusiness.com": {
+      "domain": "hartfordbusiness.com",
+      "allow_cookies": 1
+    },
+    "Hbrtaiwan.com": {
+      "domain": "hbrtaiwan.com"
+    },
+    "Hcn.org": {
+      "domain": "hcn.org",
+      "allow_cookies": 1
+    },
+    "Heatmap.news": {
+      "domain": "heatmap.news",
+      "allow_cookies": 1
+    },
+    "Heidi.news": {
+      "domain": "heidi.news",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Himalmag.com": {
+      "domain": "himalmag.com",
+      "allow_cookies": 1
+    },
+    "Historischnieuwsblad.nl": {
+      "domain": "historischnieuwsblad.nl",
+      "allow_cookies": 1
+    },
+    "Hochparterre.ch": {
+      "domain": "hochparterre.ch",
+      "allow_cookies": 1
+    },
+    "Hpdetijd.nl": {
+      "domain": "hpdetijd.nl",
+      "allow_cookies": 1
+    },
+    "Hsfo.dk": {
+      "domain": "hsfo.dk",
+      "allow_cookies": 1
+    },
+    "Hsj.co.uk": {
+      "domain": "hsj.co.uk",
+      "allow_cookies": 1
+    },
+    "Huisartsvandaag.nl": {
+      "domain": "huisartsvandaag.nl",
+      "allow_cookies": 1
+    },
+    "Humanite.fr": {
+      "domain": "humanite.fr",
+      "allow_cookies": 1
+    },
+    "Idowa.de": {
+      "domain": "idowa.de",
+      "allow_cookies": 1
+    },
+    "If.com.au": {
+      "domain": "if.com.au",
+      "allow_cookies": 1
+    },
+    "Iflscience.com": {
+      "domain": "iflscience.com",
+      "allow_cookies": 1
+    },
+    "Ilglobo.com": {
+      "domain": "ilglobo.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Ilsecoloxix.it": {
+      "domain": "ilsecoloxix.it",
+      "allow_cookies": 1
+    },
+    "Impactalpha.com": {
+      "domain": "impactalpha.com",
+      "allow_cookies": 1
+    },
+    "Inscript.me": {
+      "domain": "inscript.me",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Insidermonkey.com": {
+      "domain": "insidermonkey.com",
+      "allow_cookies": 1
+    },
+    "Insiderwire.com": {
+      "domain": "insiderwire.com",
+      "allow_cookies": 1
+    },
+    "Intelligentinvestor.com.au": {
+      "domain": "intelligentinvestor.com.au",
+      "allow_cookies": 1
+    },
+    "Internationalepolitik.de": {
+      "domain": "internationalepolitik.de",
+      "allow_cookies": 1
+    },
+    "Investing.com (regwall only)": {
+      "domain": "investing.com",
+      "allow_cookies": 1
+    },
+    "Investmentnews.com": {
+      "domain": "investmentnews.com",
+      "allow_cookies": 1
+    },
+    "Ipe.com": {
+      "domain": "ipe.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Iraqoilreport.com": {
+      "domain": "iraqoilreport.com",
+      "allow_cookies": 1
+    },
+    "Jerseyeveningpost.com": {
+      "domain": "jerseyeveningpost.com",
+      "allow_cookies": 1
+    },
+    "Jewishinsider.com": {
+      "domain": "jewishinsider.com",
+      "allow_cookies": 1
+    },
+    "Joc.com": {
+      "domain": "joc.com",
+      "allow_cookies": 1
+    },
+    "Jornaldocomercio.com": {
+      "domain": "jornaldocomercio.com",
+      "allow_cookies": 1
+    },
+    "Kalkinemedia.com": {
+      "domain": "kalkinemedia.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Keymilitary.com": {
+      "domain": "keymilitary.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Kinotico.es (refresh)": {
+      "domain": "kinotico.es",
+      "allow_cookies": 1
+    },
+    "Kleinezeitung.at": {
+      "domain": "kleinezeitung.at",
+      "allow_cookies": 1
+    },
+    "Kommersant.ru (regwall)": {
+      "domain": "kommersant.ru",
+      "allow_cookies": 1
+    },
+    "Kristeligt-dagblad.dk": {
+      "domain": "kristeligt-dagblad.dk",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Ktipp.ch": {
+      "domain": "ktipp.ch",
+      "allow_cookies": 1
+    },
+    "Lapost.com": {
+      "domain": "lapost.com",
+      "allow_cookies": 1
+    },
+    "Lapresse.ca (regwall)": {
+      "domain": "lapresse.ca",
+      "allow_cookies": 1
+    },
+    "Largus.fr": {
+      "domain": "largus.fr",
+      "allow_cookies": 1
+    },
+    "Lasvegasadvisor.com": {
+      "domain": "lasvegasadvisor.com",
+      "allow_cookies": 1
+    },
+    "Lataco.com": {
+      "domain": "lataco.com",
+      "allow_cookies": 1
+    },
+    "Lavialibera.it": {
+      "domain": "lavialibera.it",
+      "allow_cookies": 1
+    },
+    "Lavozdegalicia.es": {
+      "domain": "lavozdegalicia.es",
+      "allow_cookies": 1
+    },
+    "Legal Benchmarking Group": {
+      "domain": "###_uk_legal_benchmarking_group",
+      "group": "iflr.com,internationaltaxreview.com,managingip.com",
+      "allow_cookies": 1
+    },
+    "Legalbites.in": {
+      "domain": "legalbites.in",
+      "allow_cookies": 1
+    },
+    "Lenouveleconomiste.fr": {
+      "domain": "lenouveleconomiste.fr",
+      "allow_cookies": 1
+    },
+    "Lesaffaires.com": {
+      "domain": "lesaffaires.com",
+      "allow_cookies": 1
+    },
+    "Lexpress.fr (audio-only)": {
+      "domain": "lexpress.fr",
+      "allow_cookies": 1
+    },
+    "Liga.net (text only)": {
+      "domain": "liga.net",
+      "allow_cookies": 1
+    },
+    "Lkz.de": {
+      "domain": "lkz.de",
+      "allow_cookies": 1
+    },
+    "Loksatta.com": {
+      "domain": "loksatta.com",
+      "allow_cookies": 1
+    },
+    "Luatkhoa.net": {
+      "domain": "luatkhoa.net",
+      "allow_cookies": 1
+    },
+    "Luxurydaily.com": {
+      "domain": "luxurydaily.com",
+      "allow_cookies": 1
+    },
+    "Lz.de": {
+      "domain": "lz.de",
+      "allow_cookies": 1
+    },
+    "Madraspaper.com": {
+      "domain": "madraspaper.com",
+      "allow_cookies": 1
+    },
+    "Main-echo.de": {
+      "domain": "main-echo.de",
+      "allow_cookies": 1
+    },
+    "Makorrishon.co.il": {
+      "domain": "makorrishon.co.il",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Mamamia.com.au": {
+      "domain": "mamamia.com.au",
+      "allow_cookies": 1
+    },
+    "Manilatimes.net": {
+      "domain": "manilatimes.net",
+      "allow_cookies": 1
+    },
+    "Marketnews.com (news only)": {
+      "domain": "marketnews.com",
+      "allow_cookies": 1
+    },
+    "Marketscreener.com (free articles only)": {
+      "domain": "marketscreener.com",
+      "nofix_msg": "div[class$='_paywall-paywall-overlay']|article"
+    },
+    "Media Group Westfalen (flex)": {
+      "domain": "###_de_mgw",
+      "group": "ruhrnachrichten.de",
+      "allow_cookies": 1
+    },
+    "Mediapart.fr": {
+      "domain": "mediapart.fr",
+      "allow_cookies": 1
+    },
+    "Medieninsider.com": {
+      "domain": "medieninsider.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Medpagetoday.com": {
+      "domain": "medpagetoday.com",
+      "allow_cookies": 1,
+      "remove_cookies": 1
+    },
+    "Military.com": {
+      "domain": "military.com"
+    },
+    "Mims.com": {
+      "domain": "mims.com",
+      "allow_cookies": 1
+    },
+    "Mining-journal.com": {
+      "domain": "mining-journal.com",
+      "allow_cookies": 1
+    },
+    "Modernrailways.com": {
+      "domain": "modernrailways.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Mt.de": {
+      "domain": "mt.de",
+      "allow_cookies": 1
+    },
+    "Museumsassociation.org": {
+      "domain": "museumsassociation.org",
+      "allow_cookies": 1
+    },
+    "Myanmar-now.org": {
+      "domain": "myanmar-now.org",
+      "allow_cookies": 1
+    },
+    "Mz.de": {
+      "domain": "mz.de",
+      "allow_cookies": 1
+    },
+    "Nachrichten.at": {
+      "domain": "nachrichten.at",
+      "allow_cookies": 1
+    },
+    "Nacion.com": {
+      "domain": "nacion.com",
+      "allow_cookies": 1
+    },
+    "Narcity.com": {
+      "domain": "narcity.com",
+      "allow_cookies": 1
+    },
+    "Natgeomedia.com (not e-mag)": {
+      "domain": "natgeomedia.com",
+      "allow_cookies": 1
+    },
+    "Nationalobserver.com": {
+      "domain": "nationalobserver.com",
+      "allow_cookies": 1
+    },
+    "Naturalgasworld.com": {
+      "domain": "naturalgasworld.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Newleftreview.org": {
+      "domain": "newleftreview.org",
+      "allow_cookies": 1
+    },
+    "Newoxfordreview.org": {
+      "domain": "newoxfordreview.org",
+      "allow_cookies": 1
+    },
+    "Newsblues.com": {
+      "domain": "newsblues.com",
+      "allow_cookies": 1
+    },
+    "Newspicks.com": {
+      "domain": "newspicks.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Nextcity.org": {
+      "domain": "nextcity.org",
+      "allow_cookies": 1,
+      "remove_cookies": 1
+    },
+    "Nn.de": {
+      "domain": "nn.de",
+      "allow_cookies": 1
+    },
+    "Nordjyske.dk": {
+      "domain": "nordjyske.dk",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Nordsee-zeitung.de": {
+      "domain": "nordsee-zeitung.de",
+      "allow_cookies": 1
+    },
+    "Nouvelobs.com": {
+      "domain": "nouvelobs.com",
+      "allow_cookies": 1
+    },
+    "Novethic.fr": {
+      "domain": "novethic.fr",
+      "allow_cookies": 1
+    },
+    "Ntz.de": {
+      "domain": "ntz.de",
+      "allow_cookies": 1
+    },
+    "Nu.nl (regwall)": {
+      "domain": "nu.nl",
+      "allow_cookies": 1
+    },
+    "Nw.de": {
+      "domain": "nw.de",
+      "allow_cookies": 1
+    },
+    "Observer.com (regwall)": {
+      "domain": "observer.com",
+      "allow_cookies": 1
+    },
+    "Odt.co.nz": {
+      "domain": "odt.co.nz",
+      "allow_cookies": 1
+    },
+    "Opopular.com.br": {
+      "domain": "opopular.com.br",
+      "allow_cookies": 1
+    },
+    "Opovo.com.br": {
+      "domain": "opovo.com.br",
+      "allow_cookies": 1
+    },
+    "Orangebloods.com": {
+      "domain": "orangebloods.com",
+      "allow_cookies": 1
+    },
+    "Overwaar.de": {
+      "domain": "overwaar.de",
+      "allow_cookies": 1
+    },
+    "Pbn.com": {
+      "domain": "pbn.com",
+      "allow_cookies": 1
+    },
+    "Pebmed.com.br": {
+      "domain": "pebmed.com.br",
+      "allow_cookies": 1
+    },
+    "Perspectivemedia.com": {
+      "domain": "perspectivemedia.com",
+      "allow_cookies": 1
+    },
+    "Pharmaceutical-journal.com": {
+      "domain": "pharmaceutical-journal.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Phillymag.com": {
+      "domain": "phillymag.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Physicstoday.aip.org": {
+      "domain": "aip.org",
+      "allow_cookies": 1,
+      "remove_cookies": 1
+    },
+    "Physicsworld.com": {
+      "domain": "physicsworld.com"
+    },
+    "Ploetzblog.de": {
+      "domain": "ploetzblog.de",
+      "allow_cookies": 1
+    },
+    "Pmg.be (refresh)": {
+      "domain": "pmg.be",
+      "useragent": "googlebot"
+    },
+    "Pokerindustrypro.com": {
+      "domain": "pokerindustrypro.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Policinginsight.com": {
+      "domain": "policinginsight.com",
+      "allow_cookies": 1
+    },
+    "Politiken.dk": {
+      "domain": "politiken.dk",
+      "allow_cookies": 1
+    },
+    "Prensa.com": {
+      "domain": "prensa.com",
+      "allow_cookies": 1
+    },
+    "Prephoops.com": {
+      "domain": "prephoops.com",
+      "allow_cookies": 1
+    },
+    "Pressgazette.co.uk": {
+      "domain": "pressgazette.co.uk",
+      "allow_cookies": 1
+    },
+    "Psychologie-heute.de": {
+      "domain": "psychologie-heute.de",
+      "allow_cookies": 1
+    },
+    "Publishersweekly.com": {
+      "domain": "publishersweekly.com",
+      "allow_cookies": 1
+    },
+    "Punters.com.au": {
+      "domain": "punters.com.au",
+      "allow_cookies": 1
+    },
+    "Pv-digest.de": {
+      "domain": "pv-digest.de",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Qcintel.com (news only)": {
+      "domain": "qcintel.com",
+      "allow_cookies": 1
+    },
+    "Qpbriefing.com": {
+      "domain": "qpbriefing.com",
+      "allow_cookies": 1
+    },
+    "Quadrant.org.au": {
+      "domain": "quadrant.org.au",
+      "allow_cookies": 1
+    },
+    "Quest.nl": {
+      "domain": "quest.nl",
+      "allow_cookies": 1
+    },
+    "Quickmath.com": {
+      "domain": "quickmath.com"
+    },
+    "Racenet.com.au": {
+      "domain": "racenet.com.au",
+      "allow_cookies": 1
+    },
+    "Racketmn.com": {
+      "domain": "racketmn.com",
+      "allow_cookies": 1
+    },
+    "Racquetmag.com": {
+      "domain": "racquetmag.com",
+      "allow_cookies": 1
+    },
+    "Rapporteur.com (free articles only)": {
+      "domain": "rapporteur.com",
+      "allow_cookies": 1,
+      "nofix_msg": "div.fp-pro|article"
+    },
+    "Rawstory.com": {
+      "domain": "rawstory.com",
+      "allow_cookies": 1
+    },
+    "Rd.nl": {
+      "domain": "rd.nl",
+      "allow_cookies": 1
+    },
+    "Researchprofessionalnews.com": {
+      "domain": "researchprofessionalnews.com",
+      "allow_cookies": 1
+    },
+    "Riotimesonline.com": {
+      "domain": "riotimesonline.com",
+      "allow_cookies": 1
+    },
+    "Rockdelux.com": {
+      "domain": "rockdelux.com",
+      "allow_cookies": 1
+    },
+    "Rtoinsider.com": {
+      "domain": "rtoinsider.com",
+      "allow_cookies": 1
+    },
+    "Santa.lv": {
+      "domain": "santa.lv",
+      "allow_cookies": 1
+    },
+    "Screendaily.com": {
+      "domain": "screendaily.com"
+    },
+    "Scroll.in": {
+      "domain": "scroll.in",
+      "allow_cookies": 1
+    },
+    "Seafoodsource.com": {
+      "domain": "seafoodsource.com",
+      "random_ip": "all"
+    },
+    "Serenitymarkets.com": {
+      "domain": "serenitymarkets.com",
+      "allow_cookies": 1
+    },
+    "Shrm.org": {
+      "domain": "shrm.org",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Siliconrepublic.com": {
+      "domain": "siliconrepublic.com",
+      "allow_cookies": 1
+    },
+    "Sinarharian.com.my": {
+      "domain": "sinarharian.com.my",
+      "allow_cookies": 1
+    },
+    "Skepticalinquirer.org": {
+      "domain": "skepticalinquirer.org",
+      "allow_cookies": 1
+    },
+    "Sn.at": {
+      "domain": "sn.at",
+      "allow_cookies": 1
+    },
+    "Solarserver.de": {
+      "domain": "solarserver.de",
+      "allow_cookies": 1
+    },
+    "Solicitorsjournal.com": {
+      "domain": "solicitorsjournal.com",
+      "allow_cookies": 1
+    },
+    "Southernstar.ie": {
+      "domain": "southernstar.ie",
+      "allow_cookies": 1
+    },
+    "Southwarknews.co.uk": {
+      "domain": "southwarknews.co.uk",
+      "allow_cookies": 1
+    },
+    "Speakup.it": {
+      "domain": "speakup.it",
+      "allow_cookies": 1
+    },
+    "Spectator.org": {
+      "domain": "spectator.org"
+    },
+    "Spectrejournal.com": {
+      "domain": "spectrejournal.com",
+      "allow_cookies": 1
+    },
+    "Speld.nl": {
+      "domain": "speld.nl"
+    },
+    "Spiked-online.com": {
+      "domain": "spiked-online.com",
+      "allow_cookies": 1
+    },
+    "Splainer.in": {
+      "domain": "splainer.in",
+      "allow_cookies": 1
+    },
+    "Splinter.com": {
+      "domain": "splinter.com",
+      "allow_cookies": 1
+    },
+    "Sportsbusinessjournal.com": {
+      "domain": "sportsbusinessjournal.com"
+    },
+    "Stabmag.com": {
+      "domain": "stabmag.com",
+      "allow_cookies": 1
+    },
+    "Standcolumbia.org": {
+      "domain": "standcolumbia.org",
+      "allow_cookies": 1
+    },
+    "Stimme.de": {
+      "domain": "stimme.de",
+      "allow_cookies": 1
+    },
+    "Strategies.fr": {
+      "domain": "strategies.fr",
+      "allow_cookies": 1
+    },
+    "Stratford-herald.com": {
+      "domain": "stratford-herald.com",
+      "allow_cookies": 1
+    },
+    "Stripes.com": {
+      "domain": "stripes.com",
+      "allow_cookies": 1
+    },
+    "Subscriptioninsider.com": {
+      "domain": "subscriptioninsider.com",
+      "allow_cookies": 1
+    },
+    "Supchina.com": {
+      "domain": "supchina.com",
+      "allow_cookies": 1
+    },
+    "Sustainableviews.com": {
+      "domain": "sustainableviews.com",
+      "allow_cookies": 1
+    },
+    "Svd.se": {
+      "domain": "svd.se",
+      "allow_cookies": 1
+    },
+    "T-nation.com": {
+      "domain": "t-nation.com",
+      "allow_cookies": 1
+    },
+    "Table.media": {
+      "domain": "table.media",
+      "allow_cookies": 1
+    },
+    "Talkingpointsmemo.com": {
+      "domain": "talkingpointsmemo.com",
+      "allow_cookies": 1
+    },
+    "Tamedia.ch Group": {
+      "domain": "###_ch_tamedia",
+      "group": "24heures.ch,bazonline.ch,bernerzeitung.ch,bilan.ch,derbund.ch,fuw.ch,tagesanzeiger.ch,tdg.ch",
+      "allow_cookies": 1
+    },
+    "Taxscan.in": {
+      "domain": "taxscan.in",
+      "allow_cookies": 1
+    },
+    "Teachingprofessor.com": {
+      "domain": "teachingprofessor.com",
+      "allow_cookies": 1
+    },
+    "Teachingtimes.com": {
+      "domain": "teachingtimes.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Telecompaper.com": {
+      "domain": "telecompaper.com",
+      "allow_cookies": 1
+    },
+    "Tetu.com": {
+      "domain": "tetu.com",
+      "allow_cookies": 1
+    },
+    "The-decoder.com": {
+      "domain": "the-decoder.com",
+      "allow_cookies": 1
+    },
+    "The-fence.com": {
+      "domain": "the-fence.com",
+      "allow_cookies": 1
+    },
+    "The42.ie": {
+      "domain": "the42.ie",
+      "allow_cookies": 1
+    },
+    "Thebanker.com": {
+      "domain": "thebanker.com",
+      "allow_cookies": 1
+    },
+    "Thecaterer.com": {
+      "domain": "thecaterer.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Thecore.in (regwall)": {
+      "domain": "thecore.in",
+      "allow_cookies": 1
+    },
+    "Theday.com": {
+      "domain": "theday.com",
+      "allow_cookies": 1
+    },
+    "Thedriftmag.com": {
+      "domain": "thedriftmag.com",
+      "allow_cookies": 1
+    },
+    "Thefashionlaw.com": {
+      "domain": "thefashionlaw.com",
+      "allow_cookies": 1
+    },
+    "Thefederal.com": {
+      "domain": "thefederal.com",
+      "allow_cookies": 1
+    },
+    "Theferret.scot": {
+      "domain": "theferret.scot",
+      "allow_cookies": 1
+    },
+    "Theheadline.jp": {
+      "domain": "theheadline.jp",
+      "allow_cookies": 1
+    },
+    "Thehub.ca": {
+      "domain": "thehub.ca",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Theijf.org (refresh)": {
+      "domain": "theijf.org",
+      "allow_cookies": 1
+    },
+    "Theirishfield.ie": {
+      "domain": "theirishfield.ie",
+      "allow_cookies": 1
+    },
+    "Thejc.com": {
+      "domain": "thejc.com",
+      "allow_cookies": 1
+    },
+    "Theloadstar.com": {
+      "domain": "theloadstar.com",
+      "allow_cookies": 1
+    },
+    "Themonthly.com.au": {
+      "domain": "themonthly.com.au",
+      "allow_cookies": 1
+    },
+    "Thenationalpulse.com": {
+      "domain": "thenationalpulse.com",
+      "allow_cookies": 1
+    },
+    "Theqt.online": {
+      "domain": "theqt.online",
+      "allow_cookies": 1
+    },
+    "Therealdeal.com": {
+      "domain": "therealdeal.com",
+      "allow_cookies": 1
+    },
+    "Theschooloflife.com": {
+      "domain": "theschooloflife.com",
+      "allow_cookies": 1
+    },
+    "Thetablet.co.uk": {
+      "domain": "thetablet.co.uk",
+      "allow_cookies": 1
+    },
+    "Thetablet.org": {
+      "domain": "thetablet.org",
+      "allow_cookies": 1
+    },
+    "Thetimes.com": {
+      "domain": "thetimes.com",
+      "allow_cookies": 1
+    },
+    "Theurbandeveloper.com": {
+      "domain": "theurbandeveloper.com",
+      "allow_cookies": 1
+    },
+    "Tidningenridsport.se": {
+      "domain": "tidningenridsport.se",
+      "allow_cookies": 1
+    },
+    "Tijorifinance.com": {
+      "domain": "tijorifinance.com",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Toledoblade.com": {
+      "domain": "toledoblade.com",
+      "allow_cookies": 1
+    },
+    "Toolshero.com": {
+      "domain": "toolshero.com"
+    },
+    "Totalfootballanalysis.com": {
+      "domain": "totalfootballanalysis.com",
+      "allow_cookies": 1
+    },
+    "Tribunedelyon.fr": {
+      "domain": "tribunedelyon.fr",
+      "allow_cookies": 1
+    },
+    "Tribuneindia.com": {
+      "domain": "tribuneindia.com",
+      "allow_cookies": 1
+    },
+    "Tvnewscheck.com": {
+      "domain": "tvnewscheck.com",
+      "allow_cookies": 1
+    },
+    "Tygodnikpowszechny.pl": {
+      "domain": "tygodnikpowszechny.pl",
+      "allow_cookies": 1
+    },
+    "Undercurrentnews.com": {
+      "domain": "undercurrentnews.com",
+      "allow_cookies": 1
+    },
+    "United.no": {
+      "domain": "united.no",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Utilityweek.co.uk": {
+      "domain": "utilityweek.co.uk",
+      "allow_cookies": 1,
+      "useragent": "googlebot"
+    },
+    "Valueresearchonline.com": {
+      "domain": "valueresearchonline.com",
+      "allow_cookies": 1
+    },
+    "Velikeprice.com": {
+      "domain": "velikeprice.com",
+      "allow_cookies": 1
+    },
+    "Vg.no": {
+      "domain": "vg.no",
+      "allow_cookies": 1
+    },
+    "Ville-rail-transports.com (not dossiers)": {
+      "domain": "ville-rail-transports.com",
+      "allow_cookies": 1
+    },
+    "Visegradinsight.eu": {
+      "domain": "visegradinsight.eu",
+      "allow_cookies": 1
+    },
+    "Volksstimme.de": {
+      "domain": "volksstimme.de",
+      "allow_cookies": 1
+    },
+    "Vsin.com": {
+      "domain": "vsin.com",
+      "allow_cookies": 1
+    },
+    "Washingtonsun.com": {
+      "domain": "washingtonsun.com"
+    },
+    "Washingtontimes.com": {
+      "domain": "washingtontimes.com",
+      "allow_cookies": 1
+    },
+    "Watch Media Group (flex)": {
+      "domain": "###_dk_watch_media",
+      "allow_cookies": 1
+    },
+    "Wbez.org (regwall)": {
+      "domain": "wbez.org",
+      "allow_cookies": 1
+    },
+    "Wbjournal.com": {
+      "domain": "wbjournal.com",
+      "allow_cookies": 1
+    },
+    "Westcoastpreps.com": {
+      "domain": "westcoastpreps.com",
+      "allow_cookies": 1
+    },
+    "Westernjournal.com (text only)": {
+      "domain": "westernjournal.com",
+      "allow_cookies": 1
+    },
+    "Westernstandard.news": {
+      "domain": "westernstandard.news",
+      "allow_cookies": 1,
+      "remove_cookies": 1
+    },
+    "Xiaohu.ai": {
+      "domain": "xiaohu.ai",
+      "allow_cookies": 1
+    },
+    "Zeitzeichen.net": {
+      "domain": "zeitzeichen.net",
+      "allow_cookies": 1
+    }
+  },
+  "noFixSites": [
+    "beleggersbelangen.nl",
+    "femmesdaujourdhui.be",
+    "flair.be",
+    "knack.be",
+    "kw.be",
+    "levif.be",
+    "libelle.be",
+    "aargauerzeitung.ch",
+    "luzernerzeitung.ch",
+    "tagblatt.ch",
+    "24heures.ch",
+    "bazonline.ch",
+    "bernerzeitung.ch",
+    "derbund.ch",
+    "tagesanzeiger.ch",
+    "tdg.ch",
+    "allgaeuer-zeitung.de",
+    "augsburger-allgemeine.de",
+    "mainpost.de",
+    "suedkurier.de",
+    "schwarzwaelder-bote.de",
+    "stuttgarter-nachrichten.de",
+    "stuttgarter-zeitung.de",
+    "muensterschezeitung.de",
+    "westfalen-blatt.de",
+    "wn.de",
+    "aamulehti.fi",
+    "hs.fi",
+    "is.fi",
+    "centralbanking.com",
+    "lagazettedescommunes.com",
+    "risk.net",
+    "usine-digitale.fr",
+    "africaintelligence.com",
+    "africaintelligence.fr",
+    "glitz.paris",
+    "intelligenceonline.com",
+    "intelligenceonline.fr",
+    "lalettre.fr",
+    "africabusinessplus.com",
+    "jeuneafrique.com",
+    "theafricareport.com",
+    "editionarabediplo.com",
+    "eldiplo.org",
+    "lemondediplomatique.cl",
+    "lmd.nedeljnik.rs",
+    "lmd.no",
+    "monde-diplomatique.fr",
+    "mondediplo.com",
+    "mondediplo.fi",
+    "gelocal.it",
+    "huffingtonpost.it",
+    "limesonline.com",
+    "corrierealpi.it",
+    "ilnordest.it",
+    "ilpiccolo.it",
+    "mattinopadova.it",
+    "messaggeroveneto.it",
+    "nuovavenezia.it",
+    "tribunatreviso.it",
+    "elnorte.com",
+    "mural.com.mx",
+    "reforma.com",
+    "ad.nl",
+    "bd.nl",
+    "bndestem.nl",
+    "destentor.nl",
+    "ed.nl",
+    "gelderlander.nl",
+    "pzc.nl",
+    "tubantia.nl",
+    "dvhn.nl",
+    "haarlemsdagblad.nl",
+    "lc.nl",
+    "leidschdagblad.nl",
+    "limburger.nl",
+    "noordhollandsdagblad.nl",
+    "dn.no",
+    "europower.no",
+    "fiskeribladet.no",
+    "hydrogeninsight.com",
+    "intrafish.com",
+    "intrafish.no",
+    "rechargenews.com",
+    "tradewindsnews.com",
+    "upstreamonline.com",
+    "cmjornal.pt",
+    "jornaldenegocios.pt",
+    "record.pt",
+    "di.se",
+    "expressen.se",
+    "fow.com",
+    "globalcapital.com",
+    "structuredretailproducts.com",
+    "ftchinese.com",
+    "ftchineselive.com",
+    "sustainableviews.com",
+    "thebanker.com",
+    "agendanews.com",
+    "boardiq.com",
+    "financialadvisoriq.com",
+    "fundfire.com",
+    "healthpayerspecialist.com",
+    "ignites.com",
+    "ignitesasia.com",
+    "igniteseurope.com",
+    "lifeannuityspecialist.com",
+    "pandcspecialist.com",
+    "allchgo.com",
+    "alldlls.com",
+    "allphly.com",
+    "gophnx.com",
+    "thednvr.com",
+    "kleinezeitung.at",
+    "krone.at",
+    "nachrichten.at",
+    "noen.at",
+    "sn.at",
+    "tt.com",
+    "forbes.com.au",
+    "intelligentinvestor.com.au",
+    "jota.info",
+    "nexojornal.com.br",
+    "oantagonista.com.br",
+    "suedostschweiz.ch",
+    "weltwoche.ch",
+    "woz.ch",
+    "caixin.com",
+    "caixinglobal.com",
+    "hbr-caijing.com",
+    "theinitium.com",
+    "udn.com",
+    "denikn.cz",
+    "echo24.cz",
+    "forbes.cz",
+    "hn.cz",
+    "idnes.cz",
+    "reflex.cz",
+    "zive.cz",
+    "aachener-zeitung.de",
+    "aerzteblatt.de",
+    "badische-zeitung.de",
+    "bild.de",
+    "bnn.de",
+    "capital.de",
+    "deraktionaer.de",
+    "deutsche-wirtschafts-nachrichten.de",
+    "die-glocke.de",
+    "donaukurier.de",
+    "finanz-szene.de",
+    "gamestar.de",
+    "geo.de",
+    "golem.de",
+    "haufe.de",
+    "jungefreiheit.de",
+    "kicker.de",
+    "lr-online.de",
+    "main-echo.de",
+    "mopo.de",
+    "moz.de",
+    "mt.de",
+    "mz.de",
+    "nn.de",
+    "nw.de",
+    "onetz.de",
+    "rhein-zeitung.de",
+    "riffreporter.de",
+    "rnz.de",
+    "ruhrnachrichten.de",
+    "stimme.de",
+    "swp.de",
+    "t3n.de",
+    "test.de",
+    "van-magazin.de",
+    "volksstimme.de",
+    "weltwoche.de",
+    "wz.de",
+    "zvw.de",
+    "borsen.dk",
+    "finans.dk",
+    "information.dk",
+    "jyllands-posten.dk",
+    "kommunen.dk",
+    "politiken.dk",
+    "delfi.ee",
+    "postimees.ee",
+    "elordenmundial.com",
+    "heraldo.es",
+    "lavozdegalicia.es",
+    "agefi.fr",
+    "arretsurimages.net",
+    "cfnews.net",
+    "cieletespace.fr",
+    "hbrfrance.fr",
+    "histoire-et-civilisations.com",
+    "historia.fr",
+    "humanite.fr",
+    "lanouvellerepublique.fr",
+    "laprovence.com",
+    "latribune.fr",
+    "lavie.fr",
+    "lecanardenchaine.fr",
+    "lefilmfrancais.com",
+    "lenouveleconomiste.fr",
+    "lesechos.fr",
+    "lesjours.fr",
+    "lexpress.fr",
+    "linforme.com",
+    "marianne.net",
+    "maville.com",
+    "mediapart.fr",
+    "next.ink",
+    "nouvelobs.com",
+    "politis.fr",
+    "quechoisir.org",
+    "scienceshumaines.com",
+    "table.media",
+    "jutarnji.hr",
+    "poslovni.hr",
+    "slobodnadalmacija.hr",
+    "24.hu",
+    "444.hu",
+    "hvg.hu",
+    "autocarpro.in",
+    "deccanherald.com",
+    "epw.in",
+    "hindutamil.in",
+    "indiasworld.in",
+    "moneycontrol.com",
+    "themorningcontext.com",
+    "the-ken.com",
+    "altroconsumo.it",
+    "ilpost.it",
+    "ilsecoloxix.it",
+    "laverita.info",
+    "lindipendente.online",
+    "money.it",
+    "asahi.com",
+    "bunshun.jp",
+    "mainichi.jp",
+    "natgeo.nikkeibp.co.jp",
+    "nikkansports.com",
+    "nikkei.com",
+    "note.com",
+    "sankei.com",
+    "sponichi.co.jp",
+    "yomiuri.co.jp",
+    "leconomiste.com",
+    "ledesk.ma",
+    "telquel.ma",
+    "bright.nl",
+    "ewmagazine.nl",
+    "fd.nl",
+    "hpdetijd.nl",
+    "iex.nl",
+    "linda.nl",
+    "nd.nl",
+    "telegraaf.nl",
+    "vi.nl",
+    "nbr.co.nz",
+    "newsroom.co.nz",
+    "odt.co.nz",
+    "aftenposten.no",
+    "e24.no",
+    "finansavisen.no",
+    "vg.no",
+    "defence24.pl",
+    "dorzeczy.pl",
+    "gazetaprawna.pl",
+    "tvn24.pl",
+    "wpolityce.pl",
+    "jn.pt",
+    "ojogo.pt",
+    "publico.pt",
+    "rbc.ru",
+    "republic.ru",
+    "vedomosti.ru",
+    "xakep.ru",
+    "aftonbladet.se",
+    "epochtimes.se",
+    "etc.se",
+    "gp.se",
+    "svd.se",
+    "brill.com",
+    "counterpress.media",
+    "examtopics.com",
+    "history.org.uk",
+    "hsj.co.uk",
+    "law360.co.uk",
+    "lexisnexis.co.uk",
+    "lloydslist.com",
+    "mailplus.co.uk",
+    "newleftreview.org",
+    "oup.com",
+    "racingpost.com",
+    "tandfonline.com",
+    "taxation.co.uk",
+    "thecatholicherald.com",
+    "thetimes.com",
+    "tribunemag.co.uk",
+    "which.co.uk",
+    "businesslive.co.za",
+    "dailydispatch.co.za",
+    "theherald.co.za",
+    "abplive.com",
+    "africa-confidential.com",
+    "americanscientist.org",
+    "arkansasonline.com",
+    "asiatimes.com",
+    "aviationweek.com",
+    "barrons.com",
+    "bgov.com",
+    "bigthink.com",
+    "bisnis.com",
+    "bloombergadria.com",
+    "bloomberglaw.com",
+    "bloombergtax.com",
+    "bmj.com",
+    "bnef.com",
+    "breakingviews.com",
+    "breitbart.com",
+    "cambiocolombia.com",
+    "catalyst-journal.com",
+    "chegg.com",
+    "consumerreports.org",
+    "cookpolitical.com",
+    "costar.com",
+    "coursehero.com",
+    "crunchbase.com",
+    "dailywire.com",
+    "dealstreetasia.com",
+    "digitimes.com",
+    "digitimes.com.tw",
+    "eenews.net",
+    "eliteprospects.com",
+    "elnuevodia.com",
+    "euobserver.com",
+    "euractiv.com",
+    "finance.si",
+    "gameinformer.com",
+    "gazeteoksijen.com",
+    "geopoliticalfutures.com",
+    "hbrarabic.com",
+    "hedgehogreview.com",
+    "hilltimes.com",
+    "hln.be",
+    "ideas.tikvah.org",
+    "ifre.com",
+    "iltalehti.fi",
+    "investing.com",
+    "jacobin.com",
+    "janes.com",
+    "jazziz.com",
+    "kompas.id",
+    "law360.ca",
+    "law360.com",
+    "libertiesjournal.com",
+    "lorientlejour.com",
+    "malaysiakini.com",
+    "micromega.net",
+    "milesplit.com",
+    "mlex.com",
+    "mnimarkets.com",
+    "moodys.com",
+    "morningstar.com",
+    "motorsport.com",
+    "nationaljournal.com",
+    "nejm.org",
+    "news24.com",
+    "newsmax.com",
+    "newspapers.com",
+    "nexos.com.mx",
+    "ngalarabiya.com",
+    "nplusonemag.com",
+    "on3.com",
+    "pagina12.com.ar",
+    "patreon.com",
+    "penews.com",
+    "pff.com",
+    "piratewires.com",
+    "playboy.com",
+    "politicopro.com",
+    "pressreader.com",
+    "reason.com",
+    "rtings.com",
+    "sciencedirect.com",
+    "seekingalpha.com",
+    "sifted.eu",
+    "spacenews.com",
+    "springer.com",
+    "statista.com",
+    "storm.mg",
+    "streetinsider.com",
+    "studocu.com",
+    "substack.com",
+    "tabletmag.com",
+    "taxjournal.com",
+    "tempo.co",
+    "theinformation.com",
+    "thejakartapost.com",
+    "thelancet.com",
+    "theparisreview.org",
+    "thestar.com.my",
+    "tipranks.com",
+    "tradingview.com",
+    "valueresearchonline.com",
+    "van-magazine.com",
+    "voguescandinavia.com",
+    "worldpoliticsreview.com",
+    "zaobao.com.sg",
+    "archaeology.org",
+    "koreapro.org",
+    "nknews.org",
+    "theregistrysf.com",
+    "uppereastsite.com",
+    "thecricketer.com",
+    "thinkofx.net"
+  ]
+}

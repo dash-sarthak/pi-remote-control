@@ -46,7 +46,16 @@ const PNG = Buffer.from('png bytes')
 describe('the capture broker', () => {
   it('refuses at once when the app is not open', async () => {
     const broker = createCaptureBroker()
-    await assert.rejects(broker.request({ fixture: null }), /not open/)
+    await assert.rejects(broker.request({ fixture: 'models' }), /not open/)
+  })
+
+  it('refuses a capture of the real app before asking it: fixtures only, never conversations', async () => {
+    const broker = createCaptureBroker()
+    const app = fakeApp()
+    broker.connect(/** @type {any} */ (app))
+    await assert.rejects(broker.request({ fixture: null }), /fixture/)
+    await assert.rejects(broker.bench({ page: 'app', steps: [{ wait: 1 }] }), /fixture/)
+    assert.deepEqual(app.requests(), [])
   })
 
   it('asks the open app for a capture and resolves with the png it posts back', async () => {
@@ -67,7 +76,7 @@ describe('the capture broker', () => {
     const current = fakeApp()
     broker.connect(/** @type {any} */ (old))
     broker.connect(/** @type {any} */ (current))
-    const captured = broker.request({ fixture: null })
+    const captured = broker.request({ fixture: 'models' })
     assert.deepEqual(old.requests(), [])
     broker.deliver(current.requests()[0]?.id ?? '', PNG)
     await captured
@@ -78,14 +87,14 @@ describe('the capture broker', () => {
     const app = fakeApp()
     broker.connect(/** @type {any} */ (app))
     app.close()
-    await assert.rejects(broker.request({ fixture: null }), /not open/)
+    await assert.rejects(broker.request({ fixture: 'models' }), /not open/)
   })
 
   it("fails with the app's own error", async () => {
     const broker = createCaptureBroker()
     const app = fakeApp()
     broker.connect(/** @type {any} */ (app))
-    const captured = broker.request({ fixture: null })
+    const captured = broker.request({ fixture: 'models' })
     assert.equal(broker.fail(app.requests()[0]?.id ?? '', 'copy failed'), true)
     await assert.rejects(captured, /copy failed/)
   })
@@ -93,7 +102,7 @@ describe('the capture broker', () => {
   it('gives up when the app never answers', async () => {
     const broker = createCaptureBroker({ timeoutMs: 10 })
     broker.connect(/** @type {any} */ (fakeApp()))
-    await assert.rejects(broker.request({ fixture: null }), /did not answer/)
+    await assert.rejects(broker.request({ fixture: 'models' }), /did not answer/)
   })
 
   it('gives up when the tool call is aborted, and ignores a late answer', async () => {
@@ -101,7 +110,7 @@ describe('the capture broker', () => {
     const app = fakeApp()
     broker.connect(/** @type {any} */ (app))
     const controller = new AbortController()
-    const captured = broker.request({ fixture: null }, controller.signal)
+    const captured = broker.request({ fixture: 'models' }, controller.signal)
     controller.abort()
     await assert.rejects(captured, /aborted/)
     assert.equal(broker.deliver(app.requests()[0]?.id ?? '', PNG), false)
@@ -134,7 +143,7 @@ describe('bench runs through the capture broker', () => {
     return { app, written }
   }
 
-  const plan = { page: 'app', steps: [{ wait: 100 }] }
+  const plan = { page: 'drawer', steps: [{ wait: 100 }] }
 
   it('refuses at once when the app is not open', async () => {
     await assert.rejects(createCaptureBroker().bench(plan), /not open/)

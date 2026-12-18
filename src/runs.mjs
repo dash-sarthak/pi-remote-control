@@ -44,6 +44,10 @@ const notifyAbsentClient = (handle, notify) => {
  */
 export const createRun = (handle, { suggestTitle = async () => null, notify = () => {} } = {}) => {
   let running = false
+  /** whether the run in flight is only commands of yours, which settle it themselves */
+  let bashOnly = false
+  let commandsRunning = 0
+  let commandsRun = 0
   let naming = false
   let echoPending = false
   /** @type {WireMessage[]} */
@@ -65,6 +69,7 @@ export const createRun = (handle, { suggestTitle = async () => null, notify = ()
     for (const client of clients) client.write(sseFrame(type, data))
     if (type !== 'settled') return
     running = false
+    bashOnly = false
     events = []
     const listening = clients.size > 0
     for (const client of clients) client.end()
@@ -110,22 +115,66 @@ export const createRun = (handle, { suggestTitle = async () => null, notify = ()
      */
     async start(text, images) {
       const snapshot = await handle.transcript()
-      if (running) return false
-      running = true
-      echoPending = true
-      base = snapshot
+      if (running && !bashOnly) return false
       /** @type {import('../public/conversation.js').WireEvent} */
       const userMessage =
         images !== undefined && images.length > 0
           ? { type: 'user_message', text, images }
           : { type: 'user_message', text }
-      events = [userMessage]
+      if (running) {
+        bashOnly = false
+        record(userMessage)
+      } else {
+        running = true
+        base = snapshot
+        events = [userMessage]
+      }
+      echoPending = true
       handle.prompt(text, images).catch((/** @type {unknown} */ error) => {
         record({ type: 'error', message: String(error) })
         record({ type: 'settled' })
       })
       nameIfUntitled(snapshot, text).catch(() => {})
       return true
+    },
+
+    /**
+     * Run a command of yours without waiting for it, streaming
+     * `bash_start`, its output and `bash_end`. On an idle session the
+     * command is a run of its own that settles when its last command ends;
+     * during a reply it joins that reply's run, which settles as usual. A
+     * prompt sent while only commands run takes the run over.
+     *
+     * @param {string} command
+     * @param {boolean} excluded kept from the model (`!!`)
+     * @returns {Promise<void>} once the command has started
+     */
+    async bash(command, excluded) {
+      if (!running) {
+        const snapshot = await handle.transcript()
+        if (!running) {
+          running = true
+          bashOnly = true
+          base = snapshot
+          events = []
+        }
+      }
+      commandsRun += 1
+      commandsRunning += 1
+      const id = `bash-${commandsRun}`
+      record({ type: 'bash_start', id, command, excluded })
+      handle
+        .bash(command, id, excluded)
+        .catch((/** @type {unknown} */ error) => ({
+          output: String(error),
+          exitCode: null,
+          cancelled: false,
+        }))
+        .then((result) => {
+          commandsRunning -= 1
+          record({ type: 'bash_end', id, ...result })
+          if (bashOnly && commandsRunning === 0) record({ type: 'settled' })
+        })
     },
 
     /**

@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs'
 import { mkdir, rename, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
+import { editorlessOperations } from './editorless.mjs'
+import { bashToolFor } from './shell-tool.mjs'
 import { TITLE_PROMPT, cleanTitle, pickTitleModel, titleRequest } from './titles.mjs'
 import { messageTitle, withoutDocumentContent } from '../public/documents.js'
 
@@ -90,7 +92,7 @@ const diffOf = (details) =>
  * Prune a pi message to what the UI renders; roles the UI does not show
  * become null.
  *
- * @param {{ role?: unknown, content?: unknown, stopReason?: unknown, errorMessage?: unknown, toolCallId?: unknown, isError?: unknown, durationMs?: unknown, details?: unknown }} message
+ * @param {{ role?: unknown, content?: unknown, stopReason?: unknown, errorMessage?: unknown, toolCallId?: unknown, isError?: unknown, durationMs?: unknown, details?: unknown, command?: unknown, output?: unknown, exitCode?: unknown, cancelled?: unknown, excludeFromContext?: unknown, truncated?: unknown, timestamp?: unknown }} message
  * @returns {WireMessage | null}
  */
 export const wireMessage = (message) => {
@@ -125,6 +127,16 @@ export const wireMessage = (message) => {
     const diff = diffOf(message.details)
     if (diff !== null) out.diff = diff
     return out
+  }
+  if (message.role === 'bashExecution') {
+    return {
+      role: 'bash',
+      command: String(message.command ?? ''),
+      output: String(message.output ?? ''),
+      exitCode: typeof message.exitCode === 'number' ? message.exitCode : null,
+      cancelled: message.cancelled === true,
+      excluded: message.excludeFromContext === true,
+    }
   }
   return null
 }
@@ -187,6 +199,9 @@ export const createThinkingTimer = (now = Date.now) => {
  * @returns {WireEvent | null}
  */
 export const wireEvent = (event) => {
+  if (event.type === 'bash_execution_update') {
+    return { type: 'bash_output', id: String(event.id ?? ''), delta: String(event.delta ?? '') }
+  }
   const role = event.message?.role
   if (event.type === 'message_start') return role === 'assistant' ? { type: 'message_start' } : null
   if (event.type === 'message_update') {
@@ -317,23 +332,26 @@ const syncVisionTools = (session, visionTools) => {
 /**
  * Wrap a pi AgentSession in the pichat session-handle contract.
  *
- * @param {{ sessionId: string, subscribe(fn: (e: unknown) => void): () => void, prompt(text: string, options?: { images?: WireImage[] }): Promise<void>, abort(): Promise<void>, steer?(text: string, images?: WireImage[]): Promise<unknown>, clearQueue?(): { steering: string[], followUp: string[] }, messages: Array<{ role: string, content: unknown }>, model?: unknown, setModel(model: unknown): Promise<void>, thinkingLevel?: string, setThinkingLevel?(level: string): void, modelRuntime?: unknown, sessionName?: string, setSessionName?(name: string): void, getSessionStats(): Parameters<typeof usageOf>[0], getContextUsage(): Parameters<typeof usageOf>[1] }} session
+ * @param {{ sessionId: string, subscribe(fn: (e: unknown) => void): () => void, prompt(text: string, options?: { images?: WireImage[] }): Promise<void>, abort(): Promise<void>, executeBash(command: string, onChunk: undefined, options: { id: string, excludeFromContext: boolean, operations?: import('./editorless.mjs').ShellOperations }): Promise<{ output: string, exitCode: number | undefined, cancelled: boolean }>, abortBash(): void, steer?(text: string, images?: WireImage[]): Promise<unknown>, clearQueue?(): { steering: string[], followUp: string[] }, messages: Array<{ role: string, content: unknown }>, model?: unknown, setModel(model: unknown): Promise<void>, thinkingLevel?: string, setThinkingLevel?(level: string): void, modelRuntime?: unknown, sessionName?: string, setSessionName?(name: string): void, getSessionStats(): Parameters<typeof usageOf>[0], getContextUsage(): Parameters<typeof usageOf>[1] }} session
  * @param {() => { find(provider: string, id: string): unknown }} registryOf the shared model registry
  * @param {string[]} visionTools tools to declare only while the model sees images
+ * @param {() => import('./editorless.mjs').ShellOperations | undefined} shell the shell your
+ *   commands run on, looked up per command; undefined leaves pi's default
  * @returns {SessionHandle}
  */
-const wrapHandle = (session, registryOf, visionTools) => {
+const wrapHandle = (session, registryOf, visionTools, shell) => {
   syncVisionTools(session, visionTools)
-  return wrapSession(session, registryOf, visionTools)
+  return wrapSession(session, registryOf, visionTools, shell)
 }
 
 /**
  * @param {Parameters<typeof wrapHandle>[0]} session
  * @param {Parameters<typeof wrapHandle>[1]} registryOf
  * @param {string[]} visionTools
+ * @param {Parameters<typeof wrapHandle>[3]} shell
  * @returns {SessionHandle}
  */
-const wrapSession = (session, registryOf, visionTools) => ({
+const wrapSession = (session, registryOf, visionTools, shell) => ({
   id: session.sessionId,
   subscribe(/** @type {import('./server.mjs').SessionListener} */ listener) {
     const timeThinking = createThinkingTimer()
@@ -364,6 +382,24 @@ const wrapSession = (session, registryOf, visionTools) => ({
     syncVisionTools(session, visionTools)
   },
   abort: () => session.abort(),
+  async bash(
+    /** @type {string} */ command,
+    /** @type {string} */ id,
+    /** @type {boolean} */ excluded,
+  ) {
+    const operations = shell()
+    const result = await session.executeBash(command, undefined, {
+      id,
+      excludeFromContext: excluded,
+      ...(operations === undefined ? {} : { operations }),
+    })
+    return {
+      output: result.output,
+      exitCode: typeof result.exitCode === 'number' ? result.exitCode : null,
+      cancelled: result.cancelled,
+    }
+  },
+  abortBash: () => session.abortBash(),
   async steer(/** @type {string} */ text, /** @type {WireImage[] | undefined} */ images) {
     await session.steer?.(text, images !== undefined && images.length > 0 ? images : undefined)
   },
@@ -432,10 +468,12 @@ const freePath = (dir, name) => {
  * adapter stays testable without the package.
  *
  * @param {{ SessionManager: { create(cwd: string): Promise<{sessionId: string}>, list(cwd: string): Promise<Array<{id: string, name?: string, firstMessage: string, modified: Date, path: string, cwd?: string}>>, listAll(dir?: string): Promise<Array<{id: string, path: string, name?: string, firstMessage: string, modified: Date, cwd?: string}>>, open(path: string): Promise<{sessionId: string}> }, createAgentSession(opts: { sessionManager: unknown, customTools?: unknown[] }): Promise<{ session: unknown }>, ModelRegistry: new (runtime: unknown) => { find(provider: string, id: string): unknown, getAll(): unknown[] } }} pi
- * @param {{ customTools?: unknown[], extensions?: unknown[], visionTools?: string[], trashDir?: string, settingsDefault?: () => { provider?: string, id?: string } }} [options]
+ * @param {{ customTools?: unknown[], extensions?: unknown[], visionTools?: string[], trashDir?: string, settingsDefault?: () => { provider?: string, id?: string }, shellPath?: string }} [options]
  *   custom tool definitions registered on every session this port creates
- *   or opens; pi extensions loaded into each of them; the directory `trash` moves session files into; and the
- *   default model pi's settings name for new sessions
+ *   or opens; pi extensions loaded into each of them; the directory `trash` moves session files into;
+ *   the default model pi's settings name for new sessions; and `shellPath`,
+ *   the shell every command runs on — the model's `bash` tool and the
+ *   user's own commands alike — bound in place of pi's own lookup
  * @returns {Omit<SessionsPort, 'search'>} everything but chat search,
  *   which the session index provides
  */
@@ -446,6 +484,20 @@ export const createPiSessions = (pi, options = {}) => {
   let titleRegistry = null
   /** @type {import('./server.mjs').TitleUsage} */
   let titleUsage = { calls: 0, input: 0, output: 0, total: 0, cost: 0 }
+  /**
+   * Pi's own shell for a session's commands — the shell pi-serve resolved —
+   * with editors turned off; pi's default when the SDK offers no shell
+   * factory.
+   *
+   * @returns {import('./editorless.mjs').ShellOperations | undefined}
+   */
+  const editorlessShell = () => {
+    const local = /** @type {any} */ (pi).createLocalBashOperations
+    if (typeof local !== 'function') return undefined
+    return editorlessOperations(
+      local(options.shellPath === undefined ? {} : { shellPath: options.shellPath }),
+    )
+  }
   /** A model registry of its own for naming chats, built once from pi's settings. */
   const titleRegistryOf = () => {
     titleRegistry ??= /** @type {any} */ (pi).ModelRuntime.create().then(
@@ -466,7 +518,8 @@ export const createPiSessions = (pi, options = {}) => {
   /**
    * Options for createAgentSession, carrying any configured custom tools
    * and, when extensions are configured, a resource loader for the chat's
-   * folder that loads them alongside everything pi discovers itself.
+   * folder that loads them alongside everything pi discovers itself. The
+   * resolved shell comes first: it replaces pi's own `bash` tool by name.
    *
    * @param {unknown} sessionManager
    * @param {string | undefined} cwd the folder the chat runs in
@@ -475,7 +528,12 @@ export const createPiSessions = (pi, options = {}) => {
   const sessionOpts = async (sessionManager, cwd) => {
     /** @type {{ sessionManager: unknown, customTools?: unknown[], resourceLoader?: unknown }} */
     const opts = { sessionManager }
-    if (options.customTools !== undefined) opts.customTools = options.customTools
+    const bash =
+      cwd === undefined
+        ? undefined
+        : bashToolFor(/** @type {any} */ (pi), { cwd, shellPath: options.shellPath })
+    const customTools = [...(bash === undefined ? [] : [bash]), ...(options.customTools ?? [])]
+    if (bash !== undefined || options.customTools !== undefined) opts.customTools = customTools
     if (options.extensions !== undefined && cwd !== undefined) {
       const loader = new /** @type {any} */ (pi).DefaultResourceLoader({
         cwd,
@@ -520,6 +578,7 @@ export const createPiSessions = (pi, options = {}) => {
         /** @type {any} */ (session),
         () => registryOf(/** @type {any} */ (session)),
         options.visionTools ?? [],
+        editorlessShell,
       )
     },
     async open(/** @type {string} */ id) {
@@ -538,6 +597,7 @@ export const createPiSessions = (pi, options = {}) => {
         /** @type {any} */ (session),
         () => registryOf(/** @type {any} */ (session)),
         options.visionTools ?? [],
+        editorlessShell,
       )
     },
     async suggestTitle(/** @type {string} */ firstMessage) {
@@ -606,6 +666,8 @@ export const createPiSessions = (pi, options = {}) => {
       if (options.trashDir === undefined) throw new Error('no trash directory configured')
       await mkdir(options.trashDir, { recursive: true })
       await rename(info.path, freePath(options.trashDir, basename(info.path)))
+      const artifacts = join(dirname(dirname(info.path)), id)
+      if (existsSync(artifacts)) await rename(artifacts, freePath(options.trashDir, id))
       return true
     },
     async listTrash() {
@@ -632,6 +694,10 @@ export const createPiSessions = (pi, options = {}) => {
       const home = /** @type {string} */ (manager.getSessionDir())
       await mkdir(home, { recursive: true })
       await rename(info.path, freePath(home, basename(info.path)))
+      const trashedArtifacts = join(dirname(info.path), id)
+      if (existsSync(trashedArtifacts)) {
+        await rename(trashedArtifacts, join(dirname(home), id))
+      }
       return true
     },
     async recent(/** @type {number} */ limit) {

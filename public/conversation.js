@@ -19,16 +19,48 @@ import { splitDocuments } from './documents.js'
  * @typedef {{ data: string, mimeType: string }} WireImage
  * @typedef {{ role: 'user', text: string, images?: WireImage[], documents?: import('./documents.js').DocumentCard[] }} UserTurn
  * @typedef {{ role: 'assistant', blocks: Block[], error: string | null }} AssistantTurn
- * @typedef {UserTurn | AssistantTurn} Turn
+ * @typedef {{
+ *   role: 'bash', id: string, command: string, output: string, exitCode: number | null,
+ *   cancelled: boolean, excluded: boolean, running: boolean,
+ * }} BashTurn a shell command you ran with `!` (or `!!`, `excluded` from the model);
+ *   `id` names a streaming command, empty once stored
+ * @typedef {UserTurn | AssistantTurn | BashTurn} Turn
  *
  * @typedef {{ type: 'thinking', text: string }
  *   | { type: 'text', text: string }
  *   | { type: 'toolCall', id: string, name: string, args: Record<string, unknown> }} WireBlock
  * @typedef {{ role: 'user', text: string, images?: WireImage[] }
  *   | { role: 'assistant', content: WireBlock[], stopReason?: string, errorMessage?: string }
- *   | { role: 'toolResult', toolCallId: string, text: string, isError: boolean, durationMs?: number, images?: WireImage[], diff?: string }} WireMessage
+ *   | { role: 'toolResult', toolCallId: string, text: string, isError: boolean, durationMs?: number, images?: WireImage[], diff?: string }
+ *   | { role: 'bash', command: string, output: string, exitCode: number | null, cancelled: boolean, excluded: boolean }} WireMessage
  * @typedef {{ type: string } & Record<string, unknown>} WireEvent
  */
+
+/**
+ * The line an artifact tool result ends with, naming the artifact to open:
+ * the transcript is the only thing that survives a restart, so the card
+ * the app draws is keyed off this marker rather than in-memory details.
+ */
+export const ARTIFACT_MARKER = 'pichat-artifact'
+
+/**
+ * The artifact an `artifact` tool step produced, from its result text;
+ * null for anything that is not a finished artifact result.
+ *
+ * @param {ThinkingBlock | TextBlock | WireBlock | any} step
+ * @returns {{ id: string, title: string, language: string } | null}
+ */
+export const artifactOf = (step) => {
+  if (step?.type !== 'tool' || step.name !== 'artifact' || step.status !== 'done') return null
+  const id = /** @type {RegExpMatchArray | null} */ (
+    step.output.match(new RegExp(`${ARTIFACT_MARKER} ([0-9a-f-]{36})`))
+  )?.[1]
+  const named = /** @type {RegExpMatchArray | null} */ (
+    step.output.match(/Artifact “(.+?)” \((\w+)\) saved/)
+  )
+  if (id === undefined || id === null || named === null) return null
+  return { id, title: named[1] ?? '', language: named[2] ?? '' }
+}
 
 /**
  * @param {WireBlock} block
@@ -128,6 +160,9 @@ export const fromWire = (messages) =>
         ...turns,
         { role: 'assistant', blocks: message.content.map(blockFromWire), error: errorOf(message) },
       ]
+    }
+    if (message.role === 'bash') {
+      return [...turns, { ...message, id: '', running: false }]
     }
     return updateTool(turns, message.toolCallId, (tool) => ({
       ...tool,
@@ -247,9 +282,81 @@ export const applyEvent = (turns, event) => {
           : {}),
         ...(typeof event.diff === 'string' ? { diff: event.diff } : {}),
       }))
+    case 'bash_start':
+      return [
+        ...turns,
+        {
+          role: 'bash',
+          id: str(event.id),
+          command: str(event.command),
+          output: '',
+          exitCode: null,
+          cancelled: false,
+          excluded: event.excluded === true,
+          running: true,
+        },
+      ]
+    case 'bash_output':
+      return updateBash(turns, str(event.id), (bash) => ({
+        ...bash,
+        output: bash.output + str(event.delta),
+      }))
+    case 'bash_end':
+      return updateBash(turns, str(event.id), (bash) => ({
+        ...bash,
+        output: typeof event.output === 'string' ? event.output : bash.output,
+        exitCode: typeof event.exitCode === 'number' ? event.exitCode : null,
+        cancelled: event.cancelled === true,
+        running: false,
+      }))
     default:
       return turns
   }
+}
+
+/**
+ * Replace the streaming shell turn with the given id, searching newest first.
+ *
+ * @param {Turn[]} turns
+ * @param {string} id
+ * @param {(bash: BashTurn) => BashTurn} update
+ * @returns {Turn[]} turns, unchanged when no shell turn has the id
+ */
+const updateBash = (turns, id, update) => {
+  const at = turns.findLastIndex((turn) => turn.role === 'bash' && turn.id === id)
+  if (at === -1) return turns
+  return turns.map((turn, i) => (i === at ? update(/** @type {BashTurn} */ (turn)) : turn))
+}
+
+/**
+ * Whether the transcript ends in the live "Thinking…" row: while it
+ * streams, unless an activity row already shows the live work or a
+ * command of yours is still running.
+ *
+ * @param {boolean} streaming
+ * @param {Segment[]} laid the rows from `segments`
+ * @returns {boolean}
+ */
+export const showsThinking = (streaming, laid) => {
+  const last = laid.at(-1)
+  if (!streaming || last?.kind === 'activity') return false
+  return !(last?.kind === 'shell' && last.running)
+}
+
+/**
+ * A composer message that runs as a shell command: `!command` runs it and
+ * hands the output to the model with your next message, `!!command` keeps
+ * it from the model. A bare `!` is no command.
+ *
+ * @param {string} text
+ * @returns {{ command: string, excluded: boolean } | null}
+ */
+export const parseShell = (text) => {
+  const trimmed = text.trim()
+  if (!trimmed.startsWith('!')) return null
+  const excluded = trimmed.startsWith('!!')
+  const command = trimmed.slice(excluded ? 2 : 1).trim()
+  return command === '' ? null : { command, excluded }
 }
 
 /**
@@ -316,6 +423,59 @@ export const segmentPhotos = (segment) => {
   return segment.steps.flatMap((step) => (step.type === 'tool' ? (step.images ?? []) : []))
 }
 
+const EXIT_LINE = /\n+Command exited with code (\d+)\s*$/
+
+/**
+ * How a command the agent ran ended, so it can be drawn like a command
+ * from the composer: pi ends a failed result with "Command exited with
+ * code N", which is lifted out of the output to stand as the status. A
+ * result that failed without the line (a refusal, a timeout) keeps its
+ * text whole and has no code. A result that finished counts as exit 0
+ * whatever its text says; one still running has no outcome yet.
+ *
+ * @param {ToolBlock} tool
+ * @returns {{ output: string, exitCode: number | null }}
+ */
+export const shellOutcome = (tool) => {
+  if (tool.status === 'done') return { output: tool.output, exitCode: 0 }
+  if (tool.status !== 'error') return { output: tool.output, exitCode: null }
+  const exit = tool.output.match(EXIT_LINE)
+  return exit === null
+    ? { output: tool.output, exitCode: null }
+    : { output: tool.output.slice(0, exit.index), exitCode: Number(exit[1]) }
+}
+
+/**
+ * The command a bash step ran, in full; a call that lost its command
+ * falls back to its one-line header.
+ *
+ * @param {ToolBlock} tool
+ * @returns {string}
+ */
+export const commandOf = (tool) => {
+  const { command } = tool.args
+  return typeof command === 'string' ? command : toolSummary('bash', tool.args)
+}
+
+/**
+ * What a long press on a command card copies: the command, then what it
+ * printed, as the card shows them — without pi's exit line. Null where
+ * there is no command: another kind of step, or no step named.
+ *
+ * @param {Segment} segment
+ * @param {number | null} step an activity row's step; null for a command of the user's own
+ * @returns {string | null}
+ */
+export const commandCopy = (segment, step) => {
+  if (segment.kind === 'shell') {
+    return [segment.command, segment.output].filter((part) => part !== '').join('\n')
+  }
+  if (segment.kind !== 'activity' || step === null) return null
+  const block = segment.steps[step]
+  if (block === undefined || block.type !== 'tool' || block.name !== 'bash') return null
+  return [commandOf(block), shellOutcome(block).output].filter((part) => part !== '').join('\n')
+}
+
 /**
  * One-line header for a tool call, in the spirit of pi's terminal view.
  *
@@ -327,6 +487,9 @@ export const toolSummary = (name, args) => {
   if (name === 'bash' && typeof args.command === 'string') return `$ ${args.command}`
   if (name === 'web_search' && typeof args.query === 'string') return `web_search "${args.query}"`
   if (name === 'install' && typeof args.packages === 'string') return `install ${args.packages}`
+  if (name === 'watch_video' && typeof args.url === 'string') return `watch_video ${args.url}`
+  if (name === 'youtube_search' && typeof args.query === 'string')
+    return `youtube_search "${args.query}"`
   if (typeof args.path === 'string') return `${name} ${args.path}`
   const json = JSON.stringify(args)
   return json === '{}' ? name : `${name} ${json}`
@@ -336,7 +499,8 @@ export const toolSummary = (name, args) => {
  * @typedef {{ kind: 'user', text: string, images?: WireImage[], documents?: import('./documents.js').DocumentCard[] }
  *   | { kind: 'text', text: string }
  *   | { kind: 'error', text: string }
- *   | { kind: 'activity', steps: Array<ThinkingBlock | ToolBlock> }} Segment
+ *   | { kind: 'activity', steps: Array<ThinkingBlock | ToolBlock> }
+ *   | { kind: 'shell', command: string, output: string, exitCode: number | null, cancelled: boolean, excluded: boolean, running: boolean }} Segment
  */
 
 /**
@@ -365,6 +529,11 @@ export const segments = (turns) => {
       out.push(row)
       continue
     }
+    if (turn.role === 'bash') {
+      const { role, id, ...shell } = turn
+      out.push({ kind: 'shell', ...shell })
+      continue
+    }
     for (const block of turn.blocks) {
       if (block === undefined) continue
       if (block.type === 'text') {
@@ -385,7 +554,8 @@ const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`
 
 /**
  * Where each reply ends and its whole text as markdown, for the copy
- * button under it. A reply is the run of rows between two user messages;
+ * button under it. A reply is the run of rows between two of your rows
+ * (messages or shell commands);
  * its text rows join with blank lines. Replies without text get none.
  *
  * @param {Segment[]} laid the rows from `segments`
@@ -400,9 +570,11 @@ export const replyCopies = (laid) => {
   laid.forEach((segment, i) => {
     if (segment.kind === 'text') texts.push(segment.text)
     const next = laid[i + 1]
-    const ends = segment.kind !== 'user' && (next === undefined || next.kind === 'user')
+    const yours = (/** @type {Segment | undefined} */ row) =>
+      row !== undefined && (row.kind === 'user' || row.kind === 'shell')
+    const ends = !yours(segment) && (next === undefined || yours(next))
     if (ends && texts.length > 0) out.push({ after: i, text: texts.join('\n\n') })
-    if (ends || segment.kind === 'user') texts = []
+    if (ends || yours(segment)) texts = []
   })
   return out
 }
@@ -415,15 +587,22 @@ export const replyCopies = (laid) => {
  * text or output. Install cards show their progress open or shut. The
  * live row renders differently (dots, a live label), so its print carries
  * a live marker: when streaming moves on to the answer text, the row it
- * leaves behind is rebuilt instead of kept showing the live state.
+ * leaves behind is rebuilt instead of kept showing the live state. A row
+ * animating out carries a closing marker: its content stays shown while
+ * it plays its exit, and the marker makes the rebuild remake it — the
+ * fresh node plays the exit once, and when the marker drops the row
+ * remakes settled, leaving no phase class behind for a later rebuild to
+ * replay.
  *
  * @param {Segment[]} laid the rows from `segments`
  * @param {(key: string) => boolean} shown whether a disclosure's content is on screen
+ * @param {Set<string>} [closing] the disclosure keys still animating out, raw
+ *   (no session prefix)
  * @param {number} [liveIndex] the row rendered live, -1 when none
  * @returns {string[]}
  */
-export const transcriptPrint = (laid, shown, liveIndex = -1) =>
-  laid.map((segment, i) => segmentPrint(segment, i, shown, i === liveIndex))
+export const transcriptPrint = (laid, shown, closing = new Set(), liveIndex = -1) =>
+  laid.map((segment, i) => segmentPrint(segment, i, shown, i === liveIndex, closing))
 
 /**
  * Which of the next transcript rows a rebuild keeps as DOM: a row whose
@@ -451,9 +630,10 @@ export const reusedRows = (previous, next) => {
  * @param {number} index the row's position, for its disclosure keys
  * @param {(key: string) => boolean} shown
  * @param {boolean} live whether this row renders as the live row
+ * @param {Set<string>} closing the disclosure keys still animating out
  * @returns {string}
  */
-const segmentPrint = (segment, index, shown, live) => {
+const segmentPrint = (segment, index, shown, live, closing) => {
   if (segment.kind === 'user') {
     return JSON.stringify([
       'user',
@@ -464,7 +644,10 @@ const segmentPrint = (segment, index, shown, live) => {
   }
   if (segment.kind === 'text') return JSON.stringify(['text', segment.text])
   if (segment.kind === 'error') return JSON.stringify(['error', segment.text])
-  return activityPrint(segment.steps, `a${index}`, shown, live)
+  if (segment.kind === 'shell') {
+    return JSON.stringify(['shell', ...Object.values(segment), shown(`s${index}`)])
+  }
+  return activityPrint(segment.steps, `a${index}`, shown, live, closing)
 }
 
 /**
@@ -472,9 +655,10 @@ const segmentPrint = (segment, index, shown, live) => {
  * @param {string} key the row's disclosure key
  * @param {(key: string) => boolean} shown
  * @param {boolean} live whether this row renders as the live row
+ * @param {Set<string>} closing the disclosure keys still animating out
  * @returns {string}
  */
-const activityPrint = (steps, key, shown, live) => {
+const activityPrint = (steps, key, shown, live, closing) => {
   const last = steps.at(-1)
   const parts = [
     'activity',
@@ -488,10 +672,31 @@ const activityPrint = (steps, key, shown, live) => {
     ...steps.flatMap((step) =>
       step.type === 'tool' && step.name === 'install' ? [step.status, step.output] : [],
     ),
+    ...steps.flatMap((step) =>
+      step.type === 'tool' && step.name === 'install'
+        ? [shown(`install:${step.id}`) ? 'install-open' : 'install-shut']
+        : [],
+    ),
   ]
   if (shown(key)) {
-    parts.push(...steps.map((step, j) => stepPrint(step, shown(`${key}:${j}`))))
+    parts.push(
+      ...steps.map((step, j) =>
+        stepPrint(
+          step,
+          shown(`${key}:${j}`),
+          step.type === 'tool' && step.name === 'bash' && shown(`c${key.slice(1)}:${j}`),
+        ),
+      ),
+    )
   }
+  const closingOut =
+    closing.has(key) ||
+    steps.some((_, j) => closing.has(`${key}:${j}`)) ||
+    steps.some(
+      (step) =>
+        step.type === 'tool' && step.name === 'install' && closing.has(`install:${step.id}`),
+    )
+  if (closingOut) parts.push('closing')
   return JSON.stringify(parts)
 }
 
@@ -500,12 +705,12 @@ const activityPrint = (steps, key, shown, live) => {
  * @param {boolean} open whether the step's own disclosure is on screen
  * @returns {string}
  */
-const stepPrint = (step, open) => {
+const stepPrint = (step, open, commandOpen = false) => {
   if (step.type === 'thinking') {
     return JSON.stringify(open ? ['thinking', step.text] : ['thinking'])
   }
   const head = [step.name, step.status, toolSummary(step.name, step.args), step.diff ?? '']
-  return JSON.stringify(open ? [...head, step.output, step.durationMs ?? ''] : head)
+  return JSON.stringify(open ? [...head, step.output, step.durationMs ?? '', commandOpen] : head)
 }
 
 /**
@@ -523,6 +728,9 @@ export const liveLabel = (steps) => {
   if (last.name === 'bash') return 'Running a command…'
   if (last.name === 'read') return 'Reading a file…'
   if (last.name === 'edit' || last.name === 'write') return 'Editing a file…'
+  if (last.name === 'watch_video') return 'Watching a video…'
+  if (last.name === 'video_frame') return 'Looking closely at the video…'
+  if (last.name === 'youtube_search') return 'Searching YouTube…'
   return 'Running a command…'
 }
 
@@ -572,7 +780,13 @@ export const activityLabel = (steps) => {
           ? `read ${count(total, 'file')}`
           : name === 'edit'
             ? `edited ${count(total, 'file')}`
-            : `used ${name}`
+            : name === 'watch_video'
+              ? `watched ${count(total, 'video')}`
+              : name === 'video_frame'
+                ? `looked at ${count(total, 'video moment')}`
+                : name === 'youtube_search'
+                  ? 'searched YouTube'
+                  : `used ${name}`
     return failed > 0 ? `${phrase} (${failed} failed)` : phrase
   })
   const text = parts.join(', ')

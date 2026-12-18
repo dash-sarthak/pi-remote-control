@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { chmod, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
 import { seedProfile, settled } from '../tools/visual/ff-shot.mjs'
@@ -88,6 +91,135 @@ describe('the java tool fetcher', () => {
   })
 })
 
+describe('the artifact vendor fetcher', () => {
+  /** Every `https://…` URL the fetcher downloads from, paired with the
+   * sha256 pins that follow it in the same call.
+   * @returns {Promise<{url: string, pins: string[]}[]>} */
+  const pinnedFetches = async () => {
+    const script = await readFile(
+      new URL('../tools/fetch-artifact-vendor.sh', import.meta.url),
+      'utf8',
+    )
+    return [...script.matchAll(/^fetch_pinned \\\n((?:[ \t]+.*\n?)*)/gm)].map(([, call = '']) => ({
+      url: call.match(/https:\/\/\S+/)?.[0]?.replace(/"$/, '') ?? '',
+      pins: call.match(/\b[0-9a-f]{64}\b/g) ?? [],
+    }))
+  }
+
+  it('pins every download by an https url and a sha256', async () => {
+    const fetches = await pinnedFetches()
+    assert.equal(fetches.length, 3, 'react, react-dom and babel-standalone')
+    for (const { url, pins } of fetches) {
+      assert.match(url, /^https:\/\//, 'every fetch needs an https url')
+      assert.equal(pins.length, 1, `${url} must carry a sha256 pin`)
+    }
+  })
+
+  it('vendors the umd react builds and babel standalone from the npm cdn', async () => {
+    const urls = (await pinnedFetches()).map(({ url }) => url)
+    assert.ok(
+      urls.some((url) =>
+        /^https:\/\/cdn\.jsdelivr\.net\/npm\/react@18\..+\/umd\/react\.production\.min\.js$/.test(
+          url,
+        ),
+      ),
+      'react umd',
+    )
+    assert.ok(
+      urls.some((url) =>
+        /^https:\/\/cdn\.jsdelivr\.net\/npm\/react-dom@18\..+\/umd\/react-dom\.production\.min\.js$/.test(
+          url,
+        ),
+      ),
+      'react-dom umd',
+    )
+    assert.ok(
+      urls.some((url) =>
+        /^https:\/\/cdn\.jsdelivr\.net\/npm\/@babel\/standalone@7\..+\/babel\.min\.js$/.test(url),
+      ),
+      'babel standalone',
+    )
+  })
+})
+
+describe('the sherpa-onnx fetcher', () => {
+  const scriptUrl = new URL('../tools/fetch-sherpa.sh', import.meta.url)
+
+  /** Every `https://…` URL the fetcher downloads from, paired with the
+   * sha256 pins that follow it in the same call.
+   * @returns {Promise<{url: string, pins: string[]}[]>} */
+  const pinnedFetches = async () => {
+    const script = await readFile(scriptUrl, 'utf8')
+    return [...script.matchAll(/^fetch\w* \\\n((?:[ \t]+.*\n?)*)/gm)].map(([, call = '']) => ({
+      url: call.match(/https:\/\/\S+/)?.[0] ?? '',
+      pins: call.match(/\b[0-9a-f]{64}\b/g) ?? [],
+    }))
+  }
+
+  it('pins every download by an https url and a sha256', async () => {
+    const fetches = await pinnedFetches()
+    assert.equal(fetches.length, 5, 'the libs, then encoder, decoder, joiner and tokens')
+    for (const { url, pins } of fetches) {
+      assert.match(url, /^https:\/\//, 'every fetch needs an https url')
+      assert.equal(pins.length, 1, `${url} must carry exactly one sha256 pin`)
+    }
+  })
+
+  it('takes the prebuilt termux libraries from the k2-fsa release, not a local build', async () => {
+    const urls = (await pinnedFetches()).map(({ url }) => url)
+    assert.ok(
+      urls.some((url) =>
+        /^https:\/\/github\.com\/k2-fsa\/sherpa-onnx\/releases\/download\/v[\d.]+\/sherpa-onnx-v[\d.]+-android-aarch64-termux-shared\.tar\.bz2$/.test(
+          url,
+        ),
+      ),
+    )
+  })
+
+  it('takes the streaming zipformer english int8 model, all four files from one repo', async () => {
+    const urls = (await pinnedFetches()).map(({ url }) => url)
+    const repo =
+      'https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26/resolve/main/'
+    for (const part of ['encoder', 'decoder', 'joiner']) {
+      assert.ok(
+        urls.includes(`${repo}${part}-epoch-99-avg-1-chunk-16-left-64.int8.onnx`),
+        `${part} must come from the pinned model repo`,
+      )
+    }
+    assert.ok(urls.includes(`${repo}tokens.txt`))
+  })
+
+  it('refuses a download whose sha256 is wrong and leaves nothing half-installed behind', async () => {
+    const work = await mkdtemp(join(tmpdir(), 'fetch-sherpa-'))
+    const bin = join(work, 'bin')
+    const dest = join(work, 'sherpa-onnx')
+    await mkdir(bin)
+    // A curl that answers every url with the wrong bytes.
+    await writeFile(
+      join(bin, 'curl'),
+      '#!/data/data/com.termux/files/usr/bin/bash\n' +
+        'while [[ $# -gt 0 ]]; do [[ $1 == -o ]] && { echo junk > "$2"; exit 0; }; shift; done\nexit 2\n',
+    )
+    await chmod(join(bin, 'curl'), 0o755)
+    const run = await new Promise((resolve) => {
+      execFile(
+        'bash',
+        [scriptUrl.pathname, dest],
+        { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } },
+        (error, _stdout, stderr) => resolve({ code: error?.code ?? 0, stderr }),
+      )
+    })
+    assert.notEqual(run.code, 0)
+    assert.match(run.stderr, /sha256 mismatch/)
+    /** @param {string} dir @returns {Promise<string[]>} every file under dir */
+    const files = async (dir) =>
+      (await readdir(dir, { recursive: true, withFileTypes: true }))
+        .filter((entry) => entry.isFile())
+        .map((entry) => join(entry.parentPath, entry.name))
+    assert.deepEqual(await files(dest).catch(() => []), [])
+  })
+})
+
 describe('the apk build', () => {
   const script = () => readFile(new URL('../tools/build-apk.sh', import.meta.url), 'utf8')
 
@@ -143,8 +275,9 @@ describe('the restart recipe', () => {
     assert.match(recipe('restart'), /termux-wake-lock/)
   })
 
-  it('waits for the health endpoint before declaring the restart done', () => {
-    assert.match(recipe('restart'), /api\/workspaces/)
+  it("waits for pi-serve's root over https, open to every caller, before declaring the restart done", () => {
+    assert.match(recipe('restart'), /fetch\('https:\/\/127\.0\.0\.1:7777\/'\)/)
+    assert.match(recipe('restart'), /NODE_EXTRA_CA_CERTS=.*identity\/cert\.pem/)
   })
 
   it('reports failure with the server log when the health endpoint never comes up', () => {

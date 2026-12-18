@@ -13,10 +13,10 @@ pi-serve-start() {
 pi-serve-status() {
   local daemon server
   daemon=$(pgrep -f '^bash .*tools/pi-serve-daemon' | head -1)
-  server=$(pgrep -f '^node src/main[.]mjs' | head -1)
+  server=$(bash "$PICHAT_HOME/tools/pi-serve-pid")
   echo "supervisor: ${daemon:-stopped}"
   echo "server: ${server:-stopped}"
-  if curl -sf -o /dev/null --max-time 2 http://127.0.0.1:7777/api/workspaces; then
+  if curl -sf -o /dev/null --max-time 2 --cacert "$HOME/.pichat/identity/cert.pem" https://127.0.0.1:7777/; then
     echo "health: up"
   else
     echo "health: down"
@@ -34,6 +34,8 @@ pi-serve-log() {
 # Stops the supervisor first so it cannot resurrect the server mid-stop.
 pi-serve-stop() {
   pkill -f '^bash .*tools/pi-serve-daemon' 2>/dev/null
+  local server
+  server=$(bash "$PICHAT_HOME/tools/pi-serve-pid") && kill "$server" 2>/dev/null
   pkill -f '^node src/main[.]mjs' 2>/dev/null
   echo 'pi-serve stopped'
 }
