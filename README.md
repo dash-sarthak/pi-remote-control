@@ -25,13 +25,14 @@ pnpm dev:android                           # start the app (Expo Go)
 
 ## Layout
 
-| Path                | What                                                                                                                   |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `apps/mobile`       | Expo app (SDK, expo-router, TypeScript)                                                                                |
-| `apps/bridge`       | Bridge daemon (Node): pi RPC transport, sessions, WebSocket server, see [apps/bridge/README.md](apps/bridge/README.md) |
-| `packages/protocol` | Phone ⇄ bridge WebSocket protocol, see [packages/protocol/README.md](packages/protocol/README.md)                      |
-| `packages/tooling`  | Repository checks: custom lint rules, harness-parity test                                                              |
-| `.agents/skills`    | Skills shared by Claude Code and pi (judge)                                                                            |
+| Path                | What                                                                                                                           |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/mobile`       | Expo app (SDK, expo-router, TypeScript)                                                                                        |
+| `apps/bridge`       | Bridge daemon (Node): pi RPC transport, sessions, WebSocket server, see [apps/bridge/README.md](apps/bridge/README.md)         |
+| `packages/protocol` | Phone ⇄ bridge WebSocket protocol, see [packages/protocol/README.md](packages/protocol/README.md)                              |
+| `packages/client`   | Phone client core: connection, pairing, transcript, session mirror. See [packages/client/README.md](packages/client/README.md) |
+| `packages/tooling`  | Repository checks: custom lint rules, harness-parity test                                                                      |
+| `.agents/skills`    | Skills shared by Claude Code and pi (judge)                                                                                    |
 
 ## Docs
 

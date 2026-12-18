@@ -77,6 +77,7 @@ Every frame is one UTF-8 JSON object in a WebSocket text frame, with a `type` di
 
 - `parseClientRequest(value)`: the bridge validates each phone frame with it. Returns `{ ok: true, request }` or `{ ok: false, id, reason }`.
 - `isServerMessage(value)`: the phone validates each bridge frame with it. It checks the frame shape, not the contents of a success `result`.
+- `isResultFor(type, result)`: the phone validates a success `result` for its request type with it. It uses `isProjectSummary` and `isSessionSummary`. `pi_command` only needs a `data` field, because that data is pi's.
 - `CLIENT_REQUEST_TYPES`, `ERROR_CODES`, `PROTOCOL_VERSION`, and the types above. `ResultByRequest` maps each request type to its `result`.
 - Pairing: `formatPairingLink`, `parsePairingLink` (parsed by hand, because React Native's `URL` lacks full `searchParams`), `isClientSecret`, `authorizationHeader`, `presentedSecret`, `parsePairRequest`, `isPairResponse`, `PAIRING_ERROR_CODES`, `PAIR_PATH`, `AUTH_CHECK_PATH`, `CLOSE_CODE_UNPAIRED`, `CLOSE_CODE_SHUTDOWN`.
 
@@ -85,3 +86,5 @@ Every frame is one UTF-8 JSON object in a WebSocket text frame, with a `type` di
 `test/messages.test.ts` covers every request type and every server message type, including rejections, and checks that a rejected request keeps any usable `id`.
 
 `test/pairing.test.ts` covers link round trips (including IPv6), rejected links, secret and header handling, pair request and response validation, and the version and close-code constants.
+
+`test/results.test.ts` covers the accepted and refused result shapes for every request type.

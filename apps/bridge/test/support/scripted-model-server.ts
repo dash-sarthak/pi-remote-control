@@ -19,14 +19,23 @@ export interface ScriptedModelServer {
   readonly close: () => Promise<void>;
 }
 
+/** One scripted model turn: streamed text, or a single tool call pi will execute. */
+export type ScriptedTurn =
+  | { readonly text: readonly string[] }
+  | { readonly toolCall: { readonly name: string; readonly arguments: Record<string, unknown> } };
+
 /**
  * Starts a scripted model server on an ephemeral localhost port.
  *
- * @param replyChunks - Text fragments streamed, in order, as `delta.content`.
+ * @param script - Text fragments streamed as `delta.content` on every
+ *   request, or `{ turns }`: request N gets turn N (the last turn repeats).
  */
 export async function startScriptedModelServer(
-  replyChunks: readonly string[],
+  script: readonly string[] | { readonly turns: readonly ScriptedTurn[] },
 ): Promise<ScriptedModelServer> {
+  const turns: readonly ScriptedTurn[] = Array.isArray(script)
+    ? [{ text: script as readonly string[] }]
+    : (script as { readonly turns: readonly ScriptedTurn[] }).turns;
   let requests = 0;
   const bodies: unknown[] = [];
   const server: Server = createServer((request, response) => {
@@ -48,11 +57,24 @@ export async function startScriptedModelServer(
           model: 'scripted',
           choices: [{ index: 0, delta, finish_reason: finishReason }],
         })}\n\n`;
+      const turn = turns[Math.min(requests - 1, turns.length - 1)] ?? { text: [] };
       response.write(chunk({ role: 'assistant', content: '' }, null));
-      for (const text of replyChunks) {
-        response.write(chunk({ content: text }, null));
+      if ('toolCall' in turn) {
+        const call = {
+          index: 0,
+          id: `call_${requests}`,
+          type: 'function',
+          function: {
+            name: turn.toolCall.name,
+            arguments: JSON.stringify(turn.toolCall.arguments),
+          },
+        };
+        response.write(chunk({ tool_calls: [call] }, null));
+        response.write(chunk({}, 'tool_calls'));
+      } else {
+        for (const text of turn.text) response.write(chunk({ content: text }, null));
+        response.write(chunk({}, 'stop'));
       }
-      response.write(chunk({}, 'stop'));
       response.end('data: [DONE]\n\n');
     });
   });

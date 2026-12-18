@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ### Added
 
+- `@pirc/client`, the phone app's connection core. It pairs from a scanned link, stays connected (reconnecting with backoff, and recognising when the phone is unpaired or the bridge is incompatible), and keeps each session's chat in sync, including after a dropped connection. It is tested against the real bridge and pi, including a real tool call.
 - Pairing (`pnpm --filter @pirc/bridge pair`): shows a one-time QR code that a phone redeems with its own secret. Every connection must then present that secret, and `pair --list` and `pair --revoke` manage paired phones (a revoked phone is disconnected within seconds). The bridge can now listen on the laptop's Tailscale address (`"host": "tailscale"`), so a real phone can reach it (RUNBOOK.md#pair-a-phone-pair).
 - Bridge sessions run a fixed toolset in auto mode: the model is offered exactly `read`, `bash`, `edit`, and `write`, and tool calls never wait for approval. Extensions, MCP servers, and project `.pi/` resources are not loaded, and any extension dialog is cancelled so a session never hangs.
 - Bridge server (`pnpm --filter @pirc/bridge serve --config FILE`): serves pi sessions to phones over a WebSocket. It reads a list of allowed project folders, keeps sessions running when the phone disconnects, and shuts down cleanly on Ctrl+C. It listens on loopback only until pairing exists (RUNBOOK.md#run-the-bridge-serve).

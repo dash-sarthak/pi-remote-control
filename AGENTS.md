@@ -46,7 +46,8 @@ Claude Code and pi must behave identically in this repository. Both read the sam
 ## Conventions
 
 - TypeScript strict everywhere (`tsconfig.base.json`); type-aware `strictTypeChecked` lint; no `any` without a comment explaining why.
-- Phone ⇄ bridge message shapes are defined in `packages/protocol` first; `apps/bridge` and `apps/mobile` consume them. Never redefine an envelope inline. Bridge ⇄ pi record shapes live in `apps/bridge/src/pi-rpc/records.ts`.
+- Phone ⇄ bridge message shapes are defined in `packages/protocol` first; `apps/bridge` and `apps/mobile` consume them. Never redefine an envelope inline.
+- Everything the phone does over the network goes through `packages/client` (connection, pairing, transcript, session mirror). `apps/mobile` never opens sockets or calls the bridge directly; new network behaviour is added to the client, with tests against the real bridge. Bridge ⇄ pi record shapes live in `apps/bridge/src/pi-rpc/records.ts`.
 - The bridge's pi RPC stream is JSONL over a byte stream: split records on LF only, strip an optional leading CR, and never use Node's `readline` (it also splits on U+2028/U+2029, which are legal inside JSON strings). Use `JsonlDecoder`.
 - Errors propagate; do not swallow them. At trust boundaries (WS input, RPC records), validate with explicit type guards.
 - Every user-facing flow must handle disconnects: reconnect + resync is part of the feature, not an afterthought.

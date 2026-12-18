@@ -239,6 +239,61 @@ export function isServerMessage(value: unknown): value is ServerMessage {
   }
 }
 
+/**
+ * Returns true when `value` is a valid `result` for a successful response to
+ * a request of type `type` (see {@link ResultByRequest}). Use on the phone
+ * before reading a result; `pi_command` data is pi's and is not checked further.
+ *
+ * @param type - The type of the request the response answers.
+ * @param value - The response's untrusted `result`.
+ */
+export function isResultFor<T extends ClientRequestType>(
+  type: T,
+  value: unknown,
+): value is ResultByRequest[T] {
+  if (!isObject(value)) return false;
+  switch (type) {
+    case 'list_projects':
+      return Array.isArray(value.projects) && value.projects.every(isProjectSummary);
+    case 'list_sessions':
+      return Array.isArray(value.sessions) && value.sessions.every(isSessionSummary);
+    case 'create_session':
+    case 'resume_session':
+      return isSessionSummary(value.session);
+    case 'close_session':
+      return true;
+    case 'pi_command':
+      return 'data' in value;
+    default:
+      return false;
+  }
+}
+
+/**
+ * Returns true when `value` has the shape of a {@link ProjectSummary}.
+ *
+ * @param value - Untrusted input.
+ */
+export function isProjectSummary(value: unknown): value is ProjectSummary {
+  return isObject(value) && isNonEmptyString(value.cwd) && typeof value.name === 'string';
+}
+
+/**
+ * Returns true when `value` has the shape of a {@link SessionSummary}.
+ *
+ * @param value - Untrusted input.
+ */
+export function isSessionSummary(value: unknown): value is SessionSummary {
+  return (
+    isObject(value) &&
+    isNonEmptyString(value.id) &&
+    isNonEmptyString(value.cwd) &&
+    typeof value.title === 'string' &&
+    typeof value.modified === 'number' &&
+    typeof value.live === 'boolean'
+  );
+}
+
 function isBridgeError(value: unknown): value is BridgeError {
   return (
     isObject(value) &&
