@@ -105,6 +105,61 @@ describe('Given a bridge config file', () => {
       /"--mode" is managed by the bridge/,
     ],
     [
+      'passes --tools to pi',
+      { projects: ['PROJECT_A'], pi: { args: ['--tools', 'x'] } },
+      /"--tools" is managed by the bridge/,
+    ],
+    [
+      'passes -t to pi',
+      { projects: ['PROJECT_A'], pi: { args: ['-t', 'x'] } },
+      /"-t" is managed by the bridge/,
+    ],
+    [
+      'passes --no-tools to pi',
+      { projects: ['PROJECT_A'], pi: { args: ['--no-tools', 'x'] } },
+      /"--no-tools" is managed by the bridge/,
+    ],
+    [
+      'passes --exclude-tools to pi',
+      { projects: ['PROJECT_A'], pi: { args: ['--exclude-tools', 'x'] } },
+      /"--exclude-tools" is managed by the bridge/,
+    ],
+    [
+      'passes --extension to pi',
+      { projects: ['PROJECT_A'], pi: { args: ['--extension', 'x'] } },
+      /"--extension" is managed by the bridge/,
+    ],
+    [
+      'passes -e to pi',
+      { projects: ['PROJECT_A'], pi: { args: ['-e', 'x'] } },
+      /"-e" is managed by the bridge/,
+    ],
+    [
+      'passes --no-extensions to pi',
+      { projects: ['PROJECT_A'], pi: { args: ['--no-extensions', 'x'] } },
+      /"--no-extensions" is managed by the bridge/,
+    ],
+    [
+      'passes --no-mcp to pi',
+      { projects: ['PROJECT_A'], pi: { args: ['--no-mcp', 'x'] } },
+      /"--no-mcp" is managed by the bridge/,
+    ],
+    [
+      'passes --approve to pi',
+      { projects: ['PROJECT_A'], pi: { args: ['--approve', 'x'] } },
+      /"--approve" is managed by the bridge/,
+    ],
+    [
+      'passes -a to pi',
+      { projects: ['PROJECT_A'], pi: { args: ['-a', 'x'] } },
+      /"-a" is managed by the bridge/,
+    ],
+    [
+      'passes --no-approve to pi',
+      { projects: ['PROJECT_A'], pi: { args: ['--no-approve', 'x'] } },
+      /"--no-approve" is managed by the bridge/,
+    ],
+    [
       'gives non-string pi args',
       { projects: ['PROJECT_A'], pi: { args: [1] } },
       /"pi.args" must be an array of strings/,

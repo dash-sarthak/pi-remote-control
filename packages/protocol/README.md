@@ -19,17 +19,17 @@ Every frame is one UTF-8 JSON object in a WebSocket text frame, with a `type` di
 | `close_session`  | `sessionId`                      | `{}`                                                      |
 | `pi_command`     | `sessionId`, `command: { type }` | `{ data }`: pi's response `data`, `null` when it has none |
 
-`pi_command.command` is a pi RPC command exactly as pi's `docs/rpc-commands.md` defines it (`prompt`, `steer`, `follow_up`, `abort`, `get_state`, `get_messages`, `set_model`, …), without `id`. The bridge assigns pi-side ids itself.
+`pi_command.command` is a pi RPC command exactly as pi's `docs/rpc-commands.md` defines it (`prompt`, `steer`, `follow_up`, `abort`, `get_state`, `get_messages`, `set_model`, …), without `id`. The bridge assigns pi-side ids itself. Sessions run in auto mode with a fixed toolset, so there is no approval message: tool calls never wait for the phone.
 
 **Bridge → phone.**
 
-| `type`           | Fields                                        | When                                                                                                              |
-| ---------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `hello`          | `protocolVersion`                             | First frame on every connection                                                                                   |
-| `response`       | `id`, `ok: true`, `result`                    | A request succeeded                                                                                               |
-| `response`       | `id`, `ok: false`, `error: { code, message }` | A request failed. `id` is `null` when the frame had no usable id (not JSON, not an object, missing or empty `id`) |
-| `event`          | `sessionId`, `event: { type, … }`             | A pi event from a live session (pi's `docs/json.md`), sent to every connected phone in the order pi emitted it    |
-| `session_closed` | `sessionId`, `reason: 'closed' \| 'exited'`   | A live session stopped: `closed` after `close_session`, `exited` when its pi process ended on its own             |
+| `type`           | Fields                                        | When                                                                                                                                                                                                       |
+| ---------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hello`          | `protocolVersion`                             | First frame on every connection                                                                                                                                                                            |
+| `response`       | `id`, `ok: true`, `result`                    | A request succeeded                                                                                                                                                                                        |
+| `response`       | `id`, `ok: false`, `error: { code, message }` | A request failed. `id` is `null` when the frame had no usable id (not JSON, not an object, missing or empty `id`)                                                                                          |
+| `event`          | `sessionId`, `event: { type, … }`             | A pi event from a live session (pi's `docs/json.md`), sent to every connected phone in the order pi emitted it. A blocking `extension_ui_request` has already been cancelled by the bridge when it arrives |
+| `session_closed` | `sessionId`, `reason: 'closed' \| 'exited'`   | A live session stopped: `closed` after `close_session`, `exited` when its pi process ended on its own                                                                                                      |
 
 **Shapes.**
 

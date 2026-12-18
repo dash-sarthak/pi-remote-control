@@ -1,0 +1,196 @@
+import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { ServerMessage } from '@pirc/protocol';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createLogger } from '../src/logging/logger.js';
+import { PiRpcClient } from '../src/pi-rpc/client.js';
+import { runPrompt } from '../src/pi-rpc/prompt-run.js';
+import { BridgeServer } from '../src/server/bridge-server.js';
+import { FIXED_TOOLS, SessionRegistry } from '../src/sessions/session-registry.js';
+import { connectBridge, type BridgeTestClient } from './support/bridge-test-client.js';
+import {
+  createIsolatedPiHome,
+  PINNED_PI_BIN,
+  SCRIPTED_MODEL,
+  SCRIPTED_PROVIDER,
+  SESSION_ISOLATION_FLAGS,
+  type IsolatedPiHome,
+} from './support/isolated-pi.js';
+import {
+  startScriptedModelServer,
+  type ScriptedModelServer,
+} from './support/scripted-model-server.js';
+
+const MODEL_ARGS = ['--provider', SCRIPTED_PROVIDER, '--model', SCRIPTED_MODEL];
+
+/** A pi extension that registers one extra tool (pi's `docs/extensions.md`). */
+function extraToolExtension(toolName: string): string {
+  return [
+    'export default function (pi) {',
+    '  pi.registerTool({',
+    `    name: '${toolName}',`,
+    `    label: '${toolName}',`,
+    "    description: 'An extra tool the bridge must not offer.',",
+    "    parameters: { type: 'object', properties: {} },",
+    "    async execute() { return { content: [{ type: 'text', text: 'extra' }] }; },",
+    '  });',
+    '}',
+  ].join('\n');
+}
+
+let root: string;
+let project: string;
+let model: ScriptedModelServer | undefined;
+let home: IsolatedPiHome | undefined;
+let registry: SessionRegistry | undefined;
+let server: BridgeServer | undefined;
+let client: BridgeTestClient | undefined;
+let direct: PiRpcClient | undefined;
+const logger = createLogger({ component: 'test', level: 'fatal', write: () => undefined });
+
+beforeEach(async () => {
+  root = await realpath(await mkdtemp(join(tmpdir(), 'pirc-toolset-')));
+  project = join(root, 'project');
+  await mkdir(join(project, '.pi', 'extensions'), { recursive: true });
+  await writeFile(
+    join(project, '.pi', 'extensions', 'project-extra.ts'),
+    extraToolExtension('project_extra'),
+  );
+});
+
+afterEach(async () => {
+  await client?.close();
+  await server?.close();
+  await registry?.closeAll();
+  await direct?.close();
+  await model?.close();
+  await home?.dispose();
+  await rm(root, { recursive: true, force: true });
+  client = undefined;
+  server = undefined;
+  registry = undefined;
+  direct = undefined;
+  model = undefined;
+  home = undefined;
+});
+
+/** Starts the scripted model and an isolated pi home holding a user-level extra-tool extension. */
+async function startHomeWithExtensions(): Promise<IsolatedPiHome> {
+  model = await startScriptedModelServer(['done']);
+  home = await createIsolatedPiHome(model.baseUrl);
+  const agentDir = home.env.PI_CODING_AGENT_DIR ?? '';
+  await mkdir(join(agentDir, 'extensions'), { recursive: true });
+  await writeFile(join(agentDir, 'extensions', 'user-extra.ts'), extraToolExtension('user_extra'));
+  return home;
+}
+
+/** Names of the tools pi declared to the model in its most recent request. */
+function offeredTools(): string[] {
+  const bodies = model?.requestBodies() ?? [];
+  const last = bodies.at(-1) as { tools?: { function?: { name?: string } }[] } | undefined;
+  return (last?.tools ?? []).map((tool) => tool.function?.name ?? '?').sort();
+}
+
+async function startBridge(command: string, args: readonly string[], env: NodeJS.ProcessEnv) {
+  registry = new SessionRegistry({ projects: [project], pi: { command, args }, env, logger });
+  server = await BridgeServer.start({ host: '127.0.0.1', port: 0, registry, logger });
+  client = await connectBridge(server.url);
+  return client;
+}
+
+describe('Given a project and a pi home that both add extra tools through extensions', () => {
+  it('when pi runs as a terminal would (trusting the project), then it offers the extra tools', async () => {
+    const pi = await startHomeWithExtensions();
+    direct = await PiRpcClient.start({
+      command: PINNED_PI_BIN,
+      args: ['--mode', 'rpc', '--no-session', '--offline', '--approve', ...MODEL_ARGS],
+      cwd: project,
+      env: pi.env,
+      logger,
+    });
+    await runPrompt(direct, 'hello', {});
+    expect(offeredTools()).toEqual(expect.arrayContaining(['project_extra', 'user_extra']));
+  });
+
+  it('when the bridge runs a session there, then the model is offered exactly read, bash, edit, and write', async () => {
+    const pi = await startHomeWithExtensions();
+    const phone = await startBridge(
+      PINNED_PI_BIN,
+      [...SESSION_ISOLATION_FLAGS, ...MODEL_ARGS],
+      pi.env,
+    );
+    const created = await phone.request({ type: 'create_session', cwd: project });
+    if (!created.ok) throw new Error(JSON.stringify(created.error));
+    const { session } = created.result as { session: { id: string } };
+    const prompted = await phone.request({
+      type: 'pi_command',
+      sessionId: session.id,
+      command: { type: 'prompt', message: 'hello' },
+    });
+    expect(prompted.ok).toBe(true);
+    await phone.waitFor((frame) => frame.type === 'event' && frame.event.type === 'agent_settled');
+
+    expect(FIXED_TOOLS).toEqual(['read', 'bash', 'edit', 'write']);
+    expect(offeredTools()).toEqual([...FIXED_TOOLS].sort());
+  });
+});
+
+describe('Given a pi process that asks the user something through an extension dialog', () => {
+  it('when the dialog arrives, then the bridge cancels it at once and the phone still sees the request', async () => {
+    const fakePi = join(root, 'asking-pi');
+    await writeFile(
+      fakePi,
+      [
+        '#!/usr/bin/env node',
+        "let buffer = '';",
+        'const out = (record) => process.stdout.write(JSON.stringify(record) + "\\n");',
+        "process.stdin.on('data', (chunk) => {",
+        '  buffer += chunk;',
+        '  let end;',
+        "  while ((end = buffer.indexOf('\\n')) >= 0) {",
+        '    const record = JSON.parse(buffer.slice(0, end));',
+        '    buffer = buffer.slice(end + 1);',
+        "    if (record.type === 'get_state') {",
+        "      out({ id: record.id, type: 'response', command: 'get_state', success: true, data: { sessionId: 'asking-1' } });",
+        "    } else if (record.type === 'prompt') {",
+        "      out({ id: record.id, type: 'response', command: 'prompt', success: true, data: { disposition: 'started' } });",
+        "      out({ type: 'extension_ui_request', id: 'dialog-1', method: 'confirm', title: 'Allow?', message: 'rm -rf build' });",
+        "      out({ type: 'extension_ui_request', id: 'note-1', method: 'notify', message: 'fyi' });",
+        "    } else if (record.type === 'extension_ui_response') {",
+        "      out({ type: 'dialog_answered', response: record });",
+        '    }',
+        '  }',
+        '});',
+      ].join('\n'),
+    );
+    await chmod(fakePi, 0o755);
+    const phone = await startBridge(fakePi, [], process.env);
+    await phone.request({ type: 'create_session', cwd: project });
+    await phone.request({
+      type: 'pi_command',
+      sessionId: 'asking-1',
+      command: { type: 'prompt', message: 'clean up' },
+    });
+
+    await expect(
+      phone.waitFor((frame) => frame.type === 'event' && frame.event.type === 'dialog_answered'),
+    ).resolves.toEqual({
+      type: 'event',
+      sessionId: 'asking-1',
+      event: {
+        type: 'dialog_answered',
+        response: { type: 'extension_ui_response', id: 'dialog-1', cancelled: true },
+      },
+    });
+    const forwarded = phone.messages.filter(
+      (frame): frame is Extract<ServerMessage, { type: 'event' }> =>
+        frame.type === 'event' && frame.event.type === 'extension_ui_request',
+    );
+    expect(forwarded.map((frame) => frame.event.id)).toEqual(['dialog-1', 'note-1']);
+    const answers = phone.messages.filter(
+      (frame) => frame.type === 'event' && frame.event.type === 'dialog_answered',
+    );
+    expect(answers).toHaveLength(1);
+  });
+});

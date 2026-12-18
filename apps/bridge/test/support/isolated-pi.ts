@@ -22,6 +22,15 @@ export const ISOLATION_FLAGS: readonly string[] = [
   '--offline',
 ];
 
+/**
+ * {@link ISOLATION_FLAGS} minus the flags the bridge sets on every session
+ * itself (sessions persist; extensions and MCP are always off), for use as
+ * the bridge's `pi.args` in tests.
+ */
+export const SESSION_ISOLATION_FLAGS: readonly string[] = ISOLATION_FLAGS.filter(
+  (flag) => !['--no-session', '--no-extensions', '--no-mcp'].includes(flag),
+);
+
 /** Provider and model names registered in the isolated agent directory. */
 export const SCRIPTED_PROVIDER = 'scripted';
 export const SCRIPTED_MODEL = 'scripted-model';

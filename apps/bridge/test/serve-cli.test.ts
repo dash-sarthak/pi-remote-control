@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { connectBridge } from './support/bridge-test-client.js';
 import {
   createIsolatedPiHome,
-  ISOLATION_FLAGS,
+  SESSION_ISOLATION_FLAGS,
   PINNED_PI_BIN,
   SCRIPTED_MODEL,
   SCRIPTED_PROVIDER,
@@ -133,7 +133,7 @@ describe('serve: run the bridge from the command line', () => {
         pi: {
           command: PINNED_PI_BIN,
           args: [
-            ...ISOLATION_FLAGS.filter((flag) => flag !== '--no-session'),
+            ...SESSION_ISOLATION_FLAGS,
             '--provider',
             SCRIPTED_PROVIDER,
             '--model',

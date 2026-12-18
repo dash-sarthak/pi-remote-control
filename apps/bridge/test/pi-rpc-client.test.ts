@@ -201,3 +201,34 @@ describe('Given a pi process that misbehaves', () => {
     await pi.close();
   });
 });
+
+describe('Given a record that expects no response', () => {
+  it('when it is sent, then pi receives exactly that record on one line, without an id', async () => {
+    const echo = [
+      "let buffer = '';",
+      "process.stdin.on('data', (chunk) => {",
+      '  buffer += chunk;',
+      "  const end = buffer.indexOf('\\n');",
+      '  if (end < 0) return;',
+      "  process.stdout.write(JSON.stringify({ type: 'echo', line: buffer.slice(0, end) }) + '\\n');",
+      '});',
+    ].join('\n');
+    const pi = await startFakePi(echo);
+    const events: RpcEvent[] = [];
+    pi.onEvent((event) => events.push(event));
+    await pi.send({ type: 'extension_ui_response', id: 'dialog-1', cancelled: true });
+    await expect
+      .poll(() => events)
+      .toEqual([
+        { type: 'echo', line: '{"type":"extension_ui_response","id":"dialog-1","cancelled":true}' },
+      ]);
+  });
+
+  it('when pi has exited, then sending fails with PiRpcExitedError', async () => {
+    const pi = await startFakePi('process.exit(0)');
+    await pi.exited;
+    await expect(
+      pi.send({ type: 'extension_ui_response', id: 'x', cancelled: true }),
+    ).rejects.toBeInstanceOf(PiRpcExitedError);
+  });
+});

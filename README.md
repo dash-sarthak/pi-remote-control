@@ -6,7 +6,7 @@ Control [pi](https://github.com/earendil-works/pi) coding-agent sessions running
 Phone (Expo app) ⇄ WebSocket over Tailscale ⇄ bridge daemon ⇄ pi --mode rpc (per session)
 ```
 
-Status: Phase 2 done. The bridge serves pi sessions over a WebSocket (`serve`) and can be tried from the terminal with `ws-request` (see [RUNBOOK.md](RUNBOOK.md)). It lists projects and sessions, and creates, resumes, closes, and prompts them. Approvals, pairing, and the app come next (see [PLAN.md](PLAN.md)).
+Status: Phase 3 done. The bridge serves pi sessions over a WebSocket (`serve`) and can be tried from the terminal with `ws-request` (see [RUNBOOK.md](RUNBOOK.md)). It lists projects and sessions, and creates, resumes, closes, and prompts them. Every session runs a fixed toolset (`read`, `bash`, `edit`, `write`) in auto mode, with no approvals. Pairing and the app come next (see [PLAN.md](PLAN.md)).
 
 ## Prerequisites
 

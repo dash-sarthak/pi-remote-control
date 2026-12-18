@@ -15,7 +15,8 @@ const LOOPBACK_HOSTS: readonly string[] = ['127.0.0.1', '::1', 'localhost'];
 
 /**
  * pi flags the bridge sets itself. Passing them through `pi.args` would let a
- * child open a different session than the one the bridge tracks.
+ * child open a different session than the one the bridge tracks, or change
+ * the fixed toolset (tools, extensions, MCP, project trust; PLAN.md "Tool policy").
  */
 const MANAGED_PI_FLAGS: readonly string[] = [
   '--mode',
@@ -27,6 +28,21 @@ const MANAGED_PI_FLAGS: readonly string[] = [
   '--resume',
   '-r',
   '--fork',
+  '--tools',
+  '-t',
+  '--no-tools',
+  '-nt',
+  '--exclude-tools',
+  '-xt',
+  '--extension',
+  '-e',
+  '--no-extensions',
+  '-ne',
+  '--no-mcp',
+  '--approve',
+  '-a',
+  '--no-approve',
+  '-na',
 ];
 
 /** Validated bridge configuration. */
@@ -39,7 +55,7 @@ export interface BridgeConfig {
   readonly pi: {
     /** Executable for session processes. */
     readonly command: string;
-    /** Extra arguments appended after `--mode rpc`, for example `--provider`. */
+    /** Extra arguments after the bridge's own flags, for example `--provider`. */
     readonly args: readonly string[];
   };
 }

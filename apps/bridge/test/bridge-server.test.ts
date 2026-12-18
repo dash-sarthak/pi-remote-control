@@ -8,7 +8,7 @@ import { BridgeServer } from '../src/server/bridge-server.js';
 import { SessionRegistry } from '../src/sessions/session-registry.js';
 import {
   createIsolatedPiHome,
-  ISOLATION_FLAGS,
+  SESSION_ISOLATION_FLAGS,
   PINNED_PI_BIN,
   SCRIPTED_MODEL,
   SCRIPTED_PROVIDER,
@@ -28,7 +28,7 @@ const REPLY = ['Hello ', 'from ', 'pi.'];
 
 /** pi flags for bridge sessions: isolated from the developer's machine, but sessions persist. */
 const SESSION_PI_ARGS = [
-  ...ISOLATION_FLAGS.filter((flag) => flag !== '--no-session'),
+  ...SESSION_ISOLATION_FLAGS,
   '--provider',
   SCRIPTED_PROVIDER,
   '--model',
