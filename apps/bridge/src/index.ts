@@ -56,6 +56,9 @@ export {
 } from './server/bridge-server.js';
 export { BridgeRequestError } from './sessions/errors.js';
 export {
+  DIALOG_METHODS,
+  FIXED_TOOLS,
+  SESSION_PI_FLAGS,
   SESSION_SWITCHING_COMMANDS,
   SessionRegistry,
   type SessionRegistryOptions,

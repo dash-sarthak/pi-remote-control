@@ -10,26 +10,27 @@ The laptop-side daemon. It runs `pi --mode rpc` child processes, one per live se
 
   The server is `serve` and the hands-on check is `ws-request` ([RUNBOOK.md](../../RUNBOOK.md#run-the-bridge-serve)). Message shapes are defined in [`@pirc/protocol`](../../packages/protocol/README.md).
 
+- **Phase 3, fixed toolset and auto mode:** every session offers the model exactly `read`, `bash`, `edit`, and `write`, and runs them without asking. Nothing else can add tools, and any blocking extension dialog is cancelled at once (PLAN.md, "Tool policy").
 - **Until pairing (Phase 4):** the socket is unauthenticated and can only bind to loopback.
 
 ## Modules
 
-| Module                             | Responsibility                                                                                      |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `src/logging/logger.ts`            | `createLogger`: structured JSON-lines logger (pino) on stderr; `forComponent` for a subsystem       |
-| `src/pi-rpc/jsonl.ts`              | `JsonlDecoder` / `encodeJsonl`: byte-level JSONL framing                                            |
-| `src/pi-rpc/records.ts`            | Record shapes and type guards for pi's stdout (`classifyRecord`)                                    |
-| `src/pi-rpc/errors.ts`             | Typed failures: start, command rejected, timeout, process exited                                    |
-| `src/pi-rpc/client.ts`             | `PiRpcClient`: one pi child; id-correlated requests; ordered event delivery; shutdown               |
-| `src/pi-rpc/prompt-run.ts`         | `runPrompt`: send a prompt, stream text deltas, wait for `agent_settled`, return the final text     |
-| `src/cli/rpc-spike.ts`             | `rpc-spike` command: one prompt from the terminal                                                   |
-| `src/config/bridge-config.ts`      | `loadBridgeConfig`: reads and validates the JSON config (projects, host, port, pi command)          |
-| `src/sessions/session-store.ts`    | `listStoredSessions` / `sessionDirFor`: sessions pi stored for a project, via pi's `SessionManager` |
-| `src/sessions/session-registry.ts` | `SessionRegistry`: allowlist, live sessions (one `PiRpcClient` each), create/resume/close/command   |
-| `src/sessions/errors.ts`           | `BridgeRequestError`: a refusal with a protocol error code                                          |
-| `src/server/bridge-server.ts`      | `BridgeServer`: WebSocket server; validates frames, dispatches requests, broadcasts events          |
-| `src/cli/serve.ts`                 | `serve` command: runs the bridge until SIGINT/SIGTERM                                               |
-| `src/cli/ws-request.ts`            | `ws-request` command: sends one protocol request and prints the frames (a phone stand-in)           |
+| Module                             | Responsibility                                                                                                       |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `src/logging/logger.ts`            | `createLogger`: structured JSON-lines logger (pino) on stderr; `forComponent` for a subsystem                        |
+| `src/pi-rpc/jsonl.ts`              | `JsonlDecoder` / `encodeJsonl`: byte-level JSONL framing                                                             |
+| `src/pi-rpc/records.ts`            | Record shapes and type guards for pi's stdout (`classifyRecord`)                                                     |
+| `src/pi-rpc/errors.ts`             | Typed failures: start, command rejected, timeout, process exited                                                     |
+| `src/pi-rpc/client.ts`             | `PiRpcClient`: one pi child; id-correlated requests; `send` for unanswered records; ordered event delivery; shutdown |
+| `src/pi-rpc/prompt-run.ts`         | `runPrompt`: send a prompt, stream text deltas, wait for `agent_settled`, return the final text                      |
+| `src/cli/rpc-spike.ts`             | `rpc-spike` command: one prompt from the terminal                                                                    |
+| `src/config/bridge-config.ts`      | `loadBridgeConfig`: reads and validates the JSON config (projects, host, port, pi command)                           |
+| `src/sessions/session-store.ts`    | `listStoredSessions` / `sessionDirFor`: sessions pi stored for a project, via pi's `SessionManager`                  |
+| `src/sessions/session-registry.ts` | `SessionRegistry`: allowlist, live sessions (one `PiRpcClient` each), create/resume/close/command                    |
+| `src/sessions/errors.ts`           | `BridgeRequestError`: a refusal with a protocol error code                                                           |
+| `src/server/bridge-server.ts`      | `BridgeServer`: WebSocket server; validates frames, dispatches requests, broadcasts events                           |
+| `src/cli/serve.ts`                 | `serve` command: runs the bridge until SIGINT/SIGTERM                                                                |
+| `src/cli/ws-request.ts`            | `ws-request` command: sends one protocol request and prints the frames (a phone stand-in)                            |
 
 ## Data flow
 
@@ -101,7 +102,10 @@ These are the guarantees the tests in `test/` assert against the real pinned pi 
   - `pi.args`: `[]`. These are appended after `--mode rpc`.
 - Each project must be an existing directory. Projects are resolved through symlinks, and duplicates are dropped.
 - `host` must be `127.0.0.1`, `::1`, or `localhost` until pairing exists.
-- `pi.args` may not contain `--mode` or a session flag: `--session`, `--session-id`, `--no-session`, `--continue`/`-c`, `--resume`/`-r`, or `--fork`. The bridge sets those itself.
+- `pi.args` may not contain flags the bridge sets itself:
+  - `--mode`;
+  - session flags: `--session`, `--session-id`, `--no-session`, `--continue`/`-c`, `--resume`/`-r`, `--fork`;
+  - toolset flags: `--tools`/`-t`, `--no-tools`/`-nt`, `--exclude-tools`/`-xt`, `--extension`/`-e`, `--no-extensions`/`-ne`, `--no-mcp`, `--approve`/`-a`, `--no-approve`/`-na`.
 - Any problem throws `BridgeConfigError`, whose message names the file and the field.
 
 **Stored sessions** (`listStoredSessions`)
@@ -116,7 +120,9 @@ These are the guarantees the tests in `test/` assert against the real pinned pi 
 
 **Sessions** (`SessionRegistry`)
 
-- **Live sessions.** Each one is a `pi --mode rpc <pi.args>` process running in its project's directory, keyed by the session id pi reports from `get_state`.
+- **Live sessions.** Each one is a `pi --mode rpc <SESSION_PI_FLAGS> <pi.args>` process running in its project's directory, keyed by the session id pi reports from `get_state`.
+- **Fixed toolset.** `SESSION_PI_FLAGS` is `--tools read,bash,edit,write --no-extensions --no-mcp --no-approve`. The model is offered exactly `FIXED_TOOLS`, whatever extensions or MCP servers the user's pi home or the project defines. Trust-gated project resources (`.pi/settings.json`, `.pi/extensions`, `.pi/mcp.json`, project skills) are ignored. Context files such as `AGENTS.md` still load. Tool calls never wait for approval.
+- **Dialogs are cancelled.** An `extension_ui_request` with a blocking method (`select`, `confirm`, `input`, `editor`) is answered at once with `{ type: "extension_ui_response", id, cancelled: true }`, through `PiRpcClient.send`, and logged at `warn`. It is still forwarded to phones as an event. Fire-and-forget methods (`notify`, `setStatus`, …) are only forwarded.
 - **Create.** pi starts with no session flag, which starts a new session. pi writes the session file only after the first prompt. Until then the session is listed from memory: live, titled `New session`, with its start time as `modified`.
 - **Resume.**
   - Resuming finds the stored session in an allowlisted project and starts pi with `--session <file>`.
@@ -165,16 +171,17 @@ Each line has exactly one `component`. Use `forComponent(logger, name)` for a su
 
 ## Tests
 
-| File                          | What it proves                                                             |
-| ----------------------------- | -------------------------------------------------------------------------- |
-| `test/jsonl-framing.test.ts`  | Framing rules above, byte for byte                                         |
-| `test/pi-rpc-client.test.ts`  | Requests, events, prompt runs, and failure modes against real pi and fakes |
-| `test/rpc-spike-cli.test.ts`  | The documented `rpc-spike` command: stdout, exit codes, log format         |
-| `test/logger.test.ts`         | One `component` per line, for root, `forComponent`, and further children   |
-| `test/bridge-config.test.ts`  | Config defaults, overrides, symlink resolution, and every rejection        |
-| `test/session-store.test.ts`  | Session directory rules, titles, ordering, shared-directory filtering      |
-| `test/bridge-server.test.ts`  | The whole protocol over a real socket against real pi, plus pi failures    |
-| `test/serve-cli.test.ts`      | `serve`: listening log, Ctrl+C shutdown (exit 0, sessions stopped), usage  |
-| `test/ws-request-cli.test.ts` | `ws-request`: printed frames, `--until-settled`, exit codes                |
+| File                           | What it proves                                                                                                                                       |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/jsonl-framing.test.ts`   | Framing rules above, byte for byte                                                                                                                   |
+| `test/pi-rpc-client.test.ts`   | Requests, events, prompt runs, and failure modes against real pi and fakes                                                                           |
+| `test/rpc-spike-cli.test.ts`   | The documented `rpc-spike` command: stdout, exit codes, log format                                                                                   |
+| `test/logger.test.ts`          | One `component` per line, for root, `forComponent`, and further children                                                                             |
+| `test/bridge-config.test.ts`   | Config defaults, overrides, symlink resolution, and every rejection                                                                                  |
+| `test/session-store.test.ts`   | Session directory rules, titles, ordering, shared-directory filtering                                                                                |
+| `test/bridge-server.test.ts`   | The whole protocol over a real socket against real pi, plus pi failures                                                                              |
+| `test/serve-cli.test.ts`       | `serve`: listening log, Ctrl+C shutdown (exit 0, sessions stopped), usage                                                                            |
+| `test/ws-request-cli.test.ts`  | `ws-request`: printed frames, `--until-settled`, exit codes                                                                                          |
+| `test/session-toolset.test.ts` | Extensions in the pi home and project add tools to plain pi, but a bridge session offers only `read`, `bash`, `edit`, `write`; dialogs are cancelled |
 
 Real sockets throughout: the server tests connect with Node's built-in `WebSocket` (`test/support/bridge-test-client.ts`). Session tests keep `--no-session` out of pi's flags so sessions persist in the temporary agent directory; a crashing pi is a small executable script written by the test. pi runs fully isolated: an empty temporary agent directory (`PI_CODING_AGENT_DIR`), an empty workspace, `--offline`, and a local scripted OpenAI-compatible server instead of a real model (`test/support/`). No credentials or network are needed.

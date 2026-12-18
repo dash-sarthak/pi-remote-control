@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ### Added
 
+- Bridge sessions run a fixed toolset in auto mode: the model is offered exactly `read`, `bash`, `edit`, and `write`, and tool calls never wait for approval. Extensions, MCP servers, and project `.pi/` resources are not loaded, and any extension dialog is cancelled so a session never hangs.
 - Bridge server (`pnpm --filter @pirc/bridge serve --config FILE`): serves pi sessions to phones over a WebSocket. It reads a list of allowed project folders, keeps sessions running when the phone disconnects, and shuts down cleanly on Ctrl+C. It listens on loopback only until pairing exists (RUNBOOK.md#run-the-bridge-serve).
 - Sessions over the socket: list projects, list stored and running sessions (including ones started in a terminal), and create, resume, and close sessions. pi commands and live events for many sessions share one connection (protocol v1, `packages/protocol/README.md`).
 - `ws-request` command: sends one request to a running bridge and prints every frame, so the bridge can be tried without the app.

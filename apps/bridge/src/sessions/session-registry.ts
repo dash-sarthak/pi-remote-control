@@ -24,6 +24,34 @@ export const SESSION_SWITCHING_COMMANDS: readonly string[] = [
   'clone',
 ];
 
+/**
+ * The tools every session offers the model: pi's defaults, fixed for all
+ * sessions. Tool calls run without approval (auto mode); nothing else may
+ * add tools (PLAN.md, "Tool policy").
+ */
+export const FIXED_TOOLS: readonly string[] = ['read', 'bash', 'edit', 'write'];
+
+/**
+ * pi flags every session process starts with, ahead of the config's
+ * `pi.args`: exactly {@link FIXED_TOOLS}, no extensions, no MCP servers, and
+ * no trust-gated project resources (`.pi/settings.json`, `.pi/extensions`,
+ * project skills, `.pi/mcp.json`). Context files such as AGENTS.md still load.
+ */
+export const SESSION_PI_FLAGS: readonly string[] = [
+  '--tools',
+  FIXED_TOOLS.join(','),
+  '--no-extensions',
+  '--no-mcp',
+  '--no-approve',
+];
+
+/**
+ * Extension UI methods that block pi until the client answers (pi's
+ * `docs/rpc-extension-ui.md`). Nobody is asked in auto mode, so the
+ * registry cancels each one as it arrives.
+ */
+export const DIALOG_METHODS: readonly string[] = ['select', 'confirm', 'input', 'editor'];
+
 /** Options for {@link SessionRegistry}. */
 export interface SessionRegistryOptions {
   /** Absolute, symlink-resolved project directories sessions may run in. */
@@ -55,8 +83,9 @@ type ClosedListener = (sessionId: string, reason: SessionClosedReason) => void;
 /**
  * The bridge's sessions: the allowlisted projects, the sessions pi has stored
  * for them, and one `pi --mode rpc` process per live session, keyed by pi's
- * session id. Live sessions outlive phone connections; they stop only on
- * {@link close}, {@link closeAll}, or when their pi process exits.
+ * session id. Every process runs with {@link SESSION_PI_FLAGS}. Live sessions
+ * outlive phone connections; they stop only on {@link close},
+ * {@link closeAll}, or when their pi process exits.
  */
 export class SessionRegistry {
   private readonly live = new Map<string, LiveSession>();
@@ -226,7 +255,7 @@ export class SessionRegistry {
   ): Promise<LiveSession> {
     const client = await PiRpcClient.start({
       command: this.options.pi.command,
-      args: ['--mode', 'rpc', ...this.options.pi.args, ...sessionArgs],
+      args: ['--mode', 'rpc', ...SESSION_PI_FLAGS, ...this.options.pi.args, ...sessionArgs],
       cwd,
       env: this.options.env,
       logger: this.logger,
@@ -247,6 +276,7 @@ export class SessionRegistry {
     const session: LiveSession = { id, cwd, client, title, startedAt, closing: false };
     this.live.set(id, session);
     client.onEvent((event) => {
+      if (isDialogRequest(event)) this.cancelDialog(session, event);
       for (const listener of this.eventListeners) listener(id, event);
     });
     void client.exited.then((exit) => {
@@ -259,6 +289,22 @@ export class SessionRegistry {
       for (const listener of this.closedListeners) listener(id, reason);
     });
     return session;
+  }
+
+  /** Answers a blocking extension dialog with `cancelled: true` so the session never waits on a person. */
+  private cancelDialog(session: LiveSession, request: DialogRequest): void {
+    this.logger.warn(
+      { sessionId: session.id, dialogId: request.id, method: request.method, title: request.title },
+      'cancelled an extension dialog (auto mode asks nobody)',
+    );
+    session.client
+      .send({ type: 'extension_ui_response', id: request.id, cancelled: true })
+      .catch((error: unknown) => {
+        this.logger.warn(
+          { err: error, sessionId: session.id },
+          'could not cancel an extension dialog',
+        );
+      });
   }
 
   private async summaryOf(session: LiveSession): Promise<SessionSummary> {
@@ -305,4 +351,20 @@ function sessionIdOf(state: unknown): string {
     return state.sessionId;
   }
   throw new Error(`pi's get_state reported no session id: ${JSON.stringify(state)}`);
+}
+
+interface DialogRequest {
+  readonly type: 'extension_ui_request';
+  readonly id: string;
+  readonly method: string;
+  readonly title?: unknown;
+}
+
+function isDialogRequest(event: PiEvent): event is PiEvent & DialogRequest {
+  return (
+    event.type === 'extension_ui_request' &&
+    typeof event.id === 'string' &&
+    typeof event.method === 'string' &&
+    DIALOG_METHODS.includes(event.method)
+  );
 }

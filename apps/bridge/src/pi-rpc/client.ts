@@ -166,6 +166,20 @@ export class PiRpcClient {
   }
 
   /**
+   * Writes one record that pi does not answer with a `response`, such as an
+   * `extension_ui_response`, exactly as given (no `id` is added).
+   *
+   * @throws {PiRpcExitedError} When pi has exited.
+   */
+  async send(record: RpcCommand): Promise<void> {
+    if (this.exit !== undefined) throw new PiRpcExitedError(record.type, this.exit);
+    this.logger.debug({ record: record.type }, 'sending pi record');
+    if (!this.child.stdin.write(encodeJsonl(record))) {
+      await once(this.child.stdin, 'drain');
+    }
+  }
+
+  /**
    * Registers `listener` for every non-response record, in stream order.
    * Register before sending a prompt so fast runs are not missed.
    *

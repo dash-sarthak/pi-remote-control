@@ -9,7 +9,7 @@ import { BridgeServer } from '../src/server/bridge-server.js';
 import { SessionRegistry } from '../src/sessions/session-registry.js';
 import {
   createIsolatedPiHome,
-  ISOLATION_FLAGS,
+  SESSION_ISOLATION_FLAGS,
   PINNED_PI_BIN,
   SCRIPTED_MODEL,
   SCRIPTED_PROVIDER,
@@ -40,7 +40,7 @@ beforeEach(async () => {
     pi: {
       command: PINNED_PI_BIN,
       args: [
-        ...ISOLATION_FLAGS.filter((flag) => flag !== '--no-session'),
+        ...SESSION_ISOLATION_FLAGS,
         '--provider',
         SCRIPTED_PROVIDER,
         '--model',
@@ -158,6 +158,8 @@ describe('ws-request: send one request to a running bridge', () => {
   it('when no bridge is listening, then it logs the failure and exits 1', async () => {
     const run = await wsRequest(['--url', 'ws://127.0.0.1:1', '{"type":"list_projects"}']);
     expect(run.exitCode).toBe(1);
-    expect(run.stderr).toContain('ws-request failed');
+    const lines = run.stderr.split('\n').filter((line) => line.length > 0);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('ws-request failed: cannot reach the bridge');
   });
 });

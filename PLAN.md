@@ -2,7 +2,7 @@
 
 ## Goal
 
-Run pi coding-agent sessions on the laptop and drive them from a phone: send prompts, watch responses stream in real time, approve tool calls, and get notified when a run finishes or needs attention. The agent and the code stay on the laptop; the phone is a remote control.
+Run pi coding-agent sessions on the laptop and drive them from a phone: send prompts, watch responses stream in real time, and get notified when a run finishes. Tool calls never wait for approval: every session runs a fixed toolset in auto mode. The agent and the code stay on the laptop; the phone is a remote control.
 
 Networking follows the pattern Claude Code's Remote Control and Happy use: **outbound-only connections, no inbound ports**. The laptop never exposes a listening port to the internet; transport is a Tailscale mesh (each side dials out), with a pairing token on top.
 
@@ -14,6 +14,7 @@ Development for PiChat and this project is consolidated in this monorepo (decisi
 - Public-internet relay with end-to-end encryption (Happy-style) — revisit if we drop Tailscale
 - iOS (no iOS Simulator exists on this Linux host; revisit via EAS + physical device)
 - Web/desktop clients: the app is optimised for phones only, and its web target has been removed
+- Per-call tool approvals: sessions always run in auto mode with a fixed toolset (Decisions: Tool policy)
 
 ## HLD
 
@@ -22,8 +23,8 @@ Development for PiChat and this project is consolidated in this monorepo (decisi
 │              │          │                                                                  │
 │  Expo app    │◆──────◆│  bridge daemon (Node)              pi --mode rpc  × N            │
 │  - chat UI   │Tailscale │  - WebSocket server (auth token)    - one child per session      │
-│  - approvals │  (WS)    │  - session lifecycle / registry     - JSONL stdin/stdout         │
-│  - notify    │          │  - approval forwarding              - events: text_delta, tool…  │
+│  - sessions  │  (WS)    │  - session lifecycle / registry     - JSONL stdin/stdout         │
+│  - notify    │          │  - fixed toolset, auto mode         - events: text_delta, tool…  │
 └──────────────┘          │  - offline notification queue       - repos on local disk        │
                           └──────────────────────────────────────────────────────────────────┘
 ```
@@ -35,8 +36,8 @@ Development for PiChat and this project is consolidated in this monorepo (decisi
 ## MVP
 
 1. **Chat + streaming** — prompt a session, stream `text_delta` output, `message_end` as authoritative text, steer/follow-up/abort, model switch.
-2. **Tool-call approvals** — pi extension-UI permission dialogs surfaced as phone cards; verdict returned within a timeout (default deny).
-3. **Notifications** — local notifications (app alive, socket open) when a run settles or an approval is pending while backgrounded; missed events queued and replayed on reconnect.
+2. **Fixed toolset, auto mode** — every session offers the model exactly pi's default tools (`read`, `bash`, `edit`, `write`) and runs them without asking; nothing else can add tools, and the bridge cancels any dialog that would wait for a person.
+3. **Notifications** — local notifications (app alive, socket open) when a run settles while backgrounded; missed events queued and replayed on reconnect.
 4. **Session lifecycle** — create a headless session for an allowlisted project dir; list and resume existing sessions.
 5. **Dictation on the machine** — phone streams mic audio over the socket; transcription (whisper) runs on the computer, which is far more powerful than the phone. Replaces PiChat's planned in-Termux whisper (its M4).
 
@@ -44,13 +45,14 @@ Development for PiChat and this project is consolidated in this monorepo (decisi
 
 1. **RPC transport spike** (proof-of-risk, gates everything): bridge spawns `pi --mode rpc`, byte-stream JSONL reader (split on LF, strip CR), id correlation, event subscription. Tested from a Node script client before any mobile code.
 2. **Session lifecycle over WS**: project allowlist (bridge config), create/resume/list/close; envelope multiplexing.
-3. **Approval forwarding**: `extension_ui_request` ⇄ phone card ⇄ `extension_ui_response`; generic approve/deny fallback for unsupported dialogs. Risk: if pi's permission prompts turn out to be TUI-only, add a small pi extension beside the bridge — verify during this phase before building the API.
+3. **Fixed toolset + auto mode**: sessions start with `--tools read,bash,edit,write --no-extensions --no-mcp --no-approve`, and config cannot override these flags. Any blocking extension dialog is answered `cancelled` at once. Finding (2026-12-18): pi has no built-in tool approvals, and only extensions can ask (`ctx.ui.confirm`). PiChat likewise has no approvals: it fixes its toolset in code and uses guard extensions that refuse calls with a reason.
 4. **Pairing + security**: one-time QR pairing (URL + token), token required per connection, bind to Tailscale interface (localhost for dev).
 5. **Mobile chat UI**: streaming text, tool-call cards, steer/follow-up composer, abort, model picker, reconnect with `get_state`/`get_messages` resync. UI/UX ported from PiChat (themes, gestures, markdown, session drawer).
-6. **Approvals + notifications UI**: approval cards, local notifications, reconnect replay.
-7. **End-to-end verification**: phone over Tailscale → real task → steer → remote approval → kill/reopen app → resync.
+6. **Notifications UI**: local notifications, reconnect replay.
+7. **End-to-end verification**: phone over Tailscale → real task → steer → kill/reopen app → resync.
 8. **Dual-mode client**: the same app connects to `pi-serve` on loopback for standalone use (PiChat's Termux deployment as the engine); message shapes unified in `packages/protocol` so the backend is a base-URL choice.
 9. **Dictation**: mic audio streaming phone → bridge → whisper on the machine (MVP item 5).
+10. **Shared extensions**: port PiChat's custom tools and guards (its `edit` tool, bash edit guard, credential-file rule, `web_search`, `fetch`, …) as pi extensions that run both in bridge sessions and in the phone app's standalone mode, and add them to the fixed toolset.
 
 ## Decisions
 
@@ -78,6 +80,7 @@ Development for PiChat and this project is consolidated in this monorepo (decisi
 | Session identity     | One pi process per live session, keyed by pi's session id; `new_session`/`switch_session`/`fork`/`clone` refused through `pi_command`                                                                                                       | Keeps id → process mapping true; lifecycle goes through bridge requests                                                                                                                                        |
 | Session lifetime     | Live sessions outlive phone connections; events and `session_closed` go to every connected phone; no replay yet                                                                                                                             | A dropped connection must not kill work; replay of missed events is Phase 6                                                                                                                                    |
 | Pre-pairing binding  | Bridge host restricted to loopback until Phase 4                                                                                                                                                                                            | The socket is unauthenticated until pairing tokens exist                                                                                                                                                       |
+| Tool policy          | No approvals, ever: auto mode. Fixed toolset `read`, `bash`, `edit`, `write`. No extensions, no MCP, no project-trusted `.pi/` resources (`--no-approve`). Blocking extension dialogs are auto-cancelled                                    | Owner decision (2026-12-18), matching PiChat. A fixed set keeps phone sessions predictable. New tools arrive only as shared extensions (Phase 10)                                                              |
 | Pairing network      | Tailscale first for onboarding (partner setup: Tailscale on both devices, scan QR, done)                                                                                                                                                    | Matches the outbound-only transport decision; LAN-only binding remains a dev fallback                                                                                                                          |
 
 ## Status
@@ -85,10 +88,11 @@ Development for PiChat and this project is consolidated in this monorepo (decisi
 - [x] Foundations: toolchain, git hygiene, CI, Expo scaffold, docs (this commit set)
 - [x] Phase 1: RPC transport spike (`apps/bridge`, see [apps/bridge/README.md](apps/bridge/README.md); `rpc-spike` in RUNBOOK.md)
 - [x] Phase 2: session lifecycle (`serve` + `ws-request` in RUNBOOK.md; protocol in [packages/protocol/README.md](packages/protocol/README.md))
-- [ ] Phase 3: approval forwarding
+- [x] Phase 3: fixed toolset + auto mode
 - [ ] Phase 4: pairing + security
 - [ ] Phase 5: mobile chat UI
-- [ ] Phase 6: approvals + notifications UI
+- [ ] Phase 6: notifications UI
 - [ ] Phase 7: end-to-end verification
 - [ ] Phase 8: dual-mode client (bridge or loopback `pi-serve`)
 - [ ] Phase 9: dictation (whisper on the machine)
+- [ ] Phase 10: shared extensions (PiChat tools on bridge and phone)

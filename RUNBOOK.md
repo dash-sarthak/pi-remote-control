@@ -82,7 +82,7 @@ Phase 1 proof that the bridge drives `pi --mode rpc`: one prompt in, the streame
 
 ## Run the bridge (serve)
 
-The bridge serves pi sessions to phones over a WebSocket. Until pairing exists (Phase 4) it listens on loopback only and has no authentication. Design and guarantees are in [apps/bridge/README.md](apps/bridge/README.md), and the message format is in [packages/protocol/README.md](packages/protocol/README.md).
+The bridge serves pi sessions to phones over a WebSocket. Every session offers the model exactly `read`, `bash`, `edit`, and `write`, and runs them without asking (auto mode). Your pi extensions, MCP servers, and the project's `.pi/` settings are not loaded. Until pairing exists (Phase 4) it listens on loopback only and has no authentication. Design and guarantees are in [apps/bridge/README.md](apps/bridge/README.md), and the message format is in [packages/protocol/README.md](packages/protocol/README.md).
 
 **Prerequisites:**
 
@@ -99,7 +99,7 @@ The bridge serves pi sessions to phones over a WebSocket. Until pairing exists (
    Optional fields:
    - `"port"`: defaults to `7778`.
    - `"host"`: `127.0.0.1` (the default), `::1`, or `localhost`.
-   - `"pi": { "command": "/path/to/pi", "args": ["--provider", "anthropic"] }`: `command` defaults to `PIRC_PI_COMMAND`, then `pi`. `args` must not contain `--mode` or session flags.
+   - `"pi": { "command": "/path/to/pi", "args": ["--provider", "anthropic"] }`: `command` defaults to `PIRC_PI_COMMAND`, then `pi`. `args` must not contain `--mode`, session flags, or toolset flags (`--tools`, `--extension`, `--no-extensions`, `--no-mcp`, `--approve`, …), because the bridge sets them.
 
 2. Start it from the repository root and leave it running:
 
@@ -233,12 +233,14 @@ Both harnesses read the same instructions, skills, and MCP servers through symli
 
 ## Troubleshooting quick table
 
-| Symptom                                | Likely cause                         | Fix                                                                                     |
-| -------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------- |
-| `pnpm: command not found`              | Not installed / PATH                 | `npm install -g pnpm` (installs to `~/.local/bin`)                                      |
-| `pi: command not found` in bridge logs | pi CLI missing on PATH               | Install pi; verify `pi --version`                                                       |
-| `pi_unavailable` on `create_session`   | pi missing, or `pi.command` wrong    | `pi --version`; fix `pi.command` in the bridge config or `PIRC_PI_COMMAND`              |
-| Terminal sessions missing from a list  | pi `settings.json` sets `sessionDir` | Not supported yet; set `PI_CODING_AGENT_SESSION_DIR` for both pi and the bridge instead |
-| Wrong node version                     | nvm not loaded                       | `nvm use` (repo pins Node 22 via `.nvmrc`)                                              |
-| Commit blocked by commitlint           | Message not Conventional Commits     | Prefix with `feat:`/`fix:`/`chore:` …                                                   |
-| CI red, local green                    | Frozen lockfile drift or env diff    | `pnpm install --frozen-lockfile` locally; compare Node version (CI uses `.nvmrc`)       |
+| Symptom                                                              | Likely cause                                    | Fix                                                                                                 |
+| -------------------------------------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `pnpm: command not found`                                            | Not installed / PATH                            | `npm install -g pnpm` (installs to `~/.local/bin`)                                                  |
+| `pi: command not found` in bridge logs                               | pi CLI missing on PATH                          | Install pi; verify `pi --version`                                                                   |
+| `pi_unavailable` on `create_session`                                 | pi missing, or `pi.command` wrong               | `pi --version`; fix `pi.command` in the bridge config or `PIRC_PI_COMMAND`                          |
+| Project skills, MCP servers or extensions missing in a phone session | By design: fixed toolset (PLAN.md, Tool policy) | Sessions offer only `read`, `bash`, `edit`, `write`; new tools come as shared extensions (Phase 10) |
+| `cancelled an extension dialog` in bridge logs                       | An extension asked the user something           | Expected in auto mode; nothing waits. The `title` field names the dialog                            |
+| Terminal sessions missing from a list                                | pi `settings.json` sets `sessionDir`            | Not supported yet; set `PI_CODING_AGENT_SESSION_DIR` for both pi and the bridge instead             |
+| Wrong node version                                                   | nvm not loaded                                  | `nvm use` (repo pins Node 22 via `.nvmrc`)                                                          |
+| Commit blocked by commitlint                                         | Message not Conventional Commits                | Prefix with `feat:`/`fix:`/`chore:` …                                                               |
+| CI red, local green                                                  | Frozen lockfile drift or env diff               | `pnpm install --frozen-lockfile` locally; compare Node version (CI uses `.nvmrc`)                   |
