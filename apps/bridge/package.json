@@ -9,14 +9,20 @@
     "typecheck": "tsc",
     "lint": "eslint .",
     "test": "vitest run",
-    "rpc-spike": "tsx src/cli/rpc-spike.ts"
+    "rpc-spike": "tsx src/cli/rpc-spike.ts",
+    "serve": "node --import tsx src/cli/serve.ts",
+    "dev": "node --import tsx src/cli/serve.ts",
+    "ws-request": "tsx src/cli/ws-request.ts"
   },
   "dependencies": {
-    "pino": "10.4.0"
+    "@earendil-works/pi-coding-agent": "1.4.0",
+    "@pirc/protocol": "workspace:*",
+    "pino": "10.4.0",
+    "ws": "8.23.3"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.4.0",
     "@types/node": "^22.20.5",
+    "@types/ws": "8.18.2",
     "tsx": "4.23.15",
     "vitest": "^5.0.5"
   }

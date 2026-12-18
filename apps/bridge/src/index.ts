@@ -1,9 +1,18 @@
 /**
- * Public surface of the bridge daemon. Phase 1 provides the pi RPC transport;
- * the WebSocket server, auth, and session registry arrive in later phases (PLAN.md).
+ * Public surface of the bridge daemon: the pi RPC transport (Phase 1), and
+ * the config, session registry, and phone-facing WebSocket server (Phase 2).
+ * Pairing and auth arrive in Phase 4 (PLAN.md).
  */
 export {
+  BridgeConfigError,
+  DEFAULT_BRIDGE_HOST,
+  DEFAULT_BRIDGE_PORT,
+  loadBridgeConfig,
+  type BridgeConfig,
+} from './config/bridge-config.js';
+export {
   createLogger,
+  forComponent,
   isLogLevel,
   LOG_LEVELS,
   type Logger,
@@ -40,3 +49,20 @@ export {
   type RpcEvent,
   type RpcResponse,
 } from './pi-rpc/records.js';
+export {
+  BridgeServer,
+  CLOSE_CODE_SHUTDOWN,
+  type BridgeServerOptions,
+} from './server/bridge-server.js';
+export { BridgeRequestError } from './sessions/errors.js';
+export {
+  SESSION_SWITCHING_COMMANDS,
+  SessionRegistry,
+  type SessionRegistryOptions,
+} from './sessions/session-registry.js';
+export {
+  listStoredSessions,
+  sessionDirFor,
+  UNTITLED_SESSION,
+  type StoredSession,
+} from './sessions/session-store.js';

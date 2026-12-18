@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ### Added
 
+- Bridge server (`pnpm --filter @pirc/bridge serve --config FILE`): serves pi sessions to phones over a WebSocket. It reads a list of allowed project folders, keeps sessions running when the phone disconnects, and shuts down cleanly on Ctrl+C. It listens on loopback only until pairing exists (RUNBOOK.md#run-the-bridge-serve).
+- Sessions over the socket: list projects, list stored and running sessions (including ones started in a terminal), and create, resume, and close sessions. pi commands and live events for many sessions share one connection (protocol v1, `packages/protocol/README.md`).
+- `ws-request` command: sends one request to a running bridge and prints every frame, so the bridge can be tried without the app.
+
 - `rpc-spike` command (`pnpm --filter @pirc/bridge rpc-spike "…"`): prompts pi from the terminal and streams the reply; the Phase 1 proof that the bridge drives `pi --mode rpc` (RUNBOOK.md).
 - Bridge pi RPC transport: byte-level JSONL framing, id-correlated requests with timeouts, ordered event delivery, prompt runs that wait for `agent_settled`, and typed failures for start, rejection, timeout, and exit.
 - Structured JSON logging on stderr for the bridge and repository scripts (`PIRC_LOG_LEVEL`).
@@ -16,6 +20,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 - Stricter tooling: type-aware `strictTypeChecked` lint, required docstrings, a ban on banner comments and `console.*`, repository-wide Prettier check, and `pnpm verify`.
 
 ### Changed
+
+- The phone ⇄ bridge protocol is now protocol v1 (requests, responses, events, `session_closed`). This replaces the earlier draft envelope.
+- Bridge log lines carry exactly one `component` field.
 
 - The mobile app targets Android and iOS only; the web target and web-only code were removed.
 - `isEnvelope` now rejects unknown envelope types and non-string correlation ids.

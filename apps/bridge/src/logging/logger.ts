@@ -3,6 +3,14 @@ import { pino, type Logger as PinoLogger } from 'pino';
 /** Structured logger used everywhere in the bridge. Each call writes one JSON object per line. */
 export type Logger = PinoLogger;
 
+/**
+ * Where a logger's component is kept. pino writes every `child()` binding
+ * again instead of replacing it, so `component` is not a binding: the root
+ * logger and {@link forComponent} set this property and a mixin writes it
+ * once per line. pino children inherit it through their prototype.
+ */
+const COMPONENT = Symbol('pirc.component');
+
 /** Log levels accepted by {@link createLogger}, from most to least verbose. */
 export const LOG_LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal'] as const;
 
@@ -53,13 +61,36 @@ export function createLogger(options: LoggerOptions): Logger {
             write(chunk.endsWith('\n') ? chunk.slice(0, -1) : chunk);
           },
         };
-  return pino(
+  const logger = pino(
     {
       level,
-      base: { component: options.component },
+      base: null,
       timestamp: pino.stdTimeFunctions.isoTime,
       formatters: { level: (label) => ({ level: label }) },
+      mixin: (_object, _level, instance) => ({ component: componentOf(instance) }),
     },
     destination,
   );
+  return withComponent(logger, options.component);
+}
+
+/**
+ * Returns a logger that writes `component` instead of its parent's, keeping
+ * the parent's level, destination, and other bindings. Use it, not
+ * `child({ component })`, which would write the field twice.
+ *
+ * @param parent - A logger from {@link createLogger} or this function.
+ * @param component - Subsystem name for the `component` field.
+ */
+export function forComponent(parent: Logger, component: string): Logger {
+  return withComponent(parent.child({}), component);
+}
+
+function withComponent(logger: Logger, component: string): Logger {
+  Object.defineProperty(logger, COMPONENT, { value: component, enumerable: false });
+  return logger;
+}
+
+function componentOf(logger: unknown): string | undefined {
+  return (logger as { [COMPONENT]?: string })[COMPONENT];
 }
