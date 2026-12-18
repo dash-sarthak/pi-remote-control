@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import {
+  authorizationHeader,
+  CLOSE_CODE_UNPAIRED,
+  formatPairingLink,
+  isClientSecret,
+  isPairResponse,
+  PAIRING_ERROR_CODES,
+  PAIRING_LINK_SCHEME,
+  parsePairingLink,
+  parsePairRequest,
+  presentedSecret,
+  PROTOCOL_VERSION,
+} from '../src/index.js';
+
+const SECRET = 'a'.repeat(64);
+
+describe('Given a pairing link', () => {
+  it('when one is formatted, then it uses the pirc scheme and parses back to the same parts', () => {
+    const link = formatPairingLink({ bridgeUrl: 'ws://100.101.102.103:7778', code: 'Xy_9-abc' });
+    expect(PAIRING_LINK_SCHEME).toBe('pirc');
+    expect(link).toBe('pirc://pair?bridge=ws%3A%2F%2F100.101.102.103%3A7778&code=Xy_9-abc');
+    expect(parsePairingLink(link)).toEqual({
+      bridgeUrl: 'ws://100.101.102.103:7778',
+      code: 'Xy_9-abc',
+    });
+  });
+
+  it('when the bridge address is IPv6, then it survives the round trip', () => {
+    const link = formatPairingLink({ bridgeUrl: 'ws://[fd7a:115c:a1e0::1]:7778', code: 'c0de' });
+    expect(parsePairingLink(link)?.bridgeUrl).toBe('ws://[fd7a:115c:a1e0::1]:7778');
+  });
+
+  it.each([
+    ['another scheme', 'https://pair?bridge=ws%3A%2F%2Fh%3A1&code=c'],
+    ['another action', 'pirc://unpair?bridge=ws%3A%2F%2Fh%3A1&code=c'],
+    ['no code', 'pirc://pair?bridge=ws%3A%2F%2Fh%3A1'],
+    ['no bridge', 'pirc://pair?code=c'],
+    ['a bridge that is not ws://', 'pirc://pair?bridge=http%3A%2F%2Fh%3A1&code=c'],
+    ['text that is not a URL', 'scan me'],
+  ])('when it has %s, then it is not a pairing link', (_case, text) => {
+    expect(parsePairingLink(text)).toBeNull();
+  });
+});
+
+describe('Given a client secret', () => {
+  it('when it is 64 lowercase hex characters (32 bytes), then it is accepted', () => {
+    expect(isClientSecret(SECRET)).toBe(true);
+  });
+
+  it.each([
+    ['too short', 'ab'],
+    ['uppercase', 'A'.repeat(64)],
+    ['not a string', 7],
+  ])('when it is %s, then it is refused', (_case, value) => {
+    expect(isClientSecret(value)).toBe(false);
+  });
+
+  it('when it is sent, then it travels as a bearer Authorization header and reads back', () => {
+    expect(authorizationHeader(SECRET)).toBe(`Bearer ${SECRET}`);
+    expect(presentedSecret(authorizationHeader(SECRET))).toBe(SECRET);
+    expect(presentedSecret(undefined)).toBeNull();
+    expect(presentedSecret(`Basic ${SECRET}`)).toBeNull();
+  });
+});
+
+describe('Given a pair request body', () => {
+  it('when it has a code, a secret, and a device name, then it parses', () => {
+    expect(parsePairRequest({ code: 'c0de', secret: SECRET, name: 'Pixel 9' })).toEqual({
+      ok: true,
+      request: { code: 'c0de', secret: SECRET, name: 'Pixel 9' },
+    });
+  });
+
+  it.each([
+    ['no code', { secret: SECRET, name: 'n' }],
+    ['a malformed secret', { code: 'c', secret: 'short', name: 'n' }],
+    ['no name', { code: 'c', secret: SECRET }],
+    ['a name over 100 characters', { code: 'c', secret: SECRET, name: 'x'.repeat(101) }],
+    ['an array', []],
+  ])('when it has %s, then it is refused with a reason', (_case, value) => {
+    const result = parsePairRequest(value);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason.length).toBeGreaterThan(0);
+  });
+});
+
+describe('Given a pair response body', () => {
+  it.each<[unknown]>([
+    [{ ok: true, clientId: 'k3j2' }],
+    ...PAIRING_ERROR_CODES.map((code): [unknown] => [{ ok: false, error: { code, message: 'm' } }]),
+  ])('when it is %j, then it is accepted', (value) => {
+    expect(isPairResponse(value)).toBe(true);
+  });
+
+  it.each([[{ ok: true }], [{ ok: false, error: { code: 'nope', message: 'm' } }], [null]])(
+    'when it is %j, then it is refused',
+    (value) => {
+      expect(isPairResponse(value)).toBe(false);
+    },
+  );
+});
+
+describe('Given the protocol constants', () => {
+  it('when pairing was added, then the protocol version became 2 and unpaired sockets close with 4401', () => {
+    expect(PROTOCOL_VERSION).toBe(2);
+    expect(CLOSE_CODE_UNPAIRED).toBe(4401);
+  });
+});
