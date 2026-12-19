@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "scripts": {
     "fetch-tools": "bash tools/fetch-tools.sh",
+    "spec": "bash tools/run-specs.sh",
     "apk": "bash tools/build-apk.sh",
     "verify-on-device": "bash scripts/verify-on-device.sh"
   }

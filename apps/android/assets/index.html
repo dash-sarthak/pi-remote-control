@@ -16,8 +16,28 @@
     <h1>Pi RC</h1>
     <p id="state">booting…</p>
     <script>
-      shellBridge.ready('spike-1');
+      shellBridge.ready('glue-1');
       document.getElementById('state').textContent = 'online';
+      setTimeout(function () {
+        try {
+          var secret = 'a'.repeat(64);
+          shellBridge.putSecret(secret);
+          shellBridge.log(
+            secret === shellBridge.getSecret() ? 'secret roundtrip ok' : 'secret MISMATCH',
+          );
+          shellBridge.haptic('press');
+          shellBridge.log('haptic ok');
+          var style = getComputedStyle(document.documentElement);
+          shellBridge.log(
+            'insets top=' +
+              style.getPropertyValue('--shell-inset-top').trim() +
+              ' bottom=' +
+              style.getPropertyValue('--shell-inset-bottom').trim(),
+          );
+        } catch (e) {
+          shellBridge.log('glue failed: ' + e);
+        }
+      }, 400);
     </script>
   </body>
 </html>

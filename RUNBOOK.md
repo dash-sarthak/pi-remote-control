@@ -352,8 +352,8 @@ The native shell (apps/android, decision 2026-12-19) builds without Gradle or An
 
 **Verify:**
 
-- The script ends with `PASS: the shell UI booted on the phone` and saves a screenshot to `apps/android/build/shots/spike.png`; the app shows "Pi RC / online".
-- The assertion is the logcat marker `pirc: ready spike-1`, written by the page through the `shellBridge` Java interface.
+- The script ends with `PASS: the shell booted and its glue answered on the phone` and saves a screenshot to `apps/android/build/shots/spike.png`; the app shows "Pi RC / online".
+- The assertions are logcat markers the page writes through the `shellBridge` Java interface: `ready glue-1`, a pairing-secret store-and-read-back roundtrip, a haptic call, and the system bar heights as css variables (`insets top=…`).
 
 **Failure branches:**
 

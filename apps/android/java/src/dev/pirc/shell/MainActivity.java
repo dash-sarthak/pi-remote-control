@@ -1,35 +1,58 @@
 package dev.pirc.shell;
 
 import android.app.Activity;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.util.Log;
+import android.graphics.Insets;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import java.util.List;
 
 /**
  * The phone app's shell: a full-screen WebView loading the app's UI from the APK assets, with
- * small Java bridges for the device boundaries (decision 2026-12-19, PLAN.md). Spike scope: prove
- * the no-Gradle build and the JavaScript-to-Java path; insets, haptics, storage and mic arrive
- * with their slices.
+ * small Java bridges for the device boundaries (decision 2026-12-19, PLAN.md). The window draws
+ * edge to edge; the page learns the system bar heights as css variables and the shell pads the
+ * keyboard, following PiChat's proven behavior. Every {@link PairingSecretStore} interaction and
+ * haptic arrives through {@link Bridge}; the capability-token scheme lands with the real UI
+ * (apps/android/README.md).
  */
 public final class MainActivity extends Activity {
   /** The logcat tag the shell logs under; scripts assert on it after launch. */
   public static final String TAG = "pirc";
 
+  private final KeyboardHeight keyboardHeight = new KeyboardHeight();
+  private String insetScript = ShellInsets.script(new int[] {0, 0});
   private WebView web;
+  private PairingSecretStore secrets;
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
+    secrets = new PairingSecretStore(this);
+
+    FrameLayout root = new FrameLayout(this);
     web = new WebView(this);
     WebSettings settings = web.getSettings();
     settings.setJavaScriptEnabled(true);
     settings.setDomStorageEnabled(true);
-    web.setWebViewClient(new WebViewClient());
+    web.setHapticFeedbackEnabled(false);
+    web.setWebViewClient(new ShellClient());
     web.addJavascriptInterface(new Bridge(), "shellBridge");
-    setContentView(web);
+    root.addView(web);
+    setContentView(root);
+
+    drawEdgeToEdge(root);
     web.loadUrl("file:///android_asset/index.html");
   }
 
@@ -42,12 +65,197 @@ public final class MainActivity extends Activity {
     super.onDestroy();
   }
 
-  /** The JavaScript-to-Java boundary; every method must be small, validated, and documented. */
+  /**
+   * Draws the window edge to edge, over the system bars and any cutout, so sheets and backdrops
+   * cover them like the rest of the UI. The page learns the bar heights as css variables; the
+   * keyboard pads the root instead, since an edge-to-edge window no longer resizes for it. The
+   * page moves once per keyboard change, not frame by frame with its slide: following the slide
+   * made the composer visibly jump behind the keyboard (PiChat). The height comes from {@link
+   * KeyboardHeight}, since a re-opening keyboard over-reports it until its slide ends.
+   *
+   * <p>The keyboard inset is removed before the insets reach the WebView. Left in, the WebView
+   * shrinks its own visual viewport for the keyboard and pans the page to keep the focused
+   * composer in view, on top of the root padding shrinking the WebView.
+   *
+   * <p>The window always covers the display cutout. By default Android allows that only while the
+   * status bar covers the cutout, so hiding the bar for a full-screen viewer pushed the whole
+   * window down out of it, and the photo jerked and re-fit to the shorter window (PiChat).
+   */
+  private void drawEdgeToEdge(FrameLayout root) {
+    getWindow().setDecorFitsSystemWindows(false);
+    WindowManager.LayoutParams params = getWindow().getAttributes();
+    params.layoutInDisplayCutoutMode =
+        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+    getWindow().setAttributes(params);
+    root.setOnApplyWindowInsetsListener(
+        (view, insets) -> {
+          applyInsets(view, insets);
+          return withoutKeyboard(insets);
+        });
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      root.setWindowInsetsAnimationCallback(new KeyboardSlide());
+    }
+  }
+
+  /**
+   * Tells {@link KeyboardHeight} when the keyboard slides, so a re-opening keyboard's oversized
+   * report is padded at its settled height. Lays nothing out itself and lets the insets continue
+   * to the WebView. On Android 10 and older there are no animation callbacks; there the shell
+   * trusts each report ({@link KeyboardHeight} handles both).
+   */
+  private final class KeyboardSlide extends WindowInsetsAnimation.Callback {
+    KeyboardSlide() {
+      super(DISPATCH_MODE_CONTINUE_ON_SUBTREE);
+    }
+
+    @Override
+    public void onPrepare(WindowInsetsAnimation animation) {
+      if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
+        keyboardHeight.slideStarted();
+      }
+    }
+
+    @Override
+    public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) {
+      return insets;
+    }
+
+    @Override
+    public void onEnd(WindowInsetsAnimation animation) {
+      if ((animation.getTypeMask() & WindowInsets.Type.ime()) == 0) {
+        return;
+      }
+      WindowInsets now = getWindow().getDecorView().getRootWindowInsets();
+      keyboardHeight.slideEnded(
+          now == null ? 0 : now.getInsets(WindowInsets.Type.ime()).bottom,
+          now != null && now.isVisible(WindowInsets.Type.ime()));
+    }
+  }
+
+  /**
+   * @param insets window insets as the root receives them
+   * @return the same insets with the keyboard zeroed, for the WebView
+   */
+  private static WindowInsets withoutKeyboard(WindowInsets insets) {
+    return new WindowInsets.Builder(insets).setInsets(WindowInsets.Type.ime(), Insets.NONE).build();
+  }
+
+  /**
+   * Pads the root by the keyboard above the navigation bar and tells the page the bar heights,
+   * only when they changed. The page clears the navigation bar itself, keyboard or not, so the
+   * keyboard never re-styles the page. The bar heights ignore visibility: hiding the status bar
+   * for a full-screen viewer must not re-lay out the page. A side cutout (landscape) pads the
+   * root.
+   *
+   * @param view the shell's root view
+   * @param insets the window insets to apply
+   */
+  private void applyInsets(View view, WindowInsets insets) {
+    Insets bars =
+        insets.getInsetsIgnoringVisibility(
+            WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+    Insets cutout = insets.getInsets(WindowInsets.Type.displayCutout());
+    int keyboard =
+        keyboardHeight.height(
+            insets.getInsets(WindowInsets.Type.ime()).bottom,
+            insets.isVisible(WindowInsets.Type.ime()));
+    view.setPadding(
+        cutout.left, 0, cutout.right, ShellInsets.keyboardPadding(keyboard, bars.bottom));
+    float density = getResources().getDisplayMetrics().density;
+    String script = ShellInsets.script(ShellInsets.cssInsets(bars.top, bars.bottom, density));
+    if (!script.equals(insetScript)) {
+      insetScript = script;
+      web.evaluateJavascript(insetScript, null);
+    }
+  }
+
+  /**
+   * Plays a pulse on the vibration motor: its composition primitive where the motor supports it
+   * (Android 11+), else its predefined effect (Android 10+); silent on older phones.
+   *
+   * @param pulse the pulse to play
+   */
+  private void pulseMotor(Haptics.Pulse pulse) {
+    Vibrator vibrator = getSystemService(Vibrator.class);
+    if (vibrator == null || !vibrator.hasVibrator()) {
+      return;
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        && vibrator.areAllPrimitivesSupported(pulse.primitive)) {
+      vibrator.vibrate(
+          VibrationEffect.startComposition().addPrimitive(pulse.primitive, pulse.scale).compose());
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      vibrator.vibrate(VibrationEffect.createPredefined(pulse.fallback));
+    }
+  }
+
+  /** The WebView client for the shell's page. */
+  private final class ShellClient extends WebViewClient {
+    @Override
+    public void onPageFinished(WebView view, String url) {
+      // The page may have loaded before or after the first insets; always deliver them once.
+      view.evaluateJavascript(insetScript, null);
+    }
+  }
+
+  /**
+   * The JavaScript-to-Java boundary. Android injects it into every frame the WebView ever loads,
+   * so every method must validate its input; the capability-token scheme that pins the bridge to
+   * the app page lands with the real UI (apps/android/README.md). Calls arrive on binder threads;
+   * keep every method small and off the main thread.
+   */
   public final class Bridge {
     /** Called by the page once its UI booted; proves the bridge path end to end. */
     @JavascriptInterface
     public void ready(String version) {
       Log.i(TAG, "ready " + version);
+    }
+
+    /** Logs a line from the page under the shell's tag, for scripts and debugging. */
+    @JavascriptInterface
+    public void log(String line) {
+      Log.i(TAG, "page: " + line);
+    }
+
+    /**
+     * Plays a haptic for a kind ({@code press}, {@code confirm}, {@code char}, {@code word},
+     * {@code sentence}, {@code paragraph}); unknown kinds are ignored.
+     *
+     * @param kind the haptic kind from the page; may be null
+     */
+    @JavascriptInterface
+    public void haptic(String kind) {
+      Haptics.Pulse pulse = Haptics.pulseFor(kind);
+      if (pulse != null) {
+        pulseMotor(pulse);
+        return;
+      }
+      int feedback = Haptics.feedbackFor(kind);
+      if (feedback != Haptics.NONE) {
+        web.post(() -> web.performHapticFeedback(feedback, Haptics.FLAGS));
+      }
+    }
+
+    /**
+     * @return the stored pairing secret, or {@code null} when none is stored
+     */
+    @JavascriptInterface
+    public String getSecret() {
+      return secrets.get();
+    }
+
+    /**
+     * Stores the page's pairing secret at rest, replacing any earlier one.
+     *
+     * @param secret 64 lowercase hex characters; malformed input is logged and ignored
+     */
+    @JavascriptInterface
+    public void putSecret(String secret) {
+      try {
+        secrets.put(secret);
+      } catch (IllegalArgumentException e) {
+        Log.w(TAG, "rejected a malformed secret");
+      }
     }
   }
 }
