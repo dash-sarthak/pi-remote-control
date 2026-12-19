@@ -7,9 +7,11 @@ import {
   authorizationHeader,
   CLOSE_CODE_UNPAIRED,
   isPairResponse,
+  isServerMessage,
   PAIR_PATH,
   PROTOCOL_VERSION,
 } from '@pirc/protocol';
+import { openNodeWebSocket } from '../src/net/node-websocket.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createLogger, type Logger } from '../src/logging/logger.js';
 import { MAX_PAIRING_FAILURES, PairingStore } from '../src/pairing/pairing-store.js';
@@ -156,6 +158,66 @@ describe('Given a bridge that requires pairing', () => {
   it('when another path or method is used, then the bridge answers 404 or 405', async () => {
     expect((await fetch(`${httpBase}/elsewhere`)).status).toBe(404);
     expect((await fetch(`${httpBase}${PAIR_PATH}`)).status).toBe(405);
+  });
+
+  it('when a paired client’s secret rides in the upgrade URL, then the socket opens', async () => {
+    const secret = await pairTestClient(pairing);
+    const socket = openNodeWebSocket(`${server.url}/?secret=${secret}`);
+    const first = await new Promise<unknown>((resolve, reject) => {
+      socket.addEventListener('message', (event) => {
+        resolve(JSON.parse(String(event.data)));
+      });
+      socket.addEventListener('error', () => {
+        reject(new Error('upgrade was refused'));
+      });
+      setTimeout(() => {
+        reject(new Error('no frame arrived'));
+      }, 5_000);
+    });
+    expect(isServerMessage(first)).toBe(true);
+    socket.close();
+  });
+
+  it('when an unpaired secret rides in the upgrade URL, then the upgrade is refused', async () => {
+    const socket = openNodeWebSocket(`${server.url}/?secret=${newSecret()}`);
+    await expect(
+      new Promise((resolve, reject) => {
+        socket.addEventListener('open', () => {
+          resolve('opened');
+        });
+        socket.addEventListener('error', () => {
+          reject(new Error('upgrade was refused'));
+        });
+      }),
+    ).rejects.toThrow(/upgrade was refused/);
+    expect(logLines).toContainEqual(
+      expect.objectContaining({ level: 'warn', msg: 'refused an unpaired connection' }),
+    );
+  });
+
+  it('when a browser preflights POST /pair from another origin, then the preflight is allowed', async () => {
+    const response = await fetch(`${httpBase}${PAIR_PATH}`, {
+      method: 'OPTIONS',
+      headers: {
+        origin: 'http://127.0.0.1:7877',
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'content-type',
+      },
+    });
+    expect(response.status).toBe(204);
+    expect(response.headers.get('access-control-allow-origin')).toBe('*');
+    expect(response.headers.get('access-control-allow-headers')).toContain('content-type');
+  });
+
+  it('when /pair answers a cross-origin POST, then the page can read the answer', async () => {
+    const response = await fetch(`${httpBase}${PAIR_PATH}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1:7877' },
+      body: JSON.stringify({ code: 'already-used', secret: newSecret(), name: 'shell' }),
+    });
+    expect(response.status).toBe(403);
+    expect(response.headers.get('access-control-allow-origin')).toBe('*');
+    expect(await response.json()).toMatchObject({ ok: false, error: { code: 'invalid_code' } });
   });
 
   it('when a pair request body is over 4 KiB, then it is refused with 413', async () => {

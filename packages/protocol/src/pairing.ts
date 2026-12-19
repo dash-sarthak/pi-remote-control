@@ -109,6 +109,59 @@ export function presentedSecret(header: string | undefined): string | null {
   return secret.length > 0 ? secret : null;
 }
 
+/** Query parameter an upgrade URL may carry the secret in, as `ws://bridge/?secret=…`. */
+export const WS_SECRET_PARAM = 'secret';
+
+/**
+ * Builds an upgrade URL carrying the secret as {@link WS_SECRET_PARAM}. The WebView's
+ * `WebSocket` cannot send upgrade headers (the browser API has no way to set them), so the
+ * shell's page presents the secret in the URL; the transport is the same one the header form
+ * rides: the tailnet's encryption, or loopback.
+ *
+ * @param url - The bridge's `ws://` URL, with or without a query.
+ * @param secret - The paired client's secret.
+ * @returns The upgrade URL to open.
+ */
+export function webSocketUrlWithSecret(url: string, secret: string): string {
+  const joiner = url.includes('?') ? '&' : '?';
+  return `${url}${joiner}${WS_SECRET_PARAM}=${encodeURIComponent(secret)}`;
+}
+
+/**
+ * Reads the secret an upgrade URL carries in its {@link WS_SECRET_PARAM} query parameter.
+ * Complements {@link presentedSecret} for clients that cannot send upgrade headers.
+ *
+ * @param url - The request target of the upgrade (`path?query`), or `undefined` when absent.
+ * @returns The presented secret, or `null` when the URL carries none.
+ */
+export function secretFromUrlQuery(url: string | undefined): string | null {
+  const value = queryParam(url ?? '', WS_SECRET_PARAM);
+  if (value === null) return null;
+  const secret = value.trim();
+  return secret.length > 0 ? secret : null;
+}
+
+/**
+ * Reads one parameter out of a URL's query string, without `URL` (this package is neutral
+ * between browsers and Node, and takes no DOM or Node type surface).
+ *
+ * @param url - Any URL or request target; parameters live after the first `?`.
+ * @param name - Parameter name to read.
+ * @returns The percent-decoded value, or `null` when the parameter is absent.
+ */
+function queryParam(url: string, name: string): string | null {
+  const start = url.indexOf('?');
+  if (start === -1) return null;
+  const query = url.slice(start + 1).split('#')[0] ?? '';
+  for (const pair of query.split('&')) {
+    const equals = pair.indexOf('=');
+    const key = equals === -1 ? pair : pair.slice(0, equals);
+    if (key !== name) continue;
+    return decodeURIComponent(equals === -1 ? '' : pair.slice(equals + 1));
+  }
+  return null;
+}
+
 /** JSON body of `POST` {@link PAIR_PATH}. */
 export interface PairRequest {
   /** One-time code from the pairing link. */

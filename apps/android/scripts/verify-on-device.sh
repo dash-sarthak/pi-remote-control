@@ -12,11 +12,15 @@ pkg=dev.pirc.shell
   echo "missing $apk; run: pnpm --filter android apk" >&2
   exit 1
 }
-state=$(adb get-state 2>&1) || {
-  echo "no phone attached (adb get-state: $state)" >&2
+# One phone may be reachable over several transports (USB plus wireless); target
+# the first one in device state for every adb call in this script.
+serial=$(adb devices | awk '$2 == "device" {print $1; exit}')
+[[ -n $serial ]] || {
+  echo "no phone attached (adb devices lists none in device state)" >&2
   exit 1
 }
-echo "phone: $state"
+export ANDROID_SERIAL=$serial
+echo "phone: $serial"
 
 adb install -r "$apk"
 adb logcat -c
@@ -28,11 +32,14 @@ fi
 
 for _i in $(seq 1 40); do
   log=$(adb logcat -d -s pirc 2>/dev/null || true)
-  if grep -q 'ready glue-1' <<<"$log" &&
+  if grep -q 'ready client-1' <<<"$log" &&
+    grep -q 'modules ok' <<<"$log" &&
     grep -q 'secret roundtrip ok' <<<"$log" &&
+    grep -q 'ws url ok' <<<"$log" &&
+    grep -q 'socket refused as expected' <<<"$log" &&
     grep -q 'haptic ok' <<<"$log" &&
     grep -q 'insets top=' <<<"$log"; then
-    echo "PASS: the shell booted and its glue answered on the phone"
+    echo "PASS: the shell booted and its client stack answered on the phone"
     # Let the first frame reach the display before capturing; a screencap at the
     # ready marker races the WebView's first paint and can come back all black.
     sleep 1.5

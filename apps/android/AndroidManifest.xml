@@ -13,6 +13,7 @@
     android:theme="@android:style/Theme.Material.Light.NoActionBar"
     android:allowBackup="false"
     android:supportsRtl="true"
+    android:usesCleartextTraffic="true"
   >
     <activity
       android:name="dev.pirc.shell.MainActivity"

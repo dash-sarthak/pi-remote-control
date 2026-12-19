@@ -25,6 +25,7 @@ bt=$(dirname "$bt")
 
 export PATH="$PWD/$jdk_bin:$PATH"
 
+bash tools/build-client.sh
 keystore=.keystore
 out=build/apk
 

@@ -55,6 +55,7 @@ Claude Code and pi must behave identically in this repository. Both read the sam
 - Commit messages follow Conventional Commits (enforced by commitlint); husky runs lint-staged and commitlint locally.
 - UI values come from `apps/mobile/src/theme/tokens.ts` (Material 3 primary, Apple HIG secondary) — no ad-hoc hex or pixel values in screens.
 - Pin exact versions for tools whose behaviour tests depend on (the pi CLI is pinned in `apps/bridge` devDependencies).
+- The bridge speaks plain `ws://` by design — the transport is the tailnet's encryption or loopback (PLAN.md, Binding) — so pi-lens's opengrep scanner is detached in `.pi-lens.json`: its insecure-WebSocket rule flags every `ws://` literal in this repository, including docs and tests, and every finding so far has been that false positive. Re-enable it if the project ever grows a `wss://` endpoint.
 
 ## PR checklist
 

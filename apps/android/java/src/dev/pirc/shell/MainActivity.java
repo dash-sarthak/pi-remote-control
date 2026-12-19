@@ -1,6 +1,8 @@
 package dev.pirc.shell;
 
 import android.app.Activity;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
@@ -17,6 +19,11 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.List;
 
 /**
@@ -35,6 +42,7 @@ public final class MainActivity extends Activity {
   private String insetScript = ShellInsets.script(new int[] {0, 0});
   private WebView web;
   private PairingSecretStore secrets;
+  private AssetServer assets;
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
@@ -53,7 +61,95 @@ public final class MainActivity extends Activity {
     setContentView(root);
 
     drawEdgeToEdge(root);
-    web.loadUrl("file:///android_asset/index.html");
+    try {
+      assets = new AssetServer(ensureAssets());
+      assets.start();
+    } catch (IOException e) {
+      Log.e(TAG, "the asset server could not start", e);
+    }
+    if (assets != null) {
+      web.loadUrl("http://127.0.0.1:" + assets.getPort() + "/");
+    }
+  }
+
+  /**
+   * Copies the APK's assets into private storage, where {@link AssetServer} can serve them as
+   * real files, and returns that directory. Re-copied when the app version changes, so an update
+   * never serves stale UI. Layout: `files/www/<versionCode>/…`.
+   *
+   * @return the directory the asset server must serve
+   * @throws IOException when the copy fails
+   */
+  private File ensureAssets() throws IOException {
+    File www = new File(getFilesDir(), "www");
+    File dir = new File(www, String.valueOf(versionCodeInt()));
+    if (new File(dir, "index.html").isFile()) {
+      return dir;
+    }
+    deleteRecursively(www);
+    copyAssetDir("", dir);
+    return dir;
+  }
+
+  /**
+   * @return the running APK's version code: {@code versionCodeLong} where Android offers it
+   *     (API 28+), else the deprecated {@code versionCode}, which is the only source below it
+   */
+  @SuppressWarnings("deprecation")
+  private int versionCodeInt() {
+    try {
+      PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        return Math.toIntExact(info.getLongVersionCode());
+      }
+      return info.versionCode;
+    } catch (PackageManager.NameNotFoundException impossible) {
+      return 0; // our own package is always installed
+    }
+  }
+
+  /**
+   * Deletes a directory and everything under it.
+   *
+   * @param dir the directory to remove; missing is fine
+   */
+  private static void deleteRecursively(File dir) {
+    File[] children = dir.listFiles();
+    if (children != null) {
+      for (File child : children) {
+        deleteRecursively(child);
+      }
+    }
+    dir.delete();
+  }
+
+  /**
+   * Copies one asset directory, recursively, into private storage.
+   *
+   * @param from the asset path to copy, `""` for the assets root
+   * @param to the private-storage directory to fill
+   * @throws IOException when reading an asset or writing a file fails
+   */
+  private void copyAssetDir(String from, File to) throws IOException {
+    if (!to.isDirectory() && !to.mkdirs()) {
+      throw new IOException("could not create " + to);
+    }
+    for (String name : getAssets().list(from)) {
+      String child = from.isEmpty() ? name : from + "/" + name;
+      File target = new File(to, name);
+      if (getAssets().list(child).length == 0) {
+        try (InputStream in = getAssets().open(child);
+            OutputStream out = new FileOutputStream(target)) {
+          byte[] buffer = new byte[16 * 1024];
+          int read;
+          while ((read = in.read(buffer)) != -1) {
+            out.write(buffer, 0, read);
+          }
+        }
+      } else {
+        copyAssetDir(child, target);
+      }
+    }
   }
 
   @Override

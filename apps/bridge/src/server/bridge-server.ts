@@ -8,6 +8,7 @@ import {
   parseClientRequest,
   presentedSecret,
   PROTOCOL_VERSION,
+  secretFromUrlQuery,
   type BridgeError,
   type ClientRequest,
   type ResultByRequest,
@@ -48,8 +49,10 @@ export interface BridgeServerOptions {
  * The phone-facing server: one port serving the WebSocket protocol and the
  * pairing endpoints (`POST /pair`, `GET /auth`, see `pairing-http.ts`).
  *
- * A WebSocket upgrade must carry `Authorization: Bearer <secret>` of a
- * paired client, or it is refused with HTTP 401 before any frame is sent.
+ * A WebSocket upgrade must carry `Authorization: Bearer <secret>` of a paired
+ * client, or the same secret in its URL query (`?secret=…`, for WebViews whose
+ * `WebSocket` cannot send headers), or it is refused with HTTP 401 before any
+ * frame is sent.
  * Each accepted connection gets `hello`, may send any number of concurrent
  * requests (each answered by one `response` with the same id), and receives
  * every live session's events and `session_closed` notices. Invalid frames
@@ -158,7 +161,9 @@ export class BridgeServer {
     const remoteAddress = request.socket.remoteAddress;
     let client: PairedClient | undefined;
     try {
-      client = await this.pairing.authorize(presentedSecret(request.headers.authorization));
+      const presented =
+        presentedSecret(request.headers.authorization) ?? secretFromUrlQuery(request.url);
+      client = await this.pairing.authorize(presented);
     } catch (error) {
       this.logger.error({ err: error, remoteAddress }, "could not check a connection's pairing");
     }

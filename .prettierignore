@@ -5,3 +5,4 @@ apps/android/build/
 apps/android/tools/
 **/node_modules/
 .claude/settings.local.json
+apps/android/assets/pirc/

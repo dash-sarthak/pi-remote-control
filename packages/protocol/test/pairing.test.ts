@@ -11,6 +11,8 @@ import {
   parsePairRequest,
   presentedSecret,
   PROTOCOL_VERSION,
+  secretFromUrlQuery,
+  webSocketUrlWithSecret,
 } from '../src/index.js';
 
 const SECRET = 'a'.repeat(64);
@@ -105,5 +107,40 @@ describe('Given the protocol constants', () => {
   it('when pairing was added, then the protocol version became 2 and unpaired sockets close with 4401', () => {
     expect(PROTOCOL_VERSION).toBe(2);
     expect(CLOSE_CODE_UNPAIRED).toBe(4401);
+  });
+});
+
+describe('Given a secret an upgrade URL must carry for a WebView', () => {
+  it('when the url has no query, then the secret is appended as the only parameter', () => {
+    expect(webSocketUrlWithSecret('ws://100.72.3.4:8787', SECRET)).toBe(
+      `ws://100.72.3.4:8787?secret=${SECRET}`,
+    );
+  });
+
+  it('when the url already has a query, then the secret joins it', () => {
+    expect(webSocketUrlWithSecret('ws://100.72.3.4:8787/?x=1', SECRET)).toBe(
+      `ws://100.72.3.4:8787/?x=1&secret=${SECRET}`,
+    );
+  });
+
+  it('when the url is read back, then the same secret comes out', () => {
+    expect(secretFromUrlQuery(webSocketUrlWithSecret('ws://b:1', SECRET))).toBe(SECRET);
+  });
+
+  it('when the request target is only a path and query, then the secret still comes out', () => {
+    expect(secretFromUrlQuery(`/?secret=${SECRET}`)).toBe(SECRET);
+  });
+
+  it('when there is no secret parameter, then nothing is presented', () => {
+    expect(secretFromUrlQuery('ws://b:1/?other=1')).toBeNull();
+    expect(secretFromUrlQuery('ws://b:1/')).toBeNull();
+    expect(secretFromUrlQuery(undefined)).toBeNull();
+    expect(secretFromUrlQuery('ws://b:1/?secret=')).toBeNull();
+    expect(secretFromUrlQuery('ws://b:1/?secret=%20%20')).toBeNull();
+  });
+
+  it('when a secret holds characters that need escaping, then the round trip survives', () => {
+    const odd = 'a&b=c?d'.padEnd(64, '0');
+    expect(secretFromUrlQuery(webSocketUrlWithSecret('ws://b:1', odd))).toBe(odd);
   });
 });

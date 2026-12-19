@@ -328,7 +328,8 @@ The native shell (apps/android, decision 2026-12-19) builds without Gradle or An
 
 **Prerequisites:**
 
-- `adb` works and the phone answers (`adb devices`), over USB or wireless debugging.
+- `adb` reaches the phone — over USB, or over wireless debugging paired once: on the phone, Developer options → **Wireless debugging** → **Pair device with pairing code**, then `adb pair <ip:port> <code>` and `adb connect <ip:port>` (the connect port is on the same phone screen). Works over the home Wi-Fi or the tailnet; the script targets whichever transport is in device state.
+- _First install only:_ accept Android's "install unknown apps" prompt for adb if it appears.
 
 1. Fetch the pinned tools (once, ~270 MB, network needed):
 
@@ -361,6 +362,26 @@ The native shell (apps/android, decision 2026-12-19) builds without Gradle or An
 - _"sha256 mismatch":_ a download was corrupted or the artifact changed upstream; delete the named file under `apps/android/tools/dl/` (or `tools/java/`) and run fetch-tools again.
 - _"INSTALL_FAILED_UPDATE_INCOMPATIBLE":_ a differently-signed build is installed; uninstall it (`adb uninstall dev.pirc.shell`) and install again.
 - _The screenshot shows the lock screen:_ the phone woke locked; unlock it and run the command again.
+
+## PiChat reference (UI upstream)
+
+The shell's UI is ported **as is** from the phone's running PiChat — look, feel and components come from that checkout, not from GitHub's main branch. The laptop keeps a copy at `~/Projects/personal/pichat-reference/pichat/`, with the exact source commit in `UPSTREAM.txt`.
+
+- Source: Termux, `~/projects/pichat`, branch `preview/flat-surface` (HEAD `6c6eb4b`, captured 2026-12-19).
+- Access: `adb forward tcp:18022 tcp:8022`, then `ssh -i ~/.ssh/pichat_termux_ed25519 -p 18022 localhost` (the key is authorized in Termux's `~/.ssh/authorized_keys`; the tunnel rides the USB wire, nothing listens on the network).
+- Refresh the copy after the phone's checkout moves:
+
+  ```sh
+  cd ~/Projects/personal/pichat-reference
+  head=$(ssh -i ~/.ssh/pichat_termux_ed25519 -p 18022 localhost 'cd ~/projects/pichat && git rev-parse HEAD')
+  ssh -i ~/.ssh/pichat_termux_ed25519 -p 18022 localhost \
+    'cd ~/projects/pichat && tar czf - public tools/visual' > pichat.tgz
+  rm -rf pichat/public pichat/tools
+  tar xzf pichat.tgz -C pichat && rm pichat.tgz
+  echo "$head" > pichat/UPSTREAM.txt
+  ```
+
+- The port rewrites only the transport seam: `api.js` and `sse-reader.js` (HTTP+SSE to pi-serve) become `@pirc/client` (WebSocket to the bridge). Tokens, themes, markdown, highlighting, gestures, sheets, the drawer and the fonts move over unchanged.
 
 ## Agent tooling: Expo MCP server
 
