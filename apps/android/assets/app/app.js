@@ -5,7 +5,8 @@ import { BridgeClient } from '@pirc/client';
 import { el, dots } from './render.js';
 import { pairView } from './pair-view.js';
 import { projectsView } from './list-views.js';
-import { paired, platform, rememberBridge, offerLink } from './platform.js';
+import { chatView } from './chat-view.js';
+import { paired, platform, rememberBridge, offerLink, offerAutoOpen } from './platform.js';
 
 const app = document.querySelector('#app');
 
@@ -25,11 +26,21 @@ const openLists = (pairing) => {
   client.onStateChange((state) => {
     if (state.status === 'open') {
       shellBridge.log('paired ok');
-      void projectsView(app, client, (session) => {
-        shellBridge.log(`open ${session.id}`);
-        // The chat screen is the next slice (PLAN.md, shell slice 4); opening a
-        // session lands there. For now the tap is logged, the lists stay.
-      });
+      void projectsView(
+        app,
+        client,
+        (session) => {
+          void chatView(app, client, session, () => openLists(pairing));
+        },
+        (project) => {
+          void client
+            .request({ type: 'create_session', cwd: project.cwd })
+            .then(({ session }) =>
+              chatView(app, client, { ...session, isNew: true }, () => openLists(pairing)),
+            )
+            .catch((error) => shellBridge.log(`create failed: ${error?.message ?? error}`));
+        },
+      );
     } else if (state.status === 'unpaired' || state.status === 'incompatible') {
       client.close();
       pairScreen();
@@ -65,6 +76,9 @@ const pairScreen = () => {
 // QR path later) waits for the pairing screen to consume. The shell flushes a
 // held link once the page reports its listener in place.
 window.consumePairLink = (link) => offerLink(link);
+// A navigation request (`am start --es open <value>`) routes the lists: a
+// project's cwd on the projects screen, or `new` / a cwd on a sessions screen.
+window.consumeNav = (value) => offerAutoOpen(value);
 shellBridge.linkListenerReady();
 
 const existing = paired();

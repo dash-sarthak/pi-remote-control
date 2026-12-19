@@ -357,12 +357,19 @@ The native shell (apps/android, decision 2026-12-19) builds without Gradle or An
    pnpm --filter android verify-pairing
    ```
 
-   For the human path, run `pair` (see "Pair a phone (pair)"), tap **Scan the QR code** in the app, and point the camera at the laptop's QR code.
+5. Prove the chat end to end, all local — same as `verify-pairing`, then routes into this repository's newest pi session (`am start --es open`) and asserts the transcript drew from the bridge (stored messages, no model call):
+
+   ```sh
+   pnpm --filter android verify-chat
+   ```
+
+   For the human paths: run `pair` (see "Pair a phone (pair)"), tap **Scan the QR code** in the app, and point the camera at the laptop's QR code. Open a session (or **New session**), type in the composer, and **Send** — while pi runs the composer offers **Steer**, **Queue** and **Stop**. The model chip opens PiChat's model sheet; a new session starts on **GLM-5.3 Flash · Max** (owner decision 2026-12-19), and picking another choice applies it with pi's `set_model` and `set_thinking_level`.
 
 **Verify:**
 
 - `verify-on-device` ends with `PASS: the shell booted on the phone`, asserting the page booted to pairing (`pair screen shown`) or to its stored pairing (`paired ok`) — plus a screenshot to `apps/android/build/shots/spike.png`.
 - `verify-pairing` ends with `PASS: paired over the wire, and the projects came from the bridge`, asserting `pair redeemed` (the one-time code redeemed through `POST /pair`), `paired ok` (the WebSocket opened with the URL-carried secret), and `projects 1` (the bridge's allowlisted projects, drawn on screen).
+- `verify-chat` ends with `PASS: the chat opened a real session and drew its transcript`, asserting the pairing chain plus `sessions 4`-style routing into the newest session and `transcript N` (its stored messages, drawn through the ported markdown pipeline).
 - The pairing state persists: the secret lives in the shell's Keystore-backed store, the bridge address in the page's localStorage; a later boot connects without pairing.
 
 **Failure branches:**

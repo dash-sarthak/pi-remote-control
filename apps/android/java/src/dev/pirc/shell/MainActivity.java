@@ -2,6 +2,8 @@ package dev.pirc.shell;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -50,6 +52,8 @@ public final class MainActivity extends Activity {
   private AssetServer assets;
   /** A pirc://pair link that arrived before the page could take it; main thread. */
   private String pendingPairLink;
+  /** A navigation request (`open` extra) that arrived before the page; main thread. */
+  private String pendingNav;
   /** Set once the page reports its link listener in place; then links flush to it. */
   private boolean pageReady;
   /** The WebView's camera request, held until Android's runtime answer arrives. */
@@ -85,12 +89,14 @@ public final class MainActivity extends Activity {
       web.loadUrl("http://127.0.0.1:" + assets.getPort() + "/");
     }
     maybeConsumePairLink(getIntent());
+    maybeConsumeNav(getIntent());
   }
 
   @Override
   protected void onNewIntent(Intent intent) {
     super.onNewIntent(intent);
     maybeConsumePairLink(intent);
+    maybeConsumeNav(intent);
   }
 
   /**
@@ -120,6 +126,33 @@ public final class MainActivity extends Activity {
         () ->
             web.evaluateJavascript(
                 "window.consumePairLink(" + JSONObject.quote(link) + ")", null));
+  }
+
+  /** Offers the held navigation request (`open` extra) to the page, when it is ready. */
+  private void flushNav() {
+    if (web == null || !pageReady || pendingNav == null) {
+      return;
+    }
+    String value = pendingNav;
+    pendingNav = null;
+    web.post(
+        () ->
+            web.evaluateJavascript("window.consumeNav(" + JSONObject.quote(value) + ")", null));
+  }
+
+  /**
+   * Takes a navigation request out of an intent's `open` string extra: a project's cwd on the
+   * projects screen, or `new` on a sessions screen. Held until the page can take it.
+   *
+   * @param intent the launching or new intent; extras may be absent
+   */
+  private void maybeConsumeNav(Intent intent) {
+    String value = intent.getStringExtra("open");
+    if (value == null) {
+      return;
+    }
+    pendingNav = value;
+    flushNav();
   }
 
   /**
@@ -423,6 +456,19 @@ public final class MainActivity extends Activity {
           () -> {
             pageReady = true;
             flushPairLink();
+            flushNav();
+          });
+    }
+
+    /** Copies text to the clipboard; the code-copy buttons in a reply use it. */
+    @JavascriptInterface
+    public void copy(String text) {
+      web.post(
+          () -> {
+            ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+            if (clipboard != null) {
+              clipboard.setPrimaryClip(ClipData.newPlainText("Pi RC", text));
+            }
           });
     }
 

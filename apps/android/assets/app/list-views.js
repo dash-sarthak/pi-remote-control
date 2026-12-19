@@ -3,16 +3,18 @@
 import { el, dots } from './render.js';
 import { sessionGroups } from './sessions.js';
 import { relativeTime } from './format.js';
+import { onAutoOpen, offerAutoOpen } from './platform.js';
 
 /**
  * Shows the bridge's allowlisted projects; picking one lists its sessions and
- * calls `onOpen` with the session to open.
+ * calls `onOpen` with the session to open, or `onNew` for a fresh one.
  *
  * @param {HTMLElement} root the app's mount point
  * @param {import('@pirc/client').BridgeClient} client the open connection
  * @param {(session: { id: string, cwd: string, title: string }) => void} onOpen
+ * @param {(project: { cwd: string, name: string }) => void} onNew
  */
-export const projectsView = async (root, client, onOpen) => {
+export const projectsView = async (root, client, onOpen, onNew) => {
   root.replaceChildren(
     el('header', 'app-header', el('div', 'heading', el('h1', 'title', 'Projects'))),
     el('main', 'home', el('div', 'home-center', dots())),
@@ -31,13 +33,20 @@ export const projectsView = async (root, client, onOpen) => {
         );
         row.type = 'button';
         row.addEventListener('click', () => {
-          void sessionsView(root, client, project, onOpen);
+          void sessionsView(root, client, project, onOpen, onNew);
         });
         return row;
       }),
     ),
   );
   shellBridge.log(`projects ${projects.length}`);
+  onAutoOpen((wanted) => {
+    const project = projects.find((p) => p.cwd === wanted || p.name === wanted);
+    if (project === undefined) return;
+    // Hand the request on: the sessions view registers its own consumer when it
+    // renders, and the re-offer below reaches it there.
+    void sessionsView(root, client, project, onOpen, onNew).then(() => offerAutoOpen(wanted));
+  });
 };
 
 /**
@@ -59,7 +68,7 @@ export const sessionsView = async (root, client, project, onOpen) => {
     el('main', 'home', el('div', 'home-center', dots())),
   );
   root.querySelector('.header-button')?.addEventListener('click', () => {
-    void projectsView(root, client, onOpen);
+    void projectsView(root, client, onOpen, onNew);
   });
   const { sessions } = await client.request({ type: 'list_sessions', cwd: project.cwd });
   const groups = sessionGroups([...sessions], Date.now());
@@ -88,7 +97,21 @@ export const sessionsView = async (root, client, project, onOpen) => {
         }),
       ]),
       groups.length === 0 ? el('div', 'list-empty', 'No sessions yet.') : '',
+      (() => {
+        const row = el('button', 'row surface', el('span', 'row-title', 'New session'));
+        row.type = 'button';
+        row.addEventListener('click', () => onNew(project));
+        return row;
+      })(),
     ),
   );
   shellBridge.log(`sessions ${sessions.length}`);
+  onAutoOpen((wanted) => {
+    if (wanted === 'new') {
+      onNew(project);
+      return;
+    }
+    const newest = sessions[0];
+    if (newest !== undefined) onOpen(newest);
+  });
 };

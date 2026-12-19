@@ -5,9 +5,9 @@ modules, with small Java bridges for the device boundaries. Built **without Grad
 `javac → D8 → aapt2 → zipalign → apksigner` (decision 2026-12-19, [PLAN.md](../../PLAN.md)),
 following PiChat's proven pipeline. No Android Studio, no Metro, no Gradle daemon.
 
-## Status: pairing and the session lists run in the shell
+## Status: the chat runs in the shell
 
-The stack below runs, and now the product does too: the ported PiChat look is live (tokens, themes, fonts, the logo and its `el` builder moved over unchanged; the pure modules came with their own node specs — 7 web specs beside the 26 JVM ones). The pairing screen pairs through `@pirc/client` — pasted link, camera QR (vendored jsQR), or the shell's `pirc://` deep link — stores the secret in the Keystore-backed store, and the lists draw the bridge's projects and per-day session groups. `verify-pairing` proves the whole wire on the phone: a real bridge on the laptop, a redeemed one-time code, an opened WebSocket, real data on screen.
+The stack below runs, and now the product does too: the ported PiChat look is live end to end — tokens, themes, fonts, the logo and its `el` builder, markdown with highlighted code (all verbatim), and the chat screen itself: user bubbles, streaming assistant replies, tool cards, queued prompts, the composer's send/steer/queue/stop modes, and the model sheet. The model choices come from the ported `model-plan.js` with one owner change (2026-12-19): **GLM-5.3 Flash · Max** first, PiChat's default **GLM-5.4 · High** second; a choice applies with pi's `set_model` and `set_thinking_level`. Specs: 14 web (node) + 26 JVM. The wire is proved on the phone by `verify-chat` — real bridge, redeemed code, and this repository's own newest session drawn on screen (384 transcript rows in the first run).
 
 ## Layout
 

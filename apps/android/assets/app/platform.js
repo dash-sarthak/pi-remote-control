@@ -74,6 +74,61 @@ export const takeLink = () => {
 };
 
 /**
+ * A navigation request pushed from the shell (`am start --es open <value>`):
+ * on the projects screen, `<value>` names a project's cwd to open; on a
+ * sessions screen, the literal `new` starts a session and anything else opens
+ * the newest. An offer goes to the open screen at once, else waits for the
+ * next one.
+ *
+ * @type {string | null}
+ */
+let autoOpen = null;
+
+/** @type {((value: string) => void) | null} the open screen's consumer */
+let autoOpenConsumer = null;
+
+/**
+ * @param {string} value the navigation request from the shell
+ */
+export const offerAutoOpen = (value) => {
+  const consume = autoOpenConsumer;
+  if (consume) {
+    consume(value);
+    return;
+  }
+  autoOpen = value;
+};
+
+/**
+ * Takes the navigation request, if any.
+ *
+ * @returns {string | null} the request, or null when none waits
+ */
+export const takeAutoOpen = () => {
+  const value = autoOpen;
+  autoOpen = null;
+  return value;
+};
+
+/**
+ * Registers the open screen as the navigation consumer. The request stays
+ * pending until {@link clearAutoOpen} — a chain of screens (projects →
+ * sessions → chat) each acts on it in turn, so consuming must not clear it.
+ *
+ * @param {(value: string) => void} consume called at once for a pending request, and for each later one
+ */
+export const onAutoOpen = (consume) => {
+  autoOpenConsumer = consume;
+  const value = autoOpen;
+  if (value !== null) consume(value);
+};
+
+/** Ends the pending navigation request; the chat calls this once it has opened. */
+export const clearAutoOpen = () => {
+  autoOpen = null;
+};
+
+/**
  * Registers the open pairing screen as the links' consumer, replacing any earlier one.
  *
  * @param {(link: string) => void} consume called for every link offered while registered

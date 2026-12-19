@@ -9,6 +9,7 @@
     "build-client": "bash tools/build-client.sh",
     "apk": "bash tools/build-apk.sh",
     "verify-pairing": "bash scripts/verify-pairing.sh",
+    "verify-chat": "bash scripts/verify-chat.sh",
     "verify-on-device": "bash scripts/verify-on-device.sh"
   }
 }
