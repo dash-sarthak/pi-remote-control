@@ -1,0 +1,6 @@
+build/
+.keystore
+tools/dl/
+tools/jdk/
+tools/build-tools/
+tools/java/

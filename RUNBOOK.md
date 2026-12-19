@@ -322,6 +322,46 @@ The app runs in Expo Go and loads from the laptop's dev server over Tailscale. I
 - _Pairing says the code "was already used or has expired":_ run `pair` again. Each code works once, for five minutes.
 - _The banner stays on "Can't reach your laptop":_ open `http://<laptop 100.x>:<port>/auth` in the phone's browser. **HTTP ERROR 401** means the bridge is reachable, so check the bridge log. No answer means a network problem (see "Set up Tailscale").
 
+## Build the shell APK (no Gradle)
+
+The native shell (apps/android, decision 2026-12-19) builds without Gradle or Android Studio: `javac → D8 → aapt2 → zipalign → apksigner`, every tool pinned by sha256 (apps/android/README.md). Spike scope: the shell boots its WebView UI and proves the JavaScript-to-Java bridge.
+
+**Prerequisites:**
+
+- `adb` works and the phone answers (`adb devices`), over USB or wireless debugging.
+
+1. Fetch the pinned tools (once, ~270 MB, network needed):
+
+   ```sh
+   pnpm --filter android fetch-tools
+   ```
+
+2. Build and sign the APK:
+
+   ```sh
+   pnpm --filter android apk
+   ```
+
+   It prints `build/apk/shell.apk`, and `apksigner verify` passes it. The signing key `.keystore` is created on the first build; keep a backup — a new key means uninstalling the app first.
+
+3. With the phone attached, install, launch, and assert the UI booted:
+
+   ```sh
+   pnpm --filter android verify-on-device
+   ```
+
+**Verify:**
+
+- The script ends with `PASS: the shell UI booted on the phone` and saves a screenshot to `apps/android/build/shots/spike.png`; the app shows "Pi RC / online".
+- The assertion is the logcat marker `pirc: ready spike-1`, written by the page through the `shellBridge` Java interface.
+
+**Failure branches:**
+
+- _"no phone attached":_ `adb devices` shows nothing — check the USB cable, and accept the "Allow USB debugging" prompt on the phone.
+- _"sha256 mismatch":_ a download was corrupted or the artifact changed upstream; delete the named file under `apps/android/tools/dl/` (or `tools/java/`) and run fetch-tools again.
+- _"INSTALL_FAILED_UPDATE_INCOMPATIBLE":_ a differently-signed build is installed; uninstall it (`adb uninstall dev.pirc.shell`) and install again.
+- _The screenshot shows the lock screen:_ the phone woke locked; unlock it and run the command again.
+
 ## Agent tooling: Expo MCP server
 
 `.pi/mcp.json` registers the official Expo MCP server (`https://mcp.expo.dev/mcp`) for AI agents working in this repo — live Expo docs (`read_documentation`, `learn`), version-correct installs (`add_library`), and later EAS build tools.

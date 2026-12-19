@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Pi RC</title>
+    <style>
+      html,
+      body {
+        background: #fff;
+        color: #171717;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Pi RC</h1>
+    <p id="state">booting…</p>
+    <script>
+      shellBridge.ready('spike-1');
+      document.getElementById('state').textContent = 'online';
+    </script>
+  </body>
+</html>

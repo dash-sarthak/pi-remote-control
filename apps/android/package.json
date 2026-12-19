@@ -1,0 +1,10 @@
+{
+  "name": "android",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "fetch-tools": "bash tools/fetch-tools.sh",
+    "apk": "bash tools/build-apk.sh",
+    "verify-on-device": "bash scripts/verify-on-device.sh"
+  }
+}
