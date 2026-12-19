@@ -1,0 +1,99 @@
+/* The shell's own screens (pairing, scanner, lists): written in PiChat's token
+   idiom, on top of its tokens.css and app.css, which are ported unchanged. */
+
+/* the pair link field and its actions (the field gets the `surface` class in
+   the markup; this styles only its shape and placement) */
+.pair-link {
+  width: min(100%, 26rem);
+  margin-top: var(--inset-top);
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  font: inherit;
+}
+
+.pair-actions {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.pair-actions button {
+  padding: 0.6rem 1.25rem;
+  border: none;
+  border-radius: 999px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pair-scan {
+  opacity: 0.85;
+}
+
+/* the scanner */
+.scan video {
+  width: 100%;
+  border-radius: var(--screen-radius);
+  background: #000;
+}
+
+.scan-cancel {
+  margin-top: 1rem;
+  padding: 0.6rem 1.25rem;
+  border: none;
+  border-radius: 999px;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* the lists */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: min(100%, 32rem);
+}
+
+.group-label {
+  margin: 1rem 0 0.25rem;
+  opacity: 0.6;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  padding: 0.7rem 1rem;
+  border: none;
+  border-radius: 0.9rem;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row-title {
+  font-weight: 600;
+}
+
+.row-sub {
+  opacity: 0.6;
+  font-size: 0.8rem;
+  word-break: break-all;
+}
+
+.list-empty {
+  margin-top: 2rem;
+  opacity: 0.6;
+}
+
+/* the header's back button */
+.header-button {
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}

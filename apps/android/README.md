@@ -5,9 +5,9 @@ modules, with small Java bridges for the device boundaries. Built **without Grad
 `javac → D8 → aapt2 → zipalign → apksigner` (decision 2026-12-19, [PLAN.md](../../PLAN.md)),
 following PiChat's proven pipeline. No Android Studio, no Metro, no Gradle daemon.
 
-## Status: the client stack runs in the shell
+## Status: pairing and the session lists run in the shell
 
-The spike proved the toolchain; the glue slice ported PiChat's device boundaries with JVM specs: system bar insets as css variables, keyboard-height settling, haptics mapping, and the pairing secret at rest (AES/GCM under an Android Keystore key). The client slice put `@pirc/client` inside the WebView: the shell serves its assets over a loopback HTTP server (`AssetServer`, JVM-spec'd with real sockets), so the page runs as real ES modules on a stable origin, and a browser platform adapter (WebSocket/fetch globals, `crypto.getRandomValues`, the secret through the glue) satisfies `@pirc/client`'s injected platform. The bridge accepts the upgrade secret in the URL query and answers `/pair` with CORS for this origin. 25 Java specs run on the JVM, no device; the Keystore path and the whole page are exercised on the phone by `verify-on-device`.
+The stack below runs, and now the product does too: the ported PiChat look is live (tokens, themes, fonts, the logo and its `el` builder moved over unchanged; the pure modules came with their own node specs — 7 web specs beside the 26 JVM ones). The pairing screen pairs through `@pirc/client` — pasted link, camera QR (vendored jsQR), or the shell's `pirc://` deep link — stores the secret in the Keystore-backed store, and the lists draw the bridge's projects and per-day session groups. `verify-pairing` proves the whole wire on the phone: a real bridge on the laptop, a redeemed one-time code, an opened WebSocket, real data on screen.
 
 ## Layout
 

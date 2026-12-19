@@ -1,8 +1,10 @@
 package dev.pirc.shell;
 
+import android.Manifest;
 import android.app.Activity;
-import android.content.pm.PackageInfo;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
@@ -15,6 +17,8 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -25,6 +29,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
+import org.json.JSONObject;
 
 /**
  * The phone app's shell: a full-screen WebView loading the app's UI from the APK assets, with
@@ -43,6 +48,14 @@ public final class MainActivity extends Activity {
   private WebView web;
   private PairingSecretStore secrets;
   private AssetServer assets;
+  /** A pirc://pair link that arrived before the page could take it; main thread. */
+  private String pendingPairLink;
+  /** Set once the page reports its link listener in place; then links flush to it. */
+  private boolean pageReady;
+  /** The WebView's camera request, held until Android's runtime answer arrives. */
+  private PermissionRequest pendingCapture;
+  /** Which runtime request the held capture belongs to. */
+  private static final int ASK_CAMERA = 1;
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
@@ -56,6 +69,7 @@ public final class MainActivity extends Activity {
     settings.setDomStorageEnabled(true);
     web.setHapticFeedbackEnabled(false);
     web.setWebViewClient(new ShellClient());
+    web.setWebChromeClient(new ShellChrome());
     web.addJavascriptInterface(new Bridge(), "shellBridge");
     root.addView(web);
     setContentView(root);
@@ -70,42 +84,59 @@ public final class MainActivity extends Activity {
     if (assets != null) {
       web.loadUrl("http://127.0.0.1:" + assets.getPort() + "/");
     }
+    maybeConsumePairLink(getIntent());
+  }
+
+  @Override
+  protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    maybeConsumePairLink(intent);
+  }
+
+  /**
+   * Takes a `pirc://pair` link out of an intent; the QR code and any pasted link open the app
+   * this way (the manifest's view intent). The page is offered it at once when ready, else it
+   * waits in {@link #pendingPairLink} for the page's first load.
+   *
+   * @param intent the launching or new intent; its data may be null
+   */
+  private void maybeConsumePairLink(Intent intent) {
+    Uri data = intent.getData();
+    if (data == null || !"pirc".equals(data.getScheme())) {
+      return;
+    }
+    pendingPairLink = data.toString();
+    flushPairLink();
+  }
+
+  /** Offers the held link to the page, when the page and the link are both present. */
+  private void flushPairLink() {
+    if (web == null || !pageReady || pendingPairLink == null) {
+      return;
+    }
+    String link = pendingPairLink;
+    pendingPairLink = null;
+    web.post(
+        () ->
+            web.evaluateJavascript(
+                "window.consumePairLink(" + JSONObject.quote(link) + ")", null));
   }
 
   /**
    * Copies the APK's assets into private storage, where {@link AssetServer} can serve them as
-   * real files, and returns that directory. Re-copied when the app version changes, so an update
-   * never serves stale UI. Layout: `files/www/<versionCode>/…`.
+   * real files, and returns that directory. Re-copied on every launch: the set is a few
+   * hundred kilobytes, and never serving stale UI beats caching it. Layout:
+   * `files/www/current/…`.
    *
    * @return the directory the asset server must serve
    * @throws IOException when the copy fails
    */
   private File ensureAssets() throws IOException {
     File www = new File(getFilesDir(), "www");
-    File dir = new File(www, String.valueOf(versionCodeInt()));
-    if (new File(dir, "index.html").isFile()) {
-      return dir;
-    }
+    File dir = new File(www, "current");
     deleteRecursively(www);
     copyAssetDir("", dir);
     return dir;
-  }
-
-  /**
-   * @return the running APK's version code: {@code versionCodeLong} where Android offers it
-   *     (API 28+), else the deprecated {@code versionCode}, which is the only source below it
-   */
-  @SuppressWarnings("deprecation")
-  private int versionCodeInt() {
-    try {
-      PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        return Math.toIntExact(info.getLongVersionCode());
-      }
-      return info.versionCode;
-    } catch (PackageManager.NameNotFoundException impossible) {
-      return 0; // our own package is always installed
-    }
   }
 
   /**
@@ -285,12 +316,48 @@ public final class MainActivity extends Activity {
     }
   }
 
-  /** The WebView client for the shell's page. */
+  /** The WebView client for the shell's page: insets once per load. */
   private final class ShellClient extends WebViewClient {
     @Override
     public void onPageFinished(WebView view, String url) {
       // The page may have loaded before or after the first insets; always deliver them once.
       view.evaluateJavascript(insetScript, null);
+    }
+  }
+
+  /** The WebChrome client: grants the page's own origin the camera, after the runtime ask. */
+  private final class ShellChrome extends WebChromeClient {
+    @Override
+    public void onPermissionRequest(PermissionRequest request) {
+      boolean wantsCamera = false;
+      for (String resource : request.getResources()) {
+        wantsCamera |= PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource);
+      }
+      if (!wantsCamera) {
+        request.deny();
+        return;
+      }
+      if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+        request.grant(request.getResources());
+        return;
+      }
+      pendingCapture = request;
+      requestPermissions(new String[] {Manifest.permission.CAMERA}, ASK_CAMERA);
+    }
+  }
+
+  @Override
+  public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+    super.onRequestPermissionsResult(requestCode, permissions, results);
+    if (requestCode != ASK_CAMERA || pendingCapture == null) {
+      return;
+    }
+    PermissionRequest request = pendingCapture;
+    pendingCapture = null;
+    if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+      request.grant(request.getResources());
+    } else {
+      request.deny();
     }
   }
 
@@ -338,6 +405,25 @@ public final class MainActivity extends Activity {
     @JavascriptInterface
     public String getSecret() {
       return secrets.get();
+    }
+
+    /** Reports this phone's model, as `pair --list` shows the device. */
+    @JavascriptInterface
+    public String deviceName() {
+      return Build.MODEL;
+    }
+
+    /**
+     * The page's link listener is in place: later deep links flush at once, and any link that
+     * arrived earlier goes now. Called from the WebView's binder thread.
+     */
+    @JavascriptInterface
+    public void linkListenerReady() {
+      web.post(
+          () -> {
+            pageReady = true;
+            flushPairLink();
+          });
     }
 
     /**

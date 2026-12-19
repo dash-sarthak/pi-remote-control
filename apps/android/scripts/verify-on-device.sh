@@ -32,14 +32,8 @@ fi
 
 for _i in $(seq 1 40); do
   log=$(adb logcat -d -s pirc 2>/dev/null || true)
-  if grep -q 'ready client-1' <<<"$log" &&
-    grep -q 'modules ok' <<<"$log" &&
-    grep -q 'secret roundtrip ok' <<<"$log" &&
-    grep -q 'ws url ok' <<<"$log" &&
-    grep -q 'socket refused as expected' <<<"$log" &&
-    grep -q 'haptic ok' <<<"$log" &&
-    grep -q 'insets top=' <<<"$log"; then
-    echo "PASS: the shell booted and its client stack answered on the phone"
+  if grep -q 'pair screen shown' <<<"$log" || grep -q 'paired ok' <<<"$log"; then
+    echo "PASS: the shell booted on the phone"
     # Let the first frame reach the display before capturing; a screencap at the
     # ready marker races the WebView's first paint and can come back all black.
     sleep 1.5

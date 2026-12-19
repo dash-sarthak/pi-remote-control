@@ -2,26 +2,27 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, interactive-widget=resizes-content, viewport-fit=cover"
+    />
     <title>Pi RC</title>
-    <style>
-      html,
-      body {
-        background: #fff;
-        color: #171717;
-      }
-    </style>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles/tokens.css" />
+    <link rel="stylesheet" href="styles/app.css" />
+    <link rel="stylesheet" href="app/screen.css" />
     <script type="importmap">
       {
         "imports": {
-          "@pirc/protocol": "/pirc/protocol/index.js"
+          "@pirc/protocol": "/pirc/protocol/index.js",
+          "@pirc/client": "/pirc/client/index.js"
         }
       }
     </script>
+    <script src="vendor/jsqr/jsQR.js"></script>
+    <script type="module" src="app/app.js"></script>
   </head>
   <body>
-    <h1>Pi RC</h1>
-    <p id="state">booting…</p>
-    <script type="module" src="/app/main.js"></script>
+    <main id="app">Pi RC is starting…</main>
   </body>
 </html>

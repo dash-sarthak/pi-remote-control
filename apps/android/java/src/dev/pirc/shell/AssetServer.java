@@ -23,7 +23,14 @@ import java.util.Map;
 public final class AssetServer {
   private static final Map<String, String> MIME = mimeTypes();
 
-  private final File root;
+  /**
+   * The port bound when free, so the page's origin — and its localStorage — stays stable
+   * across launches; anything that holds it pushes the server to an ephemeral port, which
+   * still serves but starts a fresh origin.
+   */
+  static final int PREFERRED_PORT = 7877;
+
+  final File root;
   private ServerSocket socket;
 
   /**
@@ -34,12 +41,19 @@ public final class AssetServer {
   }
 
   /**
-   * Binds an ephemeral port on 127.0.0.1 and starts serving until {@link #stop()}.
+   * Binds {@link #PREFERRED_PORT} on 127.0.0.1 when it is free, else an ephemeral port, and
+   * starts serving until {@link #stop()}.
    *
-   * @throws IOException when the socket cannot be opened
+   * @throws IOException when neither port can be opened
    */
   public synchronized void start() throws IOException {
-    socket = new ServerSocket(0, 64, InetAddress.getByName("127.0.0.1"));
+    ServerSocket server;
+    try {
+      server = new ServerSocket(PREFERRED_PORT, 64, InetAddress.getByName("127.0.0.1"));
+    } catch (IOException taken) {
+      server = new ServerSocket(0, 64, InetAddress.getByName("127.0.0.1"));
+    }
+    socket = server;
     Thread loop =
         new Thread(
             () -> {

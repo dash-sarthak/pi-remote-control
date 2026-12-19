@@ -1,0 +1,64 @@
+/* Modus Vivendi (protesilaos/modus-themes, modus-themes.el 5.3): pure
+   black main, its bg-dim and bg-inactive greys for raised chrome, and its
+   semantic mappings for code, errors and diffs. A theme sets exactly the
+   color contract (test/themes.test.mjs) and nothing else. Channel tokens
+   (-tint) are `r g b`, since color-mix() fails on this WebView. */
+
+:root {
+  --frame: #0c0c0c; /* bg-popup: close to the card, still apart */
+  --screen-tint: 0 0 0; /* bg-main */
+  --screen-line: #303030; /* bg-inactive */
+  --surface-tint: 30 30 30; /* bg-dim: pop-ups and the drawer */
+  --surface-line: #303030;
+  --composer-tint: 30 30 30; /* bg-dim */
+  --composer-line: #303030;
+  --shell-tint: 0 0 0; /* bg-main: the chat box as a terminal */
+
+  --background: #000000; /* bg-main */
+  --foreground: #ffffff; /* fg-main */
+  --card: #000000;
+  --card-foreground: #ffffff;
+  --primary: #ffffff;
+  --primary-foreground: #000000;
+  --primary-subtle: #2f0c3f; /* bg-magenta-nuanced */
+  --primary-tint: #2f0c3f;
+  --link: #79a8ff; /* fg-link: blue-warmer */
+  --secondary: #303030; /* bg-inactive: pills and chips */
+  --secondary-foreground: #ffffff;
+  --muted: #1e1e1e; /* bg-dim */
+  --muted-foreground: #989898; /* fg-dim */
+  --accent: #303030; /* bg-inactive: pressed rows, the open tab's pill */
+  --accent-foreground: #ffffff;
+
+  --destructive: #ff5f59; /* err: red */
+  --destructive-subtle: #3a0c14; /* bg-red-nuanced */
+  --diff-added: #a0e0a0; /* fg-added */
+  --diff-added-subtle: #00381f; /* bg-added */
+  --diff-removed: #ffbfbf; /* fg-removed */
+  --diff-removed-subtle: #4f1119; /* bg-removed */
+  --shell-accent: #44bc44; /* green */
+  --shell-line: #237f3f; /* bg-added-fringe */
+
+  --border: #303030; /* bg-inactive */
+  --border-strong: #646464; /* border */
+  --ring: #79a8ff; /* blue-warmer, the link color */
+
+  --chat-user-bubble: #303030; /* bg-inactive */
+  --chat-user-foreground: #ffffff;
+  --chat-tool: #1e1e1e; /* bg-dim */
+  --chat-tool-border: #303030;
+  --chat-tool-running: #989898; /* fg-dim: the live row */
+  --chat-tool-done: #989898; /* fg-dim */
+
+  --code-background: #1e1e1e; /* bg-dim */
+  --code-foreground: #ffffff;
+  --code-keyword: #b6a0ff; /* keyword: magenta-cooler */
+  --code-function: #feacd0; /* fnname: magenta */
+  --code-string: #79a8ff; /* string: blue-warmer */
+  --code-number: #00bcff; /* constant: blue-cooler */
+  --code-comment: #989898; /* comment: fg-dim */
+
+  --pick: #5a5a5a; /* bg-region: text picked in the chat */
+  --pick-end: #535353; /* bg-active: the word at the moving end */
+  --pick-anchor: #79a8ff; /* its underline */
+}

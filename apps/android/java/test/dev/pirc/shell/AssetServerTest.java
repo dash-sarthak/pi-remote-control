@@ -113,4 +113,17 @@ class AssetServerTest {
             HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
     assertEquals(405, response.statusCode());
   }
+
+  @Test
+  @DisplayName("prefers the fixed port and falls back beside it, so two servers never collide")
+  void prefers_the_fixed_port() throws Exception {
+    AssetServer first = new AssetServer(server.root);
+    AssetServer second = new AssetServer(server.root);
+    first.start();
+    second.start();
+    assertTrue(first.getPort() != -1 && second.getPort() != -1);
+    assertTrue(first.getPort() != second.getPort());
+    first.stop();
+    second.stop();
+  }
 }
