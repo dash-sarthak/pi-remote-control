@@ -40,7 +40,7 @@ Claude Code and pi must behave identically in this repository. Both read the sam
 - **Readable over clever.** Plain control flow, descriptive names, no premature optimisation, no tricks. Code must be reproducible and testable by an agent with no memory of writing it.
 - **Docstrings over comments.** Every exported symbol has a TSDoc/JSDoc docstring stating its contract (lint-enforced). Inline comments only when the code cannot say why. No banner or divider comments such as `// --- section ---` (lint-enforced by `pirc/no-banner-comments`).
 - **Structured logging everywhere.** Use `createLogger` from `apps/bridge/src/logging/logger.ts` (pino, JSON lines on stderr, fields `time`, `level`, `component`, `msg`). No `console.*` in product code (lint-enforced). Log errors as `{ err }`. Name a subsystem's logger with `forComponent(logger, 'name')`, never `child({ component })` (pino would write the field twice).
-- **Document as you build.** Behaviour that is not written in a Markdown file does not exist for the next agent. Module design goes in the workspace README (for example [apps/bridge/README.md](apps/bridge/README.md)); procedures go in RUNBOOK.md; decisions go in PLAN.md.
+- **Document as you build.** Behaviour that is not written in a Markdown file does not exist for the next agent. Module design goes in the workspace README (for example [apps/bridge/README.md](apps/bridge/README.md)); procedures go in RUNBOOK.md; decisions go in PLAN.md; session findings, measurements, and in-flight work go in [STATE.md](STATE.md).
 - **Phones only.** The app targets Android and iOS. Do not add web or desktop targets or web-only code paths.
 
 ## Conventions
