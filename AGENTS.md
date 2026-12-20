@@ -11,12 +11,11 @@ pnpm install                 # after pulling or changing dependencies
 pnpm verify                  # typecheck + lint + test + format check, all workspaces
 pnpm typecheck               # turbo: tsc in all workspaces (tests included)
 pnpm lint                    # turbo: type-aware eslint in all workspaces
-pnpm test                    # turbo: vitest (protocol, bridge, tooling)
-pnpm build                   # turbo: build all workspaces
-pnpm --filter mobile android # Expo dev server for Android
+pnpm test                    # turbo: vitest and node --test, all workspaces
+pnpm --filter android apk    # build the signed shell APK (no Gradle)
 ```
 
-Run `pnpm verify` before declaring any task done. CI runs it plus `pnpm build` and blocks merges on failure.
+Run `pnpm verify` before declaring any task done. CI runs it and blocks merges on failure.
 
 ## Harness parity
 
@@ -51,7 +50,7 @@ Work is tracked in GitHub issues. Terms: a **phase** is an epic, a parent issue 
 2. One issue = one branch = one PR. Branch name: `<type>/issue-<n>-<slug>`, for example `fix/issue-42-bridge-ping`.
 3. The PR body says `Closes #<n>`, what changed, and the verification evidence: the `pnpm verify` result, the names of the new tests, and any on-device or measured check. No PR without evidence.
 4. `main` moves only through PRs, merged with merge commits. Never squash or rebase-merge: the per-commit trail is the history.
-5. CI (`pnpm verify` and `pnpm build`) must be green before merge. Once it is, the agent merges its own PR without asking. Risky changes wait for the owner's explicit approval: deploy or service config (the relay, systemd units, certificates), anything that spends money, data loss, and destructive operations.
+5. CI (`pnpm verify`) must be green before merge. Once it is, the agent merges its own PR without asking. Risky changes wait for the owner's explicit approval: deploy or service config (the relay, systemd units, certificates), anything that spends money, data loss, and destructive operations.
 6. Merged branches are deleted right after the merge, on the remote and locally.
 7. **Session open:** read [STATE.md](STATE.md), then `gh issue list --state open`, then this file.
 8. **Session close:** update STATE.md (last merged PR, in flight, open questions, next action) and ship it as a `chore` PR through the same flow; never ask the owner first. Leave no uncommitted work.
