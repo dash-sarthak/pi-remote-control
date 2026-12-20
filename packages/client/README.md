@@ -16,6 +16,10 @@ Platform facilities are injected (`platform.ts`):
 | `src/pairing.ts`        | `pairWithBridge`: scanned link → new secret → `POST /pair` → what to store                          |
 | `src/transcript.ts`     | `transcriptFromMessages`, `applyEvent`: pi messages and events → chat rows (pure)                   |
 | `src/session-mirror.ts` | `SessionMirror`: one session's transcript, kept in sync across reconnects; `prompt`, `abort`        |
+| `src/pichat-wire.ts`    | pi messages and events → PiChat's wire (a port of pi-serve's `pi-sessions.mjs` mapping; pure)       |
+| `src/chat-backend.ts`   | `ChatBackend`: PiChat's api.js calls answered over the bridge (lists, open, prompt, abort, attach)  |
+| `src/local-store.ts`    | `LocalStore`: the phone's key-value storage, injected; `MemoryStore` for tests and hosts without it |
+| `src/chat-store.ts`     | `ChatStore`: chats, chat list and workspaces kept on a `LocalStore`, with eviction and text search  |
 | `src/errors.ts`         | Typed failures: refused, not connected, connection lost, timeout, protocol violation                |
 | `src/platform.ts`       | The injected socket, fetch, and randomness types                                                    |
 
@@ -46,7 +50,7 @@ Platform facilities are injected (`platform.ts`):
 
 **Pairing** (`pairWithBridge`)
 
-- **Steps.** It parses the link (`parsePairingLink`) and makes a 32-byte secret from `getRandomValues`. It then sends `POST /pair` with `{ code, secret, name }` and returns `{ bridgeUrl, secret, clientId }`.
+- **Steps.** It parses the link (`parsePairingLink`) and makes a 32-byte secret from `getRandomValues`. It then sends `POST /pair` with `{ code, secret, name }` to the bridge's HTTP base (`httpBaseOf`: `https://` for a `wss://` bridge, `http://` for `ws://`) and returns `{ bridgeUrl, secret, clientId }`.
 - **Failures.** It throws `PairingError` with one of these codes:
   - `invalid_link`: the text is not a pairing link; nothing is sent;
   - `unreachable`: the request failed;
@@ -70,6 +74,8 @@ Platform facilities are injected (`platform.ts`):
 
 **Mirror** (`SessionMirror`)
 
+- **Lifecycle.** Construction has no side effects. `start()` subscribes to the client, and `dispose()` unsubscribes and returns to `idle`. `start()` may then be called again, as when a screen unmounts and mounts. `version` increases on every change, for React's `useSyncExternalStore`.
+
 - **`start()`.** It sends `resume_session`, so a stored session becomes live, then `get_state` and `get_messages` give the transcript and the `running` state. On failure the status is `failed`, and `start` rethrows the request's error.
 - **Live events.** These apply only while the mirror is `ready`.
 - **Refresh after a run.** After every `agent_settled`, the messages are read again so the transcript matches pi's record exactly. The refresh is dropped if newer events arrived meanwhile.
@@ -77,13 +83,53 @@ Platform facilities are injected (`platform.ts`):
 - **Closed.** `session_closed` sets `closed` and keeps the transcript.
 - **Commands.** `prompt(text, whileRunning = 'followUp')` sends pi's `prompt` command, adding `streamingBehavior` while a run is active. `abort()` sends `abort`.
 
+## ChatBackend (PiChat's api over the bridge)
+
+The phone runs PiChat's UI unchanged (apps/android/README.md); its `api.js` calls a `ChatBackend`.
+
+- **Lists.**
+  - `workspaces()` gives the bridge's projects (first one the default, `home` null).
+  - `recent(limit)` merges every project's sessions, newest first.
+  - Both save what they read to the store, and answer from it while the connection is not open, so the drawer works offline and shows at once at boot.
+  - `search(query)` returns the listed chats whose title or stored text matches, case ignored. A title match has an empty snippet. A text match has a snippet cut around the match.
+- **Sessions.**
+  - `create(cwd, choice)` starts one and applies the model choice. A choice pi rejects is tolerated: the session keeps pi's default.
+  - `open(cwd, id)` answers at once and resumes the session in the background (`id` null creates one), so the app can show the chat from the phone.
+  - Every call that needs the pi process waits for that resume; all callers share one `resume_session`.
+  - A `session_not_live` refusal (the process stopped without this phone hearing) resumes again and retries once. `setChoice` applies `set_model` and `set_thinking_level`. `usage(id)` reads `get_session_stats`.
+- **Prompting.** `prompt(id, text, images)` sends pi's `prompt`. While pi streams it steers (`streamingBehavior: 'steer'`) and reports whether pi queued it. From idle it records the run: the messages before it plus every event, so an `attach` that comes after the prompt replays it from the start. `abort(id)` clears pi's queue, aborts, and returns the queued texts.
+- **Attaching.** `attach(id, onEvent, signal)` delivers PiChat wire events:
+  - A `snapshot` first (pi's messages, model, title, thinking, running), then live events, and `settled` when the run ends.
+  - When the phone knows the chat already (heard this run, or stored), the first snapshot shows it as last known before the bridge is asked. The bridge's snapshot follows only if it differs; PiChat replaces its turns wholesale on each snapshot.
+  - The read waits for the connection however long it takes, and starts over after a drop.
+  - It resolves true on settled, and false when the connection drops after the stream went live (PiChat reattaches). It rejects with an `AbortError` on `signal`.
+- **Joining mid-reply.** pi's `message_update` carries only a delta, so the backend keeps the open assistant message's blocks from the raw events. A listener that joins mid-reply gets a `message_start` and the blocks so far before the next delta, the same fold PiChat's state applies.
+- **Kept history.** A chat's messages are read once with `get_history` and then kept, current, from pi's own events: each `message_end` appends its message. So `prompt` (which records the transcript before a run) and `attach` (whose snapshot is the transcript) transfer no transcript once the chat has been read: sends, reattaching after a run, coming back to the app, and turns another phone ran all cost none. The kept history is dropped, and read again when next needed, when the connection leaves `open`, the session's pi process closes (`session_closed`), or pi emits an event outside `KEEPS_HISTORY` (compaction, retries, extension entries, anything unknown: events that may rewrite what pi holds). A read is kept only if no event for the session arrived while it was in flight: pi may emit events just after answering, and they can reach the phone before the answer. Measured on the phone (2026-12-19): one chat's transcript took 1.5 to 9.6 s to read over adb, before every send.
+- **History since the last read.**
+  - Every read is `get_history` `since` the last read's mark (this run's, else the store's). The bridge sends only what pi appended; a chat nothing changed in costs no messages.
+  - The answer's messages are appended to the last read's `wireCount` wire messages, or replace them when `from` is 0.
+  - After each run settles, the backend reads that run's messages and pi's state in the background and saves the chat, so the next launch opens it as it stands. `whenSaved()` resolves once that background work is done.
+- **The store.** `ChatBackendOptions.store` is the phone's `LocalStore`; the default is a `MemoryStore`. `ChatStore` keeps:
+  - each chat's wire messages, model, title, effort and `StoredMark` (the bridge's mark, plus `wireCount`, how many of the stored messages it covers);
+  - each chat's search text (user and assistant text only);
+  - the chat list and the workspaces.
+
+  Its records carry a format version. A record of another version or shape reads as absent, and the chat is read from the bridge again. It keeps the 100 most recently saved chats and saves one chat at a time. The app's IndexedDB adapter is `apps/android/assets/local-store.js`.
+
+- **Disconnects.** Any non-open state drops recordings, open messages, kept histories (remembered as last known, for the next stream's first snapshot) and liveness, and ends every live attach with false; an attach still reading retries once the connection opens. Calls wait for the connection (`connectTimeoutMs`, default 15 s); a terminal state rejects them with `NotConnectedError`.
+- **Boot.** `waitForWorkspaces()` is `workspaces()` that waits out any outage however long it lasts, retrying each time a wait times out or the connection drops; it rejects only once the connection has ended for good (unpaired, incompatible, closed). PiChat's boot awaits it, so an app started while the laptop is unreachable finishes booting when the laptop comes back.
+
 ## Tests
 
 The tests run against a **real bridge** with the pinned pi and the scripted model (`test/support/test-bridge.ts`, built on `@pirc/bridge/test-support`). Fake WebSocket servers stand in only where the bridge cannot misbehave on purpose: a wrong protocol version, no answer, a dropped connection mid-request, or a malformed result.
 
-| File                          | What it proves                                                                                                                                        |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test/bridge-client.test.ts`  | States, typed results, refusals, not connected, reconnect after restart, revoke, unknown secret, retry delays, incompatible, timeout, lost, malformed |
-| `test/pairing.test.ts`        | Link → working secret, distinct secrets, reused code, invalid link, unreachable, non-bridge answer                                                    |
-| `test/transcript.test.ts`     | Messages → rows; streaming text, thinking, tool calls, mid-reply join, errors, queue, malformed input                                                 |
-| `test/session-mirror.test.ts` | Prompt and tool runs equal pi's record (with and without refresh), reconnect resync, resume stored, closed elsewhere, missing session                 |
+| File                          | What it proves                                                                                                                                                              |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/bridge-client.test.ts`  | States, typed results, refusals, not connected, reconnect after restart, revoke, unknown secret, retry delays, incompatible, timeout, lost, malformed                       |
+| `test/pairing.test.ts`        | Link → working secret, distinct secrets, reused code, invalid link, unreachable, non-bridge answer; a `wss://` link pairing over `https://` with a TLS bridge; `httpBaseOf` |
+| `test/transcript.test.ts`     | Messages → rows; streaming text, thinking, tool calls, mid-reply join, errors, queue, malformed input                                                                       |
+| `test/pichat-wire.test.ts`    | pi-serve's own mapping specs, ported: messages, events, thinking timer, model info, usage                                                                                   |
+| `test/chat-backend.test.ts`   | Lists, create/open, replay equals pi's record, steering, abort, mid-reply join by another phone, drop and reattach, signal abort, stored resume                             |
+| `test/chat-store.test.ts`     | Saved chats read back across restarts, eviction, foreign formats, text search with snippets, lists                                                                          |
+| `test/local-history.test.ts`  | Relaunch with the laptop down opens from the store; reopen sends nothing; only another phone's turn is sent; stale mark; offline lists and search                           |
+| `test/session-mirror.test.ts` | Prompt and tool runs equal pi's record (with and without refresh), reconnect resync, resume stored, closed elsewhere, missing session                                       |

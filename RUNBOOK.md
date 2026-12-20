@@ -11,7 +11,7 @@ No Android Studio, no SDK install — Expo Go renders the app.
 1. `pnpm --filter mobile android` (starts the Metro dev server and prints a QR code).
 2. Scan the QR with the Expo Go app.
 
-**Verify:** the template app renders on the phone; Metro shows the bundle request.
+**Verify:** the app opens on the phone, and Metro shows the bundle request. To use it with the bridge, follow "Try the app on your phone".
 
 **Failure branches:**
 
@@ -72,6 +72,51 @@ Tailscale has no email-and-password accounts. You sign in through an identity pr
 
 - _Unreachable:_ `tailscale ping <phone>` from the laptop; check both devices are up in the admin console.
 - _Firewall:_ Tailscale is outbound-only; if a host firewall blocks the tailscale0 interface, allow it rather than opening ports.
+
+## Reach the laptop from anywhere (relay VPS)
+
+The phone reaches the bridge from any network, at home too, through a relay VPS. The laptop is unreachable by itself: the home line is carrier-grade NAT and has no IPv6 (verified 2026-12-20), so nothing on the internet can dial it. Instead the laptop keeps an SSH tunnel open to the VPS, and the VPS's public port 443 forwards, byte for byte, to the bridge on the laptop's loopback. TLS ends at the bridge, with a Let's Encrypt certificate for the VPS's IP whose key never leaves the laptop, so the VPS relays ciphertext and holds no secret. Port 80 forwards the same way for Let's Encrypt's renewal challenges. Decisions and reasoning: PLAN.md, Decisions: Transport, Relay, Certificates; phase 11.
+
+Provisioned 2026-12-20 (owner): Hetzner, Singapore, CPX02, Rocky Linux 10, `5.223.36.55`, €7.99/mo. Switched to `wss://` on 2026-12-20 (phase 11, slice 3).
+
+**Prerequisites:** the Hetzner account. Firewall `relay-fw`, applied to the server, with inbound TCP 22, TCP 80, TCP 443, and ICMP from Any IPv4/Any IPv6; everything else is dropped (a port without a rule times out).
+
+Pieces (all verified working on 2026-12-20):
+
+| Piece          | Where                                                                                                                                                    | Contract                                                                                                                                                                                                                                                                                                                                                 |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Admin access   | `root@5.223.36.55:22`, key `~/.ssh/id_ed25519`                                                                                                           | The owner's personal key; full rights on the VPS                                                                                                                                                                                                                                                                                                         |
+| Relay user     | VPS user `relay`, shell `/sbin/nologin`                                                                                                                  | Its `authorized_keys` is `restrict,port-forwarding,permitlisten="80",permitlisten="443"` + `~/.ssh/pirc_relay_ed25519.pub`: that key can do nothing on the VPS but hold those two listeners. Earlier versions: `authorized_keys.bak-2222`, `.bak-spike`                                                                                                  |
+| VPS sshd       | `/etc/ssh/sshd_config.d/90-relay.conf`: `GatewayPorts clientspecified`, and `Match User relay` with `ClientAliveInterval 15`, `ClientAliveCountMax 3`    | Lets the tunnel bind public listeners, and drops a dead tunnel session within about 45 s so a redialed tunnel can take 443 again                                                                                                                                                                                                                         |
+| VPS low ports  | `net.ipv4.ip_unprivileged_port_start = 80` in `/etc/sysctl.d/90-pirc-relay.conf`                                                                         | Lets the non-root tunnel hold 80 and 443; the relay key's `permitlisten` still decides which ports                                                                                                                                                                                                                                                       |
+| VPS updates    | `dnf-automatic.timer` enabled, `apply_updates = yes`                                                                                                     | Security updates land without a maintainer                                                                                                                                                                                                                                                                                                               |
+| Tunnel unit    | laptop `~/.config/systemd/user/pirc-relay.service`, enabled, with linger for `sarthak`                                                                   | `ssh -N -R 0.0.0.0:443:127.0.0.1:8443 -R 0.0.0.0:80:127.0.0.1:8080 relay@5.223.36.55` with `ServerAliveInterval=15`, `ExitOnForwardFailure=yes`, `Restart=always` every 5 s. Previous version: `pirc-relay.service.bak-2222`                                                                                                                             |
+| Bridge         | `pirc-bridge.service` serving `~/.config/pirc/bridge-relay.json` ("Keep the bridge running")                                                             | `"host": "127.0.0.1"`, `"port": 8443`, `"tls"` naming the certificate's `live/…/fullchain.pem` and `privkey.pem`, `"publicUrl": "wss://5.223.36.55"`                                                                                                                                                                                                     |
+| IP certificate | laptop `~/.local/state/pirc/letsencrypt/` (Certbot `--config-dir config --work-dir work --logs-dir logs`); Certbot 5.12.1 from `uv tool install certbot` | Let's Encrypt `shortlived` (160 h) certificate for `IP Address:5.223.36.55`; chain YE2 → Root YE → ISRG Root X2 → ISRG Root X1. First issued with `certbot certonly --standalone --http-01-address 127.0.0.1 --http-01-port 8080 --required-profile shortlived --ip-address 5.223.36.55`; the renewal settings live in `config/renewal/5.223.36.55.conf` |
+| Renewal        | `pirc-cert-renew.timer` (enabled): every 6 h at :17, 3 min after boot, missed runs caught up, up to 15 min random delay; runs `pirc-cert-renew.service`  | `certbot renew --non-interactive --no-random-sleep-on-renew` with the three directories above. Certbot renews only when due; the bridge picks up the new files within 60 s. On failure `OnFailure=pirc-cert-renew-failed.service` shows a critical desktop notification, "Relay certificate renewal failed"                                              |
+| Laptop sshd    | `PasswordAuthentication no`, `KbdInteractiveAuthentication no` in `/etc/ssh/sshd_config.d/90-pirc.conf`                                                  | No longer reachable from the internet (2222 is gone). Disable it unless you use it: `sudo systemctl disable --now sshd`                                                                                                                                                                                                                                  |
+| Fingerprint    | VPS ED25519 `SHA256:jd4/CuJHL/KSDN/40Un6Ba33+VDVwepUFii+7gBbDR4` (port 22)                                                                               | Check it when you log in as admin                                                                                                                                                                                                                                                                                                                        |
+
+**Pair the phone through the relay:** `pnpm --silent --filter @pirc/bridge pair --config ~/.config/pirc/bridge-relay.json`, then scan the QR code with the phone's camera (it opens Pi RC). The link carries `wss://5.223.36.55`, so the same pairing works on every network. Done 2026-12-20 for the owner's phone ("Pi RC CPH2691").
+
+- The app must be built from this repository after 2026-12-20 (`pnpm --filter android apk`, then `adb install -r apps/android/build/apk/shell.apk`): older builds reject a `wss://` link as "That text is not a pairing code".
+- A phone that is already paired shows the pairing screen only once its pairing is refused, so moving it to the relay means: `pair --revoke <its id>` (`pair --list` shows it), then let it reach the bridge it was paired with once, which refuses it; the app then returns to "Pair with your laptop" and takes the link. A pairing link that arrives while the app is still paired waits until then (PLAN.md phase 11, open follow-up).
+
+**Verify:**
+
+- `curl -sS -o /dev/null -w '%{http_code} %{ssl_verify_result}\n' https://5.223.36.55/auth` prints `401 0`: the bridge answered through the relay, and the certificate verified.
+- `systemctl --user is-active pirc-relay.service pirc-bridge.service` prints `active` twice; `systemctl --user list-timers pirc-cert-renew.timer` shows the next run.
+- `journalctl --user -u pirc-bridge.service -o cat | grep 'tls certificate'` shows `loaded` (or `reloaded`) with a `notAfter` days away and no `expires soon`.
+- With the phone on mobile data, Pi RC opens its chats; the bridge logs `phone connected` with `remoteAddress` `127.0.0.1` (the tunnel).
+- Renewal end to end, without using up Let's Encrypt's limits: `certbot renew --dry-run --config-dir … --work-dir … --logs-dir …` (staging) ends with "all simulated renewals succeeded".
+
+**Failure branches:**
+
+- _`curl` times out:_ the tunnel is down (`systemctl --user status pirc-relay`), or `relay-fw` lost its 443 rule. _Refused:_ nothing holds 443 on the VPS; after a network drop the old session is reaped within 45 s, then the unit's next redial takes it. _`502`-like resets or TLS errors:_ the bridge is down (`systemctl --user status pirc-bridge`).
+- _`ssl_verify_result` not 0, or the phone says it cannot reach the laptop although `curl -k` works:_ the certificate expired. Look for `tls certificate has expired` in the bridge's journal and `journalctl --user -u pirc-cert-renew`; renew by hand with `systemctl --user start pirc-cert-renew.service`. A renewal needs the tunnel up, because Let's Encrypt checks through port 80.
+- _"Relay certificate renewal failed" on the desktop:_ read `journalctl --user -u pirc-cert-renew`. "Another instance of Certbot is already running" means two runs overlapped (harmless; the next run retries); anything about the challenge means port 80 did not reach the laptop (tunnel down, or the `relay-fw` TCP 80 rule missing).
+- _The units are gone after a reboot:_ linger is off. `loginctl show-user sarthak -p Linger` must say `yes`; restore it with `sudo loginctl enable-linger sarthak`.
+- _The VPS or the account is lost:_ this section is the rebuild recipe. Keep the primary IPv4 if Hetzner lets you; a new IP needs a new certificate (`certbot certonly …` above with the new address), a new `"publicUrl"`, and a re-pair.
 
 ## Android Emulator without Android Studio (optional)
 
@@ -143,6 +188,8 @@ The bridge serves pi sessions to phones over a WebSocket. Every session offers t
      - `127.0.0.1` (the default), `::1`, or `localhost`, for this machine only. An emulator reaches it at `10.0.2.2`, and a USB phone through `adb reverse tcp:7778 tcp:7778`.
      - `"tailscale"`: this machine's Tailscale IPv4 address, looked up at start. Use this for a real phone.
      - A literal Tailscale address (`100.64.0.0/10` or `fd7a:115c:a1e0::/48`).
+   - `"tls": { "cert": "/abs/fullchain.pem", "key": "/abs/privkey.pem" }` (optional): serve only `wss://` and `https://` with this certificate. The bridge reads the files again when they change (renewals need no restart) and warns from 48 h before the certificate expires. Used for the relay route (PLAN.md phase 11).
+   - `"publicUrl": "wss://…"` (optional, needs `"tls"`): the address phones pair with when it differs from host and port, such as the relay's `wss://5.223.36.55`. `pair` puts it in the link.
    - `"stateDir"`: where pairings are kept. It defaults to `PIRC_STATE_DIR`, then `$XDG_STATE_HOME/pirc`, then `~/.local/state/pirc`.
    - `"pi": { "command": "/path/to/pi", "args": ["--provider", "anthropic"] }`: `command` defaults to `PIRC_PI_COMMAND`, then `pi`. `args` must not contain `--mode`, session flags, or toolset flags (`--tools`, `--extension`, `--no-extensions`, `--no-mcp`, `--approve`, …), because the bridge sets them.
 
@@ -168,6 +215,41 @@ The bridge serves pi sessions to phones over a WebSocket. Every session offers t
 - _Exit 2, `"host" is "tailscale" but this machine has no Tailscale address`:_ Tailscale is not running here. Run `tailscale up`, check it with `tailscale ip -4`, and start the bridge again.
 - _Exit 2, `usage: serve …` logged:_ no config was given, or an option is unknown.
 - _Exit 1, `"msg":"bridge failed to start"` with `EADDRINUSE`:_ the port is taken, often by another bridge. Stop that one, or set another `port` in the config.
+
+### Keep the bridge running (systemd user service)
+
+A bridge started from a terminal or an agent session dies with it, and the phone then shows "Reconnecting to your laptop…" for good. On the owner's laptop the bridge runs as a user service instead (installed 2026-12-20), so it starts at boot (linger is on for `sarthak`), restarts 5 s after any exit, and logs to the journal.
+
+1. The unit, `~/.config/systemd/user/pirc-bridge.service`:
+
+   ```ini
+   [Unit]
+   Description=Pi RC bridge: serves pi sessions to the paired phone (wss:// on loopback 8443, behind the relay)
+   After=network-online.target
+
+   [Service]
+   WorkingDirectory=%h/Projects/personal/pi-remote-control
+   Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
+   ExecStart=%h/.local/bin/pnpm --silent --filter @pirc/bridge serve --config %h/.config/pirc/bridge-relay.json
+   Restart=always
+   RestartSec=5
+
+   [Install]
+   WantedBy=default.target
+   ```
+
+   It runs through `pnpm`, like step 2, so the pinned pi CLI from `apps/bridge`'s `node_modules/.bin` comes first on `PATH`. Since 2026-12-20 it serves `bridge-relay.json` (TLS on loopback 8443, behind the relay; see "Reach the laptop from anywhere"). Before that it served `bridge-usb.json` (plain loopback 7778 through `adb reverse`), which still works for a hand-started bridge.
+
+2. Install it: `systemctl --user daemon-reload && systemctl --user enable --now pirc-bridge.service`.
+3. Restart it after pulling bridge changes: `systemctl --user restart pirc-bridge.service`. Stop it before starting a bridge by hand on the same port.
+
+**Verify:** `systemctl --user is-active pirc-bridge.service` prints `active`; `journalctl --user -u pirc-bridge.service -o cat` shows `"msg":"bridge listening"` and `"msg":"bridge ready"`, then `"msg":"phone connected"` once the phone connects through the relay.
+
+**Failure branches:**
+
+- _`EADDRINUSE` in the journal, the unit restarting every 5 s:_ a hand-started bridge holds 7778. Stop it (`pgrep -af 'src/cli/serve.ts'`).
+- _Bridge active but the phone keeps "Reconnecting…":_ the route is missing, not the bridge: see the relay section's failure branches. A phone still paired over USB (`ws://127.0.0.1:7778`) needs a hand-started USB bridge and `adb reverse tcp:7778 tcp:7778`; pair it through the relay instead. Pi RC also waits while it is in the background: open it.
+- _Gone after a reboot:_ linger is off (`loginctl show-user sarthak -p Linger`); see the relay section's failure branches.
 
 ## Send the bridge a request (ws-request)
 
@@ -212,7 +294,7 @@ On first use it pairs itself, through the same `POST /pair` a phone uses. It iss
 **Verify:**
 
 - The first run logs `"msg":"ws-request paired with the bridge"`. Later runs do not.
-- The first line is always `{"type":"hello","protocolVersion":2}`.
+- The first line is always `{"type":"hello","protocolVersion":3}`.
 - Each request prints one `"type":"response"` line, and the exit code is 0 (`echo $?`).
 - With `--until-settled`, `"type":"event"` lines follow: `message_update` with the reply's text deltas, ending with `{"type":"event",…,"event":{"type":"agent_settled","aborted":false}}`.
 - After `close_session`, the session is listed with `"live":false` and with the prompt as its `title`. `resume_session` makes it `"live":true` again, and a `pi_command` of `{"type":"get_messages"}` returns the earlier prompt.
@@ -251,9 +333,9 @@ The bridge stores only hashes. Design: [packages/protocol/README.md](packages/pr
    pnpm --silent --filter @pirc/bridge pair --config ~/.config/pirc/bridge.json
    ```
 
-   It prints a QR code and, below it, the same link as text: `pirc://pair?bridge=ws%3A%2F%2F<host>%3A<port>&code=<code>`. The code works once, within five minutes. Pass `--url ws://HOST:PORT` to point the link somewhere other than the config's host and port, for example a MagicDNS name.
+   It prints a QR code and, below it, the same link as text: `pirc://pair?bridge=ws%3A%2F%2F<host>%3A<port>&code=<code>`. The code works once, within five minutes. The link points at `--url`, else the config's `"publicUrl"`, else its host and port (`wss://` when the config has `"tls"`). Pass `--url ws://HOST:PORT` or `--url wss://HOST[:PORT]` to point it somewhere else, for example a MagicDNS name.
 
-2. On the phone, scan the QR code with the app. The pairing screen arrives with the app's Phase 5 UI. Until then, a client pairs by sending `POST http://<host>:<port>/pair` with `{"code":…,"secret":<64 hex>,"name":…}`, as `ws-request` does.
+2. On the phone, scan the QR code with the app's pairing screen (see "Try the app on your phone"). Any other client pairs by sending `POST http://<host>:<port>/pair` with `{"code":…,"secret":<64 hex>,"name":…}`, as `ws-request` does.
 
 3. List and revoke pairings:
 
@@ -276,6 +358,163 @@ The bridge stores only hashes. Design: [packages/protocol/README.md](packages/pr
 - _The phone gets `invalid_code` (HTTP 403):_ the code expired (after five minutes), was already used, or came from another state directory. Run `pair` again.
 - _The phone gets `pairing_locked` (HTTP 429):_ five wrong codes arrived in a row. Restart the bridge, then pair again.
 - _Exit 1, `no paired client has that id`:_ check the id with `--list`.
+
+## Try the app on your phone
+
+The app runs in Expo Go and loads from the laptop's dev server over Tailscale. It covers pairing, projects, and sessions (Phase 5 slice 2). The chat screen is still plain rows; the real chat arrives in slice 3.
+
+**Prerequisites:**
+
+- "Set up Tailscale" is done, and `tailscale status` lists the laptop and the phone.
+- Expo Go is installed on the phone (Play Store), in a version that supports SDK 58.
+- A bridge config with `"host": "tailscale"` and a fixed `"port"` (see "Run the bridge (serve)").
+
+1. Start the bridge and leave it running:
+
+   ```sh
+   pnpm --silent --filter @pirc/bridge serve --config ~/.config/pirc/bridge.json
+   ```
+
+2. In a second terminal, start the app's dev server on the laptop's Tailscale address:
+
+   ```sh
+   REACT_NATIVE_PACKAGER_HOSTNAME=$(tailscale ip -4) pnpm --filter mobile start
+   ```
+
+   It prints a QR code and an `exp://100.x.y.z:8081` address.
+
+3. On the phone, open Expo Go and scan that QR code, or enter the `exp://…` address. The app opens on **Pair with your laptop**, and asks for the camera the first time.
+4. In a third terminal, run `pair` (see "Pair a phone"). Point the app's camera at the QR code that `pair` prints, or paste the `pirc://pair?…` link into the field and press **Pair**.
+5. Tap a project, then **New session**, or tap an existing session.
+
+**Verify:**
+
+- After pairing, the app shows your projects. The bridge log shows `"msg":"phone paired"` with your phone's name, and then `"msg":"phone connected"`.
+- A project lists its sessions newest first, sessions started from a terminal included, with running ones badged **Running**.
+- **New session** opens a session showing "No messages yet". Opening a stored session shows its earlier conversation.
+- Stop the bridge (Ctrl+C). The app shows "Can't reach your laptop. Retrying…". Start it again, and the banner goes away by itself.
+- `pair --revoke <id>` (the id is in `pair --list`) shows "This phone is no longer paired with your laptop." within two seconds. **Pair again** returns to the pairing screen.
+- Fully close and reopen the app (or Expo Go). It goes straight to your projects, because the pairing is kept in the phone's secure storage.
+
+**Failure branches:**
+
+- _Expo Go can't load the app:_ check that the dev server printed a `100.x` address, not a `192.168.x` one. Without `REACT_NATIVE_PACKAGER_HOSTNAME` the server offers the LAN address, which does not work from mobile data. Check the laptop's firewall the same way as for the bridge (port 8081).
+- _Expo Go shows an SDK-mismatch banner:_ update Expo Go from the store.
+- _Pairing says "Can't reach your laptop":_ the bridge is not running, or is not on `"host": "tailscale"`, or Tailscale is off on one device.
+- _Pairing says the code "was already used or has expired":_ run `pair` again. Each code works once, for five minutes.
+- _The banner stays on "Can't reach your laptop":_ open `http://<laptop 100.x>:<port>/auth` in the phone's browser. **HTTP ERROR 401** means the bridge is reachable, so check the bridge log. No answer means a network problem (see "Set up Tailscale").
+
+## Build the shell APK (no Gradle)
+
+The native shell (apps/android, decision 2026-12-19) builds without Gradle or Android Studio: `javac → D8 → aapt2 → zipalign → apksigner`, every tool pinned by sha256 (apps/android/README.md). Its UI is PiChat's own (`assets/UPSTREAM.json`), talking to the bridge through `@pirc/client`.
+
+**Prerequisites:**
+
+- `adb` reaches the phone — over USB, or over wireless debugging paired once: on the phone, Developer options → **Wireless debugging** → **Pair device with pairing code**, then `adb pair <ip:port> <code>` and `adb connect <ip:port>` (the connect port is on the same phone screen). Works over the home Wi-Fi or the tailnet; the script targets whichever transport is in device state.
+- _First install only:_ accept Android's "install unknown apps" prompt for adb if it appears.
+
+1. Fetch the pinned tools (once, ~270 MB, network needed):
+
+   ```sh
+   pnpm --filter android fetch-tools
+   ```
+
+2. Build and sign the APK:
+
+   ```sh
+   pnpm --filter android apk
+   ```
+
+   It prints `build/apk/shell.apk`, and `apksigner verify` passes it. The signing key `.keystore` is created on the first build; keep a backup — a new key means uninstalling the app first.
+
+3. With the phone attached (or wireless adb connected), install, launch, and assert the boot:
+
+   ```sh
+   pnpm --filter android verify-on-device
+   ```
+
+4. Prove pairing end to end, all local — the script boots a real bridge on this laptop's loopback, routes the phone to it with `adb reverse`, mints a pairing link, and pushes it into the app as the `pirc://` deep link (exactly what the QR encodes). The app pairs, connects, and draws its lists from the bridge's answers:
+
+   ```sh
+   pnpm --filter android verify-pairing
+   ```
+
+5. Prove the chat end to end, all local — same as `verify-pairing`, then routes into this repository's newest pi session (`am start --es open`) and asserts the transcript drew from the bridge (stored messages, no model call):
+
+   ```sh
+   pnpm --filter android verify-chat
+   ```
+
+   For the human paths: run `pair` (see "Pair a phone (pair)"), tap **Scan the QR code** in the app, and point the camera at the laptop's QR code. Open a session (or **New session**), type in the composer, and **Send** — while pi runs the composer offers **Steer**, **Queue** and **Stop**. The model chip opens PiChat's model sheet; a new session starts on **GLM-5.3 Flash · Max** (owner decision 2026-12-19), and picking another choice applies it with pi's `set_model` and `set_thinking_level`.
+
+**Verify:**
+
+- `verify-on-device` ends with `PASS: the shell booted on the phone`, asserting the page booted to pairing (`pair screen shown`) or to its stored pairing (`paired ok`) — plus a screenshot to `apps/android/build/shots/spike.png`.
+- `verify-pairing` ends with `PASS: paired over the wire, and the projects came from the bridge`, asserting `pair redeemed` (the one-time code redeemed through `POST /pair`), `paired ok` (the WebSocket opened with the URL-carried secret), and `recents N` (the bridge's sessions, drawn in PiChat's drawer).
+- `verify-chat` ends with `PASS: the chat opened a real session, drew its transcript, came back after a background stop, and a fresh launch landed on New Chat`. On the way it asserts:
+  - the pairing chain;
+  - `nav open <id>`: the shell clicked this repository's newest chat in the drawer;
+  - `snapshot N`: the chat's N stored messages reached PiChat's chat view;
+  - `launch resumed` and `restore open <id>`: after going home and `am kill`, which stops a background app the way Android does, a relaunch brought the chat back;
+  - `launch fresh` with no `restore open`: after `am force-stop`, which is closing the app, a relaunch landed on New Chat.
+- Both re-pair the phone with a throwaway bridge: afterwards pair it again with your own (`pair`, then scan).
+- The pairing state persists: the secret lives in the shell's Keystore-backed store, the bridge address in the page's localStorage; a later boot connects without pairing.
+
+**Failure branches:**
+
+- _"no phone attached":_ `adb devices` shows nothing — check the USB cable, and accept the "Allow USB debugging" prompt on the phone.
+- _"sha256 mismatch":_ a download was corrupted or the artifact changed upstream; delete the named file under `apps/android/tools/dl/` (or `tools/java/`) and run fetch-tools again.
+- _"INSTALL_FAILED_UPDATE_INCOMPATIBLE":_ a differently-signed build is installed; uninstall it (`adb uninstall dev.pirc.shell`) and install again.
+- _The screenshot shows the lock screen:_ the phone woke locked; unlock it and run the command again.
+- _The app says "This app and the laptop's bridge are different versions":_ the protocol changed (CHANGELOG.md). Restart the bridge from the same checkout (Ctrl+C, then `serve` again; live sessions stop and resume from disk on the next open) and install the APK built from it.
+- _The app says "Reconnecting to your laptop…" and never connects:_ the phone cannot reach the address it paired with. Paired through the relay (`wss://5.223.36.55`, the normal setup), check the relay section's failure branches: the bridge, the tunnel, and the certificate. Paired over USB (`127.0.0.1`), the route is `adb reverse`, which is lost whenever adb reconnects (wireless debugging gets a new port): `adb reverse tcp:7778 tcp:7778` (the bridge's port) restores it. Paired over the tailnet, open Tailscale on the phone. In every case Pi RC retries only while it is open: bring it to the front.
+
+## PiChat reference (UI upstream)
+
+The shell's UI is ported **as is** from the phone's running PiChat — look, feel and components come from that checkout, not from GitHub's main branch. The laptop keeps a copy at `~/Projects/personal/pichat-reference/pichat/`, with the exact source commit in `UPSTREAM.txt`.
+
+- Source: Termux, `~/projects/pichat`, branch `preview/flat-surface` (HEAD `6c6eb4b`, captured 2026-12-19).
+- Access: `adb forward tcp:18022 tcp:8022`, then `ssh -i ~/.ssh/pichat_termux_ed25519 -p 18022 localhost` (the key is authorized in Termux's `~/.ssh/authorized_keys`; the tunnel rides the USB wire, nothing listens on the network).
+- Refresh the copy after the phone's checkout moves:
+
+  ```sh
+  cd ~/Projects/personal/pichat-reference
+  head=$(ssh -i ~/.ssh/pichat_termux_ed25519 -p 18022 localhost 'cd ~/projects/pichat && git rev-parse HEAD')
+  ssh -i ~/.ssh/pichat_termux_ed25519 -p 18022 localhost \
+    'cd ~/projects/pichat && tar czf - public src test java package.json tools/visual' > pichat.tgz
+  rm -rf pichat/public pichat/src pichat/test pichat/java pichat/package.json pichat/tools
+  tar xzf pichat.tgz -C pichat && rm pichat.tgz
+  echo "$head" > pichat/UPSTREAM.txt
+  ```
+
+- The copy holds `src/` too: pi-serve's wire mapping, which the visual check runs.
+- The port rewrites only the transport seam: `api.js` and `sse-reader.js` (HTTP+SSE to pi-serve) become `@pirc/client`'s `ChatBackend` (WebSocket to the bridge), and the pairing screen takes the bridge's link. Every other file under `public/` is copied byte for byte into `apps/android/assets/`, with its specs into `apps/android/test/`.
+
+### Follow a new PiChat commit
+
+1. Refresh the reference copy (above).
+2. Copy PiChat's changed files over the shell's: `rsync -a --exclude vendor/artifact --exclude sse-reader.js --exclude api.js --exclude pairing.js --exclude pairing-view.js --exclude fixture-agent.js --exclude index.html ~/Projects/personal/pichat-reference/pichat/public/ apps/android/assets/`. Then re-apply the recorded change to `model-plan.js` and merge `index.html` by hand (the manifest's `changed` entries say what each holds).
+3. Rewrite the manifest: `pnpm --filter android upstream ~/Projects/personal/pichat-reference/pichat`. It lists every file it cannot account for (a new PiChat file, a drifted copy) and writes nothing until each is ported, or listed with why.
+4. Port the matching PiChat specs from `test/` (paths `../public/` → `../assets/`), then `pnpm verify`.
+5. Check the look: `pnpm --filter android visual` must end with `0 of … pixels differ`.
+
+### Check the look (visual)
+
+```sh
+pnpm --filter android visual
+```
+
+**Prerequisites:** `firefox` on the PATH (headless; first run: 162.0), the reference copy with `public/` and `src/` (or `PICHAT_REFERENCE=<checkout>`), and the pinned pi (`pnpm install`). No phone, no network.
+
+It plays `apps/android/tools/visual/conversation.json` through a real bridge (pinned pi, scripted model), opens the chat in Pi RC as shipped (a stand-in answers only for the Java shell's `shellBridge`) and in PiChat's own modules, and compares the two 412×915 shots.
+
+**Verify:** the last line reads `4 transcript rows; 0 of 376980 pixels differ`; `apps/android/build/visual/` holds `pirc.png`, `pichat.png` and `diff.png`.
+
+**Failure branches:**
+
+- _Pixels differ:_ open `diff.png` (differences in red over a faded PiChat shot) and the two shots. A changed or replaced file has drawn new markup or styles; make it draw what PiChat draws.
+- _"no PiChat checkout":_ refresh the reference copy including `src/`.
+- _"the chat did not open with N rows":_ the app failed to boot or attach; the page's console lines are printed above the error.
 
 ## Agent tooling: Expo MCP server
 

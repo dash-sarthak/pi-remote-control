@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>artifact fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, HOME } from './fixture.js'
+      const ID = '3f2c7a52-8fd1-4a44-9d31-8e08a416b1f5'
+      const state = s.resumeSession(booted(), 'r1', `${HOME}/conversations`, [
+        { role: 'user', text: 'show me an interactive demo of how photosynthesis works' },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'thinking',
+              text: 'A small React artifact: tap a stage to see what the leaf does with the light.',
+            },
+            { type: 'toolCall', id: 't1', name: 'artifact', args: { title: 'Photosynthesis', language: 'react' } },
+          ],
+        },
+        {
+          role: 'toolResult',
+          toolCallId: 't1',
+          text: `Artifact “Photosynthesis” (react) saved — open it from the card in the chat.\npichat-artifact ${ID}`,
+          isError: false,
+          durationMs: 900,
+        },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'Tap the card to open it — light in, sugar out, and the tree keeps the carbon.' },
+          ],
+        },
+      ])
+      show(state)
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

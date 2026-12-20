@@ -8,6 +8,10 @@ import { parsePairingLink } from '@pirc/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PairingStore } from '../src/pairing/pairing-store.js';
 import { pairTestClient } from './support/pairing.js';
+import { testCertificate } from './support/tls.js';
+
+const certificate = testCertificate('first');
+const tlsFields = { cert: certificate.certFile, key: certificate.keyFile };
 
 const BRIDGE_DIR = fileURLToPath(new URL('..', import.meta.url));
 
@@ -88,6 +92,37 @@ describe('pair: let a phone pair with the bridge', () => {
   it('when --url is given, then the link points there instead', async () => {
     const run = await pair(['--config', config, '--url', 'ws://100.101.102.103:7790']);
     expect(parsePairingLink(linkIn(run.stdout))?.bridgeUrl).toBe('ws://100.101.102.103:7790');
+  });
+
+  it('when --url is a wss:// URL, then the link points there', async () => {
+    const run = await pair(['--config', config, '--url', 'wss://5.223.36.55']);
+    expect(run.exitCode).toBe(0);
+    expect(parsePairingLink(linkIn(run.stdout))?.bridgeUrl).toBe('wss://5.223.36.55');
+  });
+
+  it('when --url is neither ws:// nor wss://, then it exits 2 saying so', async () => {
+    const run = await pair(['--config', config, '--url', 'https://5.223.36.55']);
+    expect(run.exitCode).toBe(2);
+    expect(run.logs).toContainEqual(
+      expect.objectContaining({
+        reason: expect.stringContaining('ws:// or wss://') as unknown,
+      }),
+    );
+  });
+
+  it('when the config has a publicUrl, then the link points there and no loopback warning is given', async () => {
+    const run = await pair([
+      '--config',
+      await writeConfig({ port: 7790, tls: tlsFields, publicUrl: 'wss://5.223.36.55' }),
+    ]);
+    expect(run.exitCode).toBe(0);
+    expect(parsePairingLink(linkIn(run.stdout))?.bridgeUrl).toBe('wss://5.223.36.55');
+    expect(run.logs.filter((line) => line.level === 'warn')).toEqual([]);
+  });
+
+  it('when the config has tls but no publicUrl, then the link is the wss:// address of host and port', async () => {
+    const run = await pair(['--config', await writeConfig({ port: 7790, tls: tlsFields })]);
+    expect(parsePairingLink(linkIn(run.stdout))?.bridgeUrl).toBe('wss://127.0.0.1:7790');
   });
 
   it('when PIRC_BRIDGE_CONFIG names the config, then no --config is needed', async () => {

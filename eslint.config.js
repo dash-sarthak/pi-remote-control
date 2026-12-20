@@ -17,6 +17,7 @@ export default tseslint.config(
       '**/coverage/**',
       'apps/mobile/**',
       'audit/**',
+      'pichat/**',
     ],
   },
   {

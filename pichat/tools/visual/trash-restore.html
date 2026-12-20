@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>trash-restore fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, transcript, HOME } from './fixture.js'
+      let state = s.openDrawer(s.resumeSession(booted(), 'r2', `${HOME}/conversations`, transcript))
+      const now = Date.now()
+      const chats = [
+        ['Sketch the logging format', `${HOME}/projects/pichat`, 20],
+        ['Quick hello', `${HOME}/conversations`, 95],
+        ['Ping test', `${HOME}/projects/pichat`, 300],
+        ['Grocery list ideas', `${HOME}/conversations`, 1500],
+        ['Review the deploy script', `${HOME}/projects/pichat`, 4000],
+      ].map(([title, cwd, minutes], i) => ({ id: `t${i}`, title, cwd, modified: 0, trashedAt: now - Number(minutes) * 60_000 }))
+      show(s.openTrashedMenu(s.setTrash(s.openTrash(state), chats), 't1'))
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

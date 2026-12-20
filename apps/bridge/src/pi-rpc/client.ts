@@ -158,7 +158,9 @@ export class PiRpcClient {
     });
     this.logger.debug({ id, command: command.type }, 'sending pi command');
     if (!this.child.stdin.write(encodeJsonl({ ...command, id }))) {
-      await once(this.child.stdin, 'drain');
+      // pi may exit before the pipe drains: then the response's rejection (the exit) is the failure,
+      // not the pipe's EPIPE, and it must not go unawaited.
+      await Promise.race([once(this.child.stdin, 'drain').catch(() => response), response]);
     }
     const result = await response;
     if (!result.success) throw new PiRpcCommandError(result);

@@ -35,6 +35,7 @@ import {
   defaultStateDir,
 } from '../config/bridge-config.js';
 import { createLogger, type Logger } from '../logging/logger.js';
+import { openNodeWebSocket } from '../net/node-websocket.js';
 import { PairingStore } from '../pairing/pairing-store.js';
 
 const USAGE = 'usage: ws-request [--url URL] [--state-dir DIR] [--until-settled] REQUEST_JSON';
@@ -97,9 +98,9 @@ function parseWsRequestArgs(argv: readonly string[]): WsRequestArgs | { readonly
   };
 }
 
-/** `http://` base of the bridge's pairing endpoints, from its `ws://` URL. */
+/** Base of the bridge's pairing endpoints, from its URL: `ws://` → `http://`, `wss://` → `https://`. */
 function httpBase(url: string): string {
-  return url.replace(/^ws:/, 'http:');
+  return url.replace(/^ws(s?):/, 'http$1:');
 }
 
 /**
@@ -168,9 +169,7 @@ function exchange(args: WsRequestArgs, secret: string, logger: Logger): Promise<
   const { request } = args;
   const sessionId = request.type === 'pi_command' ? request.sessionId : undefined;
   return new Promise((resolve) => {
-    const socket = new WebSocket(args.url, {
-      headers: { authorization: authorizationHeader(secret) },
-    });
+    const socket = openNodeWebSocket(args.url, { authorization: authorizationHeader(secret) });
     let opened = false;
     let done = false;
     const finish = (code: number): void => {

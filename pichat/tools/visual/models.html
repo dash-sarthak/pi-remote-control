@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>models fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { CHOICES } from '../../public/model-plan.js'
+      import { booted, show, s, transcript, HOME } from './fixture.js'
+      const params = new URLSearchParams(location.search)
+      const mode = params.get('mode') === 'conversation' ? 'conversation' : 'project'
+      const cwd =
+        mode === 'conversation' ? `${HOME}/conversations` : `${HOME}/projects/pichat`
+      const choice = CHOICES[mode][Number(params.get('choice') ?? 0)] ?? CHOICES[mode][0]
+      const MODELS = {
+        'glm-5.4': { name: 'GLM-5.4', input: ['text', 'image'] },
+        'glm-5.3-flash': { name: 'GLM-5.3-Flash', input: ['text', 'image'] },
+      }
+      const model = MODELS[choice.model] ?? MODELS['glm-5.4']
+      let state = s.resumeSession(booted(), 'r1', cwd, transcript)
+      state = s.chooseModel(state, {
+        provider: choice.provider,
+        id: choice.model,
+        name: model.name,
+        input: model.input,
+        thinkingLevels: ['low', 'medium', 'high', 'max'],
+      })
+      state = s.chooseThinking(state, choice.thinking)
+      if (params.has('out'))
+        state = s.setOut(state, { 'zai-coding-cn': Date.now() + 2 * 3_600_000 })
+      state = s.openModels(state)
+      show(state)
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

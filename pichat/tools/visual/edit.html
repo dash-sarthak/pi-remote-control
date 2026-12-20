@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>edit fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, HOME, MODEL } from './fixture.js'
+      const transcript = [
+        { role: 'user', text: 'darken the drawer backdrop a bit' },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'toolCall', id: 't1', name: 'edit', args: { path: 'public/styles/app.css' } },
+            { type: 'toolCall', id: 't2', name: 'edit', args: { path: 'test/state.test.mjs' } },
+          ],
+        },
+        { role: 'toolResult', toolCallId: 't1', text: 'Successfully replaced 1 block(s).', isError: false, diff: "      ...\n  981 .scrim {\n  982   position: fixed;\n  983   inset: 0;\n  984   z-index: 10;\n- 985   background: rgb(0 0 0 / 0.6);\n+ 985   /* must read over the zinc-950 canvas, where black-on-black cannot */\n+ 986   background: rgb(0 0 0 / 0.75);\n  986 }\n  987 \n  988 .drawer {\n  989   position: fixed;\n      ..." },
+        { role: 'toolResult', toolCallId: 't2', text: 'Successfully replaced 2 block(s).', isError: false, diff: "      ...\n   46   openModels,\n   47   openPicker,\n   48   openRecentMenu,\n   49   openSearch,\n+  50   overlayAboveDrawer,\n   50   pickChat,\n   51   confirmDeletePicked,\n   52   endPicking,\n   53   togglePicked,\n      ...\n  566     assert.equal(dismissTop(state), state)\n  567   })\n  568 })\n  569 \n+ 571 describe('the drawer swipe', () => {\n+ 572   const photo = (/** @type {string} */ data) => ({ data, mimeType: 'image/png' })\n+ 573 \n+ 574   it('finds plain chat free of overlays above the drawer', () => {\n+ 575     assert.equal(overlayAboveDrawer(booted()), false)\n+ 576     assert.equal(overlayAboveDrawer(openDrawer(booted())), false)\n+ 577   })\n+ 578 \n+ 579   it('finds every overlay above the drawer occupied', () => {\n+ 580     assert.equal(overlayAboveDrawer(openPreview(booted(), [photo('a')], 0)), true)\n+ 581     assert.equal(overlayAboveDrawer({ ...booted(), selection: 'x' }), true)\n+ 582     assert.equal(overlayAboveDrawer(openRecentMenu(booted(), { id: 's9', title: 'old', modified: 1 })), true)\n+ 583     assert.equal(overlayAboveDrawer(openSearch(booted())), true)\n+ 584     assert.equal(overlayAboveDrawer(openTrash(booted())), true)\n+ 585     assert.equal(overlayAboveDrawer(openUsage(booted())), true)\n+ 586     assert.equal(overlayAboveDrawer(openModels(booted())), true)\n+ 587     assert.equal(overlayAboveDrawer(openPicker(booted())), true)\n+ 588     assert.equal(overlayAboveDrawer(toggleMenu(booted())), true)\n+ 589   })\n+ 590 })\n+ 591 \n  570 describe('chat search', () => {\n  571   const hit = { id: 's7', title: 'build triage', modified: 5, cwd: '/tmp', snippet: '' }\n  572 \n  573   it('starts closed and empty', () => {\n      ..." },
+        { role: 'assistant', content: [{ type: 'text', text: 'The backdrop is 75% black now.' }] },
+      ]
+      let state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, transcript)
+      state = s.chooseModel(state, MODEL)
+      // ?live: the reply is still streaming, thinking after the edits —
+      // the live row must keep the edits' diff counts visible.
+      if (location.search.includes('live')) {
+        const [user, assistant, result1, result2] = transcript
+        state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, [])
+        state = s.applyWire(state, { type: 'snapshot', messages: [user], running: true })
+        state = s.applyWire(state, { type: 'message_start' })
+        state = s.applyWire(state, { type: 'block_start', index: 0, kind: 'toolCall' })
+        state = s.applyWire(state, { type: 'block_start', index: 1, kind: 'toolCall' })
+        state = s.applyWire(state, { type: 'message_end', message: assistant })
+        for (const result of [result1, result2]) {
+          state = s.applyWire(state, {
+            type: 'tool_end',
+            id: result.toolCallId,
+            output: result.text,
+            isError: result.isError,
+            durationMs: 300,
+            diff: result.diff,
+          })
+        }
+        state = s.applyWire(state, { type: 'block_start', index: 2, kind: 'thinking' })
+        state = s.applyWire(state, { type: 'block_delta', index: 2, delta: 'Summing it up…' })
+        show(state)
+      } else {
+        state = s.toggleExpanded(state, 'a1')
+        state = s.toggleExpanded(state, 'a1:0')
+        show(state)
+      }
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

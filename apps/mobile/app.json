@@ -28,6 +28,14 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
+      ],
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "The camera scans the pairing QR code your laptop shows.",
+          "recordAudioAndroid": false
+        }
       ]
     ],
     "experiments": {

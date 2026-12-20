@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>shell fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, HOME } from './fixture.js'
+      let state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, [
+        { role: 'user', text: 'what changed?' },
+        { role: 'assistant', content: [{ type: 'text', text: 'Let me know what git says.' }] },
+        { role: 'bash', command: 'git status --short', output: ' M public/app.js\n M public/render.js\n?? public/sessions.js\n', exitCode: 0, cancelled: false, excluded: false },
+        { role: 'bash', command: 'just check', output: 'src/server.mjs(24,3): error TS7006\n', exitCode: 1, cancelled: false, excluded: true },
+      ])
+      state = s.beginShell(state)
+      state = s.applyWire(state, { type: 'bash_start', id: 'bash-1', command: 'npm test', excluded: false })
+      state = s.applyWire(state, { type: 'bash_output', id: 'bash-1', delta: '▶ the bottom tabs\n  ✔ marks the chat tab\n' })
+      state = s.setDraft(state, '!!ls -la')
+      state = s.setComposerFocus(state, true)
+      show(state)
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

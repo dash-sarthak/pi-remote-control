@@ -11,8 +11,9 @@
 /**
  * Version the bridge announces in `hello`; bumped on any incompatible change.
  * 2: connections must authenticate (see `./pairing.ts`).
+ * 3: `get_history`, the transcript with tool images shrunk for the phone.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** A project directory the bridge allows sessions in. */
 export interface ProjectSummary {
@@ -39,6 +40,37 @@ export interface SessionSummary {
   readonly live: boolean;
 }
 
+/**
+ * The longest edge, in pixels, of a tool image in a `get_history` result.
+ * Larger images come back scaled down to it as JPEG, unless that would not
+ * make them smaller. Live events carry images at full size.
+ */
+export const HISTORY_IMAGE_MAX_EDGE = 1280;
+
+/**
+ * How far a phone holds a session's history: pi's first `count` messages,
+ * and their `fingerprint`, which the bridge computes and the phone keeps
+ * as given. The empty history is `{ count: 0, fingerprint: '' }`.
+ */
+export interface HistoryMark {
+  readonly count: number;
+  readonly fingerprint: string;
+}
+
+/**
+ * A `get_history` answer: pi's messages from index `from` on (all of them
+ * when `from` is 0), and the mark of the whole history, `count` messages
+ * long, for the next request's `since`. `from` equals the request's
+ * `since.count` when pi's first `since.count` messages still have that
+ * fingerprint; otherwise (pi compacted or rewrote them, or `since` names
+ * more than pi holds) it is 0 and every message comes back.
+ * `from + messages.length === count`.
+ */
+export interface HistoryResult extends HistoryMark {
+  readonly messages: readonly unknown[];
+  readonly from: number;
+}
+
 /** A pi RPC command forwarded verbatim to a session's pi process (pi's `docs/rpc-commands.md`). */
 export interface PiCommand {
   readonly type: string;
@@ -58,6 +90,7 @@ export const CLIENT_REQUEST_TYPES = [
   'create_session',
   'resume_session',
   'close_session',
+  'get_history',
   'pi_command',
 ] as const;
 
@@ -73,6 +106,11 @@ export type ClientRequestType = (typeof CLIENT_REQUEST_TYPES)[number];
  * - `create_session`: start a new pi session in an allowlisted project.
  * - `resume_session`: run a stored session again (or return it if already live).
  * - `close_session`: stop a live session's pi process; the session stays stored.
+ * - `get_history`: a live session's messages, as pi's `get_messages` returns them, except
+ *   that every image a tool handed back is shrunk to fit a phone screen (see
+ *   {@link HISTORY_IMAGE_MAX_EDGE}); a user's own photos are left as they are. With
+ *   `since` (a {@link HistoryMark} from an earlier answer) only the messages after it
+ *   come back, when pi still holds exactly the messages it marks; see {@link HistoryResult}.
  * - `pi_command`: send one pi RPC command to a live session; the result is pi's `data`.
  */
 export type ClientRequest =
@@ -81,6 +119,12 @@ export type ClientRequest =
   | { readonly type: 'create_session'; readonly id: string; readonly cwd: string }
   | { readonly type: 'resume_session'; readonly id: string; readonly sessionId: string }
   | { readonly type: 'close_session'; readonly id: string; readonly sessionId: string }
+  | {
+      readonly type: 'get_history';
+      readonly id: string;
+      readonly sessionId: string;
+      readonly since?: HistoryMark;
+    }
   | {
       readonly type: 'pi_command';
       readonly id: string;
@@ -95,6 +139,7 @@ export interface ResultByRequest {
   create_session: { readonly session: SessionSummary };
   resume_session: { readonly session: SessionSummary };
   close_session: Record<string, never>;
+  get_history: HistoryResult;
   pi_command: { readonly data: unknown };
 }
 
@@ -198,6 +243,16 @@ export function parseClientRequest(value: unknown): ParsedClientRequest {
       return isNonEmptyString(value.sessionId)
         ? accept(value)
         : reject(id, `${String(type)} needs a non-empty string "sessionId"`);
+    case 'get_history':
+      if (!isNonEmptyString(value.sessionId)) {
+        return reject(id, 'get_history needs a non-empty string "sessionId"');
+      }
+      return value.since === undefined || isHistoryMark(value.since)
+        ? accept(value)
+        : reject(
+            id,
+            'get_history "since" must be { count: a whole number ≥ 0, fingerprint: a string }',
+          );
     case 'pi_command':
       if (!isNonEmptyString(value.sessionId)) {
         return reject(id, 'pi_command needs a non-empty string "sessionId"');
@@ -242,7 +297,8 @@ export function isServerMessage(value: unknown): value is ServerMessage {
 /**
  * Returns true when `value` is a valid `result` for a successful response to
  * a request of type `type` (see {@link ResultByRequest}). Use on the phone
- * before reading a result; `pi_command` data is pi's and is not checked further.
+ * before reading a result; `pi_command` data and `get_history` messages are pi's and
+ * are not checked further.
  *
  * @param type - The type of the request the response answers.
  * @param value - The response's untrusted `result`.
@@ -262,6 +318,13 @@ export function isResultFor<T extends ClientRequestType>(
       return isSessionSummary(value.session);
     case 'close_session':
       return true;
+    case 'get_history':
+      return (
+        Array.isArray(value.messages) &&
+        isHistoryMark(value) &&
+        isCount(value.from) &&
+        value.from + value.messages.length === value.count
+      );
     case 'pi_command':
       return 'data' in value;
     default:
@@ -292,6 +355,19 @@ export function isSessionSummary(value: unknown): value is SessionSummary {
     typeof value.modified === 'number' &&
     typeof value.live === 'boolean'
   );
+}
+
+/**
+ * Returns true when `value` has the shape of a {@link HistoryMark}.
+ *
+ * @param value - Untrusted input.
+ */
+export function isHistoryMark(value: unknown): value is HistoryMark {
+  return isObject(value) && isCount(value.count) && typeof value.fingerprint === 'string';
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
 }
 
 function isBridgeError(value: unknown): value is BridgeError {

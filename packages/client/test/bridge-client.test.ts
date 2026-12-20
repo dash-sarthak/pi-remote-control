@@ -1,5 +1,5 @@
 import type { AddressInfo } from 'node:net';
-import { CLOSE_CODE_UNPAIRED } from '@pirc/protocol';
+import { CLOSE_CODE_UNPAIRED, PROTOCOL_VERSION } from '@pirc/protocol';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
 import {
@@ -200,7 +200,7 @@ describe('Given a bridge that misbehaves', () => {
   });
 
   it('when it never answers, then the request times out', async () => {
-    const url = await startFakeBridge(2);
+    const url = await startFakeBridge(PROTOCOL_VERSION);
     const subject = connect(url, 'a'.repeat(64), { requestTimeoutMs: 100 });
     await waitForState(subject, 'open');
     await expect(subject.request({ type: 'list_projects' })).rejects.toBeInstanceOf(
@@ -209,7 +209,7 @@ describe('Given a bridge that misbehaves', () => {
   });
 
   it('when the connection drops with a request in flight, then that request fails with ConnectionLostError', async () => {
-    const url = await startFakeBridge(2);
+    const url = await startFakeBridge(PROTOCOL_VERSION);
     const subject = connect(url, 'a'.repeat(64));
     await waitForState(subject, 'open');
     const pending = subject.request({ type: 'list_projects' });
@@ -221,7 +221,7 @@ describe('Given a bridge that misbehaves', () => {
     fake = new WebSocketServer({ host: '127.0.0.1', port: 0 });
     await new Promise<void>((resolve) => fake?.once('listening', resolve));
     fake.on('connection', (socket) => {
-      socket.send(JSON.stringify({ type: 'hello', protocolVersion: 2 }));
+      socket.send(JSON.stringify({ type: 'hello', protocolVersion: PROTOCOL_VERSION }));
       socket.on('message', (data) => {
         const { id } = JSON.parse(Buffer.from(data as Buffer).toString('utf8')) as { id: string };
         socket.send(

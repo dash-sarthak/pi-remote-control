@@ -174,6 +174,12 @@ describe('Given a pi process that misbehaves', () => {
     await expect(pi.request({ type: 'get_state' })).rejects.toThrow('exited with code 3');
   });
 
+  it('when it exits while a command too large for the pipe is still being written, then that request fails with the exit code', async () => {
+    const pi = await startFakePi('setTimeout(() => process.exit(4), 200)');
+    const large = { type: 'prompt', message: 'x'.repeat(8 * 1024 * 1024) };
+    await expect(pi.request(large)).rejects.toThrow('exited with code 4');
+  });
+
   it('when it writes a non-JSON line, then the bridge logs a protocol error and keeps serving', async () => {
     const script = [
       "process.stdout.write('garbage\\n');",

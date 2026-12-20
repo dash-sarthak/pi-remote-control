@@ -18,6 +18,7 @@
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.4.0",
     "@pirc/protocol": "workspace:*",
+    "@silvia-odwyer/photon-node": "0.3.4",
     "pino": "10.4.0",
     "qrcode": "1.5.4",
     "ws": "8.23.3"

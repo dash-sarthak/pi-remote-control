@@ -1,4 +1,4 @@
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { access, constants, readFile, realpath, stat } from 'node:fs/promises';
 import { homedir, networkInterfaces as osNetworkInterfaces } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
@@ -110,6 +110,23 @@ export interface BridgeConfig {
     /** Extra arguments after the bridge's own flags, for example `--provider`. */
     readonly args: readonly string[];
   };
+  /**
+   * Serve `wss://` and `https://` with this certificate and key (readable when the config
+   * loaded). Absent: plain `ws://` and `http://`, which `host` keeps to loopback or the tailnet.
+   */
+  readonly tls?: {
+    /** Absolute path of the PEM certificate chain. */
+    readonly certFile: string;
+    /** Absolute path of the PEM private key. */
+    readonly keyFile: string;
+  };
+  /**
+   * `wss://` URL phones pair with when it differs from `host` and `port`: the relay's public
+   * address, which forwards bytes to this loopback listener (PLAN.md, Decisions: Transport).
+   * Only with {@link BridgeConfig.tls}, so the route that crosses the internet is TLS from the
+   * phone to the bridge.
+   */
+  readonly publicUrl?: string;
 }
 
 /** The config file is missing, unreadable, or invalid. The message names the file and the problem. */
@@ -130,7 +147,8 @@ export class BridgeConfigError extends Error {
 /**
  * Reads and validates the bridge config file (JSON):
  * `{ "projects": [abs dir, …], "host"?: loopback | Tailscale address | "tailscale",
- *    "port"?: 0–65535, "stateDir"?: abs dir, "pi"?: { "command"?: string, "args"?: string[] } }`.
+ *    "port"?: 0–65535, "stateDir"?: abs dir, "pi"?: { "command"?: string, "args"?: string[] },
+ *    "tls"?: { "cert": abs file, "key": abs file }, "publicUrl"?: "wss://…" (needs "tls") }`.
  * The pi command defaults to `PIRC_PI_COMMAND`, then `pi`; the state dir to {@link defaultStateDir}.
  *
  * @param path - Config file to read.
@@ -189,7 +207,61 @@ export async function loadBridgeConfig(
     if (MANAGED_PI_FLAGS.includes(flag)) return fail(`"${flag}" is managed by the bridge`);
   }
 
-  return { projects, host, port, stateDir, pi: { command, args } };
+  const tls = await resolveTls(raw.tls, fail);
+  const publicUrl = resolvePublicUrl(raw.publicUrl, tls !== undefined, fail);
+
+  return {
+    projects,
+    host,
+    port,
+    stateDir,
+    pi: { command, args },
+    ...(tls === undefined ? {} : { tls }),
+    ...(publicUrl === undefined ? {} : { publicUrl }),
+  };
+}
+
+async function resolveTls(
+  value: unknown,
+  fail: (problem: string) => never,
+): Promise<BridgeConfig['tls']> {
+  if (value === undefined) return undefined;
+  if (!isObject(value)) return fail('"tls" must be an object { "cert": path, "key": path }');
+  const { cert, key } = value;
+  if (typeof cert !== 'string' || !isAbsolute(cert)) {
+    return fail('"tls.cert" must be an absolute path');
+  }
+  if (typeof key !== 'string' || !isAbsolute(key)) {
+    return fail('"tls.key" must be an absolute path');
+  }
+  for (const [field, path] of [
+    ['cert', cert],
+    ['key', key],
+  ] as const) {
+    try {
+      await access(path, constants.R_OK);
+    } catch (error) {
+      return fail(`"tls.${field}" cannot be read (${(error as Error).message})`);
+    }
+  }
+  return { certFile: cert, keyFile: key };
+}
+
+function resolvePublicUrl(
+  value: unknown,
+  hasTls: boolean,
+  fail: (problem: string) => never,
+): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !/^wss:\/\/[^/?#]+/.test(value)) {
+    return fail('"publicUrl" must be a wss:// URL, for example "wss://203.0.113.7"');
+  }
+  if (!hasTls) {
+    return fail(
+      '"publicUrl" needs "tls": the route through the relay crosses the internet, so it must be TLS to the bridge',
+    );
+  }
+  return value;
 }
 
 function resolveHost(

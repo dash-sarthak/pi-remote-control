@@ -1,0 +1,97 @@
+{
+  "upstream": {
+    "repository": "https://github.com/dash-sarthak/PiChat",
+    "branch": "preview/flat-surface",
+    "commit": "6c6eb4b8af0dff9289603fc28f48c05565ae3ceb",
+    "path": "public/"
+  },
+  "verbatim": {
+    "bench.js": "b3cf8a97bf11fb3117fd17630c3e5207a847e5d7dcef81aa650bd62b22df1578",
+    "bridge.js": "ec7701420f95efd26370896d0de0a8cccd6c44924239994d3241fde68f05aa58",
+    "capture.js": "2c2e06fa7c37ef05524deb518a4d0bced2ca6d5266bb213fa465f6ca557f3c13",
+    "clipboard.js": "761fd8f76acf3264b1a5f3380e63af7d91e047417fbf07c6316824f18fe94208",
+    "conversation.js": "f035582e0f72dd58cb3b28392d72c3aa1371e505c0b38788b2d70bf98b282d5e",
+    "documents.js": "8f8546ee807edf6d432919cf81acf3bba94302a26e5ad1874be2c80f8a69a3c6",
+    "drawerdrag.js": "45ac448bbd726579486c2ddcdedb18be027f36b1a852939de835adda11d566a7",
+    "format.js": "4fb600a1fd09e9519346dc5454536c59f18239112519097b7a5f24cfd6d3d765",
+    "frame.js": "180684a7b695d1c79dd5f5b48f1e006f3bd0c72bb904e06895ac035d252af628",
+    "fuzzy.js": "508211da4addd3ac6dba518c8d401152a923c2b95e057e47b16f80a9bcd88eee",
+    "greeting.js": "45e4a499c33d61d749185c489547f6db09460014858822413bc3a39cd302923e",
+    "haptics.js": "76d715219108c4e235a075a937290e7765b745a5f27efd5e6229e91d282f3730",
+    "highlight.js": "ef28c7ab798c0471d673aef6f179ae6c1b3488d385863ea56cabbe409f3a19d5",
+    "icon.svg": "289e52de238a8e3483553f87995d7acb42d8eb27f0bb73002a9dc35274bcd068",
+    "icons.js": "f848f7ca9c9f208852656f5490ee32723433e3dc4eafa1cd7e70a515bcf80ba5",
+    "installs.js": "756ac9f7373b5d4ea948e6649b0d21fa3604a7bf812bf3442219d72da9106b5f",
+    "keyboard.js": "4c89c6160412e00468c492fb3df062aa187af8ec7b0c6147ea5b07c1d77198ac",
+    "longpress.js": "19353ac893ac9f93995006ff4b5952e0469ce7e49c8e6c1f62bae1159c5e4fa8",
+    "markdown.js": "306b3bd6e4156bc93bbad3125b6e79b9141413f688354147855d1c66139c4e5a",
+    "motion.js": "6141e2343a8bbad0c8a5b66e35dbab2645b9dd49b2999621ddb4c44fcc87c568",
+    "pacing.js": "cc8ac72a2fa7ed7dc5e33ac42cabd8a79050e728a0f8715bd55e02b6dc16a400",
+    "photo-shrink.js": "0022d94b65b6e080b15a999f4a0c35bb0a627603c52816c7d929f9d6e43c5403",
+    "photo-size.js": "0dd308531d0fb7ab0b979cfc5ca160c2bdefb835962dc2dbb14679be9261af4b",
+    "photo-worker.js": "9f105b90e1da5bffa756be24ae36047265a0f676b8f2df9016caa18d4633bf01",
+    "photogesture.js": "f314b0cf6f5ed246265f3e3904385f360ce9fc684ae11fc98f88c66ef81e5896",
+    "pickmarkdown.js": "ba064ea256a3d7aa7fa31070b8c826904e7bd0be5f5dcb2b7004df1498f8214c",
+    "scroll.js": "32231421eb824ee07360986a9a11918d12aa874ff98f1774ebaa1d8e26e23039",
+    "sessions.js": "969a7026cfc9c09178c6414b51b73f9ac3e7a06dea501a6002da97af7d851780",
+    "sheetdrag.js": "9b859fcbc287fa54825ca0f6713ab0610989739aa976c4e205edee24ebb16f62",
+    "styles/app.css": "411d8844fa9a77c4ed7d880c97a0e08c44fbe0f8a77356d7bce92e1a76943aa8",
+    "styles/themes/modus-vivendi.css": "52eeb6aafd42b9d74526bbd5d0abb21e0ed3fc37b7fc4c7b0da137dc1d88ee65",
+    "styles/themes/oxocarbon.css": "75d22acf9a3b32f23404f2eb8d76600a20e8ffae84812c9dcc7a688b7987db91",
+    "styles/tokens.css": "39e6f452f73059c0be3bc4fabbf68d0da1ff8c373c1ae18a76799ec2f9f30409",
+    "tabswipe.js": "b81e5b0281dc91327798e55c487acc55b40c4b7009db0c8ab3a703a4b2406c29",
+    "textmap.js": "9a7ceeaf0828cbb9f2ef94b12296e027839d0570691568aebdd170860552f973",
+    "textpick.js": "e6eaa39a03af20038efe7f1099f54f9416a04f02bb404a7af7e38bbab1000ee6",
+    "trackpad.js": "3060cf014c1fc06068428e6b6c36fc35cba9393fa127b4ef7d8e50146fa74b38",
+    "usage.js": "975e03bd69dd90f7364133135c4f8ceea986f9faa94ddd6007183b128a98708c",
+    "vendor/fonts/inter-OFL.txt": "3b0a5fca3d17942cde889069889dedbbbd075e9b599968c82a95f4d944e9b345",
+    "vendor/fonts/inter-variable-latin.woff2": "3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62",
+    "vendor/fonts/jetbrains-mono-OFL.txt": "403581b69dac5cff4079205e01c6b467e56af449ecbd7247693ddb1baafa005b",
+    "vendor/fonts/jetbrains-mono-variable-latin.woff2": "18be452724bfdc236c074ca94a249a7f41a86752c7d04ab258ce9ed5651f6a7e",
+    "voice.js": "159eddd8344db5a4c7d8c9401a5bcd6727876f7b8a3a8dadfd12509e236c9ac6"
+  },
+  "changed": {
+    "index.html": {
+      "upstream": "13320ebcfc02cc09c4f7afee4a2f01ddeb7ab30e98fc73c574b9d2ab2f709dcf",
+      "why": "PiChat's page with the shell's additions: the title Pi RC, shell.css, the vendored QR scanner, and shell.js before app.js."
+    },
+    "model-plan.js": {
+      "upstream": "2c08aacec23f106d22516678ebe627be87403f7b006558f46f4864388fd03495",
+      "why": "Owner decision 2026-12-19: each ranking puts GLM-5.3 Flash · Max first and PiChat's default, GLM-5.4 · High, second."
+    },
+    "state.js": {
+      "upstream": "490b72a24134f87d64b9eacf9d348f67912b6d14f1985cb71772da03420a4b3a",
+      "why": "Owner decision 2026-12-19: a run started on the laptop must read as live here too, so the first assistant message marks streaming; PiChat only ever watched runs it had started itself. Owner decision 2026-12-19: every wait the network makes shows on screen (a chat on its way, a first message before its chat exists, a search, the first chat list, a model being applied); PiChat ran on loopback and never waited."
+    },
+    "app.js": {
+      "upstream": "6054833819449cd9a598164c1b496e10e23fe73a5554a098c1585bf057ab32fa",
+      "why": "Owner decision 2026-12-19: the tab-swipe gesture is gone (tabs switch by their buttons) and the drawer drag from closed starts only on the screen's left half or the composer. Owner decision 2026-12-19: every wait the network makes shows on screen (a chat on its way, a first message before its chat exists, a search, the first chat list, a model being applied); PiChat ran on loopback and never waited."
+    },
+    "render.js": {
+      "upstream": "d06c35f8274992582eeb5656963d9d9cdcb0f09296a159443bb077db02fde511",
+      "why": "Owner decision 2026-12-19: every wait the network makes shows on screen as the π mark with a light sweeping its pixels, never words or placeholder shapes: in the card while a chat is on its way, in the drawer's first load and a search, and on the model being applied."
+    }
+  },
+  "replaced": {
+    "api.js": "The transport seam: PiChat's HTTP and SSE calls to pi-serve, answered over the bridge by @pirc/client's ChatBackend, same exports and answers.",
+    "pairing-view.js": "Pairing is transport: PiChat's six-digit pi-serve code becomes the bridge's pirc://pair link (pasted, scanned or deep-linked), on PiChat's screen layout."
+  },
+  "omitted": {
+    "sse-reader.js": "Read pi-serve's server-sent events; the bridge speaks WebSocket, through @pirc/client.",
+    "pairing.js": "The six-digit code's rules for pi-serve; bridge pairing has its own notes in pair-notes.js.",
+    "fixture-agent.js": "pi-serve injects it into sealed fixture frames for its test runner; the bridge serves none.",
+    "vendor/artifact/": "React and Babel for pi-serve's artifact pages; bridge sessions have no artifact tool."
+  },
+  "shell": {
+    "connection-notice.js": "Why the app is not talking to the laptop: a reconnecting pill after a grace delay, or a version mismatch at once.",
+    "launch.js": "What a boot brings back: after Android stopped the app in the background, the open chat and the draft; after the person closed it, New Chat.",
+    "local-store.js": "The phone's IndexedDB store (database pirc, object store kv) that @pirc/client keeps chats, the chat list and workspaces in.",
+    "pair-notes.js": "What each bridge pairing failure means for the person pairing, in PiChat's note style.",
+    "platform.js": "The browser platform @pirc/client runs on, the stored pairing, and the deep-link hand-off.",
+    "scan-view.js": "The QR scanner: the camera in a video, jsQR reading frames for the pairing link.",
+    "shell.css": "Styles for the shell's own screens (the link field, the scanner) and the connection notice, in PiChat's tokens, and the π waiting mark's sweep, faded in after a grace.",
+    "shell.js": "The Java shell's hooks: deep-link pairing and script navigation by clicking PiChat's drawer rows; the launch restore (launch.js) and saving the draft whenever the page is hidden.",
+    "vendor/jsqr/jsQR.js": "jsQR 1.4.0 (Apache-2.0), the QR decoder the scanner uses.",
+    "wait-mark.js": "The mark the app waits with: the π logo cell by cell on its 4×4 grid, for shell.css's diagonal light sweep."
+  }
+}

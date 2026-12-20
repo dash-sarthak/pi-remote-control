@@ -8,6 +8,7 @@ import {
   DEFAULT_BRIDGE_PORT,
   loadBridgeConfig,
 } from '../src/config/bridge-config.js';
+import { testCertificate } from './support/tls.js';
 
 let dir: string;
 let projectA: string;
@@ -263,4 +264,72 @@ describe('Given a bridge config file', () => {
     const missing = join(dir, 'missing.json');
     await expect(loadBridgeConfig(missing, {})).rejects.toThrow(missing);
   });
+});
+
+describe('Given a bridge config that serves TLS (PLAN.md, Decisions: Transport)', () => {
+  const cert = testCertificate('first');
+
+  it('when "tls" names a certificate and a key, then they are what the bridge serves', async () => {
+    const path = await writeConfig({
+      projects: [projectA],
+      tls: { cert: cert.certFile, key: cert.keyFile },
+    });
+    const config = await loadBridgeConfig(path, {});
+    expect(config.tls).toEqual({ certFile: cert.certFile, keyFile: cert.keyFile });
+    expect(config.publicUrl).toBeUndefined();
+  });
+
+  it('when "publicUrl" is a wss:// URL next to "tls", then it is kept as the address phones pair with', async () => {
+    const path = await writeConfig({
+      projects: [projectA],
+      tls: { cert: cert.certFile, key: cert.keyFile },
+      publicUrl: 'wss://5.223.36.55',
+    });
+    await expect(loadBridgeConfig(path, {})).resolves.toMatchObject({
+      publicUrl: 'wss://5.223.36.55',
+    });
+  });
+
+  it('when a file has no "tls", then the bridge config has neither tls nor publicUrl', async () => {
+    const config = await loadBridgeConfig(await writeConfig({ projects: [projectA] }), {});
+    expect('tls' in config).toBe(false);
+    expect('publicUrl' in config).toBe(false);
+  });
+
+  it.each([
+    ['"tls" is not an object', { tls: 'yes' }, /"tls" must be an object/],
+    [
+      'the certificate path is relative',
+      { tls: { cert: 'cert.pem', key: '/k.pem' } },
+      /"tls.cert" must be an absolute path/,
+    ],
+    ['the key is missing', { tls: { cert: '/c.pem' } }, /"tls.key" must be an absolute path/],
+    [
+      'the certificate cannot be read',
+      { tls: { cert: '/nowhere/cert.pem', key: '/nowhere/key.pem' } },
+      /"tls.cert" cannot be read/,
+    ],
+  ])('when %s, then loading fails saying so', async (_case, fields, message) => {
+    const path = await writeConfig({ projects: [projectA], ...fields });
+    await expect(loadBridgeConfig(path, {})).rejects.toThrow(message);
+  });
+
+  it('when "publicUrl" is given without "tls", then loading fails: the internet route must be TLS to the bridge', async () => {
+    const path = await writeConfig({ projects: [projectA], publicUrl: 'wss://5.223.36.55' });
+    await expect(loadBridgeConfig(path, {})).rejects.toThrow(/"publicUrl" needs "tls"/);
+  });
+
+  it.each([['ws://5.223.36.55'], ['https://5.223.36.55'], ['wss://'], [42]])(
+    'when "publicUrl" is %s, then loading fails',
+    async (publicUrl) => {
+      const path = await writeConfig({
+        projects: [projectA],
+        tls: { cert: cert.certFile, key: cert.keyFile },
+        publicUrl,
+      });
+      await expect(loadBridgeConfig(path, {})).rejects.toThrow(
+        /"publicUrl" must be a wss:\/\/ URL/,
+      );
+    },
+  );
 });

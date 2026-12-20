@@ -18,7 +18,12 @@ export const MAX_PAIR_BODY_BYTES = 4096;
  * - `POST /pair`: redeems a code. 200 `{ ok: true, clientId }`; 400
  *   `invalid_request` (not JSON, invalid body); 413 `invalid_request` (body
  *   over {@link MAX_PAIR_BODY_BYTES}); 403 `invalid_code`; 429 `pairing_locked`.
- * - `GET /auth`: 204 when the bearer secret is paired, else 401.
+ *   Answers — and the `OPTIONS` preflight a browser sends first — carry CORS
+ *   headers, because the shell's WebView page is on the shell's own origin
+ *   (`http://127.0.0.1`, apps/android) and the bridge is a different origin.
+ * - `GET /auth`: 204 when the bearer secret is paired, else 401. Its answers and its
+ *   `OPTIONS` preflight (the page's check sends `Authorization`) carry CORS headers too, or
+ *   the WebView could not read the 401 and a revoked shell would wait for the laptop forever.
  * - Anything else: 404, or 405 for a known path with the wrong method.
  *
  * @param request - Incoming HTTP request (never a WebSocket upgrade).
@@ -33,13 +38,37 @@ export async function handleBridgeHttp(
   logger: Logger,
 ): Promise<void> {
   const path = (request.url ?? '/').split('?')[0];
+  if (path === PAIR_PATH && request.method === 'OPTIONS') {
+    response
+      .writeHead(204, {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'POST',
+        'access-control-allow-headers': 'content-type',
+        'access-control-max-age': '600',
+      })
+      .end();
+    return;
+  }
+  if (path === AUTH_CHECK_PATH && request.method === 'OPTIONS') {
+    response
+      .writeHead(204, {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET',
+        'access-control-allow-headers': 'authorization',
+        'access-control-max-age': '600',
+      })
+      .end();
+    return;
+  }
   if (path === AUTH_CHECK_PATH) {
     if (request.method !== 'GET') {
       response.writeHead(405).end();
       return;
     }
     const client = await pairing.authorize(presentedSecret(request.headers.authorization));
-    response.writeHead(client === undefined ? 401 : 204).end();
+    response
+      .writeHead(client === undefined ? 401 : 204, { 'access-control-allow-origin': '*' })
+      .end();
     return;
   }
   if (path !== PAIR_PATH) {
@@ -51,7 +80,12 @@ export async function handleBridgeHttp(
     return;
   }
   const { status, body } = await pair(request, pairing, logger);
-  response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+  response
+    .writeHead(status, {
+      'content-type': 'application/json',
+      'access-control-allow-origin': '*',
+    })
+    .end(JSON.stringify(body));
 }
 
 /** Redeems the code in a `POST /pair` request and returns the HTTP status and body to answer with. */

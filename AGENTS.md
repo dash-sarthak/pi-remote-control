@@ -40,13 +40,28 @@ Claude Code and pi must behave identically in this repository. Both read the sam
 - **Readable over clever.** Plain control flow, descriptive names, no premature optimisation, no tricks. Code must be reproducible and testable by an agent with no memory of writing it.
 - **Docstrings over comments.** Every exported symbol has a TSDoc/JSDoc docstring stating its contract (lint-enforced). Inline comments only when the code cannot say why. No banner or divider comments such as `// --- section ---` (lint-enforced by `pirc/no-banner-comments`).
 - **Structured logging everywhere.** Use `createLogger` from `apps/bridge/src/logging/logger.ts` (pino, JSON lines on stderr, fields `time`, `level`, `component`, `msg`). No `console.*` in product code (lint-enforced). Log errors as `{ err }`. Name a subsystem's logger with `forComponent(logger, 'name')`, never `child({ component })` (pino would write the field twice).
-- **Document as you build.** Behaviour that is not written in a Markdown file does not exist for the next agent. Module design goes in the workspace README (for example [apps/bridge/README.md](apps/bridge/README.md)); procedures go in RUNBOOK.md; decisions go in PLAN.md.
+- **Document as you build.** Behaviour that is not written in a Markdown file does not exist for the next agent. Module design goes in the workspace README (for example [apps/bridge/README.md](apps/bridge/README.md)); procedures go in RUNBOOK.md; decisions go in PLAN.md; session findings, measurements, and in-flight work go in [STATE.md](STATE.md).
 - **Phones only.** The app targets Android and iOS. Do not add web or desktop targets or web-only code paths.
+
+## Work tracking
+
+Work is tracked in GitHub issues. Terms: a **phase** is an epic, a parent issue labeled `phase` (one per open phase in PLAN.md); a **slice** is a sub-issue of a phase; a standalone fix or task is a plain issue. Defects found in testing go under the open `findings` epic. The repository's Project board groups issues by parent for the roadmap view.
+
+1. Every unit of work starts as an issue. Its title follows Conventional Commits (`feat: …`, `fix(bridge): …`, `docs: …`).
+2. One issue = one branch = one PR. Branch name: `<type>/issue-<n>-<slug>`, for example `fix/issue-42-bridge-ping`.
+3. The PR body says `Closes #<n>`, what changed, and the verification evidence: the `pnpm verify` result, the names of the new tests, and any on-device or measured check. No PR without evidence.
+4. `main` moves only through PRs, merged with merge commits. Never squash or rebase-merge: the per-commit trail is the history.
+5. CI (`pnpm verify` and `pnpm build`) must be green before merge. Once it is, the agent merges its own PR without asking. Risky changes wait for the owner's explicit approval: deploy or service config (the relay, systemd units, certificates), anything that spends money, data loss, and destructive operations.
+6. Merged branches are deleted right after the merge, on the remote and locally.
+7. **Session open:** read [STATE.md](STATE.md), then `gh issue list --state open`, then this file.
+8. **Session close:** update STATE.md (last merged PR, in flight, open questions, next action) and ship it as a `chore` PR through the same flow; never ask the owner first. Leave no uncommitted work.
+9. A question only the owner can answer becomes an issue labeled `question`, plus a line in STATE.md. Do not block on it: take the next issue.
 
 ## Conventions
 
 - TypeScript strict everywhere (`tsconfig.base.json`); type-aware `strictTypeChecked` lint; no `any` without a comment explaining why.
 - Phone ⇄ bridge message shapes are defined in `packages/protocol` first; `apps/bridge` and `apps/mobile` consume them. Never redefine an envelope inline.
+- App tests (`apps/mobile/test`) render real screens with `renderRouter` and the real `@pirc/client`, faking only device boundaries through `AppPlatform` (`FakeBridge`, camera, storage). React Native Testing Library 14 is async: always `await` `render` and `fireEvent`.
 - Everything the phone does over the network goes through `packages/client` (connection, pairing, transcript, session mirror). `apps/mobile` never opens sockets or calls the bridge directly; new network behaviour is added to the client, with tests against the real bridge. Bridge ⇄ pi record shapes live in `apps/bridge/src/pi-rpc/records.ts`.
 - The bridge's pi RPC stream is JSONL over a byte stream: split records on LF only, strip an optional leading CR, and never use Node's `readline` (it also splits on U+2028/U+2029, which are legal inside JSON strings). Use `JsonlDecoder`.
 - Errors propagate; do not swallow them. At trust boundaries (WS input, RPC records), validate with explicit type guards.
@@ -54,10 +69,12 @@ Claude Code and pi must behave identically in this repository. Both read the sam
 - Commit messages follow Conventional Commits (enforced by commitlint); husky runs lint-staged and commitlint locally.
 - UI values come from `apps/mobile/src/theme/tokens.ts` (Material 3 primary, Apple HIG secondary) — no ad-hoc hex or pixel values in screens.
 - Pin exact versions for tools whose behaviour tests depend on (the pi CLI is pinned in `apps/bridge` devDependencies).
+- The bridge speaks plain `ws://` by design — the transport is the tailnet's encryption or loopback (PLAN.md, Binding) — so pi-lens's opengrep scanner is detached in `.pi-lens.json`: its insecure-WebSocket rule flags every `ws://` literal in this repository, including docs and tests, and every finding so far has been that false positive. Re-enable it if the project ever grows a `wss://` endpoint.
 
 ## PR checklist
 
 - [ ] `pnpm verify` green locally
+- [ ] The PR closes its issue (`Closes #<n>`) and carries the verification evidence (Work tracking)
 - [ ] New behaviour has an output-oriented test written before the code, or the change is trivially mechanical
 - [ ] Docs updated: module README for design, RUNBOOK.md for procedures, PLAN.md for decisions and status
 - [ ] Notable user-visible changes get a [CHANGELOG.md](CHANGELOG.md) entry under `[Unreleased]`

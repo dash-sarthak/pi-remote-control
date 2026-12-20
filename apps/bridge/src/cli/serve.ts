@@ -2,8 +2,8 @@
  * `pnpm --filter @pirc/bridge serve [--config PATH]`
  *
  * Runs the bridge: loads the config (`--config`, else `PIRC_BRIDGE_CONFIG`),
- * listens for paired phones on its WebSocket (pairing via `pair`), and runs
- * pi sessions for them. On
+ * listens for paired phones on its WebSocket (pairing via `pair`; only over
+ * TLS when the config has `tls`), and runs pi sessions for them. On
  * SIGINT or SIGTERM it disconnects phones, closes every live session, and
  * exits. Structured logs go to stderr. See RUNBOOK.md.
  *
@@ -70,6 +70,7 @@ async function main(argv: readonly string[]): Promise<number> {
       registry,
       pairing,
       logger,
+      ...(config.tls === undefined ? {} : { tls: config.tls }),
     });
   } catch (error) {
     logger.error({ err: error, host: config.host, port: config.port }, 'bridge failed to start');
@@ -82,6 +83,7 @@ async function main(argv: readonly string[]): Promise<number> {
       piCommand: config.pi.command,
       stateDir: config.stateDir,
       pairedClients,
+      ...(config.publicUrl === undefined ? {} : { publicUrl: config.publicUrl }),
     },
     'bridge ready',
   );

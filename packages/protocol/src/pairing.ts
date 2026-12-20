@@ -35,14 +35,17 @@ export const MAX_DEVICE_NAME_LENGTH = 100;
 
 /** The parts of a pairing link. */
 export interface PairingLink {
-  /** `ws://host:port` of the bridge. */
+  /**
+   * The bridge: `ws://host:port` on loopback or the tailnet, or `wss://host[:port]` through
+   * the relay, where TLS ends at the bridge.
+   */
   readonly bridgeUrl: string;
   /** One-time pairing code. */
   readonly code: string;
 }
 
 /**
- * Formats `pirc://pair?bridge=<ws url>&code=<code>`.
+ * Formats `pirc://pair?bridge=<ws or wss url>&code=<code>`.
  *
  * @param link - Bridge URL and one-time code.
  */
@@ -57,7 +60,7 @@ export function formatPairingLink(link: PairingLink): string {
  * `URL`, whose `searchParams` React Native does not fully implement.
  *
  * @param text - Untrusted text, typically a decoded QR code.
- * @returns The link's parts, or `null` when `text` is not a pairing link with a `ws://` bridge.
+ * @returns The link's parts, or `null` when `text` is not a pairing link with a `ws://` or `wss://` bridge.
  */
 export function parsePairingLink(text: string): PairingLink | null {
   const prefix = `${PAIRING_LINK_SCHEME}://pair?`;
@@ -75,7 +78,7 @@ export function parsePairingLink(text: string): PairingLink | null {
   const bridgeUrl = fields.get('bridge');
   const code = fields.get('code');
   if (bridgeUrl === undefined || code === undefined || code.length === 0) return null;
-  if (!bridgeUrl.startsWith('ws://')) return null;
+  if (!bridgeUrl.startsWith('ws://') && !bridgeUrl.startsWith('wss://')) return null;
   return { bridgeUrl, code };
 }
 
@@ -107,6 +110,59 @@ export function presentedSecret(header: string | undefined): string | null {
   if (header?.startsWith('Bearer ') !== true) return null;
   const secret = header.slice('Bearer '.length).trim();
   return secret.length > 0 ? secret : null;
+}
+
+/** Query parameter an upgrade URL may carry the secret in, as `ws://bridge/?secret=…`. */
+export const WS_SECRET_PARAM = 'secret';
+
+/**
+ * Builds an upgrade URL carrying the secret as {@link WS_SECRET_PARAM}. The WebView's
+ * `WebSocket` cannot send upgrade headers (the browser API has no way to set them), so the
+ * shell's page presents the secret in the URL; the transport is the same one the header form
+ * rides: TLS to the bridge, the tailnet's encryption, or loopback.
+ *
+ * @param url - The bridge's `ws://` or `wss://` URL, with or without a query.
+ * @param secret - The paired client's secret.
+ * @returns The upgrade URL to open.
+ */
+export function webSocketUrlWithSecret(url: string, secret: string): string {
+  const joiner = url.includes('?') ? '&' : '?';
+  return `${url}${joiner}${WS_SECRET_PARAM}=${encodeURIComponent(secret)}`;
+}
+
+/**
+ * Reads the secret an upgrade URL carries in its {@link WS_SECRET_PARAM} query parameter.
+ * Complements {@link presentedSecret} for clients that cannot send upgrade headers.
+ *
+ * @param url - The request target of the upgrade (`path?query`), or `undefined` when absent.
+ * @returns The presented secret, or `null` when the URL carries none.
+ */
+export function secretFromUrlQuery(url: string | undefined): string | null {
+  const value = queryParam(url ?? '', WS_SECRET_PARAM);
+  if (value === null) return null;
+  const secret = value.trim();
+  return secret.length > 0 ? secret : null;
+}
+
+/**
+ * Reads one parameter out of a URL's query string, without `URL` (this package is neutral
+ * between browsers and Node, and takes no DOM or Node type surface).
+ *
+ * @param url - Any URL or request target; parameters live after the first `?`.
+ * @param name - Parameter name to read.
+ * @returns The percent-decoded value, or `null` when the parameter is absent.
+ */
+function queryParam(url: string, name: string): string | null {
+  const start = url.indexOf('?');
+  if (start === -1) return null;
+  const query = url.slice(start + 1).split('#')[0] ?? '';
+  for (const pair of query.split('&')) {
+    const equals = pair.indexOf('=');
+    const key = equals === -1 ? pair : pair.slice(0, equals);
+    if (key !== name) continue;
+    return decodeURIComponent(equals === -1 ? '' : pair.slice(equals + 1));
+  }
+  return null;
 }
 
 /** JSON body of `POST` {@link PAIR_PATH}. */

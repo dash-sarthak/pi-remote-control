@@ -15,13 +15,22 @@ export interface ScriptedModelServer {
   readonly requestCount: () => number;
   /** Parsed JSON body of every chat-completion request so far, in arrival order. */
   readonly requestBodies: () => readonly unknown[];
+  /** Number of replies currently paused at their turn's `holdAfter`. */
+  readonly holding: () => number;
+  /** Lets every paused reply stream the rest of its fragments. */
+  readonly release: () => void;
   /** Stops listening and waits for open connections to close. */
   readonly close: () => Promise<void>;
 }
 
-/** One scripted model turn: streamed text, or a single tool call pi will execute. */
+/**
+ * One scripted model turn: streamed text, or a single tool call pi will execute.
+ * A text turn with `holdAfter: n` streams its first `n` fragments, then pauses
+ * until {@link ScriptedModelServer.release}, so a test can act while pi is
+ * mid-reply without racing a clock.
+ */
 export type ScriptedTurn =
-  | { readonly text: readonly string[] }
+  | { readonly text: readonly string[]; readonly holdAfter?: number }
   | { readonly toolCall: { readonly name: string; readonly arguments: Record<string, unknown> } };
 
 /**
@@ -38,6 +47,7 @@ export async function startScriptedModelServer(
     : (script as { readonly turns: readonly ScriptedTurn[] }).turns;
   let requests = 0;
   const bodies: unknown[] = [];
+  let held: (() => void)[] = [];
   const server: Server = createServer((request, response) => {
     if (request.method !== 'POST' || !request.url?.endsWith('/chat/completions')) {
       response.writeHead(404).end();
@@ -71,11 +81,22 @@ export async function startScriptedModelServer(
         };
         response.write(chunk({ tool_calls: [call] }, null));
         response.write(chunk({}, 'tool_calls'));
-      } else {
-        for (const text of turn.text) response.write(chunk({ content: text }, null));
-        response.write(chunk({}, 'stop'));
+        response.end('data: [DONE]\n\n');
+        return;
       }
-      response.end('data: [DONE]\n\n');
+      const holdAfter = turn.holdAfter ?? turn.text.length;
+      for (const text of turn.text.slice(0, holdAfter)) {
+        response.write(chunk({ content: text }, null));
+      }
+      const finish = (): void => {
+        for (const text of turn.text.slice(holdAfter)) {
+          response.write(chunk({ content: text }, null));
+        }
+        response.write(chunk({}, 'stop'));
+        response.end('data: [DONE]\n\n');
+      };
+      if (holdAfter < turn.text.length) held.push(finish);
+      else finish();
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -84,6 +105,12 @@ export async function startScriptedModelServer(
     baseUrl: `http://127.0.0.1:${port}/v1`,
     requestCount: () => requests,
     requestBodies: () => bodies,
+    holding: () => held.length,
+    release: () => {
+      const waiting = held;
+      held = [];
+      for (const finish of waiting) finish();
+    },
     close: () =>
       new Promise<void>((resolve, reject) => {
         server.closeAllConnections();

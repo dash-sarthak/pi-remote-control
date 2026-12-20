@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>thought fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, HOME } from './fixture.js'
+      const thinking = [
+        'The user wants the **build** fixed. Plan:',
+        '',
+        '1. Read the failing gate output',
+        '2. Find the file it names',
+        '3. Restore the `@param` annotation',
+        '',
+        '### Risks',
+        '',
+        '- the refactor may have moved *other* annotations too',
+        '- run `just check` before claiming done',
+        '',
+        '```',
+        'just check 2>&1 | tail -20',
+        '```',
+      ].join('\n')
+      let state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, [
+        { role: 'user', text: 'why is the build red?' },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', text: thinking },
+            { type: 'toolCall', id: 't1', name: 'bash', args: { command: 'just check 2>&1 | tail -20' } },
+            { type: 'thinking', text: 'The `@param` was dropped in the refactor. Restore it, then re-run `just check` before claiming done.' },
+            { type: 'text', text: 'The typecheck fails in `server.mjs`: the **res** parameter lost its annotation.\n\n- add the `@param` back\n- run `just check`' },
+          ],
+        },
+        { role: 'toolResult', toolCallId: 't1', text: "src/server.mjs(24,3): error TS7006: Parameter 'res' implicitly has an 'any' type.\nsrc/server.mjs(31,5): error TS7006: Parameter 'body' implicitly has an 'any' type.", isError: true, durationMs: 4100 },
+        { role: 'user', text: 'thanks' },
+        { role: 'assistant', content: [{ type: 'text', text: 'Anytime.' }] },
+      ])
+      state = s.toggleExpanded(state, 'a1')
+      state = s.toggleExpanded(state, 'a1:0')
+      state = s.toggleExpanded(state, 'a1:1')
+      // a streamed turn whose thought carries its measured time — the head
+      // reads "Thought for 2.1 seconds" once the thought ends.
+      state = s.beginTurn(state, 'and the flash one?')
+      state = s.applyWire(state, { type: 'message_start' })
+      state = s.applyWire(state, { type: 'block_start', index: 0, kind: 'thinking' })
+      state = s.applyWire(state, { type: 'block_delta', index: 0, delta: 'Just the annotation.' })
+      state = s.applyWire(state, { type: 'thinking_end', index: 0, durationMs: 2100 })
+      state = s.applyWire(state, { type: 'block_start', index: 1, kind: 'text' })
+      state = s.applyWire(state, { type: 'block_delta', index: 1, delta: 'Fixed in one edit.' })
+      state = s.applyWire(state, {
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', text: 'Just the annotation.' },
+            { type: 'text', text: 'Fixed in one edit.' },
+          ],
+        },
+      })
+      state = s.applyWire(state, { type: 'settled' })
+      // the streamed activity is the transcript's seventh row: a6
+      state = s.toggleExpanded(state, 'a6')
+      state = s.toggleExpanded(state, 'a6:0')
+      show(state)
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

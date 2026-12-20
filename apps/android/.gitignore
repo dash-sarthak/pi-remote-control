@@ -1,0 +1,7 @@
+build/
+.keystore
+assets/pirc/
+tools/dl/
+tools/jdk/
+tools/build-tools/
+tools/java/

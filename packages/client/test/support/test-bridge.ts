@@ -1,7 +1,14 @@
+import { randomFillSync } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BridgeServer, createLogger, PairingStore, SessionRegistry } from '@pirc/bridge';
+import {
+  BridgeServer,
+  createLogger,
+  openNodeWebSocket,
+  PairingStore,
+  SessionRegistry,
+} from '@pirc/bridge';
 import {
   createIsolatedPiHome,
   pairTestClient,
@@ -10,6 +17,9 @@ import {
   SESSION_ISOLATION_FLAGS,
   PINNED_PI_BIN,
   startScriptedModelServer,
+  openTlsWebSocket,
+  testCertificate,
+  tlsFetch,
   type IsolatedPiHome,
   type ScriptedModelServer,
   type ScriptedTurn,
@@ -17,12 +27,22 @@ import {
 import { formatPairingLink } from '@pirc/protocol';
 import type { WebSocketLike } from '../../src/index.js';
 
+/** One `get_history` answer, as the bridge logged it. */
+export interface HistorySent {
+  readonly sessionId: string;
+  readonly from: number;
+  readonly count: number;
+  readonly sent: number;
+}
+
 /** A real bridge for client tests: pinned pi, scripted model, pairing, one project. */
 export interface TestBridge {
   /** `ws://127.0.0.1:<port>` */
   readonly url: string;
   /** The one allowlisted project. */
   readonly project: string;
+  /** The scripted model every session talks to; `release` lets held replies finish. */
+  readonly model: ScriptedModelServer;
   readonly pairing: PairingStore;
   /** Pairs a client directly and returns its secret. */
   readonly pairedSecret: (name?: string) => Promise<string>;
@@ -32,19 +52,87 @@ export interface TestBridge {
   readonly restartServer: () => Promise<void>;
   /** Stops the WebSocket server only; `restartServer` brings it back. */
   readonly stopServer: () => Promise<void>;
+  /**
+   * The type of every request the bridge has received since the last
+   * {@link TestBridge.forgetRequests}, in order, read from the bridge's log;
+   * a pi command reads `pi_command:<its type>`.
+   */
+  readonly requests: () => string[];
+  /**
+   * Every `get_history` answer since the last {@link TestBridge.forgetRequests}:
+   * where it started, how long the history was, and how many messages it sent.
+   */
+  readonly historiesSent: () => HistorySent[];
+  readonly forgetRequests: () => void;
   readonly dispose: () => Promise<void>;
 }
 
 const silent = createLogger({ component: 'test', level: 'fatal', write: () => undefined });
 
 /**
+ * A debug logger that hands the type of each request the server receives
+ * to `heard`, and each history it sends to `sent`.
+ */
+function requestLogger(
+  heard: (type: string) => void,
+  sent: (history: HistorySent) => void,
+): ReturnType<typeof createLogger> {
+  return createLogger({
+    component: 'test',
+    level: 'debug',
+    write: (line) => {
+      const record = JSON.parse(line) as {
+        msg?: unknown;
+        requestType?: unknown;
+        commandType?: unknown;
+        sessionId?: unknown;
+        from?: unknown;
+        count?: unknown;
+        sent?: unknown;
+      };
+      if (record.msg === 'history sent') {
+        sent({
+          sessionId: String(record.sessionId),
+          from: Number(record.from),
+          count: Number(record.count),
+          sent: Number(record.sent),
+        });
+        return;
+      }
+      if (record.msg !== 'request received' || typeof record.requestType !== 'string') return;
+      heard(
+        typeof record.commandType === 'string'
+          ? `${record.requestType}:${record.commandType}`
+          : record.requestType,
+      );
+    },
+  });
+}
+
+/** Options for {@link startTestBridge}. */
+export interface TestBridgeOptions {
+  /**
+   * Serve `wss://` and `https://` with the `first` test certificate
+   * (`@pirc/bridge/test-support`, `testCertificate`), as the relay route does.
+   */
+  readonly tls?: boolean;
+}
+
+/**
  * Starts a bridge whose sessions run the pinned pi against a scripted model.
  *
  * @param script - Scripted model replies (see `startScriptedModelServer`).
+ * @param options - Whether it serves TLS.
  */
 export async function startTestBridge(
   script: readonly string[] | { readonly turns: readonly ScriptedTurn[] } = ['Hello ', 'there.'],
+  options: TestBridgeOptions = {},
 ): Promise<TestBridge> {
+  const certificate = testCertificate('first');
+  const tls =
+    options.tls === true
+      ? { tls: { certFile: certificate.certFile, keyFile: certificate.keyFile } }
+      : {};
   const root = await realpath(await mkdtemp(join(tmpdir(), 'pirc-client-')));
   const project = join(root, 'project');
   await mkdir(project);
@@ -67,16 +155,23 @@ export async function startTestBridge(
     logger: silent,
     closeGraceMs: 1_000,
   });
+  let received: string[] = [];
+  let histories: HistorySent[] = [];
+  const serverLogger = requestLogger(
+    (type) => received.push(type),
+    (history) => histories.push(history),
+  );
   let server: BridgeServer | undefined = await BridgeServer.start({
     host: '127.0.0.1',
     port: 0,
     registry,
     pairing,
-    logger: silent,
+    logger: serverLogger,
     revocationCheckMs: 50,
+    ...tls,
   });
   const port = server.port;
-  const url = `ws://127.0.0.1:${port}`;
+  const url = `${options.tls === true ? 'wss' : 'ws'}://127.0.0.1:${String(port)}`;
   const stopServer = async (): Promise<void> => {
     await server?.close();
     server = undefined;
@@ -84,11 +179,18 @@ export async function startTestBridge(
   return {
     url,
     project,
+    model,
     pairing,
     pairedSecret: (name) => pairTestClient(pairing, name),
     pairingLink: async () =>
       formatPairingLink({ bridgeUrl: url, code: (await pairing.issueCode()).code }),
     stopServer,
+    requests: () => [...received],
+    historiesSent: () => [...histories],
+    forgetRequests: () => {
+      received = [];
+      histories = [];
+    },
     restartServer: async () => {
       await stopServer();
       server = await BridgeServer.start({
@@ -96,8 +198,9 @@ export async function startTestBridge(
         port,
         registry,
         pairing,
-        logger: silent,
+        logger: serverLogger,
         revocationCheckMs: 50,
+        ...tls,
       });
     },
     dispose: async () => {
@@ -110,12 +213,23 @@ export async function startTestBridge(
   };
 }
 
+/**
+ * Opens `wss://` sockets that trust the `first` test certificate, for a bridge
+ * started with `{ tls: true }`.
+ */
+export function tlsSocket(url: string, headers: Readonly<Record<string, string>>): WebSocketLike {
+  return openTlsWebSocket(url, headers, testCertificate('first').cert) as unknown as WebSocketLike;
+}
+
+/** A `fetch` that trusts the `first` test certificate, for a bridge started with `{ tls: true }`. */
+export const tlsTestFetch = tlsFetch(testCertificate('first').cert);
+
 /** Opens sockets with Node's built-in WebSocket, as the app does with React Native's. */
 export function nodeSocket(url: string, headers: Readonly<Record<string, string>>): WebSocketLike {
-  return new WebSocket(url, { headers: { ...headers } }) as unknown as WebSocketLike;
+  return openNodeWebSocket(url, headers) as unknown as WebSocketLike;
 }
 
 /** Fills `bytes` from Node's CSPRNG, as the app does with expo-crypto. */
 export function nodeRandom(bytes: Uint8Array): Uint8Array {
-  return crypto.getRandomValues(bytes);
+  return randomFillSync(bytes);
 }

@@ -1,0 +1,21 @@
+{
+  "prompts": [
+    "why is the build red?"
+  ],
+  "turns": [
+    {
+      "toolCall": {
+        "name": "bash",
+        "arguments": {
+          "command": "printf 'src/server.mjs(24,3): error TS7006: Parameter res implicitly has an any type.\\n'"
+        }
+      }
+    },
+    {
+      "text": [
+        "The typecheck fails in `server.mjs`: the",
+        " **res** parameter lost its JSDoc annotation.\n\n| Gate | Tool | Status |\n| --- | :---: | ---: |\n| format | prettier | ok |\n| typecheck | tsc | **red** |\n| tests | node:test | ok |\n\n```python\ndef level4_map(data):\n    # C-level map, no bytecode per element\n    return sum(map(mul, data, data))  # 42\n```\n\n- add the `@param` back\n- run the gate again"
+      ]
+    }
+  ]
+}

@@ -1,92 +1,43 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Redirect, useRouter } from 'expo-router';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { Body, ListRow, Loading, Screen } from '@/components/ui';
+import { useConnection, useWhenOpen } from '@/state/connection';
 
-function getDevMenuHint() {
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
+/** Home: the laptop's allowlisted projects; sends an unpaired phone to pairing. */
+export default function ProjectsScreen() {
+  const { view } = useConnection();
+  if (view.phase === 'loading') return <Loading />;
+  if (view.phase === 'unpaired') return <Redirect href="/pair" />;
+  return <ProjectList />;
 }
 
-export default function HomeScreen() {
+function ProjectList() {
+  const router = useRouter();
+  const { data, error } = useWhenOpen((client) => client.request({ type: 'list_projects' }));
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
-
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
+    <Screen>
+      {error === undefined ? null : <Body tone="error">{error.message}</Body>}
+      {data === undefined ? (
+        <Loading caption="Loading projects…" />
+      ) : data.projects.length === 0 ? (
+        <Body tone="muted">
+          The bridge has no projects. Add folders to “projects” in its config.
+        </Body>
+      ) : (
+        data.projects.map((project) => (
+          <ListRow
+            key={project.cwd}
+            title={project.name}
+            subtitle={project.cwd}
+            onPress={() => {
+              router.push({
+                pathname: '/project',
+                params: { cwd: project.cwd, name: project.name },
+              });
+            }}
           />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-      </SafeAreaView>
-    </ThemedView>
+        ))
+      )}
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
-  },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
-  },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
-  },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
-  },
-});

@@ -1,5 +1,6 @@
 import { once } from 'node:events';
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server as HttpServer } from 'node:http';
+import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import {
@@ -8,12 +9,18 @@ import {
   parseClientRequest,
   presentedSecret,
   PROTOCOL_VERSION,
+  secretFromUrlQuery,
   type BridgeError,
   type ClientRequest,
   type ResultByRequest,
   type ServerMessage,
 } from '@pirc/protocol';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
+import {
+  createHistoryImageShrinker,
+  type HistoryImageShrinker,
+} from '../history/history-images.js';
+import { historySince } from '../history/history-since.js';
 import { forComponent, type Logger } from '../logging/logger.js';
 import type { PairedClient, PairingStore } from '../pairing/pairing-store.js';
 import {
@@ -25,6 +32,12 @@ import {
 import { BridgeRequestError } from '../sessions/errors.js';
 import type { SessionRegistry } from '../sessions/session-registry.js';
 import { handleBridgeHttp } from './pairing-http.js';
+import {
+  DEFAULT_TLS_CHECK_MS,
+  loadTls,
+  TlsCertificateWatcher,
+  type TlsFiles,
+} from './tls-certificate.js';
 
 export { CLOSE_CODE_SHUTDOWN, CLOSE_CODE_UNPAIRED };
 
@@ -42,14 +55,27 @@ export interface BridgeServerOptions {
   readonly logger: Logger;
   /** Interval between revocation checks; defaults to {@link DEFAULT_REVOCATION_CHECK_MS}. */
   readonly revocationCheckMs?: number;
+  /**
+   * Serve `https://` and `wss://` with this certificate and key instead of plain
+   * `http://` and `ws://`. The files are read again when they change (see
+   * `TlsCertificateWatcher`).
+   */
+  readonly tls?: TlsFiles;
+  /** How often the TLS files are checked; defaults to `DEFAULT_TLS_CHECK_MS`. */
+  readonly tlsCheckMs?: number;
+  /** Current time in milliseconds since the epoch, for certificate expiry; defaults to `Date.now`. */
+  readonly clock?: () => number;
 }
 
 /**
  * The phone-facing server: one port serving the WebSocket protocol and the
- * pairing endpoints (`POST /pair`, `GET /auth`, see `pairing-http.ts`).
+ * pairing endpoints (`POST /pair`, `GET /auth`, see `pairing-http.ts`), over
+ * plain HTTP or, with {@link BridgeServerOptions.tls}, only over TLS.
  *
- * A WebSocket upgrade must carry `Authorization: Bearer <secret>` of a
- * paired client, or it is refused with HTTP 401 before any frame is sent.
+ * A WebSocket upgrade must carry `Authorization: Bearer <secret>` of a paired
+ * client, or the same secret in its URL query (`?secret=…`, for WebViews whose
+ * `WebSocket` cannot send headers), or it is refused with HTTP 401 before any
+ * frame is sent.
  * Each accepted connection gets `hello`, may send any number of concurrent
  * requests (each answered by one `response` with the same id), and receives
  * every live session's events and `session_closed` notices. Invalid frames
@@ -61,9 +87,11 @@ export class BridgeServer {
   private readonly sockets = new Map<WebSocket, PairedClient>();
   private readonly unsubscribe: (() => void)[];
   private readonly revocationTimer: NodeJS.Timeout;
+  private readonly shrinkHistory: HistoryImageShrinker = createHistoryImageShrinker();
 
   private constructor(
-    private readonly http: Server,
+    private readonly http: HttpServer | HttpsServer,
+    private readonly tlsWatcher: TlsCertificateWatcher | undefined,
     private readonly wss: WebSocketServer,
     private readonly registry: SessionRegistry,
     private readonly pairing: PairingStore,
@@ -105,7 +133,9 @@ export class BridgeServer {
    */
   static async start(options: BridgeServerOptions): Promise<BridgeServer> {
     const logger = forComponent(options.logger, 'bridge-server');
-    const http = createServer();
+    const tls = options.tls === undefined ? undefined : await loadTls(options.tls);
+    const http =
+      tls === undefined ? createServer() : createHttpsServer({ cert: tls.cert, key: tls.key });
     const wss = new WebSocketServer({ noServer: true });
     http.listen(options.port, options.host);
     await Promise.race([
@@ -113,9 +143,21 @@ export class BridgeServer {
       once(http, 'error').then(([error]) => Promise.reject(error as Error)),
     ]);
     const { port } = http.address() as AddressInfo;
-    logger.info({ host: options.host, port }, 'bridge listening');
+    logger.info({ host: options.host, port, tls: tls !== undefined }, 'bridge listening');
+    const tlsWatcher =
+      tls === undefined || options.tls === undefined
+        ? undefined
+        : new TlsCertificateWatcher({
+            server: http as HttpsServer,
+            files: options.tls,
+            initial: tls,
+            logger,
+            checkMs: options.tlsCheckMs ?? DEFAULT_TLS_CHECK_MS,
+            clock: options.clock ?? Date.now,
+          });
     return new BridgeServer(
       http,
+      tlsWatcher,
       wss,
       options.registry,
       options.pairing,
@@ -126,15 +168,20 @@ export class BridgeServer {
     );
   }
 
-  /** `ws://` URL phones connect to; the pairing endpoints share its host and port over `http://`. */
+  /**
+   * URL phones connect to on this machine: `ws://`, or `wss://` with TLS. The pairing
+   * endpoints share its host and port over `http://` or `https://`.
+   */
   get url(): string {
     const host = this.host.includes(':') ? `[${this.host}]` : this.host;
-    return `ws://${host}:${this.port}`;
+    const scheme = this.tlsWatcher === undefined ? 'ws' : 'wss';
+    return `${scheme}://${host}:${String(this.port)}`;
   }
 
   /** Disconnects every phone with {@link CLOSE_CODE_SHUTDOWN} and stops listening. Live sessions keep running. */
   async close(): Promise<void> {
     clearInterval(this.revocationTimer);
+    this.tlsWatcher?.stop();
     for (const stop of this.unsubscribe) stop();
     for (const socket of this.sockets.keys()) {
       socket.close(CLOSE_CODE_SHUTDOWN, 'bridge shutting down');
@@ -158,7 +205,9 @@ export class BridgeServer {
     const remoteAddress = request.socket.remoteAddress;
     let client: PairedClient | undefined;
     try {
-      client = await this.pairing.authorize(presentedSecret(request.headers.authorization));
+      const presented =
+        presentedSecret(request.headers.authorization) ?? secretFromUrlQuery(request.url);
+      client = await this.pairing.authorize(presented);
     } catch (error) {
       this.logger.error({ err: error, remoteAddress }, "could not check a connection's pairing");
     }
@@ -225,9 +274,16 @@ export class BridgeServer {
       return;
     }
     const request = parsed.request;
-    log.debug({ requestId: request.id, requestType: request.type }, 'request received');
+    log.debug(
+      {
+        requestId: request.id,
+        requestType: request.type,
+        ...(request.type === 'pi_command' ? { commandType: request.command.type } : {}),
+      },
+      'request received',
+    );
     try {
-      const result = await this.dispatch(request);
+      const result = await this.dispatch(request, log);
       send(socket, { type: 'response', id: request.id, ok: true, result });
     } catch (error) {
       const failure = toBridgeError(error);
@@ -240,7 +296,10 @@ export class BridgeServer {
     }
   }
 
-  private async dispatch(request: ClientRequest): Promise<ResultByRequest[ClientRequest['type']]> {
+  private async dispatch(
+    request: ClientRequest,
+    log: Logger,
+  ): Promise<ResultByRequest[ClientRequest['type']]> {
     switch (request.type) {
       case 'list_projects':
         return { projects: this.registry.listProjects() };
@@ -253,9 +312,30 @@ export class BridgeServer {
       case 'close_session':
         await this.registry.close(request.sessionId);
         return {};
+      case 'get_history': {
+        const answer = historySince(await this.piMessages(request.sessionId), request.since);
+        log.debug(
+          {
+            sessionId: request.sessionId,
+            from: answer.from,
+            count: answer.count,
+            sent: answer.messages.length,
+          },
+          'history sent',
+        );
+        return { ...answer, messages: this.shrinkHistory(answer.messages) };
+      }
       case 'pi_command':
         return { data: await this.registry.command(request.sessionId, request.command) };
     }
+  }
+
+  /** pi's `get_messages` list for a live session; empty when pi answers without one. */
+  private async piMessages(sessionId: string): Promise<unknown[]> {
+    const data = await this.registry.command(sessionId, { type: 'get_messages' });
+    const messages: unknown =
+      data !== null && typeof data === 'object' && 'messages' in data ? data.messages : undefined;
+    return Array.isArray(messages) ? (messages as unknown[]) : [];
   }
 
   private refuse(socket: WebSocket, log: Logger, id: string | null, reason: string): void {

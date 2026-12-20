@@ -14,6 +14,9 @@ describe('Given a message the phone sent to the bridge', () => {
     [{ type: 'create_session', id: 'r1', cwd: '/work/app' }],
     [{ type: 'resume_session', id: 'r1', sessionId: 's1' }],
     [{ type: 'close_session', id: 'r1', sessionId: 's1' }],
+    [{ type: 'get_history', id: 'r1', sessionId: 's1' }],
+    [{ type: 'get_history', id: 'r1', sessionId: 's1', since: { count: 0, fingerprint: '' } }],
+    [{ type: 'get_history', id: 'r1', sessionId: 's1', since: { count: 12, fingerprint: 'ab' } }],
     [{ type: 'pi_command', id: 'r1', sessionId: 's1', command: { type: 'get_state' } }],
   ])('when it is a well-formed %j, then it parses to that request', (message) => {
     expect(parseClientRequest(message)).toEqual({ ok: true, request: message });
@@ -24,12 +27,17 @@ describe('Given a message the phone sent to the bridge', () => {
       [
         'close_session',
         'create_session',
+        'get_history',
         'list_projects',
         'list_sessions',
         'pi_command',
         'resume_session',
       ].sort(),
     );
+  });
+
+  it('when get_history was added, then the protocol version became 3', () => {
+    expect(PROTOCOL_VERSION).toBe(3);
   });
 
   it('when a request carries unknown extra fields, then it still parses', () => {
@@ -49,6 +57,27 @@ describe('Given a message the phone sent to the bridge', () => {
       'close_session with a numeric sessionId',
       { type: 'close_session', id: 'r5', sessionId: 1 },
       'r5',
+    ],
+    ['get_history without sessionId', { type: 'get_history', id: 'r8' }, 'r8'],
+    [
+      'get_history whose since is not an object',
+      { type: 'get_history', id: 'r9', sessionId: 's1', since: 3 },
+      'r9',
+    ],
+    [
+      'get_history whose since count is negative',
+      { type: 'get_history', id: 'r10', sessionId: 's1', since: { count: -1, fingerprint: '' } },
+      'r10',
+    ],
+    [
+      'get_history whose since count is fractional',
+      { type: 'get_history', id: 'r11', sessionId: 's1', since: { count: 1.5, fingerprint: 'a' } },
+      'r11',
+    ],
+    [
+      'get_history whose since has no fingerprint',
+      { type: 'get_history', id: 'r12', sessionId: 's1', since: { count: 2 } },
+      'r12',
     ],
     ['pi_command without command', { type: 'pi_command', id: 'r6', sessionId: 's1' }, 'r6'],
     [

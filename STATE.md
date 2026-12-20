@@ -1,0 +1,69 @@
+# STATE.md — where pi-remote-control stands
+
+Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
+Architecture and decisions: [PLAN.md](PLAN.md). Operating procedures:
+[RUNBOOK.md](RUNBOOK.md). This file records findings, measurements, and
+in-flight work; newest snapshot first.
+
+## Status snapshot (2026-12-20, afternoon) — mobile data proven, four findings open
+
+**The relay route works on mobile data (phase 11 slice 4, first half), and the
+day's testing surfaced four defects to fix: no heartbeat anywhere, pin drift
+on the model sheet, a shrinker gap on user photos, and an owner call on the
+recents banner. The local-first decision set was recorded (PLAN.md, commit
+275f896), the branch pushed, and the repo cloned on the phone
+(`~/projects/pi-remote-control`, gh authed) so PiChat can read the plan and
+contribute.**
+
+- **Mobile data: verified from the bridge logs.** Wi-Fi off on the phone; the
+  bridge logged `phone connected` at 12:12:38 with `remoteAddress` `127.0.0.1`
+  (the tunnel) for "Pi RC CPH2691"; the owner resumed a session and created a
+  new one over mobile data without errors. A screenshot at 12:15:27 shows this
+  repo's own session mirroring live on the phone over 5G. The Wi-Fi →
+  mobile-data handoff was observed in the logs (disconnect `1006` at 12:12:32,
+  reconnect at 12:12:38, resync evidently fine), but the on-phone confirmation
+  and the reverse direction remain open (PLAN.md phase 11, slice 4).
+- **A stalled mobile path goes undetected for ~90 s: no heartbeat anywhere
+  (finding; fix pending).** At ~12:15:2× the phone's WebSocket stalled (radio
+  handoff or CGNAT rebind); the mirror froze; the drawer's `list_projects`
+  hit its 30 s client timeout at 12:15:58 (red banner, screenshotted); TCP
+  declared death at 12:16:13 (code `1006`); reconnect + resync at 12:16:48 —
+  a roughly 90 s stale window. Root cause: the bridge creates
+  `new WebSocketServer({ noServer: true })` — no pings, no termination of
+  silent clients — and `@pirc/client` reconnects only on close, so a
+  dead-but-open socket starves both ends. Fixes, in order of size:
+  server-side ping/pong with terminate (no client change; the WebView's
+  WebSocket answers protocol pongs automatically), then an app-level
+  heartbeat request in `packages/protocol` (both consumers, versioning care)
+  to shrink the user-visible stall to ~15 s. Two further quick `1006` →
+  reconnect cycles (12:20:40, 12:22:31) fit Wi-Fi ⇄ mobile-data flapping
+  after Wi-Fi came back on.
+- **The model sheet's GLM-5.4 choices fail on the bridge: pin drift
+  (finding; fix = bump the pin).** At 12:13:22 the bridge rejected
+  `set_model` with "Model not found: zai-coding-cn/glm-5.4". The bridge pins
+  pi 1.4.0 (`apps/bridge/package.json`), whose `zai-coding-cn` data holds
+  only `glm-4.6v`, `glm-5.3`, `glm-5.3-flash`, and `glm-5.3-highspeed`; the
+  system pi (1.10.0) and Termux pi (1.8.0) both have `glm-5.4`, so the
+  phone's sheet offers models the bridge cannot name. The Flash choices
+  work. Fix: bump the pin to 1.10.0 through `pnpm verify` — the ritual
+  PLAN.md's pi version fleet decision makes the standing rule.
+- **The history shrinker misses user photos (finding; fix pending).**
+  `apps/bridge/src/history/history-images.ts` shrinks only
+  `role === 'toolResult'` messages, so a store-miss first open downloads the
+  user's own photos at full size. Measured on the phone's real sessions: one
+  4.6 MB conversation carries 4.1 MB of photos in 21 user messages; an
+  8.1 MB conversation is 7.4 MB of tool results with 15 images; a pichat
+  project session is 7.2 MB with 54 screenshots (~101 KB average). Local
+  baseline: reading the 8.1 MB transcript in Termux takes 21 ms — PiChat's
+  loopback feel — while a first open over the relay is seconds on good 5G.
+  Fixes ranked: shrink user photos in history (one predicate, symmetric to
+  tool results); scale images in live events (the phone's copy only);
+  progressive history rendering.
+- **Owner call pending: recents banner vs silent retry.** The failed
+  background `list_projects` refresh raised a red banner although the
+  offline store already held the recents. Once a heartbeat exists, a failed
+  refresh could retry quietly; the choice is the owner's (PLAN.md: waits on
+  screen).
+- **Noise, not a fault:** the relay unit's log fills with
+  `connect_to 127.0.0.1 port 8080: failed` — internet scanners hitting
+  public port 80, which carries certbot challenges only during renewal.

@@ -72,7 +72,7 @@ export async function pairWithBridge(link: string, options: PairOptions): Promis
   } catch {
     throw new PairingError(
       'unreachable',
-      `cannot reach the bridge at ${parsed.bridgeUrl}; is it running, and is Tailscale on?`,
+      `cannot reach the bridge at ${parsed.bridgeUrl}; is the laptop on, and is this phone online?`,
     );
   }
   if (!isPairResponse(body)) {
