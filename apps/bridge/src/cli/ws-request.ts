@@ -98,9 +98,9 @@ function parseWsRequestArgs(argv: readonly string[]): WsRequestArgs | { readonly
   };
 }
 
-/** `http://` base of the bridge's pairing endpoints, from its `ws://` URL. */
+/** Base of the bridge's pairing endpoints, from its URL: `ws://` → `http://`, `wss://` → `https://`. */
 function httpBase(url: string): string {
-  return url.replace(/^ws:/, 'http:');
+  return url.replace(/^ws(s?):/, 'http$1:');
 }
 
 /**

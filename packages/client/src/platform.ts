@@ -34,7 +34,10 @@ export type FetchLike = (
 /** Fills `bytes` with cryptographically secure random values and returns it (`crypto.getRandomValues`). */
 export type GetRandomValues = (bytes: Uint8Array) => Uint8Array;
 
-/** `http://` base of the bridge's HTTP endpoints, from its `ws://` URL. */
+/**
+ * Base of the bridge's HTTP endpoints (pairing, auth check), from its WebSocket URL:
+ * `ws://` → `http://`, `wss://` → `https://`; host, port and path stay as they are.
+ */
 export function httpBaseOf(bridgeUrl: string): string {
-  return bridgeUrl.replace(/^ws:/, 'http:');
+  return bridgeUrl.replace(/^ws(s?):/, 'http$1:');
 }

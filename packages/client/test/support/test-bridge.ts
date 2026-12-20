@@ -17,6 +17,9 @@ import {
   SESSION_ISOLATION_FLAGS,
   PINNED_PI_BIN,
   startScriptedModelServer,
+  openTlsWebSocket,
+  testCertificate,
+  tlsFetch,
   type IsolatedPiHome,
   type ScriptedModelServer,
   type ScriptedTurn,
@@ -106,14 +109,30 @@ function requestLogger(
   });
 }
 
+/** Options for {@link startTestBridge}. */
+export interface TestBridgeOptions {
+  /**
+   * Serve `wss://` and `https://` with the `first` test certificate
+   * (`@pirc/bridge/test-support`, `testCertificate`), as the relay route does.
+   */
+  readonly tls?: boolean;
+}
+
 /**
  * Starts a bridge whose sessions run the pinned pi against a scripted model.
  *
  * @param script - Scripted model replies (see `startScriptedModelServer`).
+ * @param options - Whether it serves TLS.
  */
 export async function startTestBridge(
   script: readonly string[] | { readonly turns: readonly ScriptedTurn[] } = ['Hello ', 'there.'],
+  options: TestBridgeOptions = {},
 ): Promise<TestBridge> {
+  const certificate = testCertificate('first');
+  const tls =
+    options.tls === true
+      ? { tls: { certFile: certificate.certFile, keyFile: certificate.keyFile } }
+      : {};
   const root = await realpath(await mkdtemp(join(tmpdir(), 'pirc-client-')));
   const project = join(root, 'project');
   await mkdir(project);
@@ -149,9 +168,10 @@ export async function startTestBridge(
     pairing,
     logger: serverLogger,
     revocationCheckMs: 50,
+    ...tls,
   });
   const port = server.port;
-  const url = `ws://127.0.0.1:${port}`;
+  const url = `${options.tls === true ? 'wss' : 'ws'}://127.0.0.1:${String(port)}`;
   const stopServer = async (): Promise<void> => {
     await server?.close();
     server = undefined;
@@ -180,6 +200,7 @@ export async function startTestBridge(
         pairing,
         logger: serverLogger,
         revocationCheckMs: 50,
+        ...tls,
       });
     },
     dispose: async () => {
@@ -191,6 +212,17 @@ export async function startTestBridge(
     },
   };
 }
+
+/**
+ * Opens `wss://` sockets that trust the `first` test certificate, for a bridge
+ * started with `{ tls: true }`.
+ */
+export function tlsSocket(url: string, headers: Readonly<Record<string, string>>): WebSocketLike {
+  return openTlsWebSocket(url, headers, testCertificate('first').cert) as unknown as WebSocketLike;
+}
+
+/** A `fetch` that trusts the `first` test certificate, for a bridge started with `{ tls: true }`. */
+export const tlsTestFetch = tlsFetch(testCertificate('first').cert);
 
 /** Opens sockets with Node's built-in WebSocket, as the app does with React Native's. */
 export function nodeSocket(url: string, headers: Readonly<Record<string, string>>): WebSocketLike {

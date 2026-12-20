@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The bridge can serve encrypted connections (`wss://` and `https://`) with a `"tls"` certificate and key in its config, which is the groundwork for reaching the laptop from any network through the relay. It picks up a renewed certificate without a restart, and warns two days before the certificate expires. A `"publicUrl"` config field makes `pair` print the relay's `wss://` address in the pairing link. Pairing links with `wss://` addresses work in the app.
+
 ### Fixed
 
 - Sending a message no longer waits for the whole chat to download first. The app downloaded the open chat's full history before every send, and again on every return to the app: 1.5 to 9.6 s for one chat, measured on the phone. It now keeps each chat's history current from the live events and downloads it again only after the connection drops.

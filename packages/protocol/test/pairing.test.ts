@@ -33,12 +33,18 @@ describe('Given a pairing link', () => {
     expect(parsePairingLink(link)?.bridgeUrl).toBe('ws://[fd7a:115c:a1e0::1]:7778');
   });
 
+  it('when the bridge is a wss:// URL (the relay route), then it survives the round trip', () => {
+    const link = formatPairingLink({ bridgeUrl: 'wss://5.223.36.55', code: 'c0de' });
+    expect(parsePairingLink(link)).toEqual({ bridgeUrl: 'wss://5.223.36.55', code: 'c0de' });
+  });
+
   it.each([
     ['another scheme', 'https://pair?bridge=ws%3A%2F%2Fh%3A1&code=c'],
     ['another action', 'pirc://unpair?bridge=ws%3A%2F%2Fh%3A1&code=c'],
     ['no code', 'pirc://pair?bridge=ws%3A%2F%2Fh%3A1'],
     ['no bridge', 'pirc://pair?code=c'],
-    ['a bridge that is not ws://', 'pirc://pair?bridge=http%3A%2F%2Fh%3A1&code=c'],
+    ['a bridge that is neither ws:// nor wss://', 'pirc://pair?bridge=http%3A%2F%2Fh%3A1&code=c'],
+    ['a bridge that only starts like wss', 'pirc://pair?bridge=wssx%3A%2F%2Fh%3A1&code=c'],
     ['text that is not a URL', 'scan me'],
   ])('when it has %s, then it is not a pairing link', (_case, text) => {
     expect(parsePairingLink(text)).toBeNull();

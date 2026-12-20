@@ -50,7 +50,7 @@ Platform facilities are injected (`platform.ts`):
 
 **Pairing** (`pairWithBridge`)
 
-- **Steps.** It parses the link (`parsePairingLink`) and makes a 32-byte secret from `getRandomValues`. It then sends `POST /pair` with `{ code, secret, name }` and returns `{ bridgeUrl, secret, clientId }`.
+- **Steps.** It parses the link (`parsePairingLink`) and makes a 32-byte secret from `getRandomValues`. It then sends `POST /pair` with `{ code, secret, name }` to the bridge's HTTP base (`httpBaseOf`: `https://` for a `wss://` bridge, `http://` for `ws://`) and returns `{ bridgeUrl, secret, clientId }`.
 - **Failures.** It throws `PairingError` with one of these codes:
   - `invalid_link`: the text is not a pairing link; nothing is sent;
   - `unreachable`: the request failed;
@@ -123,13 +123,13 @@ The phone runs PiChat's UI unchanged (apps/android/README.md); its `api.js` call
 
 The tests run against a **real bridge** with the pinned pi and the scripted model (`test/support/test-bridge.ts`, built on `@pirc/bridge/test-support`). Fake WebSocket servers stand in only where the bridge cannot misbehave on purpose: a wrong protocol version, no answer, a dropped connection mid-request, or a malformed result.
 
-| File                          | What it proves                                                                                                                                        |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test/bridge-client.test.ts`  | States, typed results, refusals, not connected, reconnect after restart, revoke, unknown secret, retry delays, incompatible, timeout, lost, malformed |
-| `test/pairing.test.ts`        | Link → working secret, distinct secrets, reused code, invalid link, unreachable, non-bridge answer                                                    |
-| `test/transcript.test.ts`     | Messages → rows; streaming text, thinking, tool calls, mid-reply join, errors, queue, malformed input                                                 |
-| `test/pichat-wire.test.ts`    | pi-serve's own mapping specs, ported: messages, events, thinking timer, model info, usage                                                             |
-| `test/chat-backend.test.ts`   | Lists, create/open, replay equals pi's record, steering, abort, mid-reply join by another phone, drop and reattach, signal abort, stored resume       |
-| `test/chat-store.test.ts`     | Saved chats read back across restarts, eviction, foreign formats, text search with snippets, lists                                                    |
-| `test/local-history.test.ts`  | Relaunch with the laptop down opens from the store; reopen sends nothing; only another phone's turn is sent; stale mark; offline lists and search     |
-| `test/session-mirror.test.ts` | Prompt and tool runs equal pi's record (with and without refresh), reconnect resync, resume stored, closed elsewhere, missing session                 |
+| File                          | What it proves                                                                                                                                                              |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/bridge-client.test.ts`  | States, typed results, refusals, not connected, reconnect after restart, revoke, unknown secret, retry delays, incompatible, timeout, lost, malformed                       |
+| `test/pairing.test.ts`        | Link → working secret, distinct secrets, reused code, invalid link, unreachable, non-bridge answer; a `wss://` link pairing over `https://` with a TLS bridge; `httpBaseOf` |
+| `test/transcript.test.ts`     | Messages → rows; streaming text, thinking, tool calls, mid-reply join, errors, queue, malformed input                                                                       |
+| `test/pichat-wire.test.ts`    | pi-serve's own mapping specs, ported: messages, events, thinking timer, model info, usage                                                                                   |
+| `test/chat-backend.test.ts`   | Lists, create/open, replay equals pi's record, steering, abort, mid-reply join by another phone, drop and reattach, signal abort, stored resume                             |
+| `test/chat-store.test.ts`     | Saved chats read back across restarts, eviction, foreign formats, text search with snippets, lists                                                                          |
+| `test/local-history.test.ts`  | Relaunch with the laptop down opens from the store; reopen sends nothing; only another phone's turn is sent; stale mark; offline lists and search                           |
+| `test/session-mirror.test.ts` | Prompt and tool runs equal pi's record (with and without refresh), reconnect resync, resume stored, closed elsewhere, missing session                                       |

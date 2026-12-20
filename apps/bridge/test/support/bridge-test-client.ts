@@ -5,6 +5,7 @@ import {
   type ServerMessage,
 } from '@pirc/protocol';
 import { openNodeWebSocket } from '../../src/net/node-websocket.js';
+import { openTlsWebSocket } from './tls.js';
 
 /** A bridge `response` frame. */
 export type ResponseMessage = Extract<ServerMessage, { type: 'response' }>;
@@ -41,16 +42,44 @@ export interface BridgeTestClient {
 let nextClientNumber = 1;
 
 /**
+ * The part of a WebSocket the test client uses. Node's built-in `WebSocket`
+ * (plain `ws://`) and the `ws` package's (`wss://` with a test CA) both have
+ * it, with event types too different to unify otherwise.
+ */
+interface TestSocket {
+  readonly readyState: number;
+  addEventListener(type: 'message', listener: (event: { readonly data: unknown }) => void): void;
+  addEventListener(type: 'close', listener: (event: { readonly code: number }) => void): void;
+  addEventListener(type: 'open' | 'error', listener: () => void): void;
+  send(data: string): void;
+  close(): void;
+}
+
+/** Options for {@link connectBridge}. */
+export interface ConnectBridgeOptions {
+  /** PEM certificate to trust, for a `wss://` bridge (see `tls.ts`); plain `ws://` needs none. */
+  readonly ca?: string;
+}
+
+/**
  * Connects to the bridge at `url` and resolves once the socket is open.
  *
  * @param secret - Paired client secret, sent as `Authorization: Bearer`; omit to connect unpaired.
+ * @param options - The CA to trust for a `wss://` bridge.
  * @throws When the connection is refused, or the bridge sends a frame that is not a valid ServerMessage.
  */
-export async function connectBridge(url: string, secret?: string): Promise<BridgeTestClient> {
-  const socket = openNodeWebSocket(
-    url,
-    secret === undefined ? undefined : { authorization: authorizationHeader(secret) },
-  );
+export async function connectBridge(
+  url: string,
+  secret?: string,
+  options: ConnectBridgeOptions = {},
+): Promise<BridgeTestClient> {
+  const headers: Record<string, string> =
+    secret === undefined ? {} : { authorization: authorizationHeader(secret) };
+  const socket = (
+    options.ca === undefined
+      ? openNodeWebSocket(url, secret === undefined ? undefined : headers)
+      : openTlsWebSocket(url, headers, options.ca)
+  ) as TestSocket;
   const clientNumber = nextClientNumber++;
   const messages: ServerMessage[] = [];
   const waiters = new Set<() => void>();

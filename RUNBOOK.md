@@ -199,6 +199,8 @@ The bridge serves pi sessions to phones over a WebSocket. Every session offers t
      - `127.0.0.1` (the default), `::1`, or `localhost`, for this machine only. An emulator reaches it at `10.0.2.2`, and a USB phone through `adb reverse tcp:7778 tcp:7778`.
      - `"tailscale"`: this machine's Tailscale IPv4 address, looked up at start. Use this for a real phone.
      - A literal Tailscale address (`100.64.0.0/10` or `fd7a:115c:a1e0::/48`).
+   - `"tls": { "cert": "/abs/fullchain.pem", "key": "/abs/privkey.pem" }` (optional): serve only `wss://` and `https://` with this certificate. The bridge reads the files again when they change (renewals need no restart) and warns from 48 h before the certificate expires. Used for the relay route (PLAN.md phase 11).
+   - `"publicUrl": "wss://…"` (optional, needs `"tls"`): the address phones pair with when it differs from host and port, such as the relay's `wss://5.223.36.55`. `pair` puts it in the link.
    - `"stateDir"`: where pairings are kept. It defaults to `PIRC_STATE_DIR`, then `$XDG_STATE_HOME/pirc`, then `~/.local/state/pirc`.
    - `"pi": { "command": "/path/to/pi", "args": ["--provider", "anthropic"] }`: `command` defaults to `PIRC_PI_COMMAND`, then `pi`. `args` must not contain `--mode`, session flags, or toolset flags (`--tools`, `--extension`, `--no-extensions`, `--no-mcp`, `--approve`, …), because the bridge sets them.
 
@@ -342,7 +344,7 @@ The bridge stores only hashes. Design: [packages/protocol/README.md](packages/pr
    pnpm --silent --filter @pirc/bridge pair --config ~/.config/pirc/bridge.json
    ```
 
-   It prints a QR code and, below it, the same link as text: `pirc://pair?bridge=ws%3A%2F%2F<host>%3A<port>&code=<code>`. The code works once, within five minutes. Pass `--url ws://HOST:PORT` to point the link somewhere other than the config's host and port, for example a MagicDNS name.
+   It prints a QR code and, below it, the same link as text: `pirc://pair?bridge=ws%3A%2F%2F<host>%3A<port>&code=<code>`. The code works once, within five minutes. The link points at `--url`, else the config's `"publicUrl"`, else its host and port (`wss://` when the config has `"tls"`). Pass `--url ws://HOST:PORT` or `--url wss://HOST[:PORT]` to point it somewhere else, for example a MagicDNS name.
 
 2. On the phone, scan the QR code with the app's pairing screen (see "Try the app on your phone"). Any other client pairs by sending `POST http://<host>:<port>/pair` with `{"code":…,"secret":<64 hex>,"name":…}`, as `ws-request` does.
 

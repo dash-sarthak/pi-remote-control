@@ -1,5 +1,6 @@
 import { once } from 'node:events';
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server as HttpServer } from 'node:http';
+import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import {
@@ -31,6 +32,12 @@ import {
 import { BridgeRequestError } from '../sessions/errors.js';
 import type { SessionRegistry } from '../sessions/session-registry.js';
 import { handleBridgeHttp } from './pairing-http.js';
+import {
+  DEFAULT_TLS_CHECK_MS,
+  loadTls,
+  TlsCertificateWatcher,
+  type TlsFiles,
+} from './tls-certificate.js';
 
 export { CLOSE_CODE_SHUTDOWN, CLOSE_CODE_UNPAIRED };
 
@@ -48,11 +55,22 @@ export interface BridgeServerOptions {
   readonly logger: Logger;
   /** Interval between revocation checks; defaults to {@link DEFAULT_REVOCATION_CHECK_MS}. */
   readonly revocationCheckMs?: number;
+  /**
+   * Serve `https://` and `wss://` with this certificate and key instead of plain
+   * `http://` and `ws://`. The files are read again when they change (see
+   * `TlsCertificateWatcher`).
+   */
+  readonly tls?: TlsFiles;
+  /** How often the TLS files are checked; defaults to `DEFAULT_TLS_CHECK_MS`. */
+  readonly tlsCheckMs?: number;
+  /** Current time in milliseconds since the epoch, for certificate expiry; defaults to `Date.now`. */
+  readonly clock?: () => number;
 }
 
 /**
  * The phone-facing server: one port serving the WebSocket protocol and the
- * pairing endpoints (`POST /pair`, `GET /auth`, see `pairing-http.ts`).
+ * pairing endpoints (`POST /pair`, `GET /auth`, see `pairing-http.ts`), over
+ * plain HTTP or, with {@link BridgeServerOptions.tls}, only over TLS.
  *
  * A WebSocket upgrade must carry `Authorization: Bearer <secret>` of a paired
  * client, or the same secret in its URL query (`?secret=…`, for WebViews whose
@@ -72,7 +90,8 @@ export class BridgeServer {
   private readonly shrinkHistory: HistoryImageShrinker = createHistoryImageShrinker();
 
   private constructor(
-    private readonly http: Server,
+    private readonly http: HttpServer | HttpsServer,
+    private readonly tlsWatcher: TlsCertificateWatcher | undefined,
     private readonly wss: WebSocketServer,
     private readonly registry: SessionRegistry,
     private readonly pairing: PairingStore,
@@ -114,7 +133,9 @@ export class BridgeServer {
    */
   static async start(options: BridgeServerOptions): Promise<BridgeServer> {
     const logger = forComponent(options.logger, 'bridge-server');
-    const http = createServer();
+    const tls = options.tls === undefined ? undefined : await loadTls(options.tls);
+    const http =
+      tls === undefined ? createServer() : createHttpsServer({ cert: tls.cert, key: tls.key });
     const wss = new WebSocketServer({ noServer: true });
     http.listen(options.port, options.host);
     await Promise.race([
@@ -122,9 +143,21 @@ export class BridgeServer {
       once(http, 'error').then(([error]) => Promise.reject(error as Error)),
     ]);
     const { port } = http.address() as AddressInfo;
-    logger.info({ host: options.host, port }, 'bridge listening');
+    logger.info({ host: options.host, port, tls: tls !== undefined }, 'bridge listening');
+    const tlsWatcher =
+      tls === undefined || options.tls === undefined
+        ? undefined
+        : new TlsCertificateWatcher({
+            server: http as HttpsServer,
+            files: options.tls,
+            initial: tls,
+            logger,
+            checkMs: options.tlsCheckMs ?? DEFAULT_TLS_CHECK_MS,
+            clock: options.clock ?? Date.now,
+          });
     return new BridgeServer(
       http,
+      tlsWatcher,
       wss,
       options.registry,
       options.pairing,
@@ -135,15 +168,20 @@ export class BridgeServer {
     );
   }
 
-  /** `ws://` URL phones connect to; the pairing endpoints share its host and port over `http://`. */
+  /**
+   * URL phones connect to on this machine: `ws://`, or `wss://` with TLS. The pairing
+   * endpoints share its host and port over `http://` or `https://`.
+   */
   get url(): string {
     const host = this.host.includes(':') ? `[${this.host}]` : this.host;
-    return `ws://${host}:${this.port}`;
+    const scheme = this.tlsWatcher === undefined ? 'ws' : 'wss';
+    return `${scheme}://${host}:${String(this.port)}`;
   }
 
   /** Disconnects every phone with {@link CLOSE_CODE_SHUTDOWN} and stops listening. Live sessions keep running. */
   async close(): Promise<void> {
     clearInterval(this.revocationTimer);
+    this.tlsWatcher?.stop();
     for (const stop of this.unsubscribe) stop();
     for (const socket of this.sockets.keys()) {
       socket.close(CLOSE_CODE_SHUTDOWN, 'bridge shutting down');

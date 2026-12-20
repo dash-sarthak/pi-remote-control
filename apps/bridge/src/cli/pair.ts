@@ -7,7 +7,8 @@
  *
  * - Default: issues a one-time pairing code (valid five minutes) and prints a
  *   QR code of the pairing link, then the link itself, to stdout. The link
- *   points at the config's host and port, or at `--url`.
+ *   points at `--url`, else the config's `publicUrl`, else its host and port
+ *   (`wss://` when the config has `tls`, `ws://` otherwise).
  * - `--list`: prints each paired client as one JSON line `{ id, name, pairedAt }`.
  * - `--revoke ID`: unpairs that client; a running bridge disconnects it within seconds.
  *
@@ -58,7 +59,9 @@ function parsePairArgs(argv: readonly string[]): PairArgs | { readonly invalid: 
   if (values.list === true && values.revoke !== undefined) {
     return { invalid: '--list and --revoke cannot be combined' };
   }
-  if (values.url?.startsWith('ws://') === false) return { invalid: '--url must start with ws://' };
+  if (values.url !== undefined && !/^wss?:\/\//.test(values.url)) {
+    return { invalid: '--url must start with ws:// or wss://' };
+  }
   return {
     configPath,
     url: values.url,
@@ -73,11 +76,19 @@ function bridgeUrlFor(
   override: string | undefined,
 ): string | { invalid: string } {
   if (override !== undefined) return override;
+  if (config.publicUrl !== undefined) return config.publicUrl;
   if (config.port === 0) {
     return { invalid: 'the config has no fixed "port"; set one or pass --url' };
   }
   const host = config.host.includes(':') ? `[${config.host}]` : config.host;
-  return `ws://${host}:${config.port}`;
+  const scheme = config.tls === undefined ? 'ws' : 'wss';
+  return `${scheme}://${host}:${String(config.port)}`;
+}
+
+/** The link a phone would get from the config's own host and port, or `undefined` when its port is random. */
+function loopbackUrlOf(config: BridgeConfig): string | undefined {
+  const url = bridgeUrlFor({ ...config, publicUrl: undefined }, undefined);
+  return typeof url === 'string' ? url : undefined;
 }
 
 /** Issues a code and prints the QR code and link. */
@@ -90,7 +101,7 @@ async function issue(store: PairingStore, url: string, config: BridgeConfig, log
     { bridgeUrl: url, expiresAt: new Date(expiresAt).toISOString() },
     'pairing code issued; scan the QR code with the phone within five minutes (single use)',
   );
-  if (LOOPBACK_HOSTS.includes(config.host)) {
+  if (LOOPBACK_HOSTS.includes(config.host) && url === loopbackUrlOf(config)) {
     logger.warn(
       { host: config.host },
       'the bridge listens on loopback: a phone reaches it only through `adb reverse` or an emulator (10.0.2.2); set "host": "tailscale" for a real phone',

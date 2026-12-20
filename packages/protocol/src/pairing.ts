@@ -35,14 +35,17 @@ export const MAX_DEVICE_NAME_LENGTH = 100;
 
 /** The parts of a pairing link. */
 export interface PairingLink {
-  /** `ws://host:port` of the bridge. */
+  /**
+   * The bridge: `ws://host:port` on loopback or the tailnet, or `wss://host[:port]` through
+   * the relay, where TLS ends at the bridge.
+   */
   readonly bridgeUrl: string;
   /** One-time pairing code. */
   readonly code: string;
 }
 
 /**
- * Formats `pirc://pair?bridge=<ws url>&code=<code>`.
+ * Formats `pirc://pair?bridge=<ws or wss url>&code=<code>`.
  *
  * @param link - Bridge URL and one-time code.
  */
@@ -57,7 +60,7 @@ export function formatPairingLink(link: PairingLink): string {
  * `URL`, whose `searchParams` React Native does not fully implement.
  *
  * @param text - Untrusted text, typically a decoded QR code.
- * @returns The link's parts, or `null` when `text` is not a pairing link with a `ws://` bridge.
+ * @returns The link's parts, or `null` when `text` is not a pairing link with a `ws://` or `wss://` bridge.
  */
 export function parsePairingLink(text: string): PairingLink | null {
   const prefix = `${PAIRING_LINK_SCHEME}://pair?`;
@@ -75,7 +78,7 @@ export function parsePairingLink(text: string): PairingLink | null {
   const bridgeUrl = fields.get('bridge');
   const code = fields.get('code');
   if (bridgeUrl === undefined || code === undefined || code.length === 0) return null;
-  if (!bridgeUrl.startsWith('ws://')) return null;
+  if (!bridgeUrl.startsWith('ws://') && !bridgeUrl.startsWith('wss://')) return null;
   return { bridgeUrl, code };
 }
 
@@ -116,9 +119,9 @@ export const WS_SECRET_PARAM = 'secret';
  * Builds an upgrade URL carrying the secret as {@link WS_SECRET_PARAM}. The WebView's
  * `WebSocket` cannot send upgrade headers (the browser API has no way to set them), so the
  * shell's page presents the secret in the URL; the transport is the same one the header form
- * rides: the tailnet's encryption, or loopback.
+ * rides: TLS to the bridge, the tailnet's encryption, or loopback.
  *
- * @param url - The bridge's `ws://` URL, with or without a query.
+ * @param url - The bridge's `ws://` or `wss://` URL, with or without a query.
  * @param secret - The paired client's secret.
  * @returns The upgrade URL to open.
  */

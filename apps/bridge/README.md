@@ -15,6 +15,7 @@ The laptop-side daemon. It runs `pi --mode rpc` child processes, one per live se
   - only paired clients connect: a one-time QR code, a phone-generated secret, and only hashes stored;
   - the bridge binds to loopback or Tailscale only;
   - `pair` issues, lists, and revokes pairings ([RUNBOOK.md](../../RUNBOOK.md#pair-a-phone-pair)).
+- **Phase 11, reach from anywhere (in progress):** with `tls` in the config the bridge serves only `wss://` and `https://`, reloads its certificate when the files change, and warns before it expires; `publicUrl` is the relay address phones pair with (PLAN.md, Decisions: Transport, Certificates).
 
 ## Modules
 
@@ -27,12 +28,13 @@ The laptop-side daemon. It runs `pi --mode rpc` child processes, one per live se
 | `src/pi-rpc/client.ts`             | `PiRpcClient`: one pi child; id-correlated requests; `send` for unanswered records; ordered event delivery; shutdown                                 |
 | `src/pi-rpc/prompt-run.ts`         | `runPrompt`: send a prompt, stream text deltas, wait for `agent_settled`, return the final text                                                      |
 | `src/cli/rpc-spike.ts`             | `rpc-spike` command: one prompt from the terminal                                                                                                    |
-| `src/config/bridge-config.ts`      | `loadBridgeConfig`: reads and validates the JSON config (projects, host, port, pi command)                                                           |
+| `src/config/bridge-config.ts`      | `loadBridgeConfig`: reads and validates the JSON config (projects, host, port, pi command, `tls`, `publicUrl`)                                       |
 | `src/sessions/session-store.ts`    | `listStoredSessions` / `sessionDirFor`: sessions pi stored for a project, via pi's `SessionManager`                                                  |
 | `src/sessions/session-registry.ts` | `SessionRegistry`: allowlist, live sessions (one `PiRpcClient` each), create/resume/close/command                                                    |
 | `src/sessions/errors.ts`           | `BridgeRequestError`: a refusal with a protocol error code                                                                                           |
 | `src/server/bridge-server.ts`      | `BridgeServer`: HTTP + WebSocket on one port; authenticates upgrades, validates frames, dispatches requests, broadcasts events, drops revoked phones |
 | `src/server/pairing-http.ts`       | `handleBridgeHttp`: `POST /pair` and `GET /auth`                                                                                                     |
+| `src/server/tls-certificate.ts`    | `loadTls`, `TlsCertificateWatcher`: reads the certificate and key, installs changed files without a restart, logs the expiry                         |
 | `src/history/history-since.ts`     | `historySince`: the `get_history` answer for pi's messages and the phone's `since` mark: the fingerprint chain, and only the messages after the mark |
 | `src/history/history-images.ts`    | `createHistoryImageShrinker`: a transcript copy whose tool images fit `HISTORY_IMAGE_MAX_EDGE`, as JPEG, for `get_history`                           |
 | `src/pairing/pairing-store.ts`     | `PairingStore`: one-time codes and paired clients, hashed, in owner-only files                                                                       |
@@ -111,6 +113,8 @@ These are the guarantees the tests in `test/` assert against the real pinned pi 
   - `pi.args`: `[]`. These are appended after `--mode rpc`.
 - Each project must be an existing directory. Projects are resolved through symlinks, and duplicates are dropped.
 - `host` must be loopback (`127.0.0.1`, `::1`, `localhost`), a Tailscale address (`100.64.0.0/10` or `fd7a:115c:a1e0::/48`, see `isTailscaleAddress`), or `"tailscale"`. `"tailscale"` resolves at load time to the first non-internal Tailscale IPv4 address in `os.networkInterfaces()`, and fails with "run `tailscale up`" when there is none. LAN addresses and `0.0.0.0` are refused, because plain `ws://` there would expose the secret.
+- `tls` (optional): `{ "cert": abs path, "key": abs path }`, both readable when the config loads. With it the bridge speaks only TLS (`wss://`, `https://`) on `host:port`.
+- `publicUrl` (optional): a `wss://` URL, the address phones pair with when it is not `host:port` (the relay's public address, which forwards bytes to this loopback listener). It needs `tls`: the route that crosses the internet must be TLS from the phone to the bridge, never plain `ws://` behind a relay.
 - `stateDir`: an absolute path. It defaults to `defaultStateDir`: `PIRC_STATE_DIR`, else `$XDG_STATE_HOME/pirc`, else `~/.local/state/pirc`.
 - `pi.args` may not contain flags the bridge sets itself:
   - `--mode`;
@@ -161,7 +165,11 @@ These are the guarantees the tests in `test/` assert against the real pinned pi 
 
 **Server** (`BridgeServer`)
 
-- **One port, two kinds of traffic.** Plain HTTP serves `POST /pair` and `GET /auth` (`pairing-http.ts`, statuses in the protocol README). Every other path is 404, and a known path with the wrong method is 405. WebSocket upgrades go to the protocol.
+- **TLS** (with `tls`). The port speaks only TLS; a plain `ws://` or `http://` client cannot connect. `url` is `wss://host:port`. `bridge listening` carries `tls: true`, and `tls certificate loaded` the `certFile` and `notAfter`.
+  - **Reload.** Every `tlsCheckMs` (default 60 s) the server compares both files' inode, size and mtime, following symlinks, so Certbot repointing `live/…` counts. When they changed it reads both and installs them with `setSecureContext` (`info`: `tls certificate reloaded`); new connections get the new certificate, and open ones keep theirs. A pair that cannot be installed yet (a file mid-write, a certificate that does not match its key) logs `warn` `tls certificate not reloaded` and is retried at the next check while the old certificate keeps serving.
+  - **Expiry.** At start and at every check: `warn` `tls certificate expires soon` (with `hoursLeft`) within 48 h of `notAfter`, `error` `tls certificate has expired` after it, each at most every 6 h. Renewal itself is outside the bridge (RUNBOOK.md, relay section).
+  - A certificate or key that cannot be read at start fails `BridgeServer.start`, and `serve` exits 1.
+- **One port, two kinds of traffic.** HTTP (or HTTPS) serves `POST /pair` and `GET /auth` (`pairing-http.ts`, statuses in the protocol README). Every other path is 404, and a known path with the wrong method is 405. WebSocket upgrades go to the protocol.
 - **Authentication.** An upgrade must carry `Authorization: Bearer <secret>` of a paired client. Otherwise the bridge answers raw `HTTP/1.1 401` and closes the socket before any frame is sent (`warn`: `refused an unpaired connection`). Each socket remembers its client.
 - **Revocation.** Every `revocationCheckMs` (default 2 s) the server re-checks each socket's client against the pairing store. A revoked client's sockets close with `4401`.
 - **On connect.** Every accepted connection gets `hello` first. After that it receives every live session's events, in pi's order, and every `session_closed`.
@@ -197,24 +205,25 @@ Each line has exactly one `component`. Use `forComponent(logger, name)` for a su
 
 ## Tests
 
-| File                           | What it proves                                                                                                                                       |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test/jsonl-framing.test.ts`   | Framing rules above, byte for byte                                                                                                                   |
-| `test/pi-rpc-client.test.ts`   | Requests, events, prompt runs, and failure modes against real pi and fakes                                                                           |
-| `test/rpc-spike-cli.test.ts`   | The documented `rpc-spike` command: stdout, exit codes, log format                                                                                   |
-| `test/logger.test.ts`          | One `component` per line, for root, `forComponent`, and further children                                                                             |
-| `test/bridge-config.test.ts`   | Config defaults, overrides, symlink resolution, and every rejection                                                                                  |
-| `test/session-store.test.ts`   | Session directory rules, titles, ordering, shared-directory filtering                                                                                |
-| `test/bridge-server.test.ts`   | The whole protocol over a real socket against real pi, plus pi failures                                                                              |
-| `test/serve-cli.test.ts`       | `serve`: listening log, Ctrl+C shutdown (exit 0, sessions stopped), usage                                                                            |
-| `test/ws-request-cli.test.ts`  | `ws-request`: printed frames, `--until-settled`, exit codes                                                                                          |
-| `test/session-toolset.test.ts` | Extensions in the pi home and project add tools to plain pi, but a bridge session offers only `read`, `bash`, `edit`, `write`; dialogs are cancelled |
-| `test/pairing-store.test.ts`   | Codes (single use, expiry, several at once), lock and reset, revoke, restart, file modes, no plaintext                                               |
-| `test/bridge-auth.test.ts`     | Unpaired and unknown secrets refused, `POST /pair` statuses, `GET /auth`, 404/405/413, revocation closes with 4401                                   |
-| `test/pair-cli.test.ts`        | `pair`: QR code and link that pairs, `--url`, loopback warning, `--list`, `--revoke`, usage and port errors                                          |
+| File                           | What it proves                                                                                                                                                   |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/jsonl-framing.test.ts`   | Framing rules above, byte for byte                                                                                                                               |
+| `test/pi-rpc-client.test.ts`   | Requests, events, prompt runs, and failure modes against real pi and fakes                                                                                       |
+| `test/rpc-spike-cli.test.ts`   | The documented `rpc-spike` command: stdout, exit codes, log format                                                                                               |
+| `test/logger.test.ts`          | One `component` per line, for root, `forComponent`, and further children                                                                                         |
+| `test/bridge-config.test.ts`   | Config defaults, overrides, symlink resolution, and every rejection                                                                                              |
+| `test/session-store.test.ts`   | Session directory rules, titles, ordering, shared-directory filtering                                                                                            |
+| `test/bridge-server.test.ts`   | The whole protocol over a real socket against real pi, plus pi failures                                                                                          |
+| `test/serve-cli.test.ts`       | `serve`: listening log, Ctrl+C shutdown (exit 0, sessions stopped), usage, a `tls` config serving only `https://`                                                |
+| `test/ws-request-cli.test.ts`  | `ws-request`: printed frames, `--until-settled`, exit codes                                                                                                      |
+| `test/session-toolset.test.ts` | Extensions in the pi home and project add tools to plain pi, but a bridge session offers only `read`, `bash`, `edit`, `write`; dialogs are cancelled             |
+| `test/pairing-store.test.ts`   | Codes (single use, expiry, several at once), lock and reset, revoke, restart, file modes, no plaintext                                                           |
+| `test/bridge-auth.test.ts`     | Unpaired and unknown secrets refused, `POST /pair` statuses, `GET /auth`, 404/405/413, revocation closes with 4401                                               |
+| `test/pair-cli.test.ts`        | `pair`: QR code and link that pairs, `--url` (`ws://` or `wss://`), `publicUrl`, TLS default link, loopback warning, `--list`, `--revoke`, usage and port errors |
+| `test/bridge-tls.test.ts`      | A TLS bridge: `wss://` hello, plain `ws://` refused, pairing over `https://`, certificate reload (and a mismatched pair waiting), expiry logs, unreadable files  |
 
 Other workspaces import this support as `@pirc/bridge/test-support` (`test/support/index.ts`): `@pirc/client` runs its tests against a real bridge built from it.
 
 The scripted model accepts either a list of text chunks, streamed on every request, or `{ turns }`. With `turns`, request N gets turn N (the last turn repeats), and a turn is either `{ text }` or `{ toolCall: { name, arguments } }`. A tool-call turn makes pi really execute the tool.
 
-Real sockets throughout: the server tests connect with Node's built-in `WebSocket` (`test/support/bridge-test-client.ts`). Session tests keep `--no-session` out of pi's flags so sessions persist in the temporary agent directory; a crashing pi is a small executable script written by the test. pi runs fully isolated: an empty temporary agent directory (`PI_CODING_AGENT_DIR`), an empty workspace, `--offline`, and a local scripted OpenAI-compatible server instead of a real model (`test/support/`). No credentials or network are needed.
+Real sockets throughout: the server tests connect with Node's built-in `WebSocket` (`test/support/bridge-test-client.ts`), and TLS tests with the `ws` package and `node:https`, trusting one of two committed self-signed test certificates for `127.0.0.1` (`test/support/tls.ts`, which records how they were made). Session tests keep `--no-session` out of pi's flags so sessions persist in the temporary agent directory; a crashing pi is a small executable script written by the test. pi runs fully isolated: an empty temporary agent directory (`PI_CODING_AGENT_DIR`), an empty workspace, `--offline`, and a local scripted OpenAI-compatible server instead of a real model (`test/support/`). No credentials or network are needed.

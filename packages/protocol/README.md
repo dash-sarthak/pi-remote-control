@@ -8,7 +8,7 @@ Version: `PROTOCOL_VERSION = 3`, announced in `hello`. Bump it for any incompati
 
 The bridge serves two plain-HTTP endpoints on the WebSocket's host and port. A client must pair once, then authenticate every connection.
 
-1. **The pairing link.** On the laptop, `pair` issues a one-time code and shows it as a QR code of `pirc://pair?bridge=<ws url, URI-encoded>&code=<code>` (`formatPairingLink` / `parsePairingLink`). The code is random, single use, and valid for five minutes.
+1. **The pairing link.** On the laptop, `pair` issues a one-time code and shows it as a QR code of `pirc://pair?bridge=<ws or wss url, URI-encoded>&code=<code>` (`formatPairingLink` / `parsePairingLink`). The code is random, single use, and valid for five minutes.
 2. **`POST /pair`** (`PAIR_PATH`). The phone generates a secret: 32 random bytes as 64 lowercase hex characters (`isClientSecret`). It stores the secret privately and sends `{ code, secret, name }` as JSON (`PairRequest`, `parsePairRequest`). `name` is 1–100 characters, a device label for `pair --list`. The answer is a `PairResponse` (`isPairResponse`):
 
    | Status | Body                                                | Meaning                                                       |
@@ -23,7 +23,7 @@ The bridge serves two plain-HTTP endpoints on the WebSocket's host and port. A c
 4. **`GET /auth`** (`AUTH_CHECK_PATH`). This answers 204 for a paired bearer secret and 401 otherwise. A phone whose WebSocket was refused uses it to tell "pair again" (401) from "bridge unreachable" (no answer).
 5. **Close codes.** `CLOSE_CODE_UNPAIRED` (4401) means the phone's pairing was revoked: drop the secret and pair again. `CLOSE_CODE_SHUTDOWN` (1001) means the bridge is stopping: reconnect later.
 
-The transport is plain `ws://`, which the bridge allows only on loopback and on Tailscale addresses, where WireGuard encrypts and authenticates the traffic.
+The transport is `wss://` through the relay, with TLS ending at the bridge (PLAN.md, Decisions: Transport), or plain `ws://`, which the bridge allows only on loopback and on Tailscale addresses, where WireGuard encrypts and authenticates the traffic. The pairing endpoints follow the WebSocket URL's scheme: `https://` for `wss://`, `http://` for `ws://`.
 
 ## Frames
 

@@ -3,11 +3,12 @@ import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { SessionSummary } from '@pirc/protocol';
+import { AUTH_CHECK_PATH, type SessionSummary } from '@pirc/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PairingStore } from '../src/pairing/pairing-store.js';
 import { connectBridge } from './support/bridge-test-client.js';
 import { pairTestClient } from './support/pairing.js';
+import { testCertificate, tlsFetch } from './support/tls.js';
 import {
   createIsolatedPiHome,
   SESSION_ISOLATION_FLAGS,
@@ -183,6 +184,39 @@ describe('serve: run the bridge from the command line', () => {
         msg: expect.any(String) as unknown,
       });
     }
+  });
+
+  it('when the config has tls, then it serves phones only over wss:// and https://, with the certificate named', async () => {
+    const certificate = testCertificate('first');
+    const config = join(root, 'bridge.json');
+    await writeFile(
+      config,
+      JSON.stringify({
+        projects: [root],
+        port: 0,
+        stateDir: join(root, 'state'),
+        tls: { cert: certificate.certFile, key: certificate.keyFile },
+        publicUrl: 'wss://5.223.36.55',
+      }),
+    );
+    const serve = startServe(['--config', config], process.env);
+    const listening = await serve.waitForLog('bridge listening');
+    expect(listening).toMatchObject({ tls: true });
+    await expect(serve.waitForLog('tls certificate loaded')).resolves.toMatchObject({
+      certFile: certificate.certFile,
+    });
+    await expect(serve.waitForLog('bridge ready')).resolves.toMatchObject({
+      publicUrl: 'wss://5.223.36.55',
+    });
+
+    const port = Number(listening.port);
+    const unpaired = await tlsFetch(certificate.cert)(
+      `https://127.0.0.1:${String(port)}${AUTH_CHECK_PATH}`,
+    );
+    expect(unpaired.status).toBe(401);
+
+    serve.signal('SIGINT');
+    await expect(serve.exited).resolves.toBe(0);
   });
 
   it('when no config is given, then it logs the usage and exits 2', async () => {
