@@ -12,11 +12,14 @@ import android.os.Bundle;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.Log;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.graphics.Insets;
-import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -30,6 +33,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.security.SecureRandom;
 import java.util.List;
 import org.json.JSONObject;
 
@@ -37,15 +41,18 @@ import org.json.JSONObject;
  * The phone app's shell: a full-screen WebView loading the app's UI from the APK assets, with
  * small Java bridges for the device boundaries (decision 2026-12-19, PLAN.md). The window draws
  * edge to edge; the page learns the system bar heights as css variables and the shell pads the
- * keyboard, following PiChat's proven behavior. Every {@link PairingSecretStore} interaction and
- * haptic arrives through {@link Bridge}; the capability-token scheme lands with the real UI
- * (apps/android/README.md).
+ * keyboard, following PiChat's proven behavior. The UI is PiChat's (assets/UPSTREAM.json), so the
+ * page reaches the device through PiChat's own bridge, {@link PiChatShell} ({@code
+ * window.PiChatShell}: clipboard, haptics, the photo viewer's status bar), gated by {@link
+ * ShellCapability}; the shell's own needs (the pairing secret, deep links, logging) go through
+ * {@link Bridge} ({@code window.shellBridge}).
  */
 public final class MainActivity extends Activity {
   /** The logcat tag the shell logs under; scripts assert on it after launch. */
   public static final String TAG = "pirc";
 
   private final KeyboardHeight keyboardHeight = new KeyboardHeight();
+  private final ShellCapability capability = new ShellCapability(new SecureRandom());
   private String insetScript = ShellInsets.script(new int[] {0, 0});
   private WebView web;
   private PairingSecretStore secrets;
@@ -56,6 +63,12 @@ public final class MainActivity extends Activity {
   private String pendingNav;
   /** Set once the page reports its link listener in place; then links flush to it. */
   private boolean pageReady;
+  /**
+   * Whether Android recreated this activity from the state it saved when it stopped the app in
+   * the background: the person switched back, so the page restores where it was. False when the
+   * person opened the app after closing it.
+   */
+  private boolean recreated;
   /** The WebView's camera request, held until Android's runtime answer arrives. */
   private PermissionRequest pendingCapture;
   /** Which runtime request the held capture belongs to. */
@@ -64,10 +77,12 @@ public final class MainActivity extends Activity {
   @Override
   protected void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
+    recreated = savedInstanceState != null;
     secrets = new PairingSecretStore(this);
 
     FrameLayout root = new FrameLayout(this);
     web = new WebView(this);
+    web.setBackgroundColor(Color.parseColor(PageColors.WEB_BACKGROUND));
     WebSettings settings = web.getSettings();
     settings.setJavaScriptEnabled(true);
     settings.setDomStorageEnabled(true);
@@ -75,6 +90,7 @@ public final class MainActivity extends Activity {
     web.setWebViewClient(new ShellClient());
     web.setWebChromeClient(new ShellChrome());
     web.addJavascriptInterface(new Bridge(), "shellBridge");
+    web.addJavascriptInterface(new PiChatShell(), "PiChatShell");
     root.addView(web);
     setContentView(root);
 
@@ -349,8 +365,33 @@ public final class MainActivity extends Activity {
     }
   }
 
-  /** The WebView client for the shell's page: insets once per load. */
+  /**
+   * Back first asks the page to close its topmost overlay ({@code window.piChatBack}, PiChat's
+   * app.js); with nothing to close, the app goes to the background like a native chat app, and runs
+   * on the laptop keep going.
+   */
+  @Override
+  public boolean onKeyDown(int keyCode, KeyEvent event) {
+    if (keyCode != KeyEvent.KEYCODE_BACK || web == null) {
+      return super.onKeyDown(keyCode, event);
+    }
+    web.evaluateJavascript(
+        "typeof window.piChatBack === 'function' && window.piChatBack() === true",
+        result -> {
+          if (!ShellPolicy.pageHandledBack(result)) {
+            moveTaskToBack(true);
+          }
+        });
+    return true;
+  }
+
+  /** The WebView client for the shell's page: a capability per load, and insets once per load. */
   private final class ShellClient extends WebViewClient {
+    @Override
+    public void onPageStarted(WebView view, String url, Bitmap favicon) {
+      capability.pageStarted(url, assets == null ? -1 : assets.getPort());
+    }
+
     @Override
     public void onPageFinished(WebView view, String url) {
       // The page may have loaded before or after the first insets; always deliver them once.
@@ -395,10 +436,11 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * The JavaScript-to-Java boundary. Android injects it into every frame the WebView ever loads,
-   * so every method must validate its input; the capability-token scheme that pins the bridge to
-   * the app page lands with the real UI (apps/android/README.md). Calls arrive on binder threads;
-   * keep every method small and off the main thread.
+   * The shell's own JavaScript-to-Java boundary ({@code window.shellBridge}): the pairing secret,
+   * deep-link hand-off and logging. Android injects it into every frame the WebView ever loads, so
+   * every method must validate its input; it is not yet gated by {@link ShellCapability}
+   * (apps/android/README.md, open design points). Calls arrive on binder threads; keep every method
+   * small and off the main thread.
    */
   public final class Bridge {
     /** Called by the page once its UI booted; proves the bridge path end to end. */
@@ -411,25 +453,6 @@ public final class MainActivity extends Activity {
     @JavascriptInterface
     public void log(String line) {
       Log.i(TAG, "page: " + line);
-    }
-
-    /**
-     * Plays a haptic for a kind ({@code press}, {@code confirm}, {@code char}, {@code word},
-     * {@code sentence}, {@code paragraph}); unknown kinds are ignored.
-     *
-     * @param kind the haptic kind from the page; may be null
-     */
-    @JavascriptInterface
-    public void haptic(String kind) {
-      Haptics.Pulse pulse = Haptics.pulseFor(kind);
-      if (pulse != null) {
-        pulseMotor(pulse);
-        return;
-      }
-      int feedback = Haptics.feedbackFor(kind);
-      if (feedback != Haptics.NONE) {
-        web.post(() -> web.performHapticFeedback(feedback, Haptics.FLAGS));
-      }
     }
 
     /**
@@ -450,6 +473,17 @@ public final class MainActivity extends Activity {
      * The page's link listener is in place: later deep links flush at once, and any link that
      * arrived earlier goes now. Called from the WebView's binder thread.
      */
+    /**
+     * How this launch began, for the page's restore (assets/launch.js).
+     *
+     * @return {@code resumed} when Android recreated the activity it stopped in the background,
+     *     else {@code fresh}
+     */
+    @JavascriptInterface
+    public String launchKind() {
+      return recreated ? "resumed" : "fresh";
+    }
+
     @JavascriptInterface
     public void linkListenerReady() {
       web.post(
@@ -457,18 +491,6 @@ public final class MainActivity extends Activity {
             pageReady = true;
             flushPairLink();
             flushNav();
-          });
-    }
-
-    /** Copies text to the clipboard; the code-copy buttons in a reply use it. */
-    @JavascriptInterface
-    public void copy(String text) {
-      web.post(
-          () -> {
-            ClipboardManager clipboard = getSystemService(ClipboardManager.class);
-            if (clipboard != null) {
-              clipboard.setPrimaryClip(ClipData.newPlainText("Pi RC", text));
-            }
           });
     }
 
@@ -484,6 +506,96 @@ public final class MainActivity extends Activity {
       } catch (IllegalArgumentException e) {
         Log.w(TAG, "rejected a malformed secret");
       }
+    }
+  }
+
+  /**
+   * PiChat's bridge, {@code window.PiChatShell}, as its bridge.js expects it: {@link #claim} hands
+   * the app page its capability once per load, and every other method answers only calls carrying
+   * it. The methods are those of PiChat's ShellActivity the bridge's sessions use; dictation,
+   * captures and test runs arrive with their phases.
+   */
+  public final class PiChatShell {
+    /**
+     * @return the app page's capability token for its first call; null for any later call or page
+     */
+    @JavascriptInterface
+    public String claim() {
+      return capability.claim();
+    }
+
+    /**
+     * Puts text on the system clipboard. The page's own clipboard refuses writes that do not follow
+     * a tap, and a long press copies its pick while the finger is still down.
+     *
+     * @param token the app page's capability, from {@link #claim}
+     * @param text what to copy; null copies nothing
+     */
+    @JavascriptInterface
+    public void copy(String token, String text) {
+      if (!capability.admits(token) || text == null) {
+        return;
+      }
+      runOnUiThread(
+          () -> {
+            ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+            if (clipboard != null) {
+              clipboard.setPrimaryClip(ClipData.newPlainText("Pi RC", text));
+            }
+          });
+    }
+
+    /**
+     * Plays a haptic for a {@link Haptics} kind; unknown kinds are ignored.
+     *
+     * @param token the app page's capability, from {@link #claim}
+     * @param kind the haptic kind; may be null
+     */
+    @JavascriptInterface
+    public void haptic(String token, String kind) {
+      if (!capability.admits(token)) {
+        return;
+      }
+      Haptics.Pulse pulse = Haptics.pulseFor(kind);
+      if (pulse != null) {
+        pulseMotor(pulse);
+        return;
+      }
+      int feedback = Haptics.feedbackFor(kind);
+      if (feedback != Haptics.NONE) {
+        web.post(() -> web.performHapticFeedback(feedback, Haptics.FLAGS));
+      }
+    }
+
+    /**
+     * Hides or shows the status bar for the full-screen photo viewer. Swiping from the top still
+     * reveals the shade transiently.
+     *
+     * @param token the app page's capability, from {@link #claim}
+     * @param on true to hide the status bar
+     */
+    @JavascriptInterface
+    public void immersive(String token, boolean on) {
+      if (!capability.admits(token)) {
+        return;
+      }
+      web.post(
+          () -> {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+              return;
+            }
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller == null) {
+              return;
+            }
+            if (on) {
+              controller.setSystemBarsBehavior(
+                  WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+              controller.hide(WindowInsets.Type.statusBars());
+            } else {
+              controller.show(WindowInsets.Type.statusBars());
+            }
+          });
     }
   }
 }

@@ -31,15 +31,15 @@ out=build/apk
 
 rm -rf "$out"
 mkdir -p "$out/classes" "$out/dex"
-
 mapfile -t sources < <(find java/src -name '*.java')
 javac -Xlint:all -Werror --release 17 -cp "$android_jar" -d "$out/classes" "${sources[@]}"
 mapfile -t classes < <(find "$out/classes" -name '*.class')
 java -cp "$r8_jar" com.android.tools.r8.D8 --release --min-api 26 \
   --lib "$android_jar" --output "$out/dex" "${classes[@]}"
 
+"$bt/aapt2" compile --dir java/res -o "$out/res.zip"
 "$bt/aapt2" link -o "$out/unaligned.apk" -I "$android_jar" \
-  --manifest AndroidManifest.xml -A assets
+  --manifest AndroidManifest.xml -A assets "$out/res.zip"
 (cd "$out/dex" && zip -q ../unaligned.apk classes.dex)
 
 "$bt/zipalign" -f -p 4 "$out/unaligned.apk" "$out/aligned.apk"

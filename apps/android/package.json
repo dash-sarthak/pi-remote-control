@@ -2,14 +2,21 @@
   "name": "android",
   "private": true,
   "version": "0.1.0",
+  "type": "module",
   "scripts": {
     "fetch-tools": "bash tools/fetch-tools.sh",
     "spec": "bash tools/run-specs.sh",
     "web-spec": "bash tools/run-web-specs.sh",
+    "test": "bash tools/run-web-specs.sh",
+    "visual": "node tools/visual/check.mjs",
+    "upstream": "node tools/upstream.mjs",
     "build-client": "bash tools/build-client.sh",
     "apk": "bash tools/build-apk.sh",
     "verify-pairing": "bash scripts/verify-pairing.sh",
     "verify-chat": "bash scripts/verify-chat.sh",
     "verify-on-device": "bash scripts/verify-on-device.sh"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "6.2.9"
   }
 }

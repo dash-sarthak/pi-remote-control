@@ -212,7 +212,7 @@ On first use it pairs itself, through the same `POST /pair` a phone uses. It iss
 **Verify:**
 
 - The first run logs `"msg":"ws-request paired with the bridge"`. Later runs do not.
-- The first line is always `{"type":"hello","protocolVersion":2}`.
+- The first line is always `{"type":"hello","protocolVersion":3}`.
 - Each request prints one `"type":"response"` line, and the exit code is 0 (`echo $?`).
 - With `--until-settled`, `"type":"event"` lines follow: `message_update` with the reply's text deltas, ending with `{"type":"event",…,"event":{"type":"agent_settled","aborted":false}}`.
 - After `close_session`, the session is listed with `"live":false` and with the prompt as its `title`. `resume_session` makes it `"live":true` again, and a `pi_command` of `{"type":"get_messages"}` returns the earlier prompt.
@@ -324,7 +324,7 @@ The app runs in Expo Go and loads from the laptop's dev server over Tailscale. I
 
 ## Build the shell APK (no Gradle)
 
-The native shell (apps/android, decision 2026-12-19) builds without Gradle or Android Studio: `javac → D8 → aapt2 → zipalign → apksigner`, every tool pinned by sha256 (apps/android/README.md). Spike scope: the shell boots its WebView UI and proves the JavaScript-to-Java bridge.
+The native shell (apps/android, decision 2026-12-19) builds without Gradle or Android Studio: `javac → D8 → aapt2 → zipalign → apksigner`, every tool pinned by sha256 (apps/android/README.md). Its UI is PiChat's own (`assets/UPSTREAM.json`), talking to the bridge through `@pirc/client`.
 
 **Prerequisites:**
 
@@ -368,8 +368,14 @@ The native shell (apps/android, decision 2026-12-19) builds without Gradle or An
 **Verify:**
 
 - `verify-on-device` ends with `PASS: the shell booted on the phone`, asserting the page booted to pairing (`pair screen shown`) or to its stored pairing (`paired ok`) — plus a screenshot to `apps/android/build/shots/spike.png`.
-- `verify-pairing` ends with `PASS: paired over the wire, and the projects came from the bridge`, asserting `pair redeemed` (the one-time code redeemed through `POST /pair`), `paired ok` (the WebSocket opened with the URL-carried secret), and `projects 1` (the bridge's allowlisted projects, drawn on screen).
-- `verify-chat` ends with `PASS: the chat opened a real session and drew its transcript`, asserting the pairing chain plus `sessions 4`-style routing into the newest session and `transcript N` (its stored messages, drawn through the ported markdown pipeline).
+- `verify-pairing` ends with `PASS: paired over the wire, and the projects came from the bridge`, asserting `pair redeemed` (the one-time code redeemed through `POST /pair`), `paired ok` (the WebSocket opened with the URL-carried secret), and `recents N` (the bridge's sessions, drawn in PiChat's drawer).
+- `verify-chat` ends with `PASS: the chat opened a real session, drew its transcript, came back after a background stop, and a fresh launch landed on New Chat`. On the way it asserts:
+  - the pairing chain;
+  - `nav open <id>`: the shell clicked this repository's newest chat in the drawer;
+  - `snapshot N`: the chat's N stored messages reached PiChat's chat view;
+  - `launch resumed` and `restore open <id>`: after going home and `am kill`, which stops a background app the way Android does, a relaunch brought the chat back;
+  - `launch fresh` with no `restore open`: after `am force-stop`, which is closing the app, a relaunch landed on New Chat.
+- Both re-pair the phone with a throwaway bridge: afterwards pair it again with your own (`pair`, then scan).
 - The pairing state persists: the secret lives in the shell's Keystore-backed store, the bridge address in the page's localStorage; a later boot connects without pairing.
 
 **Failure branches:**
@@ -378,6 +384,8 @@ The native shell (apps/android, decision 2026-12-19) builds without Gradle or An
 - _"sha256 mismatch":_ a download was corrupted or the artifact changed upstream; delete the named file under `apps/android/tools/dl/` (or `tools/java/`) and run fetch-tools again.
 - _"INSTALL_FAILED_UPDATE_INCOMPATIBLE":_ a differently-signed build is installed; uninstall it (`adb uninstall dev.pirc.shell`) and install again.
 - _The screenshot shows the lock screen:_ the phone woke locked; unlock it and run the command again.
+- _The app says "This app and the laptop's bridge are different versions":_ the protocol changed (CHANGELOG.md). Restart the bridge from the same checkout (Ctrl+C, then `serve` again; live sessions stop and resume from disk on the next open) and install the APK built from it.
+- _The app says "Reconnecting to your laptop…" and never connects:_ the phone cannot reach the address it paired with. Paired over USB (`127.0.0.1`), the route is `adb reverse`, which is lost whenever adb reconnects (wireless debugging gets a new port): `adb reverse tcp:7778 tcp:7778` (the bridge's port) restores it, and the app finishes connecting by itself. Paired over the tailnet, open Tailscale on the phone.
 
 ## PiChat reference (UI upstream)
 
@@ -391,13 +399,40 @@ The shell's UI is ported **as is** from the phone's running PiChat — look, fee
   cd ~/Projects/personal/pichat-reference
   head=$(ssh -i ~/.ssh/pichat_termux_ed25519 -p 18022 localhost 'cd ~/projects/pichat && git rev-parse HEAD')
   ssh -i ~/.ssh/pichat_termux_ed25519 -p 18022 localhost \
-    'cd ~/projects/pichat && tar czf - public tools/visual' > pichat.tgz
-  rm -rf pichat/public pichat/tools
+    'cd ~/projects/pichat && tar czf - public src test java package.json tools/visual' > pichat.tgz
+  rm -rf pichat/public pichat/src pichat/test pichat/java pichat/package.json pichat/tools
   tar xzf pichat.tgz -C pichat && rm pichat.tgz
   echo "$head" > pichat/UPSTREAM.txt
   ```
 
-- The port rewrites only the transport seam: `api.js` and `sse-reader.js` (HTTP+SSE to pi-serve) become `@pirc/client` (WebSocket to the bridge). Tokens, themes, markdown, highlighting, gestures, sheets, the drawer and the fonts move over unchanged.
+- The copy holds `src/` too: pi-serve's wire mapping, which the visual check runs.
+- The port rewrites only the transport seam: `api.js` and `sse-reader.js` (HTTP+SSE to pi-serve) become `@pirc/client`'s `ChatBackend` (WebSocket to the bridge), and the pairing screen takes the bridge's link. Every other file under `public/` is copied byte for byte into `apps/android/assets/`, with its specs into `apps/android/test/`.
+
+### Follow a new PiChat commit
+
+1. Refresh the reference copy (above).
+2. Copy PiChat's changed files over the shell's: `rsync -a --exclude vendor/artifact --exclude sse-reader.js --exclude api.js --exclude pairing.js --exclude pairing-view.js --exclude fixture-agent.js --exclude index.html ~/Projects/personal/pichat-reference/pichat/public/ apps/android/assets/`. Then re-apply the recorded change to `model-plan.js` and merge `index.html` by hand (the manifest's `changed` entries say what each holds).
+3. Rewrite the manifest: `pnpm --filter android upstream ~/Projects/personal/pichat-reference/pichat`. It lists every file it cannot account for (a new PiChat file, a drifted copy) and writes nothing until each is ported, or listed with why.
+4. Port the matching PiChat specs from `test/` (paths `../public/` → `../assets/`), then `pnpm verify`.
+5. Check the look: `pnpm --filter android visual` must end with `0 of … pixels differ`.
+
+### Check the look (visual)
+
+```sh
+pnpm --filter android visual
+```
+
+**Prerequisites:** `firefox` on the PATH (headless; first run: 162.0), the reference copy with `public/` and `src/` (or `PICHAT_REFERENCE=<checkout>`), and the pinned pi (`pnpm install`). No phone, no network.
+
+It plays `apps/android/tools/visual/conversation.json` through a real bridge (pinned pi, scripted model), opens the chat in Pi RC as shipped (a stand-in answers only for the Java shell's `shellBridge`) and in PiChat's own modules, and compares the two 412×915 shots.
+
+**Verify:** the last line reads `4 transcript rows; 0 of 376980 pixels differ`; `apps/android/build/visual/` holds `pirc.png`, `pichat.png` and `diff.png`.
+
+**Failure branches:**
+
+- _Pixels differ:_ open `diff.png` (differences in red over a faded PiChat shot) and the two shots. A changed or replaced file has drawn new markup or styles; make it draw what PiChat draws.
+- _"no PiChat checkout":_ refresh the reference copy including `src/`.
+- _"the chat did not open with N rows":_ the app failed to boot or attach; the page's console lines are printed above the error.
 
 ## Agent tooling: Expo MCP server
 

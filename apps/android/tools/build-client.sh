@@ -6,8 +6,9 @@
 # Compiles each package from its entry file with explicit flags instead of its
 # tsconfig: the packages' configs include their tests (for vitest), which have no
 # place under the emitted tree, and set noEmit. The emitted import specifiers are
-# already browser-ready (relative imports carry .js); the one bare specifier,
-# '@pirc/protocol', is resolved by the page's import map.
+# already browser-ready (relative imports carry .js) but one: the client's bare
+# '@pirc/protocol', rewritten to the emitted protocol beside it, so the page
+# needs no import map (an inline script) and Node's specs load the same files.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -29,3 +30,8 @@ emit() {
 rm -rf assets/pirc
 emit protocol protocol
 emit client client
+sed -i "s#from '@pirc/protocol'#from '../protocol/index.js'#" assets/pirc/client/*.js
+if grep -lE "(from|import\()[[:space:]]*'@pirc/" assets/pirc/client/*.js; then
+  echo "a bare @pirc/ import is left in the emitted client" >&2
+  exit 1
+fi

@@ -6,8 +6,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Sending a message no longer waits for the whole chat to download first. The app downloaded the open chat's full history before every send, and again on every return to the app: 1.5 to 9.6 s for one chat, measured on the phone. It now keeps each chat's history current from the live events and downloads it again only after the connection drops.
+- Opening a chat with screenshots in it downloads much less: the bridge now sends tool screenshots at phone size (1280 px, JPEG) in the history, so one chat went from 3.7 MB to about 1 MB. Live replies still show screenshots at full size.
+- The bridge no longer crashes when a pi process exits while a large command (a prompt with photos) is still being written to it; that request now fails with pi's exit, and the bridge keeps serving.
+- The app no longer gets stuck on `boot failed: NotConnectedError` when it starts while the laptop is unreachable. It shows "Reconnecting to your laptop…" and finishes starting by itself once the laptop is back. An app and a bridge of different versions say so instead.
+
+### Changed
+
+- Protocol version 3 (`get_history`): update the bridge and the app together; a mismatched pair shows a version notice.
+
 ### Added
 
+- The app keeps your chats on the phone. A chat you have read before opens at once from the phone, even with the laptop unreachable, and the laptop then sends only what changed since: nothing, for a chat nothing happened in. The chat list and workspaces show at once at start-up and offline. Search now finds words inside chats you have read, with a snippet, not only titles.
+
+- The app remembers where you were when you switch away. If Android stops it in the background, switching back brings back the chat you had open and your unsent draft. Opening the app after closing it (swiping it away) starts on New Chat. A `pirc://pair` link or an `open` deep link still wins over the restore. `verify-chat` proves both rules (RUNBOOK.md, "Build the shell APK").
+- The app shows when it is waiting on the laptop instead of showing an empty or frozen screen. The waits show as the app's π mark with a light sweeping through its pixels, never as words. Opening a chat shows it in the middle of the card, where the home screen shows the logo, until the messages arrive. Your first message in a new chat appears at once, while the laptop creates the chat. Search, the drawer's first load and a model you pick show the mark small. Waits the phone answers from its own copy show nothing.
+
+### Fixed
+
+- The shell's window was white behind the page: the manifest shipped bare `Theme.Material.Light.NoActionBar`, so the keyboard's slide-in flashed over a white strip, the system bars drew light scrims into every dark surface (the drawer included), the status-bar icons were dark on the dark page, and the notification shade dimmed a white window. The shell now ships PiChat's proven window: a dark, page-colored background, transparent bars with no contrast scrims, and a dark WebView base that shows before the page paints (PiChat's `colors.xml`, `styles.xml`, `values-v29/styles.xml` and `ShellActivity`, ported).
+- A run started on the laptop no longer looks stuck: the page only marked itself streaming for runs it had sent, so a watched run drew settled activity rows ("Ran 3 commands") with no live label or dots while the agent was still thinking. The first assistant message of any run now marks the page live; the row shows "Thinking…" (or the running tool's kind of work) until the run settles.
+
+### Changed
+
+- The sideways gestures, on the phone (owner decisions 2026-12-19): the tab-swipe gesture is gone — chat, search and trash switch only by their buttons — and the drawer drag from closed starts only on the screen's left half or the composer, on every screen. An open drawer still drags closed from wherever it shows.
+
+### Added
+
+- The phone app now is PiChat's app, not a look-alike. The earlier shell views were rewritten by hand and only borrowed PiChat's styles, which is why the app looked broken on the phone. The shell now ships PiChat's own screens, drawer, sheets, gestures and chat byte for byte, talking to the bridge instead of pi-serve. It includes the drawer of recent chats, search by title, the usage ring, photo attachments and the model sheet. Back closes the topmost sheet first. A new check, `pnpm --filter android visual`, draws one real conversation in Pi RC and in PiChat and fails if a single pixel differs (RUNBOOK.md, "Check the look (visual)"). Not over the bridge yet: folder browsing, documents, trash, `!` commands, dictation and artifacts.
 - The native shell's client stack. `apps/android` now serves its UI from a loopback HTTP server in the shell, so the ported PiChat modules run as real ES modules, and `@pirc/client` runs inside the WebView over a browser platform adapter: WebSocket and `fetch` from the page, randomness from `crypto.getRandomValues`, the pairing secret through the shell's Keystore-backed store. The bridge accepts the WebSocket secret in the upgrade URL (`?secret=…`) for WebViews, whose `WebSocket` cannot send headers, and answers `POST /pair` with CORS headers for the shell's origin (headers keep working for `ws-request` and the Expo app). Try it with `pnpm --filter android verify-on-device` (RUNBOOK.md, "Build the shell APK").
 - Pairing and the session lists in the shell, in PiChat's look: the ported tokens, themes, fonts and logo; a pairing screen that takes the pasted `pirc://pair` link, scans the QR code with the camera, or opens the deep link from a scanned QR; a Keystore-backed secret; and the bridge's projects and sessions as day-grouped lists. `verify-pairing` proves the whole wire against a real bridge (RUNBOOK.md, "Build the shell APK").
 - The chat in the shell: PiChat's conversation view on the bridge's live sessions — replies stream as markdown with highlighted code and copy buttons, tool calls show their state and output, and the composer sends while pi is idle or offers **Steer**, **Queue** and **Stop** while it runs. The model sheet offers the GLM plan's choices, **GLM-5.3 Flash · Max** first (owner, 2026-12-19), applied with pi's `set_model` and `set_thinking_level`. `verify-chat` proves it against a real bridge, opening this repository's own newest session.

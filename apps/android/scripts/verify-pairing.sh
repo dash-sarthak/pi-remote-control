@@ -78,7 +78,7 @@ adb shell "am start -a android.intent.action.VIEW -d '$link'" dev.pirc.shell
 
 for _i in $(seq 1 40); do
   log=$(adb logcat -d -s pirc 2>/dev/null || true)
-  if grep -q 'paired ok' <<<"$log" && grep -q 'projects 1' <<<"$log"; then
+  if grep -q 'paired ok' <<<"$log" && grep -qE 'recents [0-9]+' <<<"$log"; then
     echo "PASS: paired over the wire, and the projects came from the bridge"
     grep -E 'page:' <<<"$log"
     exit 0

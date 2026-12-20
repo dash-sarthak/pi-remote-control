@@ -11,7 +11,7 @@
   <uses-permission android:name="android.permission.CAMERA" />
   <application
     android:label="Pi RC"
-    android:theme="@android:style/Theme.Material.Light.NoActionBar"
+    android:theme="@style/Shell"
     android:allowBackup="false"
     android:supportsRtl="true"
     android:usesCleartextTraffic="true"

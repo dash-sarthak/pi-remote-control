@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Runs the shell's web specs on Node, no device, no browser: the pure modules
-# (session grouping, pairing notes, time formatting) as plain ESM. With no path
-# arguments, Node's runner discovers test/*.test.mjs itself.
+# Runs the shell's web specs on Node, no device, no browser: PiChat's UI
+# modules and the shell's own, as plain ESM (Node's runner discovers
+# test/*.test.mjs). The compiled client the page imports is built first.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-exec node --test
+bash tools/build-client.sh >/dev/null
+exec node --test "$@"

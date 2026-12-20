@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, interactive-widget=resizes-content, viewport-fit=cover"
+    />
+    <title>PiChat reference: an opened chat</title>
+    <link rel="stylesheet" href="/pichat/styles/tokens.css" />
+    <link rel="stylesheet" href="/pichat/styles/app.css" />
+    <script type="module">
+      // PiChat's own modules, from the reference checkout (served at /pichat/),
+      // drawing the chat the check opened in Pi RC: the state is built through
+      // the same steps PiChat's app.js takes from boot to an opened, settled
+      // chat, from what pi-serve would have answered (check.mjs writes it,
+      // mapped with pi-serve's own src/pi-sessions.mjs).
+      import { buildSkeleton, renderApp } from '/pichat/render.js'
+      import { isPinnedToBottom } from '/pichat/scroll.js'
+      import * as s from '/pichat/state.js'
+      import { voiceFromStatus } from '/pichat/voice.js'
+
+      const c = await (await fetch('/case.json')).json()
+      let state = s.initialState()
+      state = s.setWorkspaces(state, c.workspaces, c.defaultPath, c.home)
+      state = s.setRecents(state, c.recents)
+      state = s.setOut(state, c.out)
+      state = s.setVoice(state, voiceFromStatus(state.voice, c.voice))
+      state = s.closeSearch(s.resumeSession(state, c.sessionId, c.cwd, []))
+      state = s.applyWire(state, c.snapshot)
+      state = s.applyWire(state, { type: 'settled' })
+      state = s.setRecents(state, c.recents)
+      state = s.setUsage(state, c.sessionId, c.usage)
+
+      const refs = buildSkeleton(document.querySelector('#app'))
+      renderApp(refs, state, { pinned: true, holding: false, greeting: '', now: Date.now(), frozen: false })
+      const atBottom = isPinnedToBottom(refs.transcript)
+      refs.chatPane.style.setProperty('--composer-h', `${refs.composer.getBoundingClientRect().height}px`)
+      if (atBottom) refs.transcript.scrollTop = refs.transcript.scrollHeight
+      document.body.dataset.rows = String(refs.transcript.children.length)
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>
