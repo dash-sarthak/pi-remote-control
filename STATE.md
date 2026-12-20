@@ -5,6 +5,25 @@ Architecture and decisions: [PLAN.md](PLAN.md). Operating procedures:
 [RUNBOOK.md](RUNBOOK.md). This file records findings, measurements, and
 in-flight work; newest snapshot first.
 
+## Placement decision (2026-12-20, evening) — PiChat stays top-level `pichat/`, not inside `apps/android`
+
+While planning the monorepo cleanup the owner asked whether PiChat should
+live inside the Android app's folder and left the call to the agent; decided
+against. The shell's copy of PiChat's UI already lives inside `apps/android`
+— `assets/` is PiChat's `public/` byte for byte under `UPSTREAM.json`, and
+that is the only part the app consumes. The full repo stays top-level
+because (1) `pnpm-workspace.yaml` owns `apps/*` — a nested npm project
+inside a pnpm workspace package mixes two package managers; (2) Node's test
+runner discovers recursively (verified on this phone, node 24: `node --test`
+from `apps/android/` picks up `nested/test/`), so PiChat's specs would ride
+the shell's gate; (3) `pichat/` is the phone's standalone pi-serve engine
+(phase 8's loopback backend) and the UI's upstream reference — a peer of
+`apps/android`, not a part of it; (4) the subtree history and the recorded
+owner decision target `pichat/`. Nothing reusable was deleted; the only
+deletion candidate remains `apps/mobile`, gated on the owner confirming
+shell parity (#16, #17). The phone's live checkout at `~/projects/pichat`
+keeps running until its migration issue (#42).
+
 ## Status snapshot (2026-12-20, evening) — work tracking live, PiChat merged, backlog filed
 
 **Work now runs through GitHub issues (AGENTS.md, Work tracking). PiChat
