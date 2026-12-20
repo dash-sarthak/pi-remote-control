@@ -73,6 +73,54 @@ Tailscale has no email-and-password accounts. You sign in through an identity pr
 - _Unreachable:_ `tailscale ping <phone>` from the laptop; check both devices are up in the admin console.
 - _Firewall:_ Tailscale is outbound-only; if a host firewall blocks the tailscale0 interface, allow it rather than opening ports.
 
+## Reach the laptop from anywhere (relay VPS)
+
+At home the phone reaches the bridge through `adb reverse` (USB) or wireless debugging. Away
+from home the laptop is unreachable by itself: the home line is carrier-grade NAT and has no
+IPv6 (verified 2026-12-20), so nothing on the internet can dial it. The relay VPS is the
+laptop's public door: the laptop keeps an SSH tunnel open to the VPS, and anyone dialing the
+VPS's port 2222 is answered by the **laptop's own sshd**, end to end — the VPS relays
+ciphertext and holds no secret. Provisioned 2026-12-20 (owner): Hetzner, Singapore, CPX02,
+Rocky Linux 10, €7.99/mo. The reasoning (provider, CGNAT evidence, alternatives rejected)
+lives in PLAN.md's Decisions: Transport, Relay, Certificates.
+
+> This section records the relay **as it stands today**: port 2222 answers with the laptop's
+> sshd, and the phone does not use it yet. PLAN.md phase 11 replaces that door with `wss://`
+> on port 443 ending at the bridge; its relay-switch slice rewrites this section, closes 2222
+> and takes the laptop's sshd off the internet.
+
+**Prerequisites:** the Hetzner account; firewall `relay-fw` with exactly two inbound rules —
+TCP 22 and TCP 2222 from Any IPv4/Any IPv6.
+
+Pieces (all verified working on 2026-12-20):
+
+| Piece        | Where                                                                                                                                                           | Contract                                                                                                                                                             |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Admin access | `root@5.223.36.55:22`, key `~/.ssh/id_ed25519`                                                                                                                  | The owner's personal key; full rights on the VPS                                                                                                                     |
+| Relay user   | VPS user `relay`, shell `/sbin/nologin`                                                                                                                         | Its `authorized_keys` is `restrict,port-forwarding,permitlisten="2222"` + `~/.ssh/pirc_relay_ed25519.pub` — that key can do nothing on the VPS but hold the listener |
+| Tunnel unit  | laptop `~/.config/systemd/user/pirc-relay.service`, enabled, with linger for `sarthak`                                                                          | `ssh -N -R 0.0.0.0:2222:127.0.0.1:22 relay@5.223.36.55`, keepalives, `Restart=on-failure` every 5 s                                                                  |
+| VPS sshd     | `GatewayPorts clientspecified` in `/etc/ssh/sshd_config.d/90-relay.conf`                                                                                        | Lets the tunnel bind the public 2222 listener                                                                                                                        |
+| VPS updates  | `dnf-automatic.timer` enabled, `apply_updates = yes`                                                                                                            | Security updates land without a maintainer                                                                                                                           |
+| Laptop sshd  | enabled; `PasswordAuthentication no`, `KbdInteractiveAuthentication no` in `/etc/ssh/sshd_config.d/90-pirc.conf`                                                | Key-only as seen from anywhere                                                                                                                                       |
+| Fingerprints | VPS ED25519 `SHA256:jd4/CuJHL/KSDN/40Un6Ba33+VDVwepUFii+7gBbDR4` (port 22); **laptop** ED25519 `SHA256:XZaIb0YXjlTReL3H/GSbsNWSPOkh719h+kIQRtg3E9A` (port 2222) | The phone pins the **laptop's** — a hostile VPS cannot impersonate it                                                                                                |
+
+**Verify:** from the laptop, `ssh-keyscan -T 6 -p 2222 5.223.36.55 | ssh-keygen -lf -` prints the
+laptop's own host keys — the ED25519 line must match `ssh-keygen -lf
+/etc/ssh/ssh_host_ed25519_key.pub`; then `ssh -p 2222 -o PubkeyAuthentication=no
+probe@5.223.36.55` must be refused with `(publickey,…)` and no `password` among the offered
+methods.
+
+**Failure branches:**
+
+- _Port 2222 refused or resets:_ the tunnel is down (`systemctl --user status pirc-relay`) or
+  the laptop's sshd is inactive (`systemctl status sshd`) — the listener exists only while both
+  live; or the `relay-fw` TCP 2222 rule is missing.
+- _The unit is gone after a reboot:_ linger is off — `loginctl show-user sarthak -p Linger`
+  must say `yes`; restore with `sudo loginctl enable-linger sarthak`.
+- _Admin login to the VPS starts failing:_ the key options in `/home/relay/.ssh/authorized_keys`
+  may have drifted, or the server/account was lost (rebuild recipe: this section is the
+  recipe; the fingerprints change on rebuild, and the phone must re-scan the new QR).
+
 ## Android Emulator without Android Studio (optional)
 
 > **Host status (verified 2026-10-16):** this machine currently **cannot** run the emulator —
