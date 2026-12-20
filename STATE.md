@@ -3,7 +3,9 @@
 Resume point for a fresh session. Binding standards: [AGENTS.md](AGENTS.md).
 Architecture and decisions: [PLAN.md](PLAN.md). Operating procedures:
 [RUNBOOK.md](RUNBOOK.md). This file records findings, measurements, and
-in-flight work; newest snapshot first.
+in-flight work; newest snapshot first. Keep the newest few snapshots here;
+move older ones to STATE-archive.md when the file sprawls (PiChat's 169 KB
+`pichat/STATE.md` gets the same treatment at its migration, #42).
 
 ## Placement decision (2026-12-20, evening) — PiChat stays top-level `pichat/`, not inside `apps/android`
 
