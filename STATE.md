@@ -5,6 +5,55 @@ Architecture and decisions: [PLAN.md](PLAN.md). Operating procedures:
 [RUNBOOK.md](RUNBOOK.md). This file records findings, measurements, and
 in-flight work; newest snapshot first.
 
+## Status snapshot (2026-12-20, evening) — work tracking live, PiChat merged, backlog filed
+
+**Work now runs through GitHub issues (AGENTS.md, Work tracking). PiChat
+lives in this repo under `pichat/`, and the whole branch history reached
+`main` through PR #45. Next action: the findings epic #15, smallest first:
+#36 (pin bump), then #37 (bridge ping/pong) and #40 (turbo cache).**
+
+- **Last merged:** PR #45 (closes #44): the pre-tracking branch
+  `feat/phase-5-pairing-sessions`, with the shell, phase 11, the decision
+  set, work tracking, and the PiChat subtree. This snapshot ships as the
+  session-close PR for #46.
+- **Backlog filed.** Epics: phases 5–12 are #7–#14 (label `phase`), and the
+  2026-12-20 findings are #15 (label `findings`). Sub-issues #16–#40 are
+  linked with `addSubIssue`. This afternoon's findings map to: pin drift
+  #36, heartbeat #37 (bridge ping/pong) then #38 (app-level heartbeat),
+  shrinker #39. Standalone: #42 (run the phone's PiChat deployment from this
+  checkout), #43 (branch protection, owner).
+- **PiChat subtree.** PiChat `main` (2d5ecb0, 271 commits) is merged under
+  `pichat/` with history. Its tree is identical to `preview/flat-surface`
+  (6c6eb4b), the branch the phone deploys, because `main` is only that
+  branch plus the PR #1 merge commit. `pichat/CLAUDE.md -> AGENTS.md`
+  satisfies the parity test. Root prettier and eslint skip `pichat/`, and
+  pnpm and turbo never see it. The merge commit skipped hooks, so root
+  lint-staged would not reformat PiChat's 342 files; commitlint was run on
+  its message by hand.
+- **`just check` only runs on the phone.** The Justfile's shell is Termux's
+  bash, and `native` builds against Termux's `$PREFIX`. On the laptop,
+  `npm ci`, prettier and `tsc` pass inside `pichat/`; `node --test` passes
+  1,569 of 1,607. The 19 failures are all Termux-only: Termux's bash
+  interpreter, the `nodump.node` addon, and vendor files from `just setup`.
+  The phone run belongs to #42, along with the hard-coded
+  `$HOME/projects/pichat` in `tools/pi-serve-daemon`, `pi-serve-pid`, and
+  `pi-serve-helpers.sh`.
+- **New finding: turbo replays the harness-parity test from cache (#40).**
+  `pnpm verify` reported `cache hit` for `@pirc/tooling:test` after the
+  subtree merge, although that test reads the whole repo. Run directly, it
+  fails without `pichat/CLAUDE.md`. CI runs uncached, so only local runs are
+  fooled. Until #40 lands, run that test directly after changing files
+  outside `packages/tooling`.
+- **Owner actions open:** #43 (branch protection on `main`, and the
+  `project` scope: `gh project create` was refused for lack of it, so no
+  board exists yet), #29 (disable the laptop's sshd, drop `relay-fw` TCP
+  2222), and the question #41 (recents banner or silent retry).
+- **Phone clone not yet pulled.** `~/projects/pi-remote-control` on the
+  phone is still at `7161164` on `feat/phase-5-pairing-sessions`, a branch
+  now deleted on GitHub. No phone was on adb this session (RUNBOOK.md, the
+  USB ssh route). Next time it is, run `git fetch --prune`, `git switch main`
+  and `git pull` there, or let PiChat run them on the phone.
+
 ## Status snapshot (2026-12-20, afternoon) — mobile data proven, four findings open
 
 **The relay route works on mobile data (phase 11 slice 4, first half), and the
