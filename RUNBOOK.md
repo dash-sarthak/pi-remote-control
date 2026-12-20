@@ -225,6 +225,41 @@ The bridge serves pi sessions to phones over a WebSocket. Every session offers t
 - _Exit 2, `usage: serve …` logged:_ no config was given, or an option is unknown.
 - _Exit 1, `"msg":"bridge failed to start"` with `EADDRINUSE`:_ the port is taken, often by another bridge. Stop that one, or set another `port` in the config.
 
+### Keep the bridge running (systemd user service)
+
+A bridge started from a terminal or an agent session dies with it, and the phone then shows "Reconnecting to your laptop…" for good. On the owner's laptop the bridge runs as a user service instead (installed 2026-12-20), so it starts at boot (linger is on for `sarthak`), restarts 5 s after any exit, and logs to the journal.
+
+1. The unit, `~/.config/systemd/user/pirc-bridge.service`:
+
+   ```ini
+   [Unit]
+   Description=Pi RC bridge: serves pi sessions to the paired phone (loopback, port 7778)
+   After=network-online.target
+
+   [Service]
+   WorkingDirectory=%h/Projects/personal/pi-remote-control
+   Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
+   ExecStart=%h/.local/bin/pnpm --silent --filter @pirc/bridge serve --config %h/.config/pirc/bridge-usb.json
+   Restart=always
+   RestartSec=5
+
+   [Install]
+   WantedBy=default.target
+   ```
+
+   It runs through `pnpm`, like step 2, so the pinned pi CLI from `apps/bridge`'s `node_modules/.bin` comes first on `PATH`. It serves `bridge-usb.json` (loopback, port 7778), the config the phone is paired with.
+
+2. Install it: `systemctl --user daemon-reload && systemctl --user enable --now pirc-bridge.service`.
+3. Restart it after pulling bridge changes: `systemctl --user restart pirc-bridge.service`. Stop it before starting a bridge by hand on the same port.
+
+**Verify:** `systemctl --user is-active pirc-bridge.service` prints `active`; `journalctl --user -u pirc-bridge.service -o cat` shows `"msg":"bridge listening"` and `"msg":"bridge ready"`, then `"msg":"phone connected"` once the phone's route is up (over USB, `adb reverse tcp:7778 tcp:7778`).
+
+**Failure branches:**
+
+- _`EADDRINUSE` in the journal, the unit restarting every 5 s:_ a hand-started bridge holds 7778. Stop it (`pgrep -af 'src/cli/serve.ts'`).
+- _Bridge active but the phone keeps "Reconnecting…":_ the route is missing, not the bridge. `adb devices` is empty when the phone's wireless debugging switched itself off: turn it on again on the phone, then re-run `adb reverse tcp:7778 tcp:7778`.
+- _Gone after a reboot:_ linger is off (`loginctl show-user sarthak -p Linger`); see the relay section's failure branches.
+
 ## Send the bridge a request (ws-request)
 
 `ws-request` is a stand-in for the phone until the app speaks the protocol. It sends one request and prints every frame from the bridge as one JSON line on stdout. Request types are listed in [packages/protocol/README.md](packages/protocol/README.md).
