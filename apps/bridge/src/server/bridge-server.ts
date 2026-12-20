@@ -44,6 +44,9 @@ export { CLOSE_CODE_SHUTDOWN, CLOSE_CODE_UNPAIRED };
 /** How often connected phones are re-checked against the pairing store, by default. */
 export const DEFAULT_REVOCATION_CHECK_MS = 2_000;
 
+/** How often connected phones are pinged, by default; see {@link BridgeServerOptions.pingIntervalMs}. */
+export const DEFAULT_PING_INTERVAL_MS = 10_000;
+
 /** Options for {@link BridgeServer.start}. */
 export interface BridgeServerOptions {
   readonly host: string;
@@ -55,6 +58,12 @@ export interface BridgeServerOptions {
   readonly logger: Logger;
   /** Interval between revocation checks; defaults to {@link DEFAULT_REVOCATION_CHECK_MS}. */
   readonly revocationCheckMs?: number;
+  /**
+   * Interval between liveness pings; defaults to {@link DEFAULT_PING_INTERVAL_MS}. A phone
+   * that has not answered the previous ping is dropped, so a stalled connection
+   * lasts at most two intervals.
+   */
+  readonly pingIntervalMs?: number;
   /**
    * Serve `https://` and `wss://` with this certificate and key instead of plain
    * `http://` and `ws://`. The files are read again when they change (see
@@ -82,11 +91,21 @@ export interface BridgeServerOptions {
  * are answered with `invalid_request` and never close the socket. A phone
  * whose pairing is revoked is disconnected with {@link CLOSE_CODE_UNPAIRED}
  * within one revocation check.
+ *
+ * Every {@link BridgeServerOptions.pingIntervalMs} each phone is pinged at the
+ * WebSocket level, which phones answer without any app code. A phone that has
+ * not answered its previous ping is dropped without a close frame: the bridge's
+ * side of a stalled path (a radio handoff, a carrier NAT rebind) is freed
+ * within two intervals instead of waiting for TCP, and the phone reconnects
+ * and resyncs as after any other drop.
  */
 export class BridgeServer {
   private readonly sockets = new Map<WebSocket, PairedClient>();
+  /** Phones whose last ping has not been answered yet. */
+  private readonly awaitingPong = new WeakSet<WebSocket>();
   private readonly unsubscribe: (() => void)[];
   private readonly revocationTimer: NodeJS.Timeout;
+  private readonly pingTimer: NodeJS.Timeout;
   private readonly shrinkHistory: HistoryImageShrinker = createHistoryImageShrinker();
 
   private constructor(
@@ -101,6 +120,7 @@ export class BridgeServer {
     /** Port the server is bound to. */
     readonly port: number,
     revocationCheckMs: number,
+    pingIntervalMs: number,
   ) {
     http.on('request', (request, response) => {
       handleBridgeHttp(request, response, pairing, logger).catch((error: unknown) => {
@@ -124,6 +144,10 @@ export class BridgeServer {
       void this.dropRevoked();
     }, revocationCheckMs);
     this.revocationTimer.unref();
+    this.pingTimer = setInterval(() => {
+      this.pingEveryPhone();
+    }, pingIntervalMs);
+    this.pingTimer.unref();
   }
 
   /**
@@ -165,6 +189,7 @@ export class BridgeServer {
       options.host,
       port,
       options.revocationCheckMs ?? DEFAULT_REVOCATION_CHECK_MS,
+      options.pingIntervalMs ?? DEFAULT_PING_INTERVAL_MS,
     );
   }
 
@@ -181,6 +206,7 @@ export class BridgeServer {
   /** Disconnects every phone with {@link CLOSE_CODE_SHUTDOWN} and stops listening. Live sessions keep running. */
   async close(): Promise<void> {
     clearInterval(this.revocationTimer);
+    clearInterval(this.pingTimer);
     this.tlsWatcher?.stop();
     for (const stop of this.unsubscribe) stop();
     for (const socket of this.sockets.keys()) {
@@ -233,10 +259,34 @@ export class BridgeServer {
     socket.on('error', (error) => {
       log.warn({ err: error }, 'phone socket error');
     });
+    socket.on('pong', () => {
+      this.awaitingPong.delete(socket);
+    });
     socket.on('message', (data, isBinary) => {
       void this.handleFrame(socket, log, data, isBinary);
     });
     send(socket, { type: 'hello', protocolVersion: PROTOCOL_VERSION });
+  }
+
+  /**
+   * Pings every phone. One that has not answered its previous ping is dropped
+   * without a close frame: the path stalled (no frame would get through), so the
+   * socket would otherwise stay open until TCP gave up, about 90 s on mobile data.
+   */
+  private pingEveryPhone(): void {
+    for (const [socket, client] of this.sockets) {
+      if (socket.readyState !== WebSocket.OPEN) continue;
+      if (this.awaitingPong.delete(socket)) {
+        this.logger.warn(
+          { clientId: client.id, clientName: client.name },
+          'disconnected an unresponsive phone',
+        );
+        socket.terminate();
+        continue;
+      }
+      this.awaitingPong.add(socket);
+      socket.ping();
+    }
   }
 
   /** Closes the sockets of clients whose pairing was revoked since they connected. */
