@@ -43,6 +43,20 @@ Claude Code and pi must behave identically in this repository. Both read the sam
 - **Document as you build.** Behaviour that is not written in a Markdown file does not exist for the next agent. Module design goes in the workspace README (for example [apps/bridge/README.md](apps/bridge/README.md)); procedures go in RUNBOOK.md; decisions go in PLAN.md; session findings, measurements, and in-flight work go in [STATE.md](STATE.md).
 - **Phones only.** The app targets Android and iOS. Do not add web or desktop targets or web-only code paths.
 
+## Work tracking
+
+Work is tracked in GitHub issues. Terms: a **phase** is an epic, a parent issue labeled `phase` (one per open phase in PLAN.md); a **slice** is a sub-issue of a phase; a standalone fix or task is a plain issue. Defects found in testing go under the open `findings` epic. The repository's Project board groups issues by parent for the roadmap view.
+
+1. Every unit of work starts as an issue. Its title follows Conventional Commits (`feat: …`, `fix(bridge): …`, `docs: …`).
+2. One issue = one branch = one PR. Branch name: `<type>/issue-<n>-<slug>`, for example `fix/issue-42-bridge-ping`.
+3. The PR body says `Closes #<n>`, what changed, and the verification evidence: the `pnpm verify` result, the names of the new tests, and any on-device or measured check. No PR without evidence.
+4. `main` moves only through PRs, merged with merge commits. Never squash or rebase-merge: the per-commit trail is the history.
+5. CI (`pnpm verify` and `pnpm build`) must be green before merge. Once it is, the agent merges its own PR without asking. Risky changes wait for the owner's explicit approval: deploy or service config (the relay, systemd units, certificates), anything that spends money, data loss, and destructive operations.
+6. Merged branches are deleted right after the merge, on the remote and locally.
+7. **Session open:** read [STATE.md](STATE.md), then `gh issue list --state open`, then this file.
+8. **Session close:** update STATE.md (last merged PR, in flight, open questions, next action) and ship it as a `chore` PR through the same flow; never ask the owner first. Leave no uncommitted work.
+9. A question only the owner can answer becomes an issue labeled `question`, plus a line in STATE.md. Do not block on it: take the next issue.
+
 ## Conventions
 
 - TypeScript strict everywhere (`tsconfig.base.json`); type-aware `strictTypeChecked` lint; no `any` without a comment explaining why.
@@ -60,6 +74,7 @@ Claude Code and pi must behave identically in this repository. Both read the sam
 ## PR checklist
 
 - [ ] `pnpm verify` green locally
+- [ ] The PR closes its issue (`Closes #<n>`) and carries the verification evidence (Work tracking)
 - [ ] New behaviour has an output-oriented test written before the code, or the change is trivially mechanical
 - [ ] Docs updated: module README for design, RUNBOOK.md for procedures, PLAN.md for decisions and status
 - [ ] Notable user-visible changes get a [CHANGELOG.md](CHANGELOG.md) entry under `[Unreleased]`
