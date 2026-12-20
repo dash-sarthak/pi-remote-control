@@ -24,12 +24,22 @@ import {
 import { formatPairingLink } from '@pirc/protocol';
 import type { WebSocketLike } from '../../src/index.js';
 
+/** One `get_history` answer, as the bridge logged it. */
+export interface HistorySent {
+  readonly sessionId: string;
+  readonly from: number;
+  readonly count: number;
+  readonly sent: number;
+}
+
 /** A real bridge for client tests: pinned pi, scripted model, pairing, one project. */
 export interface TestBridge {
   /** `ws://127.0.0.1:<port>` */
   readonly url: string;
   /** The one allowlisted project. */
   readonly project: string;
+  /** The scripted model every session talks to; `release` lets held replies finish. */
+  readonly model: ScriptedModelServer;
   readonly pairing: PairingStore;
   /** Pairs a client directly and returns its secret. */
   readonly pairedSecret: (name?: string) => Promise<string>;
@@ -39,10 +49,62 @@ export interface TestBridge {
   readonly restartServer: () => Promise<void>;
   /** Stops the WebSocket server only; `restartServer` brings it back. */
   readonly stopServer: () => Promise<void>;
+  /**
+   * The type of every request the bridge has received since the last
+   * {@link TestBridge.forgetRequests}, in order, read from the bridge's log;
+   * a pi command reads `pi_command:<its type>`.
+   */
+  readonly requests: () => string[];
+  /**
+   * Every `get_history` answer since the last {@link TestBridge.forgetRequests}:
+   * where it started, how long the history was, and how many messages it sent.
+   */
+  readonly historiesSent: () => HistorySent[];
+  readonly forgetRequests: () => void;
   readonly dispose: () => Promise<void>;
 }
 
 const silent = createLogger({ component: 'test', level: 'fatal', write: () => undefined });
+
+/**
+ * A debug logger that hands the type of each request the server receives
+ * to `heard`, and each history it sends to `sent`.
+ */
+function requestLogger(
+  heard: (type: string) => void,
+  sent: (history: HistorySent) => void,
+): ReturnType<typeof createLogger> {
+  return createLogger({
+    component: 'test',
+    level: 'debug',
+    write: (line) => {
+      const record = JSON.parse(line) as {
+        msg?: unknown;
+        requestType?: unknown;
+        commandType?: unknown;
+        sessionId?: unknown;
+        from?: unknown;
+        count?: unknown;
+        sent?: unknown;
+      };
+      if (record.msg === 'history sent') {
+        sent({
+          sessionId: String(record.sessionId),
+          from: Number(record.from),
+          count: Number(record.count),
+          sent: Number(record.sent),
+        });
+        return;
+      }
+      if (record.msg !== 'request received' || typeof record.requestType !== 'string') return;
+      heard(
+        typeof record.commandType === 'string'
+          ? `${record.requestType}:${record.commandType}`
+          : record.requestType,
+      );
+    },
+  });
+}
 
 /**
  * Starts a bridge whose sessions run the pinned pi against a scripted model.
@@ -74,12 +136,18 @@ export async function startTestBridge(
     logger: silent,
     closeGraceMs: 1_000,
   });
+  let received: string[] = [];
+  let histories: HistorySent[] = [];
+  const serverLogger = requestLogger(
+    (type) => received.push(type),
+    (history) => histories.push(history),
+  );
   let server: BridgeServer | undefined = await BridgeServer.start({
     host: '127.0.0.1',
     port: 0,
     registry,
     pairing,
-    logger: silent,
+    logger: serverLogger,
     revocationCheckMs: 50,
   });
   const port = server.port;
@@ -91,11 +159,18 @@ export async function startTestBridge(
   return {
     url,
     project,
+    model,
     pairing,
     pairedSecret: (name) => pairTestClient(pairing, name),
     pairingLink: async () =>
       formatPairingLink({ bridgeUrl: url, code: (await pairing.issueCode()).code }),
     stopServer,
+    requests: () => [...received],
+    historiesSent: () => [...histories],
+    forgetRequests: () => {
+      received = [];
+      histories = [];
+    },
     restartServer: async () => {
       await stopServer();
       server = await BridgeServer.start({
@@ -103,7 +178,7 @@ export async function startTestBridge(
         port,
         registry,
         pairing,
-        logger: silent,
+        logger: serverLogger,
         revocationCheckMs: 50,
       });
     },

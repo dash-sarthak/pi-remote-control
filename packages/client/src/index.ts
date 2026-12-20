@@ -46,3 +46,35 @@ export {
   type SessionMirrorOptions,
   type WhileRunning,
 } from './session-mirror.js';
+export {
+  createThinkingTimer,
+  modelInfo,
+  thinkingLevelsOf,
+  usageOf,
+  wireEvent,
+  wireMessage,
+  type ChatUsage,
+  type ModelInfo,
+  type PiContextUsage,
+  type PiSessionStats,
+  type WireBlock,
+  type WireEvent,
+  type WireImage,
+  type WireMessage,
+} from './pichat-wire.js';
+export { MemoryStore, type LocalStore } from './local-store.js';
+export {
+  ChatStore,
+  type ChatStoreOptions,
+  type StoredChat,
+  type StoredHit,
+  type StoredMark,
+} from './chat-store.js';
+export {
+  ChatBackend,
+  type ChatBackendOptions,
+  type ModelChoice,
+  type RecentChat,
+  type SearchHit,
+  type Workspaces,
+} from './chat-backend.js';
