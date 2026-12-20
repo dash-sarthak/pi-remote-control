@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ### Fixed
 
+- Picking GLM-5.4 in the app's model sheet now works on laptop sessions instead of failing with "Model not found: zai-coding-cn/glm-5.4". The bridge's pi is now 1.10.0, whose catalog has the model; 1.4.0 did not.
 - A phone whose pairing was revoked now goes back to "Pair with your laptop" instead of showing "Reconnecting to your laptop…" for good. The app could not read the laptop's "not paired" answer, because the bridge left out the browser permission headers (CORS) on that check.
 
 ### Added
