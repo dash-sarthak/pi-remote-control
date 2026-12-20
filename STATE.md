@@ -7,6 +7,37 @@ in-flight work; newest snapshot first. Keep the newest few snapshots here;
 move older ones to STATE-archive.md when the file sprawls (PiChat's 169 KB
 `pichat/STATE.md` gets the same treatment at its migration, #42).
 
+## Status snapshot (2026-12-20, late evening) — phone session: placement, hygiene, metadata, per-surface rescoping
+
+**PiChat (the phone) ran this session directly on the monorepo clone: synced
+it to `main` (the pull the previous snapshot queued), recorded the PiChat
+placement decision, landed three hygiene PRs, and rescoped phase 10 to
+per-surface tools. Next on the laptop: findings epic #15 smallest-first
+(#36, the pi pin bump), then the docs restructure #53.**
+
+- **Phone clone synced.** `git fetch --prune`, `git switch main`, reset to
+  `origin/main` @ 808a3c9; `pnpm install --frozen-lockfile` (28 s) and
+  `pnpm verify` green locally (node 24.22.3, corepack pnpm 10.34.7, 300
+  tests); the harness-parity test run directly per #40 — 7/7.
+- **Placement decision (#48, PR #49).** PiChat stays top-level `pichat/`;
+  nesting it inside `apps/android` was weighed and rejected (section below).
+- **Hygiene quick wins (#50, PR #54).** The stale `dev:android` script
+  (Expo) deleted; the no-op turbo `build` removed — CI runs `pnpm verify`
+  alone; AGENTS.md's commands and merge-policy lines updated; PLAN.md's
+  false "CI builds and signs the APK" claim corrected.
+- **Repo metadata (#51, PR #55).** A STATE rotation rule; PR template, a
+  work-item issue template, CODEOWNERS — ready for branch protection (#43).
+- **Per-surface tools (#52, PR #56).** Phase 10 rescoped per the owner's
+  directive (different surfaces, no forced parity): the guards are the only
+  shared extensions (#25), `web_search`/`fetch` are opt-in for laptop
+  sessions (#26), device-bound tools are never ported; the Tool policy
+  decision row records it; #12 retitled, #25 and #26 updated in the tracker.
+- **Filed, not yet done:** #53 — decisions as ADRs, the RUNBOOK split, and
+  `docs/architecture.md` with the shared / phone-only / laptop-only split.
+- **Gotcha:** commitlint rejects commit subjects that start sentence-case
+  (`chore(metadata): STATE …` failed `subject-case`); start with a
+  lowercase verb.
+
 ## Placement decision (2026-12-20, evening) — PiChat stays top-level `pichat/`, not inside `apps/android`
 
 While planning the monorepo cleanup the owner asked whether PiChat should
