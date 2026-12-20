@@ -7,12 +7,10 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
     "test": "turbo run test",
     "dev:bridge": "pnpm --filter @pirc/bridge dev",
-    "dev:android": "pnpm --filter mobile android",
     "prepare": "husky",
     "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm format:check",
     "format:check": "prettier --check .",
