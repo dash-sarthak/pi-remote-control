@@ -75,59 +75,45 @@ Tailscale has no email-and-password accounts. You sign in through an identity pr
 
 ## Reach the laptop from anywhere (relay VPS)
 
-At home the phone reaches the bridge through `adb reverse` (USB) or wireless debugging. Away
-from home the laptop is unreachable by itself: the home line is carrier-grade NAT and has no
-IPv6 (verified 2026-12-20), so nothing on the internet can dial it. The relay VPS is the
-laptop's public door: the laptop keeps an SSH tunnel open to the VPS, and anyone dialing the
-VPS's port 2222 is answered by the **laptop's own sshd**, end to end — the VPS relays
-ciphertext and holds no secret. Provisioned 2026-12-20 (owner): Hetzner, Singapore, CPX02,
-Rocky Linux 10, €7.99/mo. The reasoning (provider, CGNAT evidence, alternatives rejected)
-lives in PLAN.md's Decisions: Transport, Relay, Certificates.
+The phone reaches the bridge from any network, at home too, through a relay VPS. The laptop is unreachable by itself: the home line is carrier-grade NAT and has no IPv6 (verified 2026-12-20), so nothing on the internet can dial it. Instead the laptop keeps an SSH tunnel open to the VPS, and the VPS's public port 443 forwards, byte for byte, to the bridge on the laptop's loopback. TLS ends at the bridge, with a Let's Encrypt certificate for the VPS's IP whose key never leaves the laptop, so the VPS relays ciphertext and holds no secret. Port 80 forwards the same way for Let's Encrypt's renewal challenges. Decisions and reasoning: PLAN.md, Decisions: Transport, Relay, Certificates; phase 11.
 
-> This section records the relay **as it stands today**: port 2222 answers with the laptop's
-> sshd, and the phone does not use it yet. PLAN.md phase 11 replaces that door with `wss://`
-> on port 443 ending at the bridge; its relay-switch slice rewrites this section, closes 2222
-> and takes the laptop's sshd off the internet.
+Provisioned 2026-12-20 (owner): Hetzner, Singapore, CPX02, Rocky Linux 10, `5.223.36.55`, €7.99/mo. Switched to `wss://` on 2026-12-20 (phase 11, slice 3).
 
-**Prerequisites:** the Hetzner account; firewall `relay-fw` with exactly two inbound rules —
-TCP 22 and TCP 2222 from Any IPv4/Any IPv6.
-
-> **Open finding (2026-12-20):** the VPS answers unfiltered — a port with no listener refuses at
-> once instead of timing out — so `relay-fw` is not attached to the server (or allows
-> everything). Attach it in the Hetzner console (Firewalls → `relay-fw` → Apply to → the
-> server) and add inbound TCP 80 and TCP 443. Until then only sshd (22) and the tunnel's
-> listeners answer, so nothing else is exposed, but the firewall is the intended second layer.
+**Prerequisites:** the Hetzner account. Firewall `relay-fw`, applied to the server, with inbound TCP 22, TCP 80, TCP 443, and ICMP from Any IPv4/Any IPv6; everything else is dropped (a port without a rule times out).
 
 Pieces (all verified working on 2026-12-20):
 
-| Piece          | Where                                                                                                                                                              | Contract                                                                                                                                                                                                                                                                                                                                                                                                         |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Admin access   | `root@5.223.36.55:22`, key `~/.ssh/id_ed25519`                                                                                                                     | The owner's personal key; full rights on the VPS                                                                                                                                                                                                                                                                                                                                                                 |
-| Relay user     | VPS user `relay`, shell `/sbin/nologin`                                                                                                                            | Its `authorized_keys` is `restrict,port-forwarding,permitlisten="2222",permitlisten="80",permitlisten="443"` + `~/.ssh/pirc_relay_ed25519.pub` — that key can do nothing on the VPS but hold those listeners (80 and 443 added 2026-12-20 for phase 11; the previous file is `authorized_keys.bak-2222`)                                                                                                         |
-| Tunnel unit    | laptop `~/.config/systemd/user/pirc-relay.service`, enabled, with linger for `sarthak`                                                                             | `ssh -N -R 0.0.0.0:2222:127.0.0.1:22 relay@5.223.36.55`, keepalives, `Restart=on-failure` every 5 s                                                                                                                                                                                                                                                                                                              |
-| VPS sshd       | `GatewayPorts clientspecified` in `/etc/ssh/sshd_config.d/90-relay.conf`                                                                                           | Lets the tunnel bind the public 2222 listener                                                                                                                                                                                                                                                                                                                                                                    |
-| VPS low ports  | `net.ipv4.ip_unprivileged_port_start = 80` in `/etc/sysctl.d/90-pirc-relay.conf` (2026-12-20)                                                                      | Lets the non-root tunnel hold the public 80 and 443 listeners; the relay key's `permitlisten` still decides which ports it may take                                                                                                                                                                                                                                                                              |
-| VPS updates    | `dnf-automatic.timer` enabled, `apply_updates = yes`                                                                                                               | Security updates land without a maintainer                                                                                                                                                                                                                                                                                                                                                                       |
-| Laptop sshd    | enabled; `PasswordAuthentication no`, `KbdInteractiveAuthentication no` in `/etc/ssh/sshd_config.d/90-pirc.conf`                                                   | Key-only as seen from anywhere                                                                                                                                                                                                                                                                                                                                                                                   |
-| Fingerprints   | VPS ED25519 `SHA256:jd4/CuJHL/KSDN/40Un6Ba33+VDVwepUFii+7gBbDR4` (port 22); **laptop** ED25519 `SHA256:XZaIb0YXjlTReL3H/GSbsNWSPOkh719h+kIQRtg3E9A` (port 2222)    | The phone pins the **laptop's** — a hostile VPS cannot impersonate it                                                                                                                                                                                                                                                                                                                                            |
-| IP certificate | laptop `~/.local/state/pirc/letsencrypt/` (Certbot `--config-dir config --work-dir work --logs-dir logs`); Certbot 5.12.1 installed with `uv tool install certbot` | Let's Encrypt `shortlived` (160 h) certificate for `IP Address:5.223.36.55`, key on the laptop only; chain YE2 → Root YE → ISRG Root X2 → ISRG Root X1. Issued by `certbot certonly --standalone --http-01-address 127.0.0.1 --http-01-port 8080 --required-profile shortlived --ip-address 5.223.36.55` while a tunnel forwards public 80 to laptop 8080. Renewal is not automated yet (phase 11, relay switch) |
+| Piece          | Where                                                                                                                                                    | Contract                                                                                                                                                                                                                                                                                                                                                 |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Admin access   | `root@5.223.36.55:22`, key `~/.ssh/id_ed25519`                                                                                                           | The owner's personal key; full rights on the VPS                                                                                                                                                                                                                                                                                                         |
+| Relay user     | VPS user `relay`, shell `/sbin/nologin`                                                                                                                  | Its `authorized_keys` is `restrict,port-forwarding,permitlisten="80",permitlisten="443"` + `~/.ssh/pirc_relay_ed25519.pub`: that key can do nothing on the VPS but hold those two listeners. Earlier versions: `authorized_keys.bak-2222`, `.bak-spike`                                                                                                  |
+| VPS sshd       | `/etc/ssh/sshd_config.d/90-relay.conf`: `GatewayPorts clientspecified`, and `Match User relay` with `ClientAliveInterval 15`, `ClientAliveCountMax 3`    | Lets the tunnel bind public listeners, and drops a dead tunnel session within about 45 s so a redialed tunnel can take 443 again                                                                                                                                                                                                                         |
+| VPS low ports  | `net.ipv4.ip_unprivileged_port_start = 80` in `/etc/sysctl.d/90-pirc-relay.conf`                                                                         | Lets the non-root tunnel hold 80 and 443; the relay key's `permitlisten` still decides which ports                                                                                                                                                                                                                                                       |
+| VPS updates    | `dnf-automatic.timer` enabled, `apply_updates = yes`                                                                                                     | Security updates land without a maintainer                                                                                                                                                                                                                                                                                                               |
+| Tunnel unit    | laptop `~/.config/systemd/user/pirc-relay.service`, enabled, with linger for `sarthak`                                                                   | `ssh -N -R 0.0.0.0:443:127.0.0.1:8443 -R 0.0.0.0:80:127.0.0.1:8080 relay@5.223.36.55` with `ServerAliveInterval=15`, `ExitOnForwardFailure=yes`, `Restart=always` every 5 s. Previous version: `pirc-relay.service.bak-2222`                                                                                                                             |
+| Bridge         | `pirc-bridge.service` serving `~/.config/pirc/bridge-relay.json` ("Keep the bridge running")                                                             | `"host": "127.0.0.1"`, `"port": 8443`, `"tls"` naming the certificate's `live/…/fullchain.pem` and `privkey.pem`, `"publicUrl": "wss://5.223.36.55"`                                                                                                                                                                                                     |
+| IP certificate | laptop `~/.local/state/pirc/letsencrypt/` (Certbot `--config-dir config --work-dir work --logs-dir logs`); Certbot 5.12.1 from `uv tool install certbot` | Let's Encrypt `shortlived` (160 h) certificate for `IP Address:5.223.36.55`; chain YE2 → Root YE → ISRG Root X2 → ISRG Root X1. First issued with `certbot certonly --standalone --http-01-address 127.0.0.1 --http-01-port 8080 --required-profile shortlived --ip-address 5.223.36.55`; the renewal settings live in `config/renewal/5.223.36.55.conf` |
+| Renewal        | `pirc-cert-renew.timer` (enabled): every 6 h at :17, 3 min after boot, missed runs caught up, up to 15 min random delay; runs `pirc-cert-renew.service`  | `certbot renew --non-interactive --no-random-sleep-on-renew` with the three directories above. Certbot renews only when due; the bridge picks up the new files within 60 s. On failure `OnFailure=pirc-cert-renew-failed.service` shows a critical desktop notification, "Relay certificate renewal failed"                                              |
+| Laptop sshd    | `PasswordAuthentication no`, `KbdInteractiveAuthentication no` in `/etc/ssh/sshd_config.d/90-pirc.conf`                                                  | No longer reachable from the internet (2222 is gone). Disable it unless you use it: `sudo systemctl disable --now sshd`                                                                                                                                                                                                                                  |
+| Fingerprint    | VPS ED25519 `SHA256:jd4/CuJHL/KSDN/40Un6Ba33+VDVwepUFii+7gBbDR4` (port 22)                                                                               | Check it when you log in as admin                                                                                                                                                                                                                                                                                                                        |
 
-**Verify:** from the laptop, `ssh-keyscan -T 6 -p 2222 5.223.36.55 | ssh-keygen -lf -` prints the
-laptop's own host keys — the ED25519 line must match `ssh-keygen -lf
-/etc/ssh/ssh_host_ed25519_key.pub`; then `ssh -p 2222 -o PubkeyAuthentication=no
-probe@5.223.36.55` must be refused with `(publickey,…)` and no `password` among the offered
-methods.
+**Pair the phone through the relay:** `pnpm --silent --filter @pirc/bridge pair --config ~/.config/pirc/bridge-relay.json`, then scan the QR code with the phone's camera (it opens Pi RC). The link carries `wss://5.223.36.55`, so the same pairing works on every network.
+
+**Verify:**
+
+- `curl -sS -o /dev/null -w '%{http_code} %{ssl_verify_result}\n' https://5.223.36.55/auth` prints `401 0`: the bridge answered through the relay, and the certificate verified.
+- `systemctl --user is-active pirc-relay.service pirc-bridge.service` prints `active` twice; `systemctl --user list-timers pirc-cert-renew.timer` shows the next run.
+- `journalctl --user -u pirc-bridge.service -o cat | grep 'tls certificate'` shows `loaded` (or `reloaded`) with a `notAfter` days away and no `expires soon`.
+- With the phone on mobile data, Pi RC opens its chats; the bridge logs `phone connected` with `remoteAddress` `127.0.0.1` (the tunnel).
+- Renewal end to end, without using up Let's Encrypt's limits: `certbot renew --dry-run --config-dir … --work-dir … --logs-dir …` (staging) ends with "all simulated renewals succeeded".
 
 **Failure branches:**
 
-- _Port 2222 refused or resets:_ the tunnel is down (`systemctl --user status pirc-relay`) or
-  the laptop's sshd is inactive (`systemctl status sshd`) — the listener exists only while both
-  live; or the `relay-fw` TCP 2222 rule is missing.
-- _The unit is gone after a reboot:_ linger is off — `loginctl show-user sarthak -p Linger`
-  must say `yes`; restore with `sudo loginctl enable-linger sarthak`.
-- _Admin login to the VPS starts failing:_ the key options in `/home/relay/.ssh/authorized_keys`
-  may have drifted, or the server/account was lost (rebuild recipe: this section is the
-  recipe; the fingerprints change on rebuild, and the phone must re-scan the new QR).
+- _`curl` times out:_ the tunnel is down (`systemctl --user status pirc-relay`), or `relay-fw` lost its 443 rule. _Refused:_ nothing holds 443 on the VPS; after a network drop the old session is reaped within 45 s, then the unit's next redial takes it. _`502`-like resets or TLS errors:_ the bridge is down (`systemctl --user status pirc-bridge`).
+- _`ssl_verify_result` not 0, or the phone says it cannot reach the laptop although `curl -k` works:_ the certificate expired. Look for `tls certificate has expired` in the bridge's journal and `journalctl --user -u pirc-cert-renew`; renew by hand with `systemctl --user start pirc-cert-renew.service`. A renewal needs the tunnel up, because Let's Encrypt checks through port 80.
+- _"Relay certificate renewal failed" on the desktop:_ read `journalctl --user -u pirc-cert-renew`. "Another instance of Certbot is already running" means two runs overlapped (harmless; the next run retries); anything about the challenge means port 80 did not reach the laptop (tunnel down, or the `relay-fw` TCP 80 rule missing).
+- _The units are gone after a reboot:_ linger is off. `loginctl show-user sarthak -p Linger` must say `yes`; restore it with `sudo loginctl enable-linger sarthak`.
+- _The VPS or the account is lost:_ this section is the rebuild recipe. Keep the primary IPv4 if Hetzner lets you; a new IP needs a new certificate (`certbot certonly …` above with the new address), a new `"publicUrl"`, and a re-pair.
 
 ## Android Emulator without Android Studio (optional)
 
@@ -235,13 +221,13 @@ A bridge started from a terminal or an agent session dies with it, and the phone
 
    ```ini
    [Unit]
-   Description=Pi RC bridge: serves pi sessions to the paired phone (loopback, port 7778)
+   Description=Pi RC bridge: serves pi sessions to the paired phone (wss:// on loopback 8443, behind the relay)
    After=network-online.target
 
    [Service]
    WorkingDirectory=%h/Projects/personal/pi-remote-control
    Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
-   ExecStart=%h/.local/bin/pnpm --silent --filter @pirc/bridge serve --config %h/.config/pirc/bridge-usb.json
+   ExecStart=%h/.local/bin/pnpm --silent --filter @pirc/bridge serve --config %h/.config/pirc/bridge-relay.json
    Restart=always
    RestartSec=5
 
@@ -249,17 +235,17 @@ A bridge started from a terminal or an agent session dies with it, and the phone
    WantedBy=default.target
    ```
 
-   It runs through `pnpm`, like step 2, so the pinned pi CLI from `apps/bridge`'s `node_modules/.bin` comes first on `PATH`. It serves `bridge-usb.json` (loopback, port 7778), the config the phone is paired with.
+   It runs through `pnpm`, like step 2, so the pinned pi CLI from `apps/bridge`'s `node_modules/.bin` comes first on `PATH`. Since 2026-12-20 it serves `bridge-relay.json` (TLS on loopback 8443, behind the relay; see "Reach the laptop from anywhere"). Before that it served `bridge-usb.json` (plain loopback 7778 through `adb reverse`), which still works for a hand-started bridge.
 
 2. Install it: `systemctl --user daemon-reload && systemctl --user enable --now pirc-bridge.service`.
 3. Restart it after pulling bridge changes: `systemctl --user restart pirc-bridge.service`. Stop it before starting a bridge by hand on the same port.
 
-**Verify:** `systemctl --user is-active pirc-bridge.service` prints `active`; `journalctl --user -u pirc-bridge.service -o cat` shows `"msg":"bridge listening"` and `"msg":"bridge ready"`, then `"msg":"phone connected"` once the phone's route is up (over USB, `adb reverse tcp:7778 tcp:7778`).
+**Verify:** `systemctl --user is-active pirc-bridge.service` prints `active`; `journalctl --user -u pirc-bridge.service -o cat` shows `"msg":"bridge listening"` and `"msg":"bridge ready"`, then `"msg":"phone connected"` once the phone connects through the relay.
 
 **Failure branches:**
 
 - _`EADDRINUSE` in the journal, the unit restarting every 5 s:_ a hand-started bridge holds 7778. Stop it (`pgrep -af 'src/cli/serve.ts'`).
-- _Bridge active but the phone keeps "Reconnecting…":_ the route is missing, not the bridge. `adb devices` is empty when the phone's wireless debugging switched itself off: turn it on again on the phone, then re-run `adb reverse tcp:7778 tcp:7778`.
+- _Bridge active but the phone keeps "Reconnecting…":_ the route is missing, not the bridge: see the relay section's failure branches. A phone still paired over USB (`ws://127.0.0.1:7778`) needs a hand-started USB bridge and `adb reverse tcp:7778 tcp:7778`; pair it through the relay instead. Pi RC also waits while it is in the background: open it.
 - _Gone after a reboot:_ linger is off (`loginctl show-user sarthak -p Linger`); see the relay section's failure branches.
 
 ## Send the bridge a request (ws-request)
@@ -478,7 +464,7 @@ The native shell (apps/android, decision 2026-12-19) builds without Gradle or An
 - _"INSTALL_FAILED_UPDATE_INCOMPATIBLE":_ a differently-signed build is installed; uninstall it (`adb uninstall dev.pirc.shell`) and install again.
 - _The screenshot shows the lock screen:_ the phone woke locked; unlock it and run the command again.
 - _The app says "This app and the laptop's bridge are different versions":_ the protocol changed (CHANGELOG.md). Restart the bridge from the same checkout (Ctrl+C, then `serve` again; live sessions stop and resume from disk on the next open) and install the APK built from it.
-- _The app says "Reconnecting to your laptop…" and never connects:_ the phone cannot reach the address it paired with. Paired over USB (`127.0.0.1`), the route is `adb reverse`, which is lost whenever adb reconnects (wireless debugging gets a new port): `adb reverse tcp:7778 tcp:7778` (the bridge's port) restores it, and the app finishes connecting by itself. Paired over the tailnet, open Tailscale on the phone.
+- _The app says "Reconnecting to your laptop…" and never connects:_ the phone cannot reach the address it paired with. Paired through the relay (`wss://5.223.36.55`, the normal setup), check the relay section's failure branches: the bridge, the tunnel, and the certificate. Paired over USB (`127.0.0.1`), the route is `adb reverse`, which is lost whenever adb reconnects (wireless debugging gets a new port): `adb reverse tcp:7778 tcp:7778` (the bridge's port) restores it. Paired over the tailnet, open Tailscale on the phone. In every case Pi RC retries only while it is open: bring it to the front.
 
 ## PiChat reference (UI upstream)
 

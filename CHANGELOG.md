@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 ### Added
 
 - The bridge can serve encrypted connections (`wss://` and `https://`) with a `"tls"` certificate and key in its config, which is the groundwork for reaching the laptop from any network through the relay. It picks up a renewed certificate without a restart, and warns two days before the certificate expires. A `"publicUrl"` config field makes `pair` print the relay's `wss://` address in the pairing link. Pairing links with `wss://` addresses work in the app.
+- The phone can reach the laptop from any network, with no Tailscale and no cable: pair it once with the relay's `wss://` address (RUNBOOK.md, "Reach the laptop from anywhere"). The relay only forwards encrypted bytes; the encryption ends on the laptop. The certificate renews by itself, and the desktop shows a notice if a renewal fails.
 
 ### Fixed
 
