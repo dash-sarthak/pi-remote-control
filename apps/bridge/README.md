@@ -33,6 +33,8 @@ The laptop-side daemon. It runs `pi --mode rpc` child processes, one per live se
 | `src/sessions/errors.ts`           | `BridgeRequestError`: a refusal with a protocol error code                                                                                           |
 | `src/server/bridge-server.ts`      | `BridgeServer`: HTTP + WebSocket on one port; authenticates upgrades, validates frames, dispatches requests, broadcasts events, drops revoked phones |
 | `src/server/pairing-http.ts`       | `handleBridgeHttp`: `POST /pair` and `GET /auth`                                                                                                     |
+| `src/history/history-since.ts`     | `historySince`: the `get_history` answer for pi's messages and the phone's `since` mark: the fingerprint chain, and only the messages after the mark |
+| `src/history/history-images.ts`    | `createHistoryImageShrinker`: a transcript copy whose tool images fit `HISTORY_IMAGE_MAX_EDGE`, as JPEG, for `get_history`                           |
 | `src/pairing/pairing-store.ts`     | `PairingStore`: one-time codes and paired clients, hashed, in owner-only files                                                                       |
 | `src/cli/pair.ts`                  | `pair` command: issue a QR pairing link, `--list`, `--revoke`                                                                                        |
 | `src/cli/serve.ts`                 | `serve` command: runs the bridge until SIGINT/SIGTERM                                                                                                |
@@ -141,6 +143,9 @@ These are the guarantees the tests in `test/` assert against the real pinned pi 
 - **Commands.** `pi_command` forwards the command as is and returns pi's `data`. pi failures map to error codes:
   - `PiRpcCommandError` becomes `pi_rejected`.
   - start, timeout, and exit failures become `pi_unavailable`.
+- **History.** `get_history` reads pi's `get_messages` and answers its `messages` with every tool image larger than `HISTORY_IMAGE_MAX_EDGE` (1280 px) scaled down to it as JPEG (quality 80), using `@silvia-odwyer/photon-node`, the WASM image library pi itself uses (pinned to pi's version). A user's own photos, images that already fit or would not shrink, and images that cannot be decoded pass through. Shrinking takes about 200 ms per screenshot on the bridge's thread, so results are cached by content (the last 64): a chat's screenshots are shrunk once per bridge run. A session's 3.7 MB transcript, 2.9 MB of it four screenshots, comes back at about 1 MB.
+- **History since a mark.** `historySince` fingerprints pi's messages as a hash chain. The empty history's fingerprint is `''`. Each message's is the hex sha-256 of the previous fingerprint, a newline, and the message's canonical JSON (object keys sorted, so a message pi reloads from its session file hashes the same as the one it built in memory). One pass marks every prefix, so the bridge can check the phone's `since` with no state of its own. Only the messages it sends are shrunk. Each answer is logged at `debug` as `history sent`, with `sessionId`, `from`, `count` and `sent` (the number of messages it carried).
+- **Request log.** Each request is logged at `debug` as `request received` with `requestType`, plus `commandType` for a `pi_command`.
 - **Refused commands.** `new_session`, `switch_session`, `fork`, and `clone` are refused with `command_not_allowed`.
 - **Sessions outlive connections.** A phone disconnecting stops nothing. Another connection sees the same live sessions and receives their events.
 
@@ -166,7 +171,7 @@ These are the guarantees the tests in `test/` assert against the real pinned pi 
   - Unexpected failures are logged at `error` with `{ err }` and answered with `internal_error`. Expected refusals are logged at `info`.
 - **Shutdown.** `close()` disconnects phones with code `1001` and stops listening. The caller closes the registry (`serve` does it on SIGINT/SIGTERM).
 - **Not yet:**
-  - replaying events missed while disconnected (Phase 6). After reconnecting, the phone resyncs with `list_sessions` plus `get_state`/`get_messages` through `pi_command`;
+  - replaying events missed while disconnected (Phase 6). After reconnecting, the phone resyncs with `list_sessions`, `get_state` through `pi_command`, and `get_history`;
   - per-socket backpressure.
 
 ## Logging

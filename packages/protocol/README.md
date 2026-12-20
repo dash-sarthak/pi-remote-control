@@ -2,7 +2,7 @@
 
 The phone ⇄ bridge WebSocket protocol: message types and the type guards both ends use at the socket boundary. `apps/bridge` and `apps/mobile` import it; neither defines message shapes of its own (AGENTS.md).
 
-Version: `PROTOCOL_VERSION = 2`, announced in `hello`. Bump it for any incompatible change. Version 2 added authentication: every connection must belong to a paired client.
+Version: `PROTOCOL_VERSION = 3`, announced in `hello`. Bump it for any incompatible change. Version 2 added authentication: every connection must belong to a paired client. Version 3 added `get_history`, which the phone relies on, so an app and a bridge of different versions report `incompatible` instead of failing on the first chat.
 
 ## Pairing and authentication
 
@@ -38,7 +38,12 @@ Every frame is one UTF-8 JSON object in a WebSocket text frame, with a `type` di
 | `create_session` | `cwd`                            | `{ session: SessionSummary }` (live, `New session`)       |
 | `resume_session` | `sessionId`                      | `{ session: SessionSummary }` (live)                      |
 | `close_session`  | `sessionId`                      | `{}`                                                      |
+| `get_history`    | `sessionId`, optional `since`    | `{ messages, from, count, fingerprint }` (below)          |
 | `pi_command`     | `sessionId`, `command: { type }` | `{ data }`: pi's response `data`, `null` when it has none |
+
+`get_history` answers what pi's `get_messages` would, except for tool images. Every image a tool handed back (an app screenshot, an image file `read`) that is larger than `HISTORY_IMAGE_MAX_EDGE` (1280 px on its longest edge) comes back scaled down to it as JPEG, aspect kept, unless that would not make it smaller. A user's own photos, images that already fit, and every other field are unchanged. Live events still carry images at full size. Why: a session's screenshots were 2.9 MB of its 3.7 MB transcript, and the phone downloaded all of it on every open (measured 2026-12-19).
+
+`get_history` sends only what the phone lacks. Its answer marks the whole history: `count` is how many messages pi holds, and `fingerprint` identifies those messages (a `HistoryMark`; the empty history's is `{ count: 0, fingerprint: '' }`). The phone keeps the mark and sends it back as `since` on its next read. If pi's first `since.count` messages still have that fingerprint, the answer holds only the messages after them, with `from` set to `since.count`; that is no messages at all when nothing changed. Otherwise, `from` is 0 and every message comes back. That happens when pi compacted or rewrote the history, when the mark names more messages than pi holds, or when no `since` was sent. Every answer satisfies `from + messages.length === count`. The fingerprint is opaque to the phone, which never computes one; the bridge's algorithm is in apps/bridge/README.md (History). Why: once the phone keeps chats in its own store, opening one should cost what changed since it was last read, not the whole transcript. `since` was added within v3 before any release, so the version stayed 3.
 
 `pi_command.command` is a pi RPC command exactly as pi's `docs/rpc-commands.md` defines it (`prompt`, `steer`, `follow_up`, `abort`, `get_state`, `get_messages`, `set_model`, …), without `id`. The bridge assigns pi-side ids itself. Sessions run in auto mode with a fixed toolset, so there is no approval message: tool calls never wait for the phone.
 
@@ -77,7 +82,7 @@ Every frame is one UTF-8 JSON object in a WebSocket text frame, with a `type` di
 
 - `parseClientRequest(value)`: the bridge validates each phone frame with it. Returns `{ ok: true, request }` or `{ ok: false, id, reason }`.
 - `isServerMessage(value)`: the phone validates each bridge frame with it. It checks the frame shape, not the contents of a success `result`.
-- `isResultFor(type, result)`: the phone validates a success `result` for its request type with it. It uses `isProjectSummary` and `isSessionSummary`. `pi_command` only needs a `data` field, because that data is pi's.
+- `isResultFor(type, result)`: the phone validates a success `result` for its request type with it. It uses `isProjectSummary` and `isSessionSummary`. `pi_command` only needs a `data` field. `get_history` needs a `messages` array (its contents are pi's) and a valid mark with `from + messages.length === count`. `isHistoryMark` checks a `since` or a stored mark.
 - `CLIENT_REQUEST_TYPES`, `ERROR_CODES`, `PROTOCOL_VERSION`, and the types above. `ResultByRequest` maps each request type to its `result`.
 - Pairing: `formatPairingLink`, `parsePairingLink` (parsed by hand, because React Native's `URL` lacks full `searchParams`), `isClientSecret`, `authorizationHeader`, `presentedSecret`, `parsePairRequest`, `isPairResponse`, `PAIRING_ERROR_CODES`, `PAIR_PATH`, `AUTH_CHECK_PATH`, `CLOSE_CODE_UNPAIRED`, `CLOSE_CODE_SHUTDOWN`.
 

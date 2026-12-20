@@ -1,7 +1,13 @@
 import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { PROTOCOL_VERSION, type ServerMessage, type SessionSummary } from '@pirc/protocol';
+import {
+  HISTORY_IMAGE_MAX_EDGE,
+  PROTOCOL_VERSION,
+  type ServerMessage,
+  type SessionSummary,
+} from '@pirc/protocol';
+import photon from '@silvia-odwyer/photon-node';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createLogger, type Logger } from '../src/logging/logger.js';
 import { PairingStore } from '../src/pairing/pairing-store.js';
@@ -18,7 +24,9 @@ import {
 import {
   startScriptedModelServer,
   type ScriptedModelServer,
+  type ScriptedTurn,
 } from './support/scripted-model-server.js';
+import { pngOf } from './support/images.js';
 import {
   connectBridge,
   type BridgeTestClient,
@@ -79,7 +87,14 @@ afterEach(async () => {
 
 /** Starts a bridge whose sessions run the pinned pi against the scripted model. */
 async function startBridge(): Promise<void> {
-  model = await startScriptedModelServer(REPLY);
+  await startScriptedBridge(REPLY);
+}
+
+/** Starts a bridge whose sessions run the pinned pi against a model scripted with `script`. */
+async function startScriptedBridge(
+  script: readonly string[] | { readonly turns: readonly ScriptedTurn[] },
+): Promise<void> {
+  model = await startScriptedModelServer(script);
   home = await createIsolatedPiHome(model.baseUrl);
   await startBridgeWith(PINNED_PI_BIN, SESSION_PI_ARGS, home.env);
 }
@@ -342,6 +357,122 @@ describe('Given a bridge with two allowlisted projects', () => {
     });
 
     expect((await client.request({ type: 'list_projects' })).ok).toBe(true);
+  });
+});
+
+/** The images of a transcript's tool results, decoded to their size and type. */
+function toolImagesOf(messages: unknown): { width: number; height: number; mimeType: string }[] {
+  const list = messages as { role: string; content: unknown }[];
+  return list
+    .filter((message) => message.role === 'toolResult' && Array.isArray(message.content))
+    .flatMap((message) => message.content as { type: string; data: string; mimeType: string }[])
+    .filter((block) => block.type === 'image')
+    .map((block) => {
+      const image = photon.PhotonImage.new_from_byteslice(Buffer.from(block.data, 'base64'));
+      const size = {
+        width: image.get_width(),
+        height: image.get_height(),
+        mimeType: block.mimeType,
+      };
+      image.free();
+      return size;
+    });
+}
+
+describe('Given a phone that already holds part of a session', () => {
+  beforeEach(startBridge);
+
+  it('when it asks for the history since its mark, then only the messages after the mark come back', async () => {
+    const client = await connect();
+    const session = await createSession(client, projectA);
+    await promptAndSettle(client, session.id, 'First');
+    const whole = resultOf(await client.request({ type: 'get_history', sessionId: session.id }));
+    const held = whole.count as number;
+    expect(whole.from).toBe(0);
+    expect(whole.messages).toHaveLength(held);
+    const mark = { count: held, fingerprint: whole.fingerprint as string };
+
+    const unchanged = resultOf(
+      await client.request({ type: 'get_history', sessionId: session.id, since: mark }),
+    );
+    expect(unchanged).toEqual({ ...mark, from: held, messages: [] });
+
+    await promptAndSettle(client, session.id, 'Second');
+    const grown = resultOf(
+      await client.request({ type: 'get_history', sessionId: session.id, since: mark }),
+    );
+    expect(grown).toMatchObject({ from: held, count: held + 2 });
+    expect((grown.messages as { role: string }[]).map((message) => message.role)).toEqual([
+      'user',
+      'assistant',
+    ]);
+    expect(JSON.stringify(grown.messages)).toContain('Second');
+    expect(logLines).toContainEqual(
+      expect.objectContaining({
+        msg: 'history sent',
+        sessionId: session.id,
+        from: held,
+        count: held + 2,
+        sent: 2,
+      }),
+    );
+  });
+
+  it('when its mark does not match what pi holds, then the whole history comes back', async () => {
+    const client = await connect();
+    const session = await createSession(client, projectA);
+    await promptAndSettle(client, session.id, 'First');
+    const whole = resultOf(await client.request({ type: 'get_history', sessionId: session.id }));
+    const answer = resultOf(
+      await client.request({
+        type: 'get_history',
+        sessionId: session.id,
+        since: { count: whole.count as number, fingerprint: 'not-what-pi-holds' },
+      }),
+    );
+    expect(answer).toEqual({ ...whole, from: 0 });
+  });
+});
+
+describe('Given a session whose agent read a screenshot larger than a phone screen', () => {
+  beforeEach(async () => {
+    await startScriptedBridge({
+      turns: [{ toolCall: { name: 'read', arguments: { path: 'shot.png' } } }, { text: ['Seen.'] }],
+    });
+    await writeFile(join(projectA, 'shot.png'), Buffer.from(pngOf(2000, 1000), 'base64'));
+  });
+
+  it('when the phone asks for its history, then the screenshot comes back scaled to the phone edge', async () => {
+    const client = await connect();
+    const session = await createSession(client, projectA);
+    await promptAndSettle(client, session.id, 'Look at shot.png');
+
+    const history = resultOf(await client.request({ type: 'get_history', sessionId: session.id }));
+    expect(toolImagesOf(history.messages)).toEqual([
+      { width: HISTORY_IMAGE_MAX_EDGE, height: HISTORY_IMAGE_MAX_EDGE / 2, mimeType: 'image/jpeg' },
+    ]);
+    expect(JSON.stringify(history.messages)).toContain('Look at shot.png');
+    expect(JSON.stringify(history.messages)).toContain('Seen.');
+
+    const raw = resultOf(
+      await client.request({
+        type: 'pi_command',
+        sessionId: session.id,
+        command: { type: 'get_messages' },
+      }),
+    ).data as { messages: unknown };
+    expect(toolImagesOf(raw.messages)).toEqual([
+      { width: 2000, height: 1000, mimeType: 'image/png' },
+    ]);
+  });
+
+  it('when the session is not live, then get_history fails with session_not_live', async () => {
+    const client = await connect();
+    const session = await createSession(client, projectA);
+    await client.request({ type: 'close_session', sessionId: session.id });
+    expect(errorOf(await client.request({ type: 'get_history', sessionId: session.id })).code).toBe(
+      'session_not_live',
+    );
   });
 });
 

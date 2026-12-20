@@ -15,6 +15,11 @@ import {
   type ServerMessage,
 } from '@pirc/protocol';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
+import {
+  createHistoryImageShrinker,
+  type HistoryImageShrinker,
+} from '../history/history-images.js';
+import { historySince } from '../history/history-since.js';
 import { forComponent, type Logger } from '../logging/logger.js';
 import type { PairedClient, PairingStore } from '../pairing/pairing-store.js';
 import {
@@ -64,6 +69,7 @@ export class BridgeServer {
   private readonly sockets = new Map<WebSocket, PairedClient>();
   private readonly unsubscribe: (() => void)[];
   private readonly revocationTimer: NodeJS.Timeout;
+  private readonly shrinkHistory: HistoryImageShrinker = createHistoryImageShrinker();
 
   private constructor(
     private readonly http: Server,
@@ -230,9 +236,16 @@ export class BridgeServer {
       return;
     }
     const request = parsed.request;
-    log.debug({ requestId: request.id, requestType: request.type }, 'request received');
+    log.debug(
+      {
+        requestId: request.id,
+        requestType: request.type,
+        ...(request.type === 'pi_command' ? { commandType: request.command.type } : {}),
+      },
+      'request received',
+    );
     try {
-      const result = await this.dispatch(request);
+      const result = await this.dispatch(request, log);
       send(socket, { type: 'response', id: request.id, ok: true, result });
     } catch (error) {
       const failure = toBridgeError(error);
@@ -245,7 +258,10 @@ export class BridgeServer {
     }
   }
 
-  private async dispatch(request: ClientRequest): Promise<ResultByRequest[ClientRequest['type']]> {
+  private async dispatch(
+    request: ClientRequest,
+    log: Logger,
+  ): Promise<ResultByRequest[ClientRequest['type']]> {
     switch (request.type) {
       case 'list_projects':
         return { projects: this.registry.listProjects() };
@@ -258,9 +274,30 @@ export class BridgeServer {
       case 'close_session':
         await this.registry.close(request.sessionId);
         return {};
+      case 'get_history': {
+        const answer = historySince(await this.piMessages(request.sessionId), request.since);
+        log.debug(
+          {
+            sessionId: request.sessionId,
+            from: answer.from,
+            count: answer.count,
+            sent: answer.messages.length,
+          },
+          'history sent',
+        );
+        return { ...answer, messages: this.shrinkHistory(answer.messages) };
+      }
       case 'pi_command':
         return { data: await this.registry.command(request.sessionId, request.command) };
     }
+  }
+
+  /** pi's `get_messages` list for a live session; empty when pi answers without one. */
+  private async piMessages(sessionId: string): Promise<unknown[]> {
+    const data = await this.registry.command(sessionId, { type: 'get_messages' });
+    const messages: unknown =
+      data !== null && typeof data === 'object' && 'messages' in data ? data.messages : undefined;
+    return Array.isArray(messages) ? (messages as unknown[]) : [];
   }
 
   private refuse(socket: WebSocket, log: Logger, id: string | null, reason: string): void {

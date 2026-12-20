@@ -186,6 +186,11 @@ export class FakeBridge {
       }
       case 'close_session':
         return { ok: true, result: {} };
+      case 'get_history': {
+        const session = this.sessions.get(request.sessionId);
+        if (session === undefined) return fail('session_not_live', 'not running');
+        return { ok: true, result: { messages: session.messages } };
+      }
       case 'pi_command': {
         const session = this.sessions.get(request.sessionId);
         if (session === undefined) return fail('session_not_live', 'not running');

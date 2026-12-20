@@ -11,6 +11,11 @@ describe('Given the result of a successful response', () => {
     ['create_session', { session }],
     ['resume_session', { session }],
     ['close_session', {}],
+    ['get_history', { messages: [], from: 0, count: 0, fingerprint: '' }],
+    [
+      'get_history',
+      { messages: [{ role: 'user', content: 'hi' }], from: 3, count: 4, fingerprint: 'ab' },
+    ],
     ['pi_command', { data: null }],
     ['pi_command', { data: { messages: [] } }],
   ] as const)('when a %s result has the documented shape, then it is accepted', (type, result) => {
@@ -25,6 +30,12 @@ describe('Given the result of a successful response', () => {
     ['create_session', { session: { id: 's1' } }],
     ['resume_session', null],
     ['close_session', null],
+    ['get_history', {}],
+    ['get_history', { messages: 'none', from: 0, count: 0, fingerprint: '' }],
+    ['get_history', { messages: [] }],
+    ['get_history', { messages: [], from: '0', count: 0, fingerprint: '' }],
+    ['get_history', { messages: [], from: 0, count: 0, fingerprint: null }],
+    ['get_history', { messages: [{ role: 'user' }], from: 0, count: 0, fingerprint: '' }],
     ['pi_command', {}],
   ] as const)('when a %s result is %j, then it is refused', (type, result) => {
     expect(isResultFor(type, result)).toBe(false);

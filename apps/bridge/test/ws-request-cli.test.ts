@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PROTOCOL_VERSION } from '@pirc/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createLogger } from '../src/logging/logger.js';
 import { PairingStore } from '../src/pairing/pairing-store.js';
@@ -102,7 +103,7 @@ describe('ws-request: send one request to a running bridge', () => {
   it('when the request succeeds, then stdout holds hello and the response as JSON lines and it exits 0', async () => {
     const run = await wsRequest(['--url', server.url, '{"type":"list_projects"}']);
     expect(run.frames).toEqual([
-      { type: 'hello', protocolVersion: 2 },
+      { type: 'hello', protocolVersion: PROTOCOL_VERSION },
       {
         type: 'response',
         id: 'ws-request',

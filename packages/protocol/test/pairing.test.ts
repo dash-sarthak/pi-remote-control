@@ -104,8 +104,8 @@ describe('Given a pair response body', () => {
 });
 
 describe('Given the protocol constants', () => {
-  it('when pairing was added, then the protocol version became 2 and unpaired sockets close with 4401', () => {
-    expect(PROTOCOL_VERSION).toBe(2);
+  it('when pairing was added, then the protocol version became at least 2 and unpaired sockets close with 4401', () => {
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(2);
     expect(CLOSE_CODE_UNPAIRED).toBe(4401);
   });
 });

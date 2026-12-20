@@ -52,6 +52,9 @@ importers:
       '@pirc/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@silvia-odwyer/photon-node':
+        specifier: 0.3.4
+        version: 0.3.4
       pino:
         specifier: 10.4.0
         version: 10.4.0
