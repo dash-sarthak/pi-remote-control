@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>drawer expanded end fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, transcript, HOME } from './fixture.js'
+      const base = s.resumeSession(booted(), 'r2', `${HOME}/conversations`, transcript)
+      const titles = ['Plan the weekend hike', 'Fix the flaky upload test', 'Compare two tent options', 'Refactor the settings page', 'Draft a birthday message', 'Debug the cron schedule', 'Summarize the meeting notes', 'Tune the image resizer', 'Pick a bread recipe', 'Rename the build targets']
+      const recents = [...titles, ...titles, ...titles].map((title, i) => ({ id: `m${i}`, title, modified: Date.now() - i * 3_600_000, cwd: `${HOME}/projects/pichat` }))
+      show(s.showMoreRecents(s.openDrawer(s.setRecents(base, [base.recents[1], ...recents]))))
+      document.querySelector('.drawer-scroll').scrollTop = 1e6
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

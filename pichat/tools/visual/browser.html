@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>browser fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, transcript, HOME } from './fixture.js'
+      show(s.setPicker(s.openPicker(booted()), { path: `${HOME}/projects`, dirs: ['docmaker', 'motion-ux', 'pichat', 'random'] }))
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

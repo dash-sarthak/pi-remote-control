@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>photos fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, HOME, PHOTO, TALL, WIDE, MODEL } from './fixture.js'
+      const NOTE =
+        '[Image: original 1264x2780, displayed at 909x2000. Multiply coordinates by 1.39 to map to original image.]'
+      let state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, [
+        {
+          role: 'user',
+          text: `layout check\n\n${NOTE}`,
+          images: [TALL],
+        },
+        {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'One photo, height-capped — the size note stays invisible.' }],
+        },
+        { role: 'user', text: 'three more', images: [WIDE, TALL, TALL] },
+        { role: 'user', text: '', images: [WIDE] },
+      ])
+      state = s.chooseModel(state, MODEL)
+      state = s.addAttachment(state, PHOTO)
+      state = s.addAttachment(state, PHOTO)
+      show(state)
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

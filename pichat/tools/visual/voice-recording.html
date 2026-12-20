@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+    />
+    <title>voice recording fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, transcript, HOME } from './fixture.js'
+      import { barHeight, soundsLikeSpeech, tapeBars } from '../../public/voice.js'
+      const params = new URLSearchParams(location.search)
+      // ?chat: dictating in a chat with a transcript above
+      // ?draft: dictating over text already in the composer
+      // ?idle: the same composer before the mic tap, to compare sizes
+      // ?decoding=0.35: after stop, the tape lit this far by the decode
+      let state = s.setVoice(booted(), { status: 'ready' })
+      if (params.has('chat')) {
+        state = s.resumeSession(state, 'r1', `${HOME}/projects/pichat`, transcript)
+      }
+      const draft =
+        'First take: the build goes red after the rename, and the typecheck names server.mjs.'
+      if (params.has('draft')) state = s.setDraft(state, draft)
+      const decoding = params.get('decoding')
+      if (!params.has('idle')) state = s.beginRecording(state)
+      if (decoding !== null) state = s.beginTranscribing(state)
+      show(state)
+      if (params.has('draft')) {
+        const field = document.querySelector('.composer textarea')
+        field.value = draft
+        field.style.height = 'auto'
+        field.style.height = `${Math.min(field.scrollHeight, 160)}px`
+      }
+      // the app lays the tape from the mic's loudness as it records; a
+      // still needs invented speech: words, breaths, one pause
+      const waveform = document.querySelector('.waveform')
+      const tape = waveform.firstElementChild
+      const count = Math.floor((waveform.clientWidth - 3) / 5.5) + 1
+      const speech = Array.from({ length: 120 }, (_, at) => {
+        const words = Math.abs(Math.sin(at * 0.9) * Math.sin(at * 0.21 + 1))
+        const pause = (at > 70 && at < 84) || at > 108 ? 0 : 1
+        return Math.min(1, (0.2 + 0.8 * words) * pause)
+      })
+      const levels = decoding === null ? speech.slice(-count) : tapeBars(speech, count)
+      const bars = levels.map((level, at) => {
+        const bar = document.createElement('i')
+        bar.style.height = `${barHeight(level)}px`
+        bar.style.translate = `${-3 - (count - 1 - at) * 5.5}px -50%`
+        bar.classList.toggle('quiet', !soundsLikeSpeech(level))
+        return bar
+      })
+      tape.replaceChildren(...bars)
+      if (decoding === null) bars.at(-1).classList.add('head')
+      else {
+        const lit = Math.round(Number(decoding) * count)
+        bars.forEach((bar, at) => bar.classList.toggle('lit', at < lit))
+      }
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

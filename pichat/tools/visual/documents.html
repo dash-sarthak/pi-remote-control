@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>documents fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { booted, show, s, HOME, PHOTO, WIDE, VISION } from './fixture.js'
+      import { documentBlock } from '../../public/documents.js'
+      const doc = (name, size, body) =>
+        documentBlock({ name, kind: 'text', size, lines: 3, path: `/f/${name}` }, body)
+      const waiting = new URLSearchParams(location.search).has('waiting')
+      let state = s.resumeSession(booted(), 'r1', `${HOME}/conversations`, [
+        { role: 'user', text: `${doc('travel-plan-december.md', '9 KB', 'a')}\n\nwhat changed in the plan since last week?` },
+        { role: 'assistant', content: [{ type: 'text', text: 'Send me both versions and I will compare them.' }] },
+        { role: 'user', text: `${doc('plan-v1.md', '14 KB', 'a')}\n\n${doc('plan-v2.md', '16 KB', 'b')}\n\nhere are both versions — what changed, and what did we drop?` },
+        { role: 'assistant', content: [{ type: 'text', text: 'Three things changed between the two plans:\n\n1. **Delivery date** moved from 12 Dec to 19 Dec.\n2. **Budget** grew by ₹40,000, all of it for testing.\n3. The **reporting** section was dropped; it now lives in `status-notes.md`.\n\nNothing else differs — the scope list is word for word the same.' }] },
+      ])
+      state = s.chooseModel(state, VISION)
+      state = s.addAttachment(state, PHOTO)
+      state = s.startPhoto(state, { key: 'j1', url: `data:${WIDE.mimeType};base64,${WIDE.data}` })
+      state = s.addDocument(state, { key: 'a', name: 'quarterly-budget.csv', kind: 'text', size: '48 KB' })
+      state = s.documentUploaded(state, 'a', 'x')
+      state = s.addDocument(state, { key: 'b', name: 'meeting notes 2026-12-04.md', kind: 'text', size: '1.2 MB' })
+      state = s.documentProgress(state, 'b', 0.45)
+      if (waiting) state = s.waitForWork(state, true)
+      show(state)
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>

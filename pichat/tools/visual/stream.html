@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>stream fixture</title>
+    <link rel="stylesheet" href="../../public/styles/tokens.css" />
+    <link rel="stylesheet" href="../../public/styles/app.css" />
+    <script type="module">
+      import { buildSkeleton, renderApp } from '../../public/render.js'
+      import { isPinnedToBottom } from '../../public/scroll.js'
+      import { createPacer } from '../../public/pacing.js'
+      import { booted, transcript, HOME } from './fixture.js'
+      import * as s from '../../public/state.js'
+
+      // The reply that streams in, as markdown worth rendering: code, a table.
+      const words = [
+        'The gate is red because `format` and `typecheck` disagree about one import.',
+        '',
+        '## What I changed',
+        '',
+        '- moved the `@param` back onto `sendJson`',
+        '- re-ran the gates below',
+        '',
+        '| Gate | Status |',
+        '| --- | --- |',
+        '| format | ok |',
+        '| typecheck | ok |',
+        '| tests | ok |',
+        '',
+        '```python',
+        'def level4_map(data=DATA):',
+        '    # C-level map, zero bytecode per element',
+        '    return sum(map(mul, data, data))',
+        '```',
+        '',
+        'Everything is green now; `just check` passes end to end.',
+      ].join('\n')
+
+      const refs = buildSkeleton(document.querySelector('#app'))
+      let state = s.resumeSession(booted(), 'r1', `${HOME}/projects/pichat`, transcript)
+      state = s.beginTurn(state, 'stream me a long answer')
+
+      /** Node identity across paints: the keyed-reuse probe. */
+      const stats = { renders: 0, kept: 0, built: 0, lastKept: 0, lastBuilt: 0, pinsBottom: true }
+      window.__stream = stats
+
+      const paint = () => {
+        const before = new Set(refs.transcript.children)
+        renderApp(refs, state, { pinned: true, greeting: 'Good afternoon', now: Date.now() })
+        const after = [...refs.transcript.children]
+        const kept = after.filter((node) => before.has(node)).length
+        stats.renders++
+        stats.lastKept = kept
+        stats.lastBuilt = after.length - kept
+        stats.kept += kept
+        stats.built += after.length - kept
+        const atBottom = isPinnedToBottom(refs.transcript)
+        refs.chatPane.style.setProperty(
+          '--composer-h',
+          `${refs.composer.getBoundingClientRect().height}px`,
+        )
+        if (atBottom) refs.transcript.scrollTop = refs.transcript.scrollHeight
+        stats.pinsBottom = atBottom
+      }
+
+      let renderQueued = false
+      const scheduleRender = () => {
+        if (renderQueued) return
+        renderQueued = true
+        requestAnimationFrame(() => {
+          renderQueued = false
+          paint()
+        })
+      }
+
+      // Deltas flow through the app's pacer: bursts arrive, releases are even.
+      const pacer = createPacer({
+        deliver: (event) => {
+          state = s.applyWire(state, event)
+          scheduleRender()
+        },
+      })
+
+      paint()
+      let at = 0
+      // `?fast` finishes the whole stream inside ff-shot's quiet window so
+      // `just visual` shoots the finished chat; the default gaps stay
+      // lumpy for filming the live path on the device.
+      const fast = location.search.includes('fast')
+      const gap = fast ? 150 : 700
+      const burst = () => {
+        for (let i = 0; i < 24 && at < words.length; i++) {
+          pacer.push({ type: 'block_delta', index: 0, delta: words.slice(at, at + 7) })
+          at += 7
+        }
+        if (at < words.length) setTimeout(burst, gap)
+        else {
+          pacer.push({
+            type: 'message_end',
+            message: { role: 'assistant', content: [{ type: 'text', text: words }] },
+          })
+          pacer.push({ type: 'settled' })
+        }
+      }
+      state = s.applyWire(state, { type: 'message_start' })
+      state = s.applyWire(state, { type: 'block_start', index: 0, kind: 'text' })
+      paint()
+      setTimeout(burst, fast ? 100 : 500)
+    </script>
+  </head>
+  <body>
+    <main id="app"></main>
+  </body>
+</html>
