@@ -170,6 +170,7 @@ These are the guarantees the tests in `test/` assert against the real pinned pi 
   - **Expiry.** At start and at every check: `warn` `tls certificate expires soon` (with `hoursLeft`) within 48 h of `notAfter`, `error` `tls certificate has expired` after it, each at most every 6 h. Renewal itself is outside the bridge (RUNBOOK.md, relay section).
   - A certificate or key that cannot be read at start fails `BridgeServer.start`, and `serve` exits 1.
 - **One port, two kinds of traffic.** HTTP (or HTTPS) serves `POST /pair` and `GET /auth` (`pairing-http.ts`, statuses in the protocol README). Every other path is 404, and a known path with the wrong method is 405. WebSocket upgrades go to the protocol.
+  - **CORS.** The shell's page lives on its own origin (`http://127.0.0.1:7877`), so both endpoints answer with `access-control-allow-origin: *`, and their `OPTIONS` preflights are allowed (`POST` with `content-type` for `/pair`, `GET` with `authorization` for `/auth`). Without the `/auth` ones the WebView cannot read the 401, and a revoked phone keeps showing "Reconnecting…" instead of returning to pairing (found 2026-12-20).
 - **Authentication.** An upgrade must carry `Authorization: Bearer <secret>` of a paired client. Otherwise the bridge answers raw `HTTP/1.1 401` and closes the socket before any frame is sent (`warn`: `refused an unpaired connection`). Each socket remembers its client.
 - **Revocation.** Every `revocationCheckMs` (default 2 s) the server re-checks each socket's client against the pairing store. A revoked client's sockets close with `4401`.
 - **On connect.** Every accepted connection gets `hello` first. After that it receives every live session's events, in pi's order, and every `session_closed`.
@@ -218,7 +219,7 @@ Each line has exactly one `component`. Use `forComponent(logger, name)` for a su
 | `test/ws-request-cli.test.ts`  | `ws-request`: printed frames, `--until-settled`, exit codes                                                                                                      |
 | `test/session-toolset.test.ts` | Extensions in the pi home and project add tools to plain pi, but a bridge session offers only `read`, `bash`, `edit`, `write`; dialogs are cancelled             |
 | `test/pairing-store.test.ts`   | Codes (single use, expiry, several at once), lock and reset, revoke, restart, file modes, no plaintext                                                           |
-| `test/bridge-auth.test.ts`     | Unpaired and unknown secrets refused, `POST /pair` statuses, `GET /auth`, 404/405/413, revocation closes with 4401                                               |
+| `test/bridge-auth.test.ts`     | Unpaired and unknown secrets refused, `POST /pair` statuses, `GET /auth`, 404/405/413, revocation closes with 4401, CORS for both endpoints and their preflights |
 | `test/pair-cli.test.ts`        | `pair`: QR code and link that pairs, `--url` (`ws://` or `wss://`), `publicUrl`, TLS default link, loopback warning, `--list`, `--revoke`, usage and port errors |
 | `test/bridge-tls.test.ts`      | A TLS bridge: `wss://` hello, plain `ws://` refused, pairing over `https://`, certificate reload (and a mismatched pair waiting), expiry logs, unreadable files  |
 

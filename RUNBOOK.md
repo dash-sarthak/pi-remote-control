@@ -97,7 +97,10 @@ Pieces (all verified working on 2026-12-20):
 | Laptop sshd    | `PasswordAuthentication no`, `KbdInteractiveAuthentication no` in `/etc/ssh/sshd_config.d/90-pirc.conf`                                                  | No longer reachable from the internet (2222 is gone). Disable it unless you use it: `sudo systemctl disable --now sshd`                                                                                                                                                                                                                                  |
 | Fingerprint    | VPS ED25519 `SHA256:jd4/CuJHL/KSDN/40Un6Ba33+VDVwepUFii+7gBbDR4` (port 22)                                                                               | Check it when you log in as admin                                                                                                                                                                                                                                                                                                                        |
 
-**Pair the phone through the relay:** `pnpm --silent --filter @pirc/bridge pair --config ~/.config/pirc/bridge-relay.json`, then scan the QR code with the phone's camera (it opens Pi RC). The link carries `wss://5.223.36.55`, so the same pairing works on every network.
+**Pair the phone through the relay:** `pnpm --silent --filter @pirc/bridge pair --config ~/.config/pirc/bridge-relay.json`, then scan the QR code with the phone's camera (it opens Pi RC). The link carries `wss://5.223.36.55`, so the same pairing works on every network. Done 2026-12-20 for the owner's phone ("Pi RC CPH2691").
+
+- The app must be built from this repository after 2026-12-20 (`pnpm --filter android apk`, then `adb install -r apps/android/build/apk/shell.apk`): older builds reject a `wss://` link as "That text is not a pairing code".
+- A phone that is already paired shows the pairing screen only once its pairing is refused, so moving it to the relay means: `pair --revoke <its id>` (`pair --list` shows it), then let it reach the bridge it was paired with once, which refuses it; the app then returns to "Pair with your laptop" and takes the link. A pairing link that arrives while the app is still paired waits until then (PLAN.md phase 11, open follow-up).
 
 **Verify:**
 

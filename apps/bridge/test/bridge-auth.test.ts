@@ -209,6 +209,38 @@ describe('Given a bridge that requires pairing', () => {
     expect(response.headers.get('access-control-allow-headers')).toContain('content-type');
   });
 
+  it('when a browser preflights GET /auth with a bearer secret from another origin, then the preflight is allowed', async () => {
+    const response = await fetch(`${httpBase}${AUTH_CHECK_PATH}`, {
+      method: 'OPTIONS',
+      headers: {
+        origin: 'http://127.0.0.1:7877',
+        'access-control-request-method': 'GET',
+        'access-control-request-headers': 'authorization',
+      },
+    });
+    expect(response.status).toBe(204);
+    expect(response.headers.get('access-control-allow-origin')).toBe('*');
+    expect(response.headers.get('access-control-allow-methods')).toContain('GET');
+    expect(response.headers.get('access-control-allow-headers')).toContain('authorization');
+  });
+
+  it('when /auth answers a cross-origin check, then the page can read the status, so a revoked shell learns to pair again', async () => {
+    const refused = await fetch(`${httpBase}${AUTH_CHECK_PATH}`, {
+      headers: { authorization: authorizationHeader(newSecret()), origin: 'http://127.0.0.1:7877' },
+    });
+    expect(refused.status).toBe(401);
+    expect(refused.headers.get('access-control-allow-origin')).toBe('*');
+
+    const accepted = await fetch(`${httpBase}${AUTH_CHECK_PATH}`, {
+      headers: {
+        authorization: authorizationHeader(await pairTestClient(pairing)),
+        origin: 'http://127.0.0.1:7877',
+      },
+    });
+    expect(accepted.status).toBe(204);
+    expect(accepted.headers.get('access-control-allow-origin')).toBe('*');
+  });
+
   it('when /pair answers a cross-origin POST, then the page can read the answer', async () => {
     const response = await fetch(`${httpBase}${PAIR_PATH}`, {
       method: 'POST',

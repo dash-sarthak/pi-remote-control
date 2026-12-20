@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A phone whose pairing was revoked now goes back to "Pair with your laptop" instead of showing "Reconnecting to your laptop…" for good. The app could not read the laptop's "not paired" answer, because the bridge left out the browser permission headers (CORS) on that check.
+
 ### Added
 
 - The bridge can serve encrypted connections (`wss://` and `https://`) with a `"tls"` certificate and key in its config, which is the groundwork for reaching the laptop from any network through the relay. It picks up a renewed certificate without a restart, and warns two days before the certificate expires. A `"publicUrl"` config field makes `pair` print the relay's `wss://` address in the pairing link. Pairing links with `wss://` addresses work in the app.
