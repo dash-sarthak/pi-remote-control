@@ -7,6 +7,46 @@ in-flight work; newest snapshot first. Keep the newest few snapshots here;
 move older ones to STATE-archive.md when the file sprawls (PiChat's 169 KB
 `pichat/STATE.md` gets the same treatment at its migration, #42).
 
+## Status snapshot (2026-12-20, night) — owner parity report, app direction confirmed, pi 1.10.0
+
+**The owner walked the `apps/android` app on the phone (#16) and confirmed the
+direction. Pi 1.10.0 is pinned (PR #61, closes #36). Next action: #37 (bridge
+ping/pong). #59 (photo picker) and #60 (own commands) follow, and #59 needs
+the laptop.**
+
+- **Direction confirmed (owner, 2026-12-20).** The `apps/android` app is the
+  one phone app; PiChat is its UI reference and, in `pichat/`, the phone's
+  engine. This is what PLAN.md (Client consolidation) already said; the
+  owner had read it as "develop on PiChat's APK" and settled on the recorded
+  plan once the two were laid side by side.
+- **Owner parity report.** Everything works apart from what follows, with
+  some slowness. The owner put the gaps down to "no Termux in the app", but
+  each one is a stub in `apps/android/assets/api.js`, and the fix differs
+  per gap:
+  - Photos → **#59** (findings): `MainActivity.ShellChrome` has no
+    `onShowFileChooser`, so the WebView opens no picker. The bridge
+    already takes images.
+  - Running your own commands → **#60** (phase 5). pi RPC's `bash` command
+    with `excludeFromContext` fits `runBash` one to one.
+  - Documents and watching videos are phone-only by the per-surface decision
+    (PLAN.md phase 10). They come back for phone-engine sessions with the
+    pi-serve backend, phase 8 (#21, #22). Dictation is phase 9 (#23, #24).
+  - Slowness: #37, #38, #39 cover the known causes; the owner's specifics
+    are still to collect.
+    The table is on #16.
+- **pi 1.10.0 (PR #61).** `apps/bridge/test/pinned-pi-models.test.ts` asks
+  the pinned pi to adopt every model the sheet offers. It failed on 1.4.0
+  ("Model not found: zai-coding-cn/glm-5.4") and passes on 1.10.0. No RPC
+  drift in the 1.5–1.10 breaking changes; 1.7.0 removed install telemetry.
+  If `model-plan.js` gains a model, add it to that test's list. **The
+  laptop's bridge needs `pnpm install` and a restart to run 1.10.0.**
+- **The APK cannot be built on the phone.** `fetch-tools.sh` pins an x64
+  JDK (Temurin `jdk_x64_linux`), and Termux is aarch64. Java work (#59)
+  builds and is checked on the laptop.
+- **Termux gotchas:** `/tmp` is not writable (use `$TMPDIR`); no `which`.
+  `pnpm verify -- --force` does not reach turbo; use `TURBO_FORCE=true pnpm
+verify` for an uncached run.
+
 ## Status snapshot (2026-12-20, late evening) — phone session: placement, hygiene, metadata, per-surface rescoping
 
 **PiChat (the phone) ran this session directly on the monorepo clone: synced
