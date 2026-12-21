@@ -7,6 +7,54 @@ in-flight work; newest snapshot first. Keep the newest few snapshots here;
 move older ones to STATE-archive.md when the file sprawls (PiChat's 169 KB
 `pichat/STATE.md` gets the same treatment at its migration, #42).
 
+## Status snapshot (2026-12-21, morning) — ping/pong and the process budget landed; the gate moves to `node --test` (#66)
+
+**Two PRs merged from the phone this morning: PR #65 (closes #37, bridge
+ping/pong) and PR #71 (closes #64, process budget). After #64 the owner
+directed the gate to PiChat's paradigm (#66): one serial runner,
+`node --test` in stages, no turbo, vitest or jest. Next action: #67 (compile
+stage; protocol and tooling specs on `node --test`), then #68, #69, #70.**
+
+- **#37 bridge ping/pong (PR #65, 08:58 IST).** `BridgeServer` pings every
+  phone every 10 s (`pingIntervalMs`) and terminates a phone that missed one
+  (`disconnected an unresponsive phone`, then `phone disconnected` with
+  `1006`). No protocol or client change: WebViews answer pongs themselves.
+  **Not yet deployed to the laptop's bridge.** The on-device check is a
+  stalled mobile path producing that log line within 20 s, where about 90 s
+  passed silently before. The laptop also still needs `pnpm install` and a
+  restart for pi 1.10.0 (PR #61).
+- **#64 process budget (PR #71, 09:10 IST).** Root `typecheck`, `lint` and
+  `test` run turbo one task at a time; bridge and client vitest hold one
+  worker (`--maxWorkers=1`), protocol, tooling, jest and the android web
+  specs two; `packages/tooling/test/process-budget.test.ts` holds the caps.
+  Measured on the CPH2691, uncached: 19 processes before the run, 30 at the
+  peak (bridge specs), Termux alive, `pnpm verify` 191 s. CI's verify took
+  2m55s on PR #71 against 1m46s on PR #65: the serial-turbo price, accepted
+  until #66 replaces turbo. The rule is therefore "keep the caps", and a
+  full run on the phone is safe again (RUNBOOK.md, "Run the checks on the
+  phone").
+- **Owner direction, #66 (findings epic, 2026-12-20 21:45 IST).** TypeScript
+  stays, with one compile stage: `tsc` emits JS before any test runs, and
+  specs and their CLI children run plain `node`. Specs that start an OS
+  child process get their own tier, run serially (`--test-concurrency=1`)
+  on the phone too. pnpm stays for install, `--filter` and
+  `-r --workspace-concurrency=1`. Stages, each with a timeout: format,
+  typecheck, compile, unit, contract, lint. turbo, vitest and jest go, and
+  #40 dies with turbo's cache; `apps/mobile` leaves the gate (deleting it
+  stays #17). Slices: #64 done; **#67** compile stage and protocol/tooling
+  specs; #68 client specs, one bridge per file; #69 bridge specs with the
+  contract tier; #70 removal and the decision on record. Out of scope: the
+  PiChat specs duplicated in `apps/android/test` and the 91 source-text
+  cases in `shell.test.mjs` (their own issues). Every spec boots its
+  fixture once per file (`before`/`after`) and nothing transpiles during a
+  test.
+- **Phone clone** at `e033936` on `main`, clean; `node_modules` in sync
+  (pi 1.10.0 installed under `apps/bridge`).
+- **Owner actions open:** deploy the #65 build to the laptop's bridge and
+  watch for `disconnected an unresponsive phone`; #43 (branch protection,
+  the `project` scope); #29 (sshd off, TCP 2222 closed); #41 (recents
+  banner or silent retry). #59 (photo picker) needs the laptop (Java).
+
 ## Status snapshot (2026-12-20, night) — owner parity report, app direction confirmed, pi 1.10.0
 
 **The owner walked the `apps/android` app on the phone (#16) and confirmed the
