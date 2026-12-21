@@ -8,14 +8,17 @@ This codebase is written and maintained by agents only. The owner does not read 
 
 ```sh
 pnpm install                 # after pulling or changing dependencies
-pnpm verify                  # typecheck + lint + test + format check, all workspaces
+pnpm verify                  # typecheck + lint + compile + test + format check, all workspaces
 pnpm typecheck               # turbo: tsc in all workspaces (tests included)
 pnpm lint                    # turbo: type-aware eslint in all workspaces
-pnpm test                    # turbo: vitest and node --test, all workspaces
+pnpm compile                 # turbo: tsc emits src/ and test/ of each TypeScript package into build/
+pnpm test                    # turbo: node --test over build/ (protocol, tooling), vitest (bridge, client), node --test (android), jest (mobile); compiles first
 pnpm --filter android apk    # build the signed shell APK (no Gradle)
 ```
 
 Run `pnpm verify` before declaring any task done. CI runs it and blocks merges on failure.
+
+**Specs run compiled (#66, #67).** `pnpm compile` emits each TypeScript package's `src/` and `test/` into its gitignored `build/` with `tsconfig.build.json`, one `tsc` at a time; the `test` scripts then run plain `node --conditions=compiled --test` over the emitted specs, so an `@pirc/*` import resolves to emitted JS (each package's `exports` lists a `compiled` condition before the `default` that points at the `.ts` source) and nothing transpiles while a test runs. Protocol and tooling are on it; bridge and client follow (#68, #69), then turbo and vitest go (#70). A standalone `pnpm --filter <package> test` needs `pnpm compile` once before it. A spec finds the repository root by walking up to `pnpm-workspace.yaml` (`packages/tooling/test/support/paths.ts`), never by counting `../..`: its compiled copy sits one directory deeper. RUNBOOK.md, "The compile stage", has the mechanics.
 
 **On the phone (Termux), mind the process budget.** Android 12+ kills an app's processes once it holds more than 32 children, and Termux, pi-serve and every agent session count against it. The scripts are capped so an uncached `pnpm verify` fits (#64): turbo runs one task at a time (`--concurrency=1`); the bridge and client specs run one vitest worker, since each worker starts the pinned pi and CLI children; the other runners hold two. `packages/tooling/test/process-budget.test.ts` enforces the caps. Do not raise them, and run test runners through the package scripts, or with the same caps: a bare `npx vitest run` starts one worker per core but one. RUNBOOK.md, "Run the checks on the phone", has the measurements and the device-side escape hatch.
 
