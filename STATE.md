@@ -7,6 +7,67 @@ in-flight work; newest snapshot first. Keep the newest few snapshots here;
 move older ones to STATE-archive.md when the file sprawls (PiChat's 169 KB
 `pichat/STATE.md` gets the same treatment at its migration, #42).
 
+## Status snapshot (2026-12-21, afternoon) — client specs on `node --test` in two tiers, one bridge per file (#68)
+
+**PR #77 (closes #68) moved the client's specs to `node --test` in a unit
+tier and a serial contract tier, one bridge per contract file. Next action:
+#69 (bridge specs, with the contract tier), then #70 (turbo and vitest out;
+the decision on record). Both run on the phone.**
+
+- **#68 as landed (PR #77).** 102 → 102 cases: unit 45 (`test/unit/`:
+  chat-store, pichat-wire, transcript, and the bridge-less pairing cases as
+  `pairing-link.test.ts`), contract 57 (`test/contract/`: bridge-client,
+  chat-backend, local-history, pairing, `pairing-tls`, session-mirror).
+  Scripts `test:unit` (`--test-concurrency=2`) then `test:contract`
+  (`--test-concurrency=1`); vitest is gone from the client. Boots per
+  contract file went from 58 full fixtures to one `startTestBridge` each,
+  plus the server restarts the reconnect and offline cases perform
+  themselves (14 `bridge listening` lines in all). Peak processes: unit 16,
+  contract 19, full uncached verify 25 (206 s). CI 2m34s against 3m22s.
+- **Layout decision.** Tiers are directories, so a new spec runs in the
+  right tier by where it lives (an explicit file list in package.json would
+  silently skip a forgotten file). A case that needs a different _server_
+  (TLS) gets its own file instead of a restart.
+- **The shared bridge (`TestBridge.reset(script)`).** Between cases it
+  closes every session (its pi child with it), deletes the sessions pi
+  stored under the isolated agent dir, revokes every pairing, re-arms the
+  scripted model (`ScriptedModelServer.reset`, bridge test support), and
+  starts the server listening again when a case left it stopped: the first
+  run found a case that ends offline leaving the next case's client waiting
+  forever. Case bodies keep their `start(script)` shape: a spec-local
+  helper that resets the file's bridge with the case's script.
+- **What #69 must know (found while landing #68):**
+  - `apps/bridge/test/support/paths.ts` (`BRIDGE_DIR`, found by walking up
+    to the package's `package.json`) exists, and `isolated-pi.ts` and
+    `tls.ts` use it, because the compiled `@pirc/bridge/test-support` the
+    client loads could not find the pi binary or the certificates. The
+    four CLI specs' `BRIDGE_DIR = new URL('..', import.meta.url)` should
+    import it; `bridge-auth` starts a `BridgeServer` per case in
+    `beforeEach` and should start one in `before`. The contract-file shape
+    (`before`, `after`, `afterEach` reset, a `start` helper) in
+    `packages/client/test/contract/*.test.ts` is the model.
+  - `expect.poll` → `untilEqual`/`untilTrue` and `toMatchObject`/
+    `objectContaining`/`stringContaining` → `assertMatches`: the helpers
+    live in `packages/client/test/support/{wait,match}.ts`; the bridge does
+    not depend on the client, so #69 copies them into
+    `apps/bridge/test/support/`. `resolves`/`rejects` →
+    `assert.rejects(p, Class | RegExp | { code })` or a `rejectionOf`
+    helper. `assert.equal` narrows (`asserts actual is T`): drop
+    vitest-era `if (x.ok) return;` guards. `no-floating-promises` exempts
+    `describe`/`it`. `PIRC_TEST_BRIDGE_LOG=1` copies the bridge's log lines
+    to stderr, to count boots.
+  - vitest's globs also match `build/test/*.test.js`: the bridge's
+    `vitest.config.ts` excludes `build/**` until #69 removes vitest there.
+  - Fixtures that are not TypeScript (the TLS certificates) are not
+    emitted; reference them from `BRIDGE_DIR`, never beside `import.meta.url`.
+  - Tooling's child-spawning specs (`compile-stage`, `judge-scripts`) still
+    run under tooling's single `test` script; #70 places them.
+- **Owner actions open:** deploy the #65 build to the laptop's bridge (with
+  pi 1.10.0) and watch for `disconnected an unresponsive phone`; #43 (branch
+  protection, the `project` scope); #29 (sshd off, TCP 2222 closed); #41
+  (recents banner or silent retry). #59 (photo picker) needs the laptop.
+- **Phone clone** on `main` after this PR, clean, `node_modules` in sync.
+
 ## Status snapshot (2026-12-21, midday) — compile stage landed; protocol and tooling run on `node --test` (#67)
 
 **PR #74 (closes #67) put the compile stage in and moved the protocol and
