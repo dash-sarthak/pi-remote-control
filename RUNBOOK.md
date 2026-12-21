@@ -573,10 +573,30 @@ Both harnesses read the same instructions, skills, and MCP servers through symli
 
 **Verify:** `pnpm --filter @pirc/tooling test` passes; its harness-parity test names any file that breaks parity and what it must be instead.
 
+## Run the checks on the phone (Termux)
+
+Android 12+ counts every process an app starts (its "phantom" processes) and kills them once the app holds more than 32. In Termux that budget covers the shell, pi-serve, the bridge, every agent session (a Claude Code session with its MCP server costs about three) and whatever `pnpm verify` starts. An uncapped verify peaked at 44 and took all of Termux down with it (#64).
+
+The repository's scripts are capped (AGENTS.md, How to work), so `pnpm verify` fits:
+
+```sh
+TURBO_FORCE=true pnpm verify      # uncached: every task runs
+```
+
+Measured on the CPH2691 (8 cores, Android 16), 2026-12-21, uncached: exit 0 in 191 s; Termux held 19 processes before the run and 30 at the peak, during the bridge specs. The bridge specs alone peak 14 above the baseline with two vitest workers and 7 with one.
+
+To count during a run, sample in a second shell: `while :; do ps -e -o pid= | wc -l; sleep 0.2; done | sort -n | tail -1` (stop it with Ctrl-C after the run).
+
+If something still trips the limit, lift it on the device, not in the repository:
+
+- Android 14+: Settings → System → Developer options → **Disable child process restrictions**.
+- Any Android 12+, over adb from a computer: `adb shell device_config set_sync_disabled_for_tests persistent` then `adb shell device_config put activity_manager max_phantom_processes 2147483647`. Undo with `adb shell device_config put activity_manager max_phantom_processes 32` and `adb shell device_config set_sync_disabled_for_tests none`.
+
 ## Troubleshooting quick table
 
 | Symptom                                                              | Likely cause                                                                                                                         | Fix                                                                                                                                                            |
 | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Termux closes during `pnpm verify` or tests                          | Android killed the app's processes: more than 32 children (#64)                                                                      | Run checks through the package scripts (capped); close spare agent sessions; RUNBOOK.md, "Run the checks on the phone"                                         |
 | `pnpm: command not found`                                            | Not installed / PATH                                                                                                                 | `npm install -g pnpm` (installs to `~/.local/bin`)                                                                                                             |
 | `pi: command not found` in bridge logs                               | pi CLI missing on PATH                                                                                                               | Install pi; verify `pi --version`                                                                                                                              |
 | `pi_unavailable` on `create_session`                                 | pi missing, or `pi.command` wrong                                                                                                    | `pi --version`; fix `pi.command` in the bridge config or `PIRC_PI_COMMAND`                                                                                     |

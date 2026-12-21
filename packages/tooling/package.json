@@ -11,7 +11,7 @@
   "scripts": {
     "typecheck": "tsc",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run --maxWorkers=2"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",

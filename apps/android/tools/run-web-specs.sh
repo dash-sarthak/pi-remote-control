@@ -6,4 +6,4 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 bash tools/build-client.sh >/dev/null
-exec node --test "$@"
+exec node --test --test-concurrency=2 "$@"
