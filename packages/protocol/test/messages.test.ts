@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
 import {
   CLIENT_REQUEST_TYPES,
   ERROR_CODES,
@@ -8,22 +9,25 @@ import {
 } from '../src/index.js';
 
 describe('Given a message the phone sent to the bridge', () => {
-  it.each([
-    [{ type: 'list_projects', id: 'r1' }],
-    [{ type: 'list_sessions', id: 'r1', cwd: '/work/app' }],
-    [{ type: 'create_session', id: 'r1', cwd: '/work/app' }],
-    [{ type: 'resume_session', id: 'r1', sessionId: 's1' }],
-    [{ type: 'close_session', id: 'r1', sessionId: 's1' }],
-    [{ type: 'get_history', id: 'r1', sessionId: 's1' }],
-    [{ type: 'get_history', id: 'r1', sessionId: 's1', since: { count: 0, fingerprint: '' } }],
-    [{ type: 'get_history', id: 'r1', sessionId: 's1', since: { count: 12, fingerprint: 'ab' } }],
-    [{ type: 'pi_command', id: 'r1', sessionId: 's1', command: { type: 'get_state' } }],
-  ])('when it is a well-formed %j, then it parses to that request', (message) => {
-    expect(parseClientRequest(message)).toEqual({ ok: true, request: message });
-  });
+  for (const message of [
+    { type: 'list_projects', id: 'r1' },
+    { type: 'list_sessions', id: 'r1', cwd: '/work/app' },
+    { type: 'create_session', id: 'r1', cwd: '/work/app' },
+    { type: 'resume_session', id: 'r1', sessionId: 's1' },
+    { type: 'close_session', id: 'r1', sessionId: 's1' },
+    { type: 'get_history', id: 'r1', sessionId: 's1' },
+    { type: 'get_history', id: 'r1', sessionId: 's1', since: { count: 0, fingerprint: '' } },
+    { type: 'get_history', id: 'r1', sessionId: 's1', since: { count: 12, fingerprint: 'ab' } },
+    { type: 'pi_command', id: 'r1', sessionId: 's1', command: { type: 'get_state' } },
+  ]) {
+    it(`when it is a well-formed ${JSON.stringify(message)}, then it parses to that request`, () => {
+      assert.deepEqual(parseClientRequest(message), { ok: true, request: message });
+    });
+  }
 
   it('when every request type is listed, then each one has a parsing case above', () => {
-    expect([...CLIENT_REQUEST_TYPES].sort()).toEqual(
+    assert.deepEqual(
+      [...CLIENT_REQUEST_TYPES].sort(),
       [
         'close_session',
         'create_session',
@@ -37,15 +41,14 @@ describe('Given a message the phone sent to the bridge', () => {
   });
 
   it('when get_history was added, then the protocol version became 3', () => {
-    expect(PROTOCOL_VERSION).toBe(3);
+    assert.equal(PROTOCOL_VERSION, 3);
   });
 
   it('when a request carries unknown extra fields, then it still parses', () => {
-    const result = parseClientRequest({ type: 'list_projects', id: 'r1', future: true });
-    expect(result.ok).toBe(true);
+    assert.equal(parseClientRequest({ type: 'list_projects', id: 'r1', future: true }).ok, true);
   });
 
-  it.each([
+  const rejected: [string, unknown, string | null][] = [
     ['an unknown type', { type: 'shutdown', id: 'r1' }, 'r1'],
     ['a missing id', { type: 'list_projects' }, null],
     ['an empty id', { type: 'list_projects', id: '' }, null],
@@ -93,36 +96,43 @@ describe('Given a message the phone sent to the bridge', () => {
     ['an array', [], null],
     ['a string', 'nope', null],
     ['null', null, null],
-  ])('when it has %s, then it is rejected and keeps any usable id', (_case, message, id) => {
-    const result = parseClientRequest(message);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.id).toBe(id);
-    expect(result.reason.length).toBeGreaterThan(0);
-  });
+  ];
+  for (const [fault, message, id] of rejected) {
+    it(`when it has ${fault}, then it is rejected and keeps any usable id`, () => {
+      const result = parseClientRequest(message);
+      assert.equal(result.ok, false);
+      assert.equal(result.id, id);
+      assert.ok(result.reason.length > 0);
+    });
+  }
 });
 
 describe('Given a message the bridge sent to the phone', () => {
   const session = { id: 's1', cwd: '/work/app', title: 'Fix login', modified: 1, live: true };
 
-  it.each([
-    [{ type: 'hello', protocolVersion: PROTOCOL_VERSION }],
-    [{ type: 'response', id: 'r1', ok: true, result: { session } }],
-    [{ type: 'response', id: null, ok: false, error: { code: 'invalid_request', message: 'x' } }],
-    [{ type: 'event', sessionId: 's1', event: { type: 'agent_settled' } }],
-    [{ type: 'session_closed', sessionId: 's1', reason: 'closed' }],
-    [{ type: 'session_closed', sessionId: 's1', reason: 'exited' }],
-  ])('when it is a well-formed %j, then it is accepted', (message) => {
-    expect(isServerMessage(message)).toBe(true);
-  });
+  for (const message of [
+    { type: 'hello', protocolVersion: PROTOCOL_VERSION },
+    { type: 'response', id: 'r1', ok: true, result: { session } },
+    { type: 'response', id: null, ok: false, error: { code: 'invalid_request', message: 'x' } },
+    { type: 'event', sessionId: 's1', event: { type: 'agent_settled' } },
+    { type: 'session_closed', sessionId: 's1', reason: 'closed' },
+    { type: 'session_closed', sessionId: 's1', reason: 'exited' },
+  ]) {
+    it(`when it is a well-formed ${JSON.stringify(message)}, then it is accepted`, () => {
+      assert.equal(isServerMessage(message), true);
+    });
+  }
 
-  it.each(ERROR_CODES)('when an error response has code "%s", then it is accepted', (code) => {
-    expect(
-      isServerMessage({ type: 'response', id: 'r1', ok: false, error: { code, message: 'm' } }),
-    ).toBe(true);
-  });
+  for (const code of ERROR_CODES) {
+    it(`when an error response has code "${code}", then it is accepted`, () => {
+      assert.equal(
+        isServerMessage({ type: 'response', id: 'r1', ok: false, error: { code, message: 'm' } }),
+        true,
+      );
+    });
+  }
 
-  it.each([
+  const refused: [string, unknown][] = [
     ['an unknown type', { type: 'welcome' }],
     ['a hello without a version', { type: 'hello' }],
     ['a success response without a result', { type: 'response', id: 'r1', ok: true }],
@@ -141,7 +151,10 @@ describe('Given a message the bridge sent to the phone', () => {
       { type: 'session_closed', sessionId: 's1', reason: 'x' },
     ],
     ['null', null],
-  ])('when it has %s, then it is rejected', (_case, message) => {
-    expect(isServerMessage(message)).toBe(false);
-  });
+  ];
+  for (const [fault, message] of refused) {
+    it(`when it has ${fault}, then it is rejected`, () => {
+      assert.equal(isServerMessage(message), false);
+    });
+  }
 });

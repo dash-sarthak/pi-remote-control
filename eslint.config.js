@@ -54,7 +54,19 @@ export default tseslint.config(
   },
   {
     files: ['**/test/**/*.ts', '**/*.config.{ts,js}'],
-    rules: { 'jsdoc/require-jsdoc': 'off' },
+    rules: {
+      'jsdoc/require-jsdoc': 'off',
+      // node:test's describe() and it() return promises the runner owns; a spec
+      // registers its cases without awaiting them. Everything else still floats.
+      '@typescript-eslint/no-floating-promises': [
+        'error',
+        {
+          allowForKnownSafeCalls: [
+            { from: 'package', package: 'node:test', name: ['describe', 'it'] },
+          ],
+        },
+      ],
+    },
   },
   {
     files: ['**/*.{js,mjs}'],
