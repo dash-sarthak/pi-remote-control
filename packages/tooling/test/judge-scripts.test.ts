@@ -1,9 +1,10 @@
+import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, it } from 'node:test';
 import { REPO_ROOT } from './support/paths.js';
 
 /**
@@ -75,31 +76,37 @@ function validReport(): Record<string, unknown> {
   };
 }
 
+/** Runs the judge skill's `start-audit.mjs` as copied into `cwd` and returns what it printed, its exit code and its stderr. */
+function startAudit(cwd: string, args: string[], env: NodeJS.ProcessEnv = process.env) {
+  const result = spawnSync(
+    process.execPath,
+    ['.agents/skills/judge/scripts/start-audit.mjs', ...args],
+    { cwd, encoding: 'utf8', env },
+  );
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
 describe('audit numbering and judge isolation', () => {
   it('starts at 0 and continues after the highest number seen on branches or local directories', () => {
-    expect(nextAuditNumber(auditNumbers([]))).toBe(0);
-    expect(
+    assert.equal(nextAuditNumber(auditNumbers([])), 0);
+    assert.equal(
       nextAuditNumber(auditNumbers(['origin/audit/0', 'origin/audit/2', '1', 'notes', 'audit/x'])),
-    ).toBe(3);
+      3,
+    );
   });
 
   it('starts Claude Code with CLAUDE.md files, auto-memory, user settings, and session saving disabled', () => {
     const judge = judgeCommand({ audit: 4, harness: 'claude-code', model: 'opus', worktree: '/w' });
-    expect(judge.command).toBe('claude');
-    expect(judge.env).toEqual({
+    assert.equal(judge.command, 'claude');
+    assert.deepEqual(judge.env, {
       CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
     });
-    expect(judge.args).toEqual(
-      expect.arrayContaining([
-        '--print',
-        '--setting-sources',
-        'project',
-        '--no-session-persistence',
-      ]),
-    );
-    expect(judge.args[0]).toMatch(/^\/judge Run audit 4\. Audit number: 4\./);
-    expect(judge.args).toContain('--allowedTools=Bash,Read,Write,Edit,Glob,Grep');
+    for (const arg of ['--print', '--setting-sources', 'project', '--no-session-persistence']) {
+      assert.ok(judge.args.includes(arg), arg);
+    }
+    assert.match(judge.args.at(0) ?? '', /^\/judge Run audit 4\. Audit number: 4\./);
+    assert.ok(judge.args.includes('--allowedTools=Bash,Read,Write,Edit,Glob,Grep'));
   });
 
   it('starts pi with context files, extensions, discovered skills, project files, and sessions disabled', () => {
@@ -109,46 +116,33 @@ describe('audit numbering and judge isolation', () => {
       model: 'zai-coding-cn/glm-5.3',
       worktree: '/w',
     });
-    expect(judge.command).toBe('pi');
-    expect(judge.args).toEqual(
-      expect.arrayContaining([
-        '--print',
-        '--no-session',
-        '--no-context-files',
-        '--no-extensions',
-        '--no-skills',
-        '--no-approve',
-        '--skill',
-        '/w/.agents/skills/judge',
-      ]),
-    );
-    expect(judge.args.at(-1)).toMatch(/^\/skill:judge Run audit 5\. Audit number: 5\./);
+    assert.equal(judge.command, 'pi');
+    for (const arg of [
+      '--print',
+      '--no-session',
+      '--no-context-files',
+      '--no-extensions',
+      '--no-skills',
+      '--no-approve',
+      '--skill',
+      '/w/.agents/skills/judge',
+    ]) {
+      assert.ok(judge.args.includes(arg), arg);
+    }
+    assert.match(judge.args.at(-1) ?? '', /^\/skill:judge Run audit 5\. Audit number: 5\./);
   });
 });
 
 describe('findings.json validation', () => {
   it('reads every check id and the version from the rubric', () => {
-    expect(rubric.version).toBe(1);
-    expect(rubric.checkIds).toEqual(
-      expect.arrayContaining([
-        'O1',
-        'H1',
-        'L1',
-        'C1',
-        'T1',
-        'K1',
-        'D1',
-        'TL4',
-        'CI1',
-        'HY1',
-        'S1',
-        'P1',
-      ]),
-    );
+    assert.equal(rubric.version, 1);
+    for (const id of ['O1', 'H1', 'L1', 'C1', 'T1', 'K1', 'D1', 'TL4', 'CI1', 'HY1', 'S1', 'P1']) {
+      assert.ok(rubric.checkIds.includes(id), id);
+    }
   });
 
   it('accepts a complete report', () => {
-    expect(validateFindings(validReport(), rubric)).toEqual([]);
+    assert.deepEqual(validateFindings(validReport(), rubric), []);
   });
 
   it('rejects a failed check without a finding, a finding without evidence, and an unanswered check', () => {
@@ -169,7 +163,7 @@ describe('findings.json validation', () => {
         previous: null,
       },
     ];
-    expect(validateFindings(report, rubric)).toEqual([
+    assert.deepEqual(validateFindings(report, rubric), [
       'findings[0].evidence must list at least one non-empty string',
       'checks[0] failed but lists no findings',
       `checks is missing rubric check ${rubric.checkIds.at(-1) ?? ''}`,
@@ -188,8 +182,8 @@ describe('findings.json validation', () => {
       [join(SKILL_DIR, 'scripts/validate-findings.mjs'), join(dir, 'findings.json')],
       { encoding: 'utf8' },
     );
-    expect(result.status).toBe(1);
-    expect(result.stderr).toBe('harness must be "claude-code" or "pi"\n');
+    assert.equal(result.status, 1);
+    assert.equal(result.stderr, 'harness must be "claude-code" or "pi"\n');
   });
 });
 
@@ -217,69 +211,58 @@ describe('start-audit --dry-run', () => {
   it('plans audit 2 on the requested harness without creating branches or worktrees', () => {
     const repo = makeRepoWithTwoAudits();
     const cacheHome = join(repo, '..', 'cache');
-    const result = spawnSync(
-      process.execPath,
-      ['.agents/skills/judge/scripts/start-audit.mjs', '--dry-run', '--harness', 'claude-code'],
-      {
-        cwd: repo,
-        encoding: 'utf8',
-        env: { ...process.env, XDG_CACHE_HOME: cacheHome },
-      },
-    );
-    expect(result.status).toBe(0);
-    const plan = JSON.parse(result.stdout) as Record<string, unknown>;
-    expect(plan).toMatchObject({
-      audit: 2,
-      branch: 'audit/2',
-      harness: 'claude-code',
-      model: 'opus',
-      worktree: join(cacheHome, 'pirc-audit', 'audit-2'),
+    const result = startAudit(repo, ['--dry-run', '--harness', 'claude-code'], {
+      ...process.env,
+      XDG_CACHE_HOME: cacheHome,
     });
-    expect(plan).not.toHaveProperty('due');
-    expect(
+    assert.equal(result.status, 0);
+    const plan = JSON.parse(result.stdout) as Record<string, unknown>;
+    assert.equal(plan.audit, 2);
+    assert.equal(plan.branch, 'audit/2');
+    assert.equal(plan.harness, 'claude-code');
+    assert.equal(plan.model, 'opus');
+    assert.equal(plan.worktree, join(cacheHome, 'pirc-audit', 'audit-2'));
+    assert.ok(!('due' in plan));
+    assert.equal(
       execFileSync('git', ['branch', '--list', 'audit/*'], { cwd: repo, encoding: 'utf8' }),
-    ).toBe('');
+      '',
+    );
   });
 
   it('honours --harness pi and --model', () => {
     const repo = makeRepoWithTwoAudits();
-    const result = spawnSync(
-      process.execPath,
-      [
-        '.agents/skills/judge/scripts/start-audit.mjs',
-        '--dry-run',
-        '--harness',
-        'pi',
-        '--model',
-        'zai-coding-cn/glm-5.3-flash',
-      ],
-      {
-        cwd: repo,
-        encoding: 'utf8',
-      },
-    );
-    expect(JSON.parse(result.stdout)).toMatchObject({
-      audit: 2,
-      harness: 'pi',
-      model: 'zai-coding-cn/glm-5.3-flash',
-    });
+    const result = startAudit(repo, [
+      '--dry-run',
+      '--harness',
+      'pi',
+      '--model',
+      'zai-coding-cn/glm-5.3-flash',
+    ]);
+    const plan = JSON.parse(result.stdout) as Record<string, unknown>;
+    assert.equal(plan.audit, 2);
+    assert.equal(plan.harness, 'pi');
+    assert.equal(plan.model, 'zai-coding-cn/glm-5.3-flash');
   });
 
-  it.each([
+  const refused: [string, string[], string][] = [
     ['an unknown harness', ['--harness', 'cursor'], '--harness must be one of claude-code, pi'],
     ['no harness', ['--dry-run'], '--harness must be one of claude-code, pi'],
     ['the removed --if-due option', ['--harness', 'pi', '--if-due'], "Unknown option '--if-due'"],
-  ])('rejects %s with exit code 2 and changes nothing', (_case, args, reason) => {
-    const repo = makeRepoWithTwoAudits();
-    const result = spawnSync(
-      process.execPath,
-      ['.agents/skills/judge/scripts/start-audit.mjs', ...args],
-      { cwd: repo, encoding: 'utf8' },
-    );
-    expect(result.status).toBe(2);
-    expect(result.stdout).toBe('');
-    const line = JSON.parse(result.stderr.trim()) as { level: string; msg: string; reason: string };
-    expect(line).toMatchObject({ level: 'error', msg: 'invalid arguments' });
-    expect(line.reason).toContain(reason);
-  });
+  ];
+  for (const [fault, args, reason] of refused) {
+    it(`rejects ${fault} with exit code 2 and changes nothing`, () => {
+      const repo = makeRepoWithTwoAudits();
+      const result = startAudit(repo, args);
+      assert.equal(result.status, 2);
+      assert.equal(result.stdout, '');
+      const line = JSON.parse(result.stderr.trim()) as {
+        level: string;
+        msg: string;
+        reason: string;
+      };
+      assert.equal(line.level, 'error');
+      assert.equal(line.msg, 'invalid arguments');
+      assert.ok(line.reason.includes(reason), line.reason);
+    });
+  }
 });
