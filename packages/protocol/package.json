@@ -4,8 +4,15 @@
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
+  "exports": {
+    ".": {
+      "compiled": "./build/src/index.js",
+      "default": "./src/index.ts"
+    }
+  },
   "scripts": {
     "typecheck": "tsc",
+    "compile": "tsc -p tsconfig.build.json",
     "lint": "eslint .",
     "test": "vitest run --maxWorkers=2"
   }

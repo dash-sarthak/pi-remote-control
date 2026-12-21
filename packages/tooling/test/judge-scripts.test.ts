@@ -2,19 +2,46 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  auditNumbers,
-  judgeCommand,
-  nextAuditNumber,
-} from '../../../.agents/skills/judge/scripts/audit-plan.mjs';
-import {
-  parseRubric,
-  validateFindings,
-} from '../../../.agents/skills/judge/scripts/validate-findings.mjs';
+import { REPO_ROOT } from './support/paths.js';
 
-const SKILL_DIR = fileURLToPath(new URL('../../../.agents/skills/judge', import.meta.url));
+/**
+ * What `audit-plan.mjs` answers: the three pure decisions this spec exercises.
+ * The script sits outside the package, so a static import would be dragged
+ * into the emitted tree by the compile stage; the shape restates the script's
+ * own JSDoc, and the cases below fail at run time should the two drift.
+ */
+interface AuditPlan {
+  auditNumbers: (names: readonly string[]) => number[];
+  judgeCommand: (run: { audit: number; harness: string; model: string; worktree: string }) => {
+    command: string;
+    args: string[];
+    env: Record<string, string>;
+  };
+  nextAuditNumber: (used: readonly number[]) => number;
+}
+
+/** What `validate-findings.mjs` answers. */
+interface FindingsValidation {
+  parseRubric: (rubricMarkdown: string) => { version: number; checkIds: string[] };
+  validateFindings: (
+    report: unknown,
+    rubric: { version: number; checkIds: readonly string[] },
+  ) => string[];
+}
+
+const SKILL_DIR = join(REPO_ROOT, '.agents/skills/judge');
+
+/** Loads a judge skill script by path, for the reasons given at `AuditPlan`. */
+async function loadScript<T>(name: string): Promise<T> {
+  return (await import(pathToFileURL(join(SKILL_DIR, 'scripts', name)).href)) as T;
+}
+
+const { auditNumbers, judgeCommand, nextAuditNumber } =
+  await loadScript<AuditPlan>('audit-plan.mjs');
+const { parseRubric, validateFindings } =
+  await loadScript<FindingsValidation>('validate-findings.mjs');
 const rubric = parseRubric(readFileSync(join(SKILL_DIR, 'references/rubric.md'), 'utf8'));
 
 const temporaryDirs: string[] = [];

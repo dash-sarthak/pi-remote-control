@@ -3,6 +3,11 @@
   "tasks": {
     "typecheck": {},
     "lint": {},
-    "test": {}
+    "compile": {
+      "outputs": ["build/**"]
+    },
+    "test": {
+      "dependsOn": ["compile"]
+    }
   }
 }

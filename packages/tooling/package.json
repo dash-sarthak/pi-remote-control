@@ -10,6 +10,7 @@
   },
   "scripts": {
     "typecheck": "tsc",
+    "compile": "tsc -p tsconfig.build.json",
     "lint": "eslint .",
     "test": "vitest run --maxWorkers=2"
   },

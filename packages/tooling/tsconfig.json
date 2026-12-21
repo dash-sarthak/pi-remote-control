@@ -5,5 +5,5 @@
     "checkJs": true,
     "types": ["node"]
   },
-  "include": ["src", "test"]
+  "include": ["src", "test", "../../.agents/skills/judge/scripts/*.mjs"]
 }

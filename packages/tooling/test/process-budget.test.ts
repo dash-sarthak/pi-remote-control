@@ -33,9 +33,9 @@ function workerCap(command: string): number | undefined {
 }
 
 describe('Given the Android app process budget (32 child processes per app, #64)', () => {
-  it('when pnpm runs typecheck, lint or test, then turbo runs one task at a time', async () => {
+  it('when pnpm runs typecheck, lint, compile or test, then turbo runs one task at a time', async () => {
     const root = await scriptsOf('.');
-    for (const task of ['typecheck', 'lint', 'test']) {
+    for (const task of ['typecheck', 'lint', 'compile', 'test']) {
       expect(root[task], task).toMatch(/^turbo run \S+ --concurrency=1$/);
     }
   });

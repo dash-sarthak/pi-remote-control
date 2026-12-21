@@ -6,6 +6,7 @@
   "main": "./src/index.ts",
   "scripts": {
     "typecheck": "tsc",
+    "compile": "tsc -p tsconfig.build.json",
     "lint": "eslint .",
     "test": "vitest run --maxWorkers=1",
     "rpc-spike": "tsx src/cli/rpc-spike.ts",
@@ -30,7 +31,13 @@
     "vitest": "^5.0.5"
   },
   "exports": {
-    ".": "./src/index.ts",
-    "./test-support": "./test/support/index.ts"
+    ".": {
+      "compiled": "./build/src/index.js",
+      "default": "./src/index.ts"
+    },
+    "./test-support": {
+      "compiled": "./build/test/support/index.js",
+      "default": "./test/support/index.ts"
+    }
   }
 }
