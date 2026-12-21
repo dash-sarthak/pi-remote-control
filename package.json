@@ -9,10 +9,11 @@
   "scripts": {
     "typecheck": "turbo run typecheck --concurrency=1",
     "lint": "turbo run lint --concurrency=1",
+    "compile": "turbo run compile --concurrency=1",
     "test": "turbo run test --concurrency=1",
     "dev:bridge": "pnpm --filter @pirc/bridge dev",
     "prepare": "husky",
-    "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm format:check",
+    "verify": "pnpm typecheck && pnpm lint && pnpm compile && pnpm test && pnpm format:check",
     "format:check": "prettier --check .",
     "audit:start": "node .agents/skills/judge/scripts/start-audit.mjs"
   },

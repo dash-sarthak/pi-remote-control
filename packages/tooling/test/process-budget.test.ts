@@ -1,9 +1,8 @@
+import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
-
-const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+import { describe, it } from 'node:test';
+import { REPO_ROOT } from './support/paths.js';
 
 /**
  * The most spec processes (or workers) each workspace's test runner may hold
@@ -33,24 +32,24 @@ function workerCap(command: string): number | undefined {
 }
 
 describe('Given the Android app process budget (32 child processes per app, #64)', () => {
-  it('when pnpm runs typecheck, lint or test, then turbo runs one task at a time', async () => {
+  it('when pnpm runs typecheck, lint, compile or test, then turbo runs one task at a time', async () => {
     const root = await scriptsOf('.');
-    for (const task of ['typecheck', 'lint', 'test']) {
-      expect(root[task], task).toMatch(/^turbo run \S+ --concurrency=1$/);
+    for (const task of ['typecheck', 'lint', 'compile', 'test']) {
+      assert.match(root[task] ?? '', /^turbo run \S+ --concurrency=1$/, task);
     }
   });
 
-  it.each(Object.entries(MAX_TEST_WORKERS))(
-    'when %s runs its tests, then its runner holds at most %i workers',
-    async (workspace, max) => {
+  for (const [workspace, max] of Object.entries(MAX_TEST_WORKERS)) {
+    it(`when ${workspace} runs its tests, then its runner holds at most ${max} workers`, async () => {
       const scripts = await scriptsOf(workspace);
       const test = scripts.test ?? '';
       const command = test.startsWith('bash ')
         ? await readFile(join(REPO_ROOT, workspace, test.slice('bash '.length)), 'utf8')
         : test;
       const cap = workerCap(command);
-      expect(cap, `${workspace}: ${test}`).toBeDefined();
-      expect(cap).toBeLessThanOrEqual(max);
-    },
-  );
+      const shown = `${workspace}: ${test}`;
+      assert.ok(cap !== undefined, `${shown} sets no worker cap`);
+      assert.ok(cap <= max, `${shown} caps at ${cap}, more than ${max}`);
+    });
+  }
 });

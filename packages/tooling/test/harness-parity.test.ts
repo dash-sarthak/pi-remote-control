@@ -1,11 +1,10 @@
+import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, it } from 'node:test';
 import { checkHarnessParity } from '../src/harness-parity.js';
-
-const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+import { REPO_ROOT } from './support/paths.js';
 
 let fixture: string | undefined;
 
@@ -53,11 +52,11 @@ async function makeCompliantRepo(): Promise<string> {
 
 describe('harness parity: Claude Code and pi load identical instructions, skills, and MCP servers', () => {
   it('this repository satisfies harness parity', async () => {
-    expect(await checkHarnessParity(REPO_ROOT)).toEqual([]);
+    assert.deepEqual(await checkHarnessParity(REPO_ROOT), []);
   });
 
   it('accepts a compliant layout', async () => {
-    expect(await checkHarnessParity(await makeCompliantRepo())).toEqual([]);
+    assert.deepEqual(await checkHarnessParity(await makeCompliantRepo()), []);
   });
 
   it('reports an AGENTS.md without a CLAUDE.md symlink beside it', async () => {
@@ -66,7 +65,7 @@ describe('harness parity: Claude Code and pi load identical instructions, skills
       { '.mcp.json': '.pi/mcp.json', '.claude/skills': '../.agents/skills' },
     );
     await mkdir(join(root, '.agents/skills'), { recursive: true });
-    expect(await checkHarnessParity(root)).toEqual([
+    assert.deepEqual(await checkHarnessParity(root), [
       'CLAUDE.md must be a symlink to AGENTS.md (Claude Code reads CLAUDE.md, pi reads AGENTS.md)',
     ]);
   });
@@ -75,7 +74,7 @@ describe('harness parity: Claude Code and pi load identical instructions, skills
     const root = await makeCompliantRepo();
     await rm(join(root, 'apps/x/CLAUDE.md'));
     await writeFile(join(root, 'apps/x/CLAUDE.md'), '# x rules\n');
-    expect(await checkHarnessParity(root)).toEqual([
+    assert.deepEqual(await checkHarnessParity(root), [
       'apps/x/CLAUDE.md must be a symlink to AGENTS.md (Claude Code reads CLAUDE.md, pi reads AGENTS.md)',
     ]);
   });
@@ -85,7 +84,7 @@ describe('harness parity: Claude Code and pi load identical instructions, skills
       { 'AGENTS.md': '# rules\n', '.pi/mcp.json': '{}', '.agents/skills/judge/SKILL.md': SKILL },
       { 'CLAUDE.md': 'AGENTS.md' },
     );
-    expect(await checkHarnessParity(root)).toEqual([
+    assert.deepEqual(await checkHarnessParity(root), [
       '.mcp.json must be a symlink to .pi/mcp.json (Claude Code reads .mcp.json, pi reads .pi/mcp.json)',
       '.claude/skills must be a symlink to ../.agents/skills (Claude Code reads .claude/skills, pi reads .agents/skills)',
     ]);
@@ -95,7 +94,7 @@ describe('harness parity: Claude Code and pi load identical instructions, skills
     const root = await makeCompliantRepo();
     await mkdir(join(root, '.agents/skills/audit'), { recursive: true });
     await writeFile(join(root, '.agents/skills/audit/SKILL.md'), '---\nname: judge-two\n---\n');
-    expect(await checkHarnessParity(root)).toEqual([
+    assert.deepEqual(await checkHarnessParity(root), [
       '.agents/skills/audit/SKILL.md: frontmatter name "judge-two" must equal the directory name "audit"',
       '.agents/skills/audit/SKILL.md: frontmatter must have a non-empty description',
     ]);
@@ -105,7 +104,7 @@ describe('harness parity: Claude Code and pi load identical instructions, skills
     const root = await makeCompliantRepo();
     await mkdir(join(root, '.claude/commands'), { recursive: true });
     await writeFile(join(root, '.pi/APPEND_SYSTEM.md'), 'extra rules');
-    expect(await checkHarnessParity(root)).toEqual([
+    assert.deepEqual(await checkHarnessParity(root), [
       '.claude/commands is read by only one harness; move its content to a harness-neutral location (AGENTS.md or .agents/skills)',
       '.pi/APPEND_SYSTEM.md is read by only one harness; move its content to a harness-neutral location (AGENTS.md or .agents/skills)',
     ]);
