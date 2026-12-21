@@ -1,30 +1,45 @@
+import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import type { ScriptedTurn } from '@pirc/bridge/test-support';
+import { after, afterEach, before, describe, it } from 'node:test';
 import {
   BridgeClient,
   ChatBackend,
   wireMessage,
   type WireEvent,
   type WireMessage,
-} from '../src/index.js';
-import { nodeSocket, startTestBridge, type TestBridge } from './support/test-bridge.js';
+} from '../../src/index.js';
+import {
+  nodeSocket,
+  startTestBridge,
+  type ScriptedModelScript,
+  type TestBridge,
+} from '../support/test-bridge.js';
+import { assertMatches } from '../support/match.js';
+import { untilEqual, untilTrue } from '../support/wait.js';
 
-let bridge: TestBridge | undefined;
+let bridge: TestBridge;
 let clients: BridgeClient[] = [];
+
+// One bridge for the file (issue #68); each case resets it on its way in, with
+// its own model script, and on its way out.
+before(async () => {
+  bridge = await startTestBridge();
+});
+
+after(async () => {
+  await bridge.dispose();
+});
 
 afterEach(async () => {
   for (const client of clients) client.close();
   clients = [];
-  await bridge?.dispose();
-  bridge = undefined;
+  await bridge.reset();
 });
 
-async function start(
-  script: readonly string[] | { readonly turns: readonly ScriptedTurn[] } = ['Hello ', 'there.'],
-): Promise<TestBridge> {
-  bridge = await startTestBridge(script);
+/** The file's bridge, reset to a clean state and armed with `script`. */
+async function start(script: ScriptedModelScript = ['Hello ', 'there.']): Promise<TestBridge> {
+  await bridge.reset(script);
   return bridge;
 }
 
@@ -38,7 +53,7 @@ async function connect(subject: TestBridge): Promise<BridgeClient> {
     retryDelaysMs: [50],
   });
   clients.push(client);
-  await expect.poll(() => client.state.status).toBe('open');
+  await untilEqual(() => client.state.status, 'open');
   return client;
 }
 
@@ -83,354 +98,6 @@ function streamedText(events: readonly WireEvent[]): string {
     .join('');
 }
 
-describe('Given the bridge allowlists one project', () => {
-  it('when the app asks for workspaces, then the projects are the workspaces and the first is the default', async () => {
-    const subject = await start();
-    const backend = await backendOn(subject);
-    expect(await backend.workspaces()).toEqual({
-      home: null,
-      defaultPath: subject.project,
-      workspaces: [subject.project],
-    });
-  });
-
-  it('when the app asks for recents, then every session comes back newest first, up to the limit', async () => {
-    const subject = await start();
-    const backend = await backendOn(subject);
-    const ids = [
-      (await backend.create(subject.project, null)).id,
-      (await backend.create(subject.project, null)).id,
-      (await backend.create(subject.project, null)).id,
-    ];
-
-    const all = await backend.recent(10);
-    expect(all.map((recent) => recent.id).sort()).toEqual([...ids].sort());
-    expect(all.every((recent) => recent.cwd === subject.project)).toBe(true);
-    const modified = all.map((recent) => recent.modified);
-    expect(modified).toEqual([...modified].sort((a, b) => b - a));
-    expect(await backend.recent(2)).toEqual(all.slice(0, 2));
-  });
-
-  it('when the app searches, then sessions whose title contains the query match, case ignored', async () => {
-    const subject = await start();
-    const backend = await backendOn(subject);
-    const { id } = await backend.create(subject.project, null);
-    await backend.prompt(id, 'Why is the build red?', []);
-    await attachAll(backend, id);
-    await backend.create(subject.project, null);
-
-    const hits = await backend.search('BUILD');
-    expect(hits).toEqual([
-      expect.objectContaining({
-        id,
-        title: 'Why is the build red?',
-        cwd: subject.project,
-        snippet: '',
-      }),
-    ]);
-    expect(await backend.search('nothing like this')).toEqual([]);
-  });
-});
-
-describe('Given a new chat', () => {
-  it('when created with no choice, then it answers its id and the model and effort it runs on', async () => {
-    const subject = await start();
-    const backend = await backendOn(subject);
-    const created = await backend.create(subject.project, null);
-    expect(created).toEqual({
-      id: expect.any(String) as string,
-      model: {
-        provider: 'scripted',
-        id: 'scripted-model',
-        name: 'scripted-model',
-        input: ['text'],
-        thinkingLevels: ['off'],
-      },
-      thinking: 'off',
-    });
-  });
-
-  it('when created on a choice naming a model pi does not have, then it still starts, on the default model', async () => {
-    const subject = await start();
-    const backend = await backendOn(subject);
-    const created = await backend.create(subject.project, {
-      provider: 'zai-coding-cn',
-      model: 'glm-5.4',
-      thinking: 'high',
-    });
-    expect(created.model?.id).toBe('scripted-model');
-  });
-
-  it('when put on a choice pi has, then it answers the model and the effort pi applied', async () => {
-    const subject = await start();
-    const backend = await backendOn(subject);
-    const { id } = await backend.create(subject.project, null);
-    expect(
-      await backend.setChoice(id, {
-        provider: 'scripted',
-        model: 'scripted-model',
-        thinking: 'high',
-      }),
-    ).toEqual({
-      model: expect.objectContaining({ provider: 'scripted', id: 'scripted-model' }) as unknown,
-      thinking: 'off',
-    });
-  });
-
-  it('when attached while idle, then a snapshot of the empty chat and settled arrive, and the stream ends settled', async () => {
-    const subject = await start();
-    const backend = await backendOn(subject);
-    const { id } = await backend.create(subject.project, null);
-
-    const { settled, events } = await attachAll(backend, id);
-    expect(settled).toBe(true);
-    expect(events).toEqual([
-      {
-        type: 'snapshot',
-        running: false,
-        messages: [],
-        model: expect.objectContaining({ id: 'scripted-model' }) as unknown,
-        title: null,
-        thinking: 'off',
-      },
-      { type: 'settled' },
-    ]);
-  });
-});
-
-describe('Given a prompt sent from the app', () => {
-  it('when attached after sending, then the stream replays the whole run from the start and ends settled', async () => {
-    const subject = await start(['Hello ', 'from ', 'pi.']);
-    const backend = await backendOn(subject);
-    const { id } = await backend.create(subject.project, null);
-
-    expect(await backend.prompt(id, 'Say hello', [])).toEqual({ queued: false });
-    const { settled, events } = await attachAll(backend, id);
-
-    expect(settled).toBe(true);
-    expect(events[0]).toEqual(
-      expect.objectContaining({ type: 'snapshot', running: true, messages: [] }),
-    );
-    expect(types(events.slice(1))).toEqual([
-      'user_message',
-      'message_start',
-      'block_start',
-      'block_delta',
-      'block_delta',
-      'block_delta',
-      'message_end',
-      'settled',
-    ]);
-    expect(events[1]).toEqual({ type: 'user_message', text: 'Say hello' });
-    expect(streamedText(events)).toBe('Hello from pi.');
-  });
-
-  it('when the run has settled, then a new attach snapshots exactly what pi stored', async () => {
-    const subject = await start(['Hello.']);
-    const client = await connect(subject);
-    const backend = new ChatBackend({ client });
-    const { id } = await backend.create(subject.project, null);
-    await backend.prompt(id, 'Say hello', []);
-    await attachAll(backend, id);
-
-    const { events } = await attachAll(backend, id);
-    const pi = await stored(client, id);
-    expect(events[0]).toEqual(
-      expect.objectContaining({ type: 'snapshot', running: false, messages: pi }),
-    );
-    expect(pi).toEqual([
-      { role: 'user', text: 'Say hello' },
-      { role: 'assistant', content: [{ type: 'text', text: 'Hello.' }], stopReason: 'stop' },
-    ]);
-  });
-
-  it('when a message is sent mid-reply, then it is queued for the agent, the queue is streamed, and it runs after', async () => {
-    const subject = await start({
-      turns: [{ text: ['First ', 'reply.'], holdAfter: 1 }, { text: ['Second.'] }],
-    });
-    const backend = await backendOn(subject);
-    const { id } = await backend.create(subject.project, null);
-    await backend.prompt(id, 'one', []);
-    const events: WireEvent[] = [];
-    const attached = backend.attach(
-      id,
-      (event) => events.push(event),
-      new AbortController().signal,
-    );
-    await expect.poll(() => subject.model.holding()).toBe(1);
-
-    expect(await backend.prompt(id, 'two', [])).toEqual({ queued: true });
-    await expect.poll(() => events.some((event) => event.type === 'queue')).toBe(true);
-    expect(events.find((event) => event.type === 'queue')).toEqual({
-      type: 'queue',
-      messages: ['two'],
-    });
-
-    subject.model.release();
-    expect(await attached).toBe(true);
-    expect(events.filter((event) => event.type === 'user_message')).toEqual([
-      { type: 'user_message', text: 'one' },
-      { type: 'user_message', text: 'two' },
-    ]);
-    expect(streamedText(events)).toBe('First reply.Second.');
-  });
-
-  it('when stopped mid-reply, then the messages still queued are handed back and the stream settles', async () => {
-    const subject = await start({ turns: [{ text: ['Long ', 'reply.'], holdAfter: 1 }] });
-    const backend = await backendOn(subject);
-    const { id } = await backend.create(subject.project, null);
-    await backend.prompt(id, 'start', []);
-    const attached = attachAll(backend, id);
-    await expect.poll(() => subject.model.holding()).toBe(1);
-    await backend.prompt(id, 'later', []);
-
-    expect(await backend.abort(id)).toEqual(['later']);
-    const { settled, events } = await attached;
-    expect(settled).toBe(true);
-    expect(events.at(-1)).toEqual({ type: 'settled' });
-    subject.model.release();
-  });
-});
-
-describe('Given a reply already streaming when the app attaches', () => {
-  it('when another phone started it, then the stream opens the reply with what streamed so far, then follows it', async () => {
-    const subject = await start({ turns: [{ text: ['Hello ', 'from ', 'pi.'], holdAfter: 1 }] });
-    const other = await connect(subject);
-    const backend = await backendOn(subject);
-    const { id } = await backend.create(subject.project, null);
-    const otherSaw: string[] = [];
-    other.onEvent((_session, event) => {
-      const update = event.assistantMessageEvent as { type?: string } | undefined;
-      if (update?.type !== undefined) otherSaw.push(update.type);
-    });
-    await other.request({
-      type: 'pi_command',
-      sessionId: id,
-      command: { type: 'prompt', message: 'Say hello' },
-    });
-    await expect.poll(() => otherSaw.includes('text_delta')).toBe(true);
-
-    const events: WireEvent[] = [];
-    const attached = backend.attach(
-      id,
-      (event) => events.push(event),
-      new AbortController().signal,
-    );
-    await expect.poll(() => events.length).toBeGreaterThan(0);
-    expect(events[0]).toEqual(
-      expect.objectContaining({
-        type: 'snapshot',
-        running: true,
-        messages: [{ role: 'user', text: 'Say hello' }],
-      }),
-    );
-
-    subject.model.release();
-    expect(await attached).toBe(true);
-    const rest = events.slice(1);
-    expect(rest[0]).toEqual({ type: 'message_start' });
-    expect(rest[1]).toEqual({ type: 'block_start', index: 0, kind: 'text' });
-    expect(streamedText(rest)).toBe('Hello from pi.');
-    expect(types(rest).at(-2)).toBe('message_end');
-    expect(types(rest).at(-1)).toBe('settled');
-  });
-});
-
-describe('Given an attached stream', () => {
-  it('when the connection drops mid-reply, then the stream ends unsettled, and a reattach introduces the reply as it streams on, its end whole', async () => {
-    const subject = await start({ turns: [{ text: ['Hello ', 'again.'], holdAfter: 1 }] });
-    const client = await connect(subject);
-    const backend = new ChatBackend({ client });
-    const { id } = await backend.create(subject.project, null);
-    await backend.prompt(id, 'hi', []);
-    const first = attachAll(backend, id);
-    await expect.poll(() => subject.model.holding()).toBe(1);
-
-    await subject.restartServer();
-    expect((await first).settled).toBe(false);
-
-    await expect.poll(() => client.state.status).toBe('open');
-    subject.forgetRequests();
-    const events: WireEvent[] = [];
-    const second = backend.attach(id, (event) => events.push(event), new AbortController().signal);
-    // The phone's own snapshot comes at once; release the reply once the bridge has answered too.
-    await expect.poll(() => subject.historiesSent().length).toBe(1);
-    subject.model.release();
-    expect(await second).toBe(true);
-    expect(events[0]).toEqual(expect.objectContaining({ type: 'snapshot', running: true }));
-    const rest = events.slice(1);
-    // What streamed before the drop never reaches this phone again; pi's end carries the whole reply.
-    expect(rest.slice(0, 3)).toEqual([
-      { type: 'message_start' },
-      { type: 'block_start', index: 0, kind: 'text' },
-      { type: 'block_delta', index: 0, delta: 'again.' },
-    ]);
-    expect(rest.find((event) => event.type === 'message_end')).toEqual({
-      type: 'message_end',
-      message: {
-        role: 'assistant',
-        content: [{ type: 'text', text: 'Hello again.' }],
-        stopReason: 'stop',
-      },
-    });
-  });
-
-  it('when its signal aborts, then the attach rejects at once', async () => {
-    const subject = await start({ turns: [{ text: ['Held ', 'reply.'], holdAfter: 1 }] });
-    const backend = await backendOn(subject);
-    const { id } = await backend.create(subject.project, null);
-    await backend.prompt(id, 'hi', []);
-    const controller = new AbortController();
-    const attached = backend.attach(id, () => undefined, controller.signal);
-    await expect.poll(() => subject.model.holding()).toBe(1);
-
-    controller.abort();
-    await expect(attached).rejects.toThrow('aborted');
-    subject.model.release();
-  });
-});
-
-describe('Given a stored chat', () => {
-  it('when opened again after its pi process stopped, then it is resumed and its usage reads', async () => {
-    const subject = await start(['Hi.']);
-    const client = await connect(subject);
-    const backend = new ChatBackend({ client });
-    const { id } = await backend.create(subject.project, null);
-    await backend.prompt(id, 'hello', []);
-    await attachAll(backend, id);
-    await client.request({ type: 'close_session', sessionId: id });
-
-    expect(await backend.open(subject.project, id)).toBe(id);
-    const usage = await backend.usage(id);
-    expect(usage.messages).toEqual({ user: 1, assistant: 1 });
-    expect(usage.toolCalls).toBe(0);
-  });
-
-  it('when opened with no id, then a new chat is created in the folder', async () => {
-    const subject = await start();
-    const backend = await backendOn(subject);
-    const id = await backend.open(subject.project, null);
-    expect((await backend.recent(10)).map((recent) => recent.id)).toContain(id);
-  });
-});
-
-describe('Given a backend whose connection is not open yet', () => {
-  it('when the app asks for something, then it waits for the connection instead of failing', async () => {
-    const subject = await start();
-    const client = new BridgeClient({
-      url: subject.url,
-      secret: await subject.pairedSecret(),
-      openSocket: nodeSocket,
-      fetch,
-      retryDelaysMs: [50],
-    });
-    clients.push(client);
-    const backend = new ChatBackend({ client });
-    expect(client.state.status).not.toBe('open');
-    expect((await backend.workspaces()).workspaces).toEqual([subject.project]);
-  });
-});
-
 /** How many times the bridge was asked for a chat's history, either way, since it last forgot. */
 function historyReads(subject: TestBridge): number {
   return subject
@@ -464,6 +131,356 @@ async function chatWithToolRun(): Promise<{
   return { subject, client, backend, id };
 }
 
+describe('Given the bridge allowlists one project', () => {
+  it('when the app asks for workspaces, then the projects are the workspaces and the first is the default', async () => {
+    const subject = await start();
+    const backend = await backendOn(subject);
+    assert.deepEqual(await backend.workspaces(), {
+      home: null,
+      defaultPath: subject.project,
+      workspaces: [subject.project],
+    });
+  });
+
+  it('when the app asks for recents, then every session comes back newest first, up to the limit', async () => {
+    const subject = await start();
+    const backend = await backendOn(subject);
+    const ids = [
+      (await backend.create(subject.project, null)).id,
+      (await backend.create(subject.project, null)).id,
+      (await backend.create(subject.project, null)).id,
+    ];
+
+    const all = await backend.recent(10);
+    assert.deepEqual(all.map((recent) => recent.id).sort(), [...ids].sort());
+    assert.ok(all.every((recent) => recent.cwd === subject.project));
+    const modified = all.map((recent) => recent.modified);
+    assert.deepEqual(
+      modified,
+      [...modified].sort((a, b) => b - a),
+    );
+    assert.deepEqual(await backend.recent(2), all.slice(0, 2));
+  });
+
+  it('when the app searches, then sessions whose title contains the query match, case ignored', async () => {
+    const subject = await start();
+    const backend = await backendOn(subject);
+    const { id } = await backend.create(subject.project, null);
+    await backend.prompt(id, 'Why is the build red?', []);
+    await attachAll(backend, id);
+    await backend.create(subject.project, null);
+
+    const hits = await backend.search('BUILD');
+    assert.equal(hits.length, 1);
+    assertMatches(hits[0], {
+      id,
+      title: 'Why is the build red?',
+      cwd: subject.project,
+      snippet: '',
+    });
+    assert.deepEqual(await backend.search('nothing like this'), []);
+  });
+});
+
+describe('Given a new chat', () => {
+  it('when created with no choice, then it answers its id and the model and effort it runs on', async () => {
+    const subject = await start();
+    const backend = await backendOn(subject);
+    const created = await backend.create(subject.project, null);
+    assert.equal(typeof created.id, 'string');
+    assert.deepEqual(created, {
+      id: created.id,
+      model: {
+        provider: 'scripted',
+        id: 'scripted-model',
+        name: 'scripted-model',
+        input: ['text'],
+        thinkingLevels: ['off'],
+      },
+      thinking: 'off',
+    });
+  });
+
+  it('when created on a choice naming a model pi does not have, then it still starts, on the default model', async () => {
+    const subject = await start();
+    const backend = await backendOn(subject);
+    const created = await backend.create(subject.project, {
+      provider: 'zai-coding-cn',
+      model: 'glm-5.4',
+      thinking: 'high',
+    });
+    assert.equal(created.model?.id, 'scripted-model');
+  });
+
+  it('when put on a choice pi has, then it answers the model and the effort pi applied', async () => {
+    const subject = await start();
+    const backend = await backendOn(subject);
+    const { id } = await backend.create(subject.project, null);
+    const applied = await backend.setChoice(id, {
+      provider: 'scripted',
+      model: 'scripted-model',
+      thinking: 'high',
+    });
+    assertMatches(applied.model, { provider: 'scripted', id: 'scripted-model' });
+    assert.equal(applied.thinking, 'off');
+  });
+
+  it('when attached while idle, then a snapshot of the empty chat and settled arrive, and the stream ends settled', async () => {
+    const subject = await start();
+    const backend = await backendOn(subject);
+    const { id } = await backend.create(subject.project, null);
+
+    const { settled, events } = await attachAll(backend, id);
+    assert.equal(settled, true);
+    assert.equal(events.length, 2);
+    assertMatches(events[0], {
+      type: 'snapshot',
+      running: false,
+      messages: [],
+      model: { id: 'scripted-model' },
+      title: null,
+      thinking: 'off',
+    });
+    assert.deepEqual(events[1], { type: 'settled' });
+  });
+});
+
+describe('Given a prompt sent from the app', () => {
+  it('when attached after sending, then the stream replays the whole run from the start and ends settled', async () => {
+    const subject = await start(['Hello ', 'from ', 'pi.']);
+    const backend = await backendOn(subject);
+    const { id } = await backend.create(subject.project, null);
+
+    assert.deepEqual(await backend.prompt(id, 'Say hello', []), { queued: false });
+    const { settled, events } = await attachAll(backend, id);
+
+    assert.equal(settled, true);
+    assertMatches(events[0], { type: 'snapshot', running: true, messages: [] });
+    assert.deepEqual(types(events.slice(1)), [
+      'user_message',
+      'message_start',
+      'block_start',
+      'block_delta',
+      'block_delta',
+      'block_delta',
+      'message_end',
+      'settled',
+    ]);
+    assert.deepEqual(events[1], { type: 'user_message', text: 'Say hello' });
+    assert.equal(streamedText(events), 'Hello from pi.');
+  });
+
+  it('when the run has settled, then a new attach snapshots exactly what pi stored', async () => {
+    const subject = await start(['Hello.']);
+    const client = await connect(subject);
+    const backend = new ChatBackend({ client });
+    const { id } = await backend.create(subject.project, null);
+    await backend.prompt(id, 'Say hello', []);
+    await attachAll(backend, id);
+
+    const { events } = await attachAll(backend, id);
+    const pi = await stored(client, id);
+    assertMatches(events[0], { type: 'snapshot', running: false, messages: pi });
+    assert.deepEqual(pi, [
+      { role: 'user', text: 'Say hello' },
+      { role: 'assistant', content: [{ type: 'text', text: 'Hello.' }], stopReason: 'stop' },
+    ]);
+  });
+
+  it('when a message is sent mid-reply, then it is queued for the agent, the queue is streamed, and it runs after', async () => {
+    const subject = await start({
+      turns: [{ text: ['First ', 'reply.'], holdAfter: 1 }, { text: ['Second.'] }],
+    });
+    const backend = await backendOn(subject);
+    const { id } = await backend.create(subject.project, null);
+    await backend.prompt(id, 'one', []);
+    const events: WireEvent[] = [];
+    const attached = backend.attach(
+      id,
+      (event) => events.push(event),
+      new AbortController().signal,
+    );
+    await untilEqual(() => subject.model.holding(), 1);
+
+    assert.deepEqual(await backend.prompt(id, 'two', []), { queued: true });
+    await untilTrue(() => events.some((event) => event.type === 'queue'), 'the queue event');
+    assert.deepEqual(
+      events.find((event) => event.type === 'queue'),
+      {
+        type: 'queue',
+        messages: ['two'],
+      },
+    );
+
+    subject.model.release();
+    assert.equal(await attached, true);
+    assert.deepEqual(
+      events.filter((event) => event.type === 'user_message'),
+      [
+        { type: 'user_message', text: 'one' },
+        { type: 'user_message', text: 'two' },
+      ],
+    );
+    assert.equal(streamedText(events), 'First reply.Second.');
+  });
+
+  it('when stopped mid-reply, then the messages still queued are handed back and the stream settles', async () => {
+    const subject = await start({ turns: [{ text: ['Long ', 'reply.'], holdAfter: 1 }] });
+    const backend = await backendOn(subject);
+    const { id } = await backend.create(subject.project, null);
+    await backend.prompt(id, 'start', []);
+    const attached = attachAll(backend, id);
+    await untilEqual(() => subject.model.holding(), 1);
+    await backend.prompt(id, 'later', []);
+
+    assert.deepEqual(await backend.abort(id), ['later']);
+    const { settled, events } = await attached;
+    assert.equal(settled, true);
+    assert.deepEqual(events.at(-1), { type: 'settled' });
+    subject.model.release();
+  });
+});
+
+describe('Given a reply already streaming when the app attaches', () => {
+  it('when another phone started it, then the stream opens the reply with what streamed so far, then follows it', async () => {
+    const subject = await start({ turns: [{ text: ['Hello ', 'from ', 'pi.'], holdAfter: 1 }] });
+    const other = await connect(subject);
+    const backend = await backendOn(subject);
+    const { id } = await backend.create(subject.project, null);
+    const otherSaw: string[] = [];
+    other.onEvent((_session, event) => {
+      const update = event.assistantMessageEvent as { type?: string } | undefined;
+      if (update?.type !== undefined) otherSaw.push(update.type);
+    });
+    await other.request({
+      type: 'pi_command',
+      sessionId: id,
+      command: { type: 'prompt', message: 'Say hello' },
+    });
+    await untilTrue(() => otherSaw.includes('text_delta'), "the other phone's first delta");
+
+    const events: WireEvent[] = [];
+    const attached = backend.attach(
+      id,
+      (event) => events.push(event),
+      new AbortController().signal,
+    );
+    await untilTrue(() => events.length > 0, 'the first event');
+    assertMatches(events[0], {
+      type: 'snapshot',
+      running: true,
+      messages: [{ role: 'user', text: 'Say hello' }],
+    });
+
+    subject.model.release();
+    assert.equal(await attached, true);
+    const rest = events.slice(1);
+    assert.deepEqual(rest[0], { type: 'message_start' });
+    assert.deepEqual(rest[1], { type: 'block_start', index: 0, kind: 'text' });
+    assert.equal(streamedText(rest), 'Hello from pi.');
+    assert.equal(types(rest).at(-2), 'message_end');
+    assert.equal(types(rest).at(-1), 'settled');
+  });
+});
+
+describe('Given an attached stream', () => {
+  it('when the connection drops mid-reply, then the stream ends unsettled, and a reattach introduces the reply as it streams on, its end whole', async () => {
+    const subject = await start({ turns: [{ text: ['Hello ', 'again.'], holdAfter: 1 }] });
+    const client = await connect(subject);
+    const backend = new ChatBackend({ client });
+    const { id } = await backend.create(subject.project, null);
+    await backend.prompt(id, 'hi', []);
+    const first = attachAll(backend, id);
+    await untilEqual(() => subject.model.holding(), 1);
+
+    await subject.restartServer();
+    assert.equal((await first).settled, false);
+
+    await untilEqual(() => client.state.status, 'open');
+    subject.forgetRequests();
+    const events: WireEvent[] = [];
+    const second = backend.attach(id, (event) => events.push(event), new AbortController().signal);
+    // The phone's own snapshot comes at once; release the reply once the bridge has answered too.
+    await untilEqual(() => subject.historiesSent().length, 1);
+    subject.model.release();
+    assert.equal(await second, true);
+    assertMatches(events[0], { type: 'snapshot', running: true });
+    const rest = events.slice(1);
+    // What streamed before the drop never reaches this phone again; pi's end carries the whole reply.
+    assert.deepEqual(rest.slice(0, 3), [
+      { type: 'message_start' },
+      { type: 'block_start', index: 0, kind: 'text' },
+      { type: 'block_delta', index: 0, delta: 'again.' },
+    ]);
+    assert.deepEqual(
+      rest.find((event) => event.type === 'message_end'),
+      {
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'Hello again.' }],
+          stopReason: 'stop',
+        },
+      },
+    );
+  });
+
+  it('when its signal aborts, then the attach rejects at once', async () => {
+    const subject = await start({ turns: [{ text: ['Held ', 'reply.'], holdAfter: 1 }] });
+    const backend = await backendOn(subject);
+    const { id } = await backend.create(subject.project, null);
+    await backend.prompt(id, 'hi', []);
+    const controller = new AbortController();
+    const attached = backend.attach(id, () => undefined, controller.signal);
+    await untilEqual(() => subject.model.holding(), 1);
+
+    controller.abort();
+    await assert.rejects(attached, /aborted/);
+    subject.model.release();
+  });
+});
+
+describe('Given a stored chat', () => {
+  it('when opened again after its pi process stopped, then it is resumed and its usage reads', async () => {
+    const subject = await start(['Hi.']);
+    const client = await connect(subject);
+    const backend = new ChatBackend({ client });
+    const { id } = await backend.create(subject.project, null);
+    await backend.prompt(id, 'hello', []);
+    await attachAll(backend, id);
+    await client.request({ type: 'close_session', sessionId: id });
+
+    assert.equal(await backend.open(subject.project, id), id);
+    const usage = await backend.usage(id);
+    assert.deepEqual(usage.messages, { user: 1, assistant: 1 });
+    assert.equal(usage.toolCalls, 0);
+  });
+
+  it('when opened with no id, then a new chat is created in the folder', async () => {
+    const subject = await start();
+    const backend = await backendOn(subject);
+    const id = await backend.open(subject.project, null);
+    assert.ok((await backend.recent(10)).map((recent) => recent.id).includes(id));
+  });
+});
+
+describe('Given a backend whose connection is not open yet', () => {
+  it('when the app asks for something, then it waits for the connection instead of failing', async () => {
+    const subject = await start();
+    const client = new BridgeClient({
+      url: subject.url,
+      secret: await subject.pairedSecret(),
+      openSocket: nodeSocket,
+      fetch,
+      retryDelaysMs: [50],
+    });
+    clients.push(client);
+    const backend = new ChatBackend({ client });
+    assert.notEqual(client.state.status, 'open');
+    assert.deepEqual((await backend.workspaces()).workspaces, [subject.project]);
+  });
+});
+
 describe('Given a chat the phone has already read', () => {
   it('when the user sends a prompt, then the run replays from its start, and the only history the bridge sends is that turn, read back once it settled', async () => {
     const subject = await start(['Hello.']);
@@ -472,22 +489,20 @@ describe('Given a chat the phone has already read', () => {
     await attachAll(backend, id);
     subject.forgetRequests();
 
-    expect(await backend.prompt(id, 'Say hello', [])).toEqual({ queued: false });
+    assert.deepEqual(await backend.prompt(id, 'Say hello', []), { queued: false });
     const { settled, events } = await attachAll(backend, id);
     await backend.whenSaved();
 
     // The chat was read when it was empty, so all pi holds now is the turn.
     const [readBack] = subject.historiesSent();
-    expect(subject.historiesSent()).toHaveLength(1);
-    expect(readBack).toEqual(expect.objectContaining({ sessionId: id, from: 0 }));
-    expect(readBack?.sent).toBe(readBack?.count);
-    expect(historyReads(subject)).toBe(1);
-    expect(settled).toBe(true);
-    expect(events[0]).toEqual(
-      expect.objectContaining({ type: 'snapshot', running: true, messages: [] }),
-    );
-    expect(events[1]).toEqual({ type: 'user_message', text: 'Say hello' });
-    expect(streamedText(events)).toBe('Hello.');
+    assert.equal(subject.historiesSent().length, 1);
+    assertMatches(readBack, { sessionId: id, from: 0 });
+    assert.equal(readBack?.sent, readBack?.count);
+    assert.equal(historyReads(subject), 1);
+    assert.equal(settled, true);
+    assertMatches(events[0], { type: 'snapshot', running: true, messages: [] });
+    assert.deepEqual(events[1], { type: 'user_message', text: 'Say hello' });
+    assert.equal(streamedText(events), 'Hello.');
   });
 
   it('when the app attaches again after a run with tool calls, then the snapshot is exactly what pi stored, without asking the bridge', async () => {
@@ -496,18 +511,14 @@ describe('Given a chat the phone has already read', () => {
 
     const { events } = await attachAll(backend, id);
 
-    expect(historyReads(subject)).toBe(0);
+    assert.equal(historyReads(subject), 0);
     const pi = await stored(client, id);
-    expect(events[0]).toEqual(
-      expect.objectContaining({ type: 'snapshot', running: false, messages: pi }),
+    assertMatches(events[0], { type: 'snapshot', running: false, messages: pi });
+    assert.deepEqual(
+      pi.map((message) => message.role),
+      ['user', 'assistant', 'toolResult', 'assistant'],
     );
-    expect(pi.map((message) => message.role)).toEqual([
-      'user',
-      'assistant',
-      'toolResult',
-      'assistant',
-    ]);
-    expect(JSON.stringify(pi)).toContain('remember the milk');
+    assert.ok(JSON.stringify(pi).includes('remember the milk'));
   });
 
   it('when another phone runs a turn in it, then the phone reads back just that turn, and the next attach shows it without asking the bridge', async () => {
@@ -523,35 +534,30 @@ describe('Given a chat the phone has already read', () => {
       sessionId: id,
       command: { type: 'prompt', message: 'And again' },
     });
-    await expect.poll(() => settledElsewhere).toBe(true);
-    await expect
-      .poll(() => subject.historiesSent())
-      .toEqual([expect.objectContaining({ sessionId: id, sent: 2 })]);
+    await untilTrue(() => settledElsewhere, "the other phone's run to settle");
+    await untilEqual(() => subject.historiesSent().length, 1);
+    assertMatches(subject.historiesSent()[0], { sessionId: id, sent: 2 });
     await backend.whenSaved();
     subject.forgetRequests();
 
     const { events } = await attachAll(backend, id);
 
-    expect(historyReads(subject)).toBe(0);
-    expect(events[0]).toEqual(
-      expect.objectContaining({ type: 'snapshot', messages: await stored(client, id) }),
-    );
-    expect(JSON.stringify(events[0])).toContain('And again');
+    assert.equal(historyReads(subject), 0);
+    assertMatches(events[0], { type: 'snapshot', messages: await stored(client, id) });
+    assert.ok(JSON.stringify(events[0]).includes('And again'));
   });
 
   it('when the connection dropped since, then the next attach asks the bridge what changed, and nothing is sent', async () => {
     const { subject, client, backend, id } = await chatWithToolRun();
     await subject.restartServer();
-    await expect.poll(() => client.state.status).toBe('open');
+    await untilEqual(() => client.state.status, 'open');
     subject.forgetRequests();
 
     const { events } = await attachAll(backend, id);
 
-    expect(historyReads(subject)).toBe(1);
-    expect(messagesSent(subject)).toBe(0);
-    expect(events[0]).toEqual(
-      expect.objectContaining({ type: 'snapshot', messages: await stored(client, id) }),
-    );
+    assert.equal(historyReads(subject), 1);
+    assert.equal(messagesSent(subject), 0);
+    assertMatches(events[0], { type: 'snapshot', messages: await stored(client, id) });
   });
 
   it('when its pi process was closed since, then the next attach asks the bridge what changed, and nothing is sent', async () => {
@@ -562,11 +568,9 @@ describe('Given a chat the phone has already read', () => {
     await backend.open(subject.project, id);
     const { events } = await attachAll(backend, id);
 
-    expect(historyReads(subject)).toBe(1);
-    expect(messagesSent(subject)).toBe(0);
-    expect(events[0]).toEqual(
-      expect.objectContaining({ type: 'snapshot', messages: await stored(client, id) }),
-    );
+    assert.equal(historyReads(subject), 1);
+    assert.equal(messagesSent(subject), 0);
+    assertMatches(events[0], { type: 'snapshot', messages: await stored(client, id) });
   });
 });
 
@@ -586,11 +590,11 @@ describe('Given the bridge is down when the app starts', () => {
     const backend = new ChatBackend({ client, connectTimeoutMs: 50 });
 
     const answer = backend.waitForWorkspaces();
-    await expect.poll(() => client.state.status).toBe('waiting');
+    await untilEqual(() => client.state.status, 'waiting');
     await new Promise((resolve) => setTimeout(resolve, 300));
     await subject.restartServer();
 
-    expect((await answer).workspaces).toEqual([subject.project]);
+    assert.deepEqual((await answer).workspaces, [subject.project]);
   });
 
   it('when the phone is no longer paired, then waiting for workspaces fails instead of waiting forever', async () => {
@@ -600,8 +604,8 @@ describe('Given the bridge is down when the app starts', () => {
       await subject.pairing.revoke(paired.id);
     }
     const backend = new ChatBackend({ client, connectTimeoutMs: 50 });
-    await expect.poll(() => client.state.status).toBe('unpaired');
+    await untilEqual(() => client.state.status, 'unpaired');
 
-    await expect(backend.waitForWorkspaces()).rejects.toThrow('unpaired');
+    await assert.rejects(backend.waitForWorkspaces(), /unpaired/);
   });
 });

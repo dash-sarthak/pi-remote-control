@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import assert from 'node:assert/strict';
+import { after, afterEach, before, describe, it } from 'node:test';
 import {
   BridgeClient,
   ChatBackend,
@@ -8,21 +9,33 @@ import {
   type LocalStore,
   type WireEvent,
   type WireMessage,
-} from '../src/index.js';
-import { nodeSocket, startTestBridge, type TestBridge } from './support/test-bridge.js';
+} from '../../src/index.js';
+import { nodeSocket, startTestBridge, type TestBridge } from '../support/test-bridge.js';
+import { assertMatches } from '../support/match.js';
+import { untilEqual, untilTrue } from '../support/wait.js';
 
-let bridge: TestBridge | undefined;
+let bridge: TestBridge;
 let clients: BridgeClient[] = [];
+
+// One bridge for the file (issue #68); each case resets it on its way in,
+// with its own model script, and on its way out.
+before(async () => {
+  bridge = await startTestBridge(['Hello.']);
+});
+
+after(async () => {
+  await bridge.dispose();
+});
 
 afterEach(async () => {
   for (const client of clients) client.close();
   clients = [];
-  await bridge?.dispose();
-  bridge = undefined;
+  await bridge.reset();
 });
 
+/** The file's bridge, reset to a clean state and armed with `script`. */
 async function start(script: readonly string[] = ['Hello.']): Promise<TestBridge> {
-  bridge = await startTestBridge(script);
+  await bridge.reset(script);
   return bridge;
 }
 
@@ -48,7 +61,7 @@ async function launchOnline(
   storage: LocalStore,
 ): Promise<{ client: BridgeClient; backend: ChatBackend }> {
   const app = await launch(subject, storage);
-  await expect.poll(() => app.client.state.status).toBe('open');
+  await untilEqual(() => app.client.state.status, 'open');
   return app;
 }
 
@@ -86,9 +99,10 @@ async function chatReadOnce(subject: TestBridge): Promise<{
   await app.backend.prompt(id, 'Say hello', []);
   await attachAll(app.backend, id);
   const messages = await stored(app.client, id);
-  await expect
-    .poll(async () => (await new ChatStore(storage).chat(id))?.mark?.wireCount)
-    .toBe(messages.length);
+  await untilEqual(
+    async () => (await new ChatStore(storage).chat(id))?.mark?.wireCount,
+    messages.length,
+  );
   app.client.close();
   return { storage, id, messages };
 }
@@ -103,7 +117,7 @@ async function turnElsewhere(subject: TestBridge, id: string, text: string): Pro
     retryDelaysMs: [50],
   });
   clients.push(other);
-  await expect.poll(() => other.state.status).toBe('open');
+  await untilEqual(() => other.state.status, 'open');
   let settled = false;
   other.onEvent((session, event) => {
     if (session === id && event.type === 'agent_settled') settled = true;
@@ -114,7 +128,7 @@ async function turnElsewhere(subject: TestBridge, id: string, text: string): Pro
     sessionId: id,
     command: { type: 'prompt', message: text },
   });
-  await expect.poll(() => settled).toBe(true);
+  await untilTrue(() => settled, "the other phone's run to settle");
 }
 
 describe('Given a chat the phone has read before', () => {
@@ -124,22 +138,23 @@ describe('Given a chat the phone has read before', () => {
     await subject.stopServer();
 
     const app = await launch(subject, storage);
-    expect(await app.backend.open(subject.project, id)).toBe(id);
+    assert.equal(await app.backend.open(subject.project, id), id);
     const events: WireEvent[] = [];
     const attached = app.backend.attach(
       id,
       (event) => events.push(event),
       new AbortController().signal,
     );
-    await expect.poll(() => events.length).toBe(1);
-    expect(events[0]).toEqual(
-      expect.objectContaining({ type: 'snapshot', running: false, messages }),
+    await untilEqual(() => events.length, 1);
+    assertMatches(events[0], { type: 'snapshot', running: false, messages });
+    assert.deepEqual(
+      messages.map((message) => message.role),
+      ['user', 'assistant'],
     );
-    expect(messages.map((message) => message.role)).toEqual(['user', 'assistant']);
 
     await subject.restartServer();
-    expect(await attached).toBe(true);
-    expect(events.slice(1)).toEqual([{ type: 'settled' }]);
+    assert.equal(await attached, true);
+    assert.deepEqual(events.slice(1), [{ type: 'settled' }]);
   });
 
   it('when nothing changed since, then reopening it sends no message over the network', async () => {
@@ -150,8 +165,13 @@ describe('Given a chat the phone has read before', () => {
     const app = await launchOnline(subject, storage);
     const events = await attachAll(app.backend, id);
 
-    expect(subject.historiesSent()).toEqual([expect.objectContaining({ sessionId: id, sent: 0 })]);
-    expect(events.map((event) => event.type)).toEqual(['snapshot', 'settled']);
+    const [sent] = subject.historiesSent();
+    assert.equal(subject.historiesSent().length, 1);
+    assertMatches(sent, { sessionId: id, sent: 0 });
+    assert.deepEqual(
+      events.map((event) => event.type),
+      ['snapshot', 'settled'],
+    );
   });
 
   it('when another phone ran a turn meanwhile, then only that turn is sent, and the chat shows it', async () => {
@@ -164,15 +184,14 @@ describe('Given a chat the phone has read before', () => {
     const events = await attachAll(app.backend, id);
 
     const [sent] = subject.historiesSent();
-    expect(sent).toEqual(expect.objectContaining({ sessionId: id, sent: 2 }));
-    expect(sent?.from).toBe((sent?.count ?? 0) - 2);
+    assertMatches(sent, { sessionId: id, sent: 2 });
+    assert.equal(sent?.from, (sent?.count ?? 0) - 2);
     const now = await stored(app.client, id);
-    expect(events).toEqual([
-      expect.objectContaining({ type: 'snapshot', messages }),
-      expect.objectContaining({ type: 'snapshot', messages: now }),
-      { type: 'settled' },
-    ]);
-    expect(JSON.stringify(now)).toContain('And again');
+    assert.equal(events.length, 3);
+    assertMatches(events[0], { type: 'snapshot', messages });
+    assertMatches(events[1], { type: 'snapshot', messages: now });
+    assert.deepEqual(events[2], { type: 'settled' });
+    assert.ok(JSON.stringify(now).includes('And again'));
   });
 
   it("when the phone's mark no longer matches what pi holds, then the whole history is read and the chat is right", async () => {
@@ -187,9 +206,14 @@ describe('Given a chat the phone has read before', () => {
     const app = await launchOnline(subject, storage);
     const events = await attachAll(app.backend, id);
 
-    expect(subject.historiesSent()).toEqual([expect.objectContaining({ sessionId: id, from: 0 })]);
-    expect(events[0]).toEqual(expect.objectContaining({ type: 'snapshot', messages }));
-    expect(events.at(-1)).toEqual({ type: 'settled' });
+    assert.deepEqual(
+      subject
+        .historiesSent()
+        .map((history) => ({ sessionId: history.sessionId, from: history.from })),
+      [{ sessionId: id, from: 0 }],
+    );
+    assertMatches(events[0], { type: 'snapshot', messages });
+    assert.deepEqual(events.at(-1), { type: 'settled' });
   });
 
   it('when its pi process stopped meanwhile, then a prompt right after opening it still runs', async () => {
@@ -199,10 +223,10 @@ describe('Given a chat the phone has read before', () => {
     await app.client.request({ type: 'close_session', sessionId: id });
 
     await app.backend.open(subject.project, id);
-    expect(await app.backend.prompt(id, 'Still there?', [])).toEqual({ queued: false });
+    assert.deepEqual(await app.backend.prompt(id, 'Still there?', []), { queued: false });
     const events = await attachAll(app.backend, id);
-    expect(events.at(-1)).toEqual({ type: 'settled' });
-    expect(JSON.stringify(await stored(app.client, id))).toContain('Still there?');
+    assert.deepEqual(events.at(-1), { type: 'settled' });
+    assert.ok(JSON.stringify(await stored(app.client, id)).includes('Still there?'));
   });
 });
 
@@ -218,8 +242,8 @@ describe('Given the lists the app showed before', () => {
     await subject.stopServer();
 
     const app = await launch(subject, storage);
-    expect(await app.backend.waitForWorkspaces()).toEqual(workspaces);
-    expect(await app.backend.recent(30)).toEqual(recents);
+    assert.deepEqual(await app.backend.waitForWorkspaces(), workspaces);
+    assert.deepEqual(await app.backend.recent(30), recents);
   });
 });
 
@@ -228,18 +252,20 @@ describe('Given text inside chats the phone has read', () => {
     const subject = await start(['The build is red because a test times out.']);
     const { storage, id } = await chatReadOnce(subject);
     const online = await launchOnline(subject, storage);
-    const expected = [
-      expect.objectContaining({
-        id,
-        title: 'Say hello',
-        snippet: 'The build is red because a test times out.',
-      }),
-    ];
-    expect(await online.backend.search('times out')).toEqual(expected);
+    const expected = {
+      id,
+      title: 'Say hello',
+      snippet: 'The build is red because a test times out.',
+    };
+    const hits = await online.backend.search('times out');
+    assert.equal(hits.length, 1);
+    assertMatches(hits[0], expected);
     online.client.close();
     await subject.stopServer();
 
     const offline = await launch(subject, storage);
-    expect(await offline.backend.search('times out')).toEqual(expected);
+    const offlineHits = await offline.backend.search('times out');
+    assert.equal(offlineHits.length, 1);
+    assertMatches(offlineHits[0], expected);
   });
 });

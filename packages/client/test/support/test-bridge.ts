@@ -50,16 +50,17 @@ export interface TestBridge {
   readonly pairingLink: () => Promise<string>;
   /**
    * Brings the bridge back to the state it had just after
-   * {@link startTestBridge}, armed with `script`: every session is closed
-   * (its pi child with it) and forgotten as stored, every pairing is
-   * revoked, the model's counters start over, and the logged requests are
-   * forgotten. A spec file starts one bridge and calls this between its
-   * cases, so each case meets a clean bridge without a new process tree.
+   * {@link startTestBridge}, armed with `script`: the server listens again
+   * if a case stopped it, every session is closed (its pi child with it) and
+   * forgotten as stored, every pairing is revoked, the model's counters start
+   * over, and the logged requests are forgotten. A spec file starts one
+   * bridge and calls this between its cases, so each case meets a clean
+   * bridge without a new process tree.
    */
   readonly reset: (script?: ScriptedModelScript) => Promise<void>;
   /** Stops the WebSocket server (sessions keep running) and starts it again on the same port. */
   readonly restartServer: () => Promise<void>;
-  /** Stops the WebSocket server only; `restartServer` brings it back. */
+  /** Stops the WebSocket server only; `restartServer` or `reset` brings it back. */
   readonly stopServer: () => Promise<void>;
   /**
    * The type of every request the bridge has received since the last
@@ -181,17 +182,17 @@ export async function startTestBridge(
     (type) => received.push(type),
     (history) => histories.push(history),
   );
+  const serverOptions = { registry, pairing, logger: serverLogger, revocationCheckMs: 50, ...tls };
   let server: BridgeServer | undefined = await BridgeServer.start({
     host: '127.0.0.1',
     port: 0,
-    registry,
-    pairing,
-    logger: serverLogger,
-    revocationCheckMs: 50,
-    ...tls,
+    ...serverOptions,
   });
   const port = server.port;
   const url = `${options.tls === true ? 'wss' : 'ws'}://127.0.0.1:${String(port)}`;
+  const startServer = async (): Promise<void> => {
+    server = await BridgeServer.start({ host: '127.0.0.1', port, ...serverOptions });
+  };
   const stopServer = async (): Promise<void> => {
     await server?.close();
     server = undefined;
@@ -212,6 +213,7 @@ export async function startTestBridge(
       histories = [];
     },
     reset: async (next = DEFAULT_SCRIPT) => {
+      if (server === undefined) await startServer();
       await registry.closeAll();
       const agentDir = home.env.PI_CODING_AGENT_DIR;
       if (agentDir === undefined) throw new Error('the isolated pi home names no agent directory');
@@ -223,15 +225,7 @@ export async function startTestBridge(
     },
     restartServer: async () => {
       await stopServer();
-      server = await BridgeServer.start({
-        host: '127.0.0.1',
-        port,
-        registry,
-        pairing,
-        logger: serverLogger,
-        revocationCheckMs: 50,
-        ...tls,
-      });
+      await startServer();
     },
     dispose: async () => {
       await stopServer();

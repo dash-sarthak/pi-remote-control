@@ -1,7 +1,8 @@
+import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
-import { CLOSE_CODE_UNPAIRED, PROTOCOL_VERSION } from '@pirc/protocol';
-import { afterEach, describe, expect, it } from 'vitest';
+import { after, afterEach, before, describe, it } from 'node:test';
 import { WebSocketServer } from 'ws';
+import { CLOSE_CODE_UNPAIRED, PROTOCOL_VERSION } from '@pirc/protocol';
 import {
   BridgeClient,
   BridgeRequestError,
@@ -9,16 +10,32 @@ import {
   NotConnectedError,
   RequestTimeoutError,
   type ConnectionState,
-} from '../src/index.js';
-import { nodeSocket, startTestBridge, type TestBridge } from './support/test-bridge.js';
+} from '../../src/index.js';
+import { nodeSocket, startTestBridge, type TestBridge } from '../support/test-bridge.js';
+import { assertMatches } from '../support/match.js';
+import { untilTrue } from '../support/wait.js';
 
-let bridge: TestBridge | undefined;
+let bridge: TestBridge;
 let client: BridgeClient | undefined;
 let fake: WebSocketServer | undefined;
 
+// One bridge for the file (issue #68); each case resets it on the way out.
+before(async () => {
+  bridge = await startTestBridge();
+});
+
+after(async () => {
+  await bridge.dispose();
+});
+
 afterEach(async () => {
   client?.close();
-  await bridge?.dispose();
+  client = undefined;
+  await closeFake();
+  await bridge.reset();
+});
+
+async function closeFake(): Promise<void> {
   await new Promise<void>((resolve) => {
     if (fake === undefined) resolve();
     else
@@ -26,10 +43,8 @@ afterEach(async () => {
         resolve();
       });
   });
-  client = undefined;
-  bridge = undefined;
   fake = undefined;
-});
+}
 
 /** Collects every state the client passes through. */
 function recordStates(subject: BridgeClient): ConnectionState['status'][] {
@@ -87,37 +102,40 @@ async function startFakeBridge(protocolVersion: number): Promise<string> {
   return `ws://127.0.0.1:${(fake.address() as AddressInfo).port}`;
 }
 
+/** What `promise` rejected with, or undefined when it resolved. */
+async function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
+  return promise.then(
+    () => undefined,
+    (reason: unknown) => reason,
+  );
+}
+
 describe('Given a paired client and a running bridge', () => {
   it('when it connects, then it goes from connecting to open and requests get typed results', async () => {
-    bridge = await startTestBridge();
     const subject = connect(bridge.url, await bridge.pairedSecret());
     const states = recordStates(subject);
     await waitForState(subject, 'open');
-    expect(states).toEqual(['connecting', 'open']);
-    await expect(subject.request({ type: 'list_projects' })).resolves.toEqual({
+    assert.deepEqual(states, ['connecting', 'open']);
+    assert.deepEqual(await subject.request({ type: 'list_projects' }), {
       projects: [{ cwd: bridge.project, name: 'project' }],
     });
   });
 
   it('when the bridge refuses a request, then it rejects with a BridgeRequestError carrying the code', async () => {
-    bridge = await startTestBridge();
     const subject = connect(bridge.url, await bridge.pairedSecret());
     await waitForState(subject, 'open');
     const refused = subject.request({ type: 'list_sessions', cwd: '/not/allowed' });
-    await expect(refused).rejects.toBeInstanceOf(BridgeRequestError);
-    await expect(refused).rejects.toMatchObject({ code: 'project_not_allowed' });
+    const error = await rejectionOf(refused);
+    assert.ok(error instanceof BridgeRequestError);
+    assert.equal(error.code, 'project_not_allowed');
   });
 
   it('when a request is made before the socket is open, then it fails at once with NotConnectedError', async () => {
-    bridge = await startTestBridge();
     const subject = connect(bridge.url, await bridge.pairedSecret());
-    await expect(subject.request({ type: 'list_projects' })).rejects.toBeInstanceOf(
-      NotConnectedError,
-    );
+    await assert.rejects(subject.request({ type: 'list_projects' }), NotConnectedError);
   });
 
   it('when the bridge restarts, then the client waits, reconnects, and works again', async () => {
-    bridge = await startTestBridge();
     const subject = connect(bridge.url, await bridge.pairedSecret());
     await waitForState(subject, 'open');
     const states = recordStates(subject);
@@ -127,53 +145,50 @@ describe('Given a paired client and a running bridge', () => {
     await bridge.restartServer();
     await waitForState(subject, 'open');
 
-    expect(states[0]).toBe('open');
-    expect(states).toContain('waiting');
-    expect(states.at(-1)).toBe('open');
-    await expect(subject.request({ type: 'list_projects' })).resolves.toMatchObject({
+    assert.equal(states[0], 'open');
+    assert.ok(states.includes('waiting'));
+    assert.equal(states.at(-1), 'open');
+    assertMatches(await subject.request({ type: 'list_projects' }), {
       projects: [{ name: 'project' }],
     });
   });
 
   it('when its pairing is revoked while connected, then it becomes unpaired and stops retrying', async () => {
-    bridge = await startTestBridge();
     const secret = await bridge.pairedSecret('phone');
     const subject = connect(bridge.url, secret);
     await waitForState(subject, 'open');
     const [paired] = await bridge.pairing.listClients();
     await bridge.pairing.revoke(paired?.id ?? '');
 
-    await expect(waitForState(subject, 'unpaired')).resolves.toEqual({
+    assert.deepEqual(await waitForState(subject, 'unpaired'), {
       status: 'unpaired',
       reason: `closed with ${CLOSE_CODE_UNPAIRED}`,
     });
     const states = recordStates(subject);
     await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(states).toEqual(['unpaired']);
+    assert.deepEqual(states, ['unpaired']);
   });
 
   it('when close() is called, then it ends in closed and does not reconnect', async () => {
-    bridge = await startTestBridge();
     const subject = connect(bridge.url, await bridge.pairedSecret());
     await waitForState(subject, 'open');
     subject.close();
-    expect(subject.state).toEqual({ status: 'closed' });
+    assert.deepEqual(subject.state, { status: 'closed' });
     await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(subject.state).toEqual({ status: 'closed' });
+    assert.deepEqual(subject.state, { status: 'closed' });
   });
 });
 
 describe('Given a client whose secret the bridge does not know', () => {
   it('when it connects, then it becomes unpaired after the auth check and never retries', async () => {
-    bridge = await startTestBridge();
     const subject = connect(bridge.url, 'f'.repeat(64));
     const states = recordStates(subject);
-    await expect(waitForState(subject, 'unpaired')).resolves.toEqual({
+    assert.deepEqual(await waitForState(subject, 'unpaired'), {
       status: 'unpaired',
       reason: 'the bridge does not recognise this secret',
     });
     await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(states).toEqual(['connecting', 'unpaired']);
+    assert.deepEqual(states, ['connecting', 'unpaired']);
   });
 });
 
@@ -184,8 +199,8 @@ describe('Given no bridge listening', () => {
     subject.onStateChange((state) => {
       if (state.status === 'waiting') waits.push(state.retryInMs);
     });
-    await expect.poll(() => waits.length, { timeout: 5_000 }).toBeGreaterThanOrEqual(3);
-    expect(waits.slice(0, 3)).toEqual([30, 60, 60]);
+    await untilTrue(() => waits.length >= 3, 'three retries', 5_000);
+    assert.deepEqual(waits.slice(0, 3), [30, 60, 60]);
   });
 });
 
@@ -193,7 +208,7 @@ describe('Given a bridge that misbehaves', () => {
   it('when it speaks another protocol version, then the client is incompatible and stops', async () => {
     const url = await startFakeBridge(1);
     const subject = connect(url, 'a'.repeat(64));
-    await expect(waitForState(subject, 'incompatible')).resolves.toEqual({
+    assert.deepEqual(await waitForState(subject, 'incompatible'), {
       status: 'incompatible',
       bridgeVersion: 1,
     });
@@ -203,9 +218,7 @@ describe('Given a bridge that misbehaves', () => {
     const url = await startFakeBridge(PROTOCOL_VERSION);
     const subject = connect(url, 'a'.repeat(64), { requestTimeoutMs: 100 });
     await waitForState(subject, 'open');
-    await expect(subject.request({ type: 'list_projects' })).rejects.toBeInstanceOf(
-      RequestTimeoutError,
-    );
+    await assert.rejects(subject.request({ type: 'list_projects' }), RequestTimeoutError);
   });
 
   it('when the connection drops with a request in flight, then that request fails with ConnectionLostError', async () => {
@@ -214,7 +227,7 @@ describe('Given a bridge that misbehaves', () => {
     await waitForState(subject, 'open');
     const pending = subject.request({ type: 'list_projects' });
     for (const socket of fake?.clients ?? []) socket.terminate();
-    await expect(pending).rejects.toBeInstanceOf(ConnectionLostError);
+    await assert.rejects(pending, ConnectionLostError);
   });
 
   it('when it answers with a malformed result, then the request fails instead of returning bad data', async () => {
@@ -234,6 +247,6 @@ describe('Given a bridge that misbehaves', () => {
       'a'.repeat(64),
     );
     await waitForState(subject, 'open');
-    await expect(subject.request({ type: 'list_projects' })).rejects.toThrow(/malformed result/);
+    await assert.rejects(subject.request({ type: 'list_projects' }), /malformed result/);
   });
 });
