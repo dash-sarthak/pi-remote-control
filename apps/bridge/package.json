@@ -7,7 +7,7 @@
   "scripts": {
     "typecheck": "tsc",
     "lint": "eslint .",
-    "test": "vitest run",
+    "test": "vitest run --maxWorkers=1",
     "rpc-spike": "tsx src/cli/rpc-spike.ts",
     "serve": "node --import tsx src/cli/serve.ts",
     "dev": "node --import tsx src/cli/serve.ts",

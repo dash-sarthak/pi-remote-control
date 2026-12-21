@@ -49,7 +49,7 @@
     "ios": "expo start --ios",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "test": "jest",
+    "test": "jest --maxWorkers=2",
     "build": "expo export --platform android --output-dir .expo/bundle-check"
   },
   "private": true,

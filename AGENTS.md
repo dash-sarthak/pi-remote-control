@@ -17,6 +17,8 @@ pnpm --filter android apk    # build the signed shell APK (no Gradle)
 
 Run `pnpm verify` before declaring any task done. CI runs it and blocks merges on failure.
 
+**On the phone (Termux), mind the process budget.** Android 12+ kills an app's processes once it holds more than 32 children, and Termux, pi-serve and every agent session count against it. The scripts are capped so an uncached `pnpm verify` fits (#64): turbo runs one task at a time (`--concurrency=1`); the bridge and client specs run one vitest worker, since each worker starts the pinned pi and CLI children; the other runners hold two. `packages/tooling/test/process-budget.test.ts` enforces the caps. Do not raise them, and run test runners through the package scripts, or with the same caps: a bare `npx vitest run` starts one worker per core but one. RUNBOOK.md, "Run the checks on the phone", has the measurements and the device-side escape hatch.
+
 ## Harness parity
 
 Claude Code and pi must behave identically in this repository. Both read the same files:
