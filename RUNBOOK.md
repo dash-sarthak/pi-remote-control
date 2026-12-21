@@ -575,7 +575,7 @@ Both harnesses read the same instructions, skills, and MCP servers through symli
 
 ## The compile stage
 
-Specs run compiled, on plain `node`, so that nothing transpiles while a test runs (#66; #67 put protocol and tooling on it, #68 and #69 move bridge and client, #70 removes turbo and vitest).
+Specs run compiled, on plain `node`, so that nothing transpiles while a test runs (#66; #67 put protocol and tooling on it, #68 and #69 move bridge and client, #70 removes turbo and vitest). Until then the bridge and client `vitest.config.ts` files exclude `build/**`, so vitest does not also run the compiled copies of their specs.
 
 - `pnpm compile` runs `tsc -p tsconfig.build.json` in every TypeScript package, one at a time (turbo, `--concurrency=1`). The config extends the package's `tsconfig.json`, lifts `noEmit`, and emits `src/` and `test/` together into the package's gitignored `build/` with `rootDir: "."`, so a spec's relative `../src/x.js` import resolves inside the emitted tree exactly as it did in the source. `pnpm test` depends on it.
 - Each package's `exports` lists a `compiled` condition before the `default`: `node --conditions=compiled` resolves `@pirc/protocol` to `packages/protocol/build/src/index.js`; everything else (typecheck, vitest, Metro, `apps/android/tools/build-client.sh`) still gets `./src/index.ts`. The `test` scripts pass the flag: `node --conditions=compiled --test --test-concurrency=2 'build/test/**/*.test.js'`.
