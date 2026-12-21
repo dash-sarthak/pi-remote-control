@@ -11,8 +11,12 @@ const TSC = join(REPO_ROOT, 'node_modules/typescript/bin/tsc');
 /** The workspaces the compile stage covers: their `src/` and `test/` are emitted into `build/` as one tree. */
 const WORKSPACES = ['packages/protocol', 'packages/tooling', 'packages/client', 'apps/bridge'];
 
-/** The workspaces whose specs the unit stage runs with plain node: the runner, the condition, and nothing that transpiles. */
-const NODE_TEST_WORKSPACES = ['packages/protocol', 'packages/tooling'];
+/** The test scripts the unit and contract stages run with plain node, per workspace: the runner, the condition, and nothing that transpiles. */
+const NODE_TEST_SCRIPTS: Record<string, string[]> = {
+  'packages/client': ['test:unit', 'test:contract'],
+  'packages/protocol': ['test'],
+  'packages/tooling': ['test'],
+};
 
 /** Every TypeScript or JavaScript source under `dir`, as paths relative to `root` (which contains `dir`), in sorted order. */
 async function sourcesUnder(root: string, dir: string): Promise<string[]> {
@@ -90,12 +94,14 @@ describe('Given the compile stage', () => {
     assert.equal((await scriptsOf('.')).compile, 'turbo run compile --concurrency=1');
   });
 
-  for (const workspace of NODE_TEST_WORKSPACES) {
-    it(`when ${workspace} runs its tests, then plain node runs the compiled specs and nothing transpiles`, async () => {
-      const test = (await scriptsOf(workspace)).test ?? '';
-      assert.match(test, /^node --conditions=compiled --test --test-concurrency=\d+ /);
-      assert.doesNotMatch(test, /vitest|tsx/);
-    });
+  for (const [workspace, scripts] of Object.entries(NODE_TEST_SCRIPTS)) {
+    for (const script of scripts) {
+      it(`when ${workspace} runs ${script}, then plain node runs the compiled specs and nothing transpiles`, async () => {
+        const command = (await scriptsOf(workspace))[script] ?? '';
+        assert.match(command, /^node --conditions=compiled --test --test-concurrency=\d+ /);
+        assert.doesNotMatch(command, /vitest|tsx/);
+      });
+    }
   }
 });
 

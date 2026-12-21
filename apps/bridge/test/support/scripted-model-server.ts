@@ -19,6 +19,13 @@ export interface ScriptedModelServer {
   readonly holding: () => number;
   /** Lets every paused reply stream the rest of its fragments. */
   readonly release: () => void;
+  /**
+   * Arms `script` as if the server had just started: the next request gets
+   * its first turn, the counters and recorded bodies start over, and any
+   * held reply is dropped (its socket is the caller's to close). This lets
+   * one server serve a whole spec file, one script per case.
+   */
+  readonly reset: (script: readonly string[] | { readonly turns: readonly ScriptedTurn[] }) => void;
   /** Stops listening and waits for open connections to close. */
   readonly close: () => Promise<void>;
 }
@@ -33,6 +40,13 @@ export type ScriptedTurn =
   | { readonly text: readonly string[]; readonly holdAfter?: number }
   | { readonly toolCall: { readonly name: string; readonly arguments: Record<string, unknown> } };
 
+/** The turns of `script`, in request order (see {@link startScriptedModelServer}). */
+function turnsOf(
+  script: readonly string[] | { readonly turns: readonly ScriptedTurn[] },
+): readonly ScriptedTurn[] {
+  return 'turns' in script ? script.turns : [{ text: script }];
+}
+
 /**
  * Starts a scripted model server on an ephemeral localhost port.
  *
@@ -42,9 +56,7 @@ export type ScriptedTurn =
 export async function startScriptedModelServer(
   script: readonly string[] | { readonly turns: readonly ScriptedTurn[] },
 ): Promise<ScriptedModelServer> {
-  const turns: readonly ScriptedTurn[] = Array.isArray(script)
-    ? [{ text: script as readonly string[] }]
-    : (script as { readonly turns: readonly ScriptedTurn[] }).turns;
+  let turns = turnsOf(script);
   let requests = 0;
   const bodies: unknown[] = [];
   let held: (() => void)[] = [];
@@ -110,6 +122,12 @@ export async function startScriptedModelServer(
       const waiting = held;
       held = [];
       for (const finish of waiting) finish();
+    },
+    reset: (next) => {
+      turns = turnsOf(next);
+      requests = 0;
+      bodies.length = 0;
+      held = [];
     },
     close: () =>
       new Promise<void>((resolve, reject) => {

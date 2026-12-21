@@ -121,15 +121,19 @@ The phone runs PiChat's UI unchanged (apps/android/README.md); its `api.js` call
 
 ## Tests
 
-The tests run against a **real bridge** with the pinned pi and the scripted model (`test/support/test-bridge.ts`, built on `@pirc/bridge/test-support`). Fake WebSocket servers stand in only where the bridge cannot misbehave on purpose: a wrong protocol version, no answer, a dropped connection mid-request, or a malformed result.
+The specs run compiled, under `node --test`, in two tiers (`test/unit/` and `test/contract/`; RUNBOOK.md, "The compile stage"). The unit tier stays in process, with no bridge and no pi, up to two files at a time; the contract tier starts a real bridge and the pinned pi, one file at a time.
 
-| File                          | What it proves                                                                                                                                                              |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test/bridge-client.test.ts`  | States, typed results, refusals, not connected, reconnect after restart, revoke, unknown secret, retry delays, incompatible, timeout, lost, malformed                       |
-| `test/pairing.test.ts`        | Link → working secret, distinct secrets, reused code, invalid link, unreachable, non-bridge answer; a `wss://` link pairing over `https://` with a TLS bridge; `httpBaseOf` |
-| `test/transcript.test.ts`     | Messages → rows; streaming text, thinking, tool calls, mid-reply join, errors, queue, malformed input                                                                       |
-| `test/pichat-wire.test.ts`    | pi-serve's own mapping specs, ported: messages, events, thinking timer, model info, usage                                                                                   |
-| `test/chat-backend.test.ts`   | Lists, create/open, replay equals pi's record, steering, abort, mid-reply join by another phone, drop and reattach, signal abort, stored resume                             |
-| `test/chat-store.test.ts`     | Saved chats read back across restarts, eviction, foreign formats, text search with snippets, lists                                                                          |
-| `test/local-history.test.ts`  | Relaunch with the laptop down opens from the store; reopen sends nothing; only another phone's turn is sent; stale mark; offline lists and search                           |
-| `test/session-mirror.test.ts` | Prompt and tool runs equal pi's record (with and without refresh), reconnect resync, resume stored, closed elsewhere, missing session                                       |
+The contract specs run against a **real bridge** with the pinned pi and the scripted model (`test/support/test-bridge.ts`, built on `@pirc/bridge/test-support`). **One bridge per file (#68):** `before` starts it and `after` disposes it, and `TestBridge.reset(script)` between cases closes every session (its pi child with it), forgets the sessions pi stored, revokes every pairing, arms the model with the next case's script, and starts the server listening again when a case left it stopped, so each case meets a clean bridge without a new process tree. The one case that needs a different server (TLS) has its own file. Fake WebSocket servers stand in only where the bridge cannot misbehave on purpose: a wrong protocol version, no answer, a dropped connection mid-request, or a malformed result. `PIRC_TEST_BRIDGE_LOG=1` copies the bridge's log lines to stderr, to count boots (`bridge listening`) or to follow a case.
+
+| File                                   | What it proves                                                                                                                                        |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/unit/chat-store.test.ts`         | Saved chats read back across restarts, eviction, foreign formats, text search with snippets, lists                                                    |
+| `test/unit/pichat-wire.test.ts`        | pi-serve's own mapping specs, ported: messages, events, thinking timer, model info, usage                                                             |
+| `test/unit/transcript.test.ts`         | Messages → rows; streaming text, thinking, tool calls, mid-reply join, errors, queue, malformed input                                                 |
+| `test/unit/pairing-link.test.ts`       | Invalid links, an unreachable bridge, a non-bridge answer, and the HTTP base of a `ws://` or `wss://` bridge URL; in-process sockets only             |
+| `test/contract/bridge-client.test.ts`  | States, typed results, refusals, not connected, reconnect after restart, revoke, unknown secret, retry delays, incompatible, timeout, lost, malformed |
+| `test/contract/pairing.test.ts`        | Link → working secret, distinct secrets, reused code                                                                                                  |
+| `test/contract/pairing-tls.test.ts`    | A `wss://` link pairing over `https://` with a TLS bridge, then connecting over `wss://`                                                              |
+| `test/contract/chat-backend.test.ts`   | Lists, create/open, replay equals pi's record, steering, abort, mid-reply join by another phone, drop and reattach, signal abort, stored resume       |
+| `test/contract/local-history.test.ts`  | Relaunch with the laptop down opens from the store; reopen sends nothing; only another phone's turn is sent; stale mark; offline lists and search     |
+| `test/contract/session-mirror.test.ts` | Prompt and tool runs equal pi's record (with and without refresh), reconnect resync, resume stored, closed elsewhere, missing session                 |

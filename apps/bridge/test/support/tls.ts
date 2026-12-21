@@ -15,9 +15,10 @@
 import { X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { request } from 'node:https';
+import { join } from 'node:path';
 import { connect } from 'node:tls';
-import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
+import { BRIDGE_DIR } from './paths.js';
 
 /** One committed test certificate and its key. */
 export interface TestCertificate {
@@ -41,8 +42,9 @@ export interface TestCertificate {
  * @param name - `first` or `second`: two different certificates, for replacing one with the other.
  */
 export function testCertificate(name: 'first' | 'second'): TestCertificate {
-  const certFile = fileURLToPath(new URL(`./tls/${name}.cert.pem`, import.meta.url));
-  const keyFile = fileURLToPath(new URL(`./tls/${name}.key.pem`, import.meta.url));
+  const dir = join(BRIDGE_DIR, 'test', 'support', 'tls');
+  const certFile = join(dir, `${name}.cert.pem`);
+  const keyFile = join(dir, `${name}.key.pem`);
   const cert = readFileSync(certFile, 'utf8');
   const parsed = new X509Certificate(cert);
   return {

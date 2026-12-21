@@ -1,11 +1,13 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
 import type { PiEvent } from '@pirc/protocol';
-import { describe, expect, it } from 'vitest';
 import {
   applyEvent,
   EMPTY_TRANSCRIPT,
   transcriptFromMessages,
   type Transcript,
-} from '../src/index.js';
+} from '../../src/index.js';
+import { assertMatches } from '../support/match.js';
 
 /** Applies `events` in order to `start`. */
 function play(events: readonly PiEvent[], start: Transcript = EMPTY_TRANSCRIPT): Transcript {
@@ -57,7 +59,7 @@ describe('Given messages from get_messages', () => {
       { role: 'compactionSummary', summary: 'Earlier work', tokensBefore: 10, timestamp: 4 },
       { role: 'someFutureRole', timestamp: 5 },
     ]);
-    expect(transcript).toEqual({
+    assert.deepEqual(transcript, {
       items: [
         { kind: 'user', key: 'i1', text: 'List files', images: 1 },
         {
@@ -109,11 +111,11 @@ describe('Given messages from get_messages', () => {
         timestamp: 3,
       },
     ]);
-    expect(transcript.items[0]).toMatchObject({ blocks: [{ status: 'error', output: 'boom' }] });
+    assertMatches(transcript.items[0], { blocks: [{ status: 'error', output: 'boom' }] });
   });
 
   it('when the input is not an array, then the transcript is empty', () => {
-    expect(transcriptFromMessages({ nope: true })).toEqual(EMPTY_TRANSCRIPT);
+    assert.deepEqual(transcriptFromMessages({ nope: true }), EMPTY_TRANSCRIPT);
   });
 });
 
@@ -128,8 +130,8 @@ describe('Given a stream of pi events', () => {
       update({ type: 'text_delta', contentIndex: 0, delta: 'Hel' }),
       update({ type: 'text_delta', contentIndex: 0, delta: 'lo' }),
     ]);
-    expect(started.running).toBe(true);
-    expect(started.items).toEqual([
+    assert.equal(started.running, true);
+    assert.deepEqual(started.items, [
       { kind: 'user', key: 'i1', text: 'Hi', images: 0 },
       {
         kind: 'assistant',
@@ -148,8 +150,8 @@ describe('Given a stream of pi events', () => {
       ],
       started,
     );
-    expect(finished.running).toBe(false);
-    expect(finished.items[1]).toEqual({
+    assert.equal(finished.running, false);
+    assert.deepEqual(finished.items[1], {
       kind: 'assistant',
       key: 'i2',
       streaming: false,
@@ -168,7 +170,7 @@ describe('Given a stream of pi events', () => {
       update({ type: 'toolcall_delta', contentIndex: 1, delta: '{"path":' }),
       update({ type: 'toolcall_delta', contentIndex: 1, delta: '"a.txt"}' }),
     ]);
-    expect(transcript.items[0]).toMatchObject({
+    assertMatches(transcript.items[0], {
       blocks: [
         { kind: 'thinking', text: 'Let me look', redacted: false },
         {
@@ -206,7 +208,7 @@ describe('Given a stream of pi events', () => {
       ],
       transcript,
     );
-    expect(ran.items[0]).toMatchObject({
+    assertMatches(ran.items[0], {
       blocks: [{}, { args: { path: 'a.txt' }, status: 'running', output: 'par' }],
     });
 
@@ -222,7 +224,7 @@ describe('Given a stream of pi events', () => {
       ],
       ran,
     );
-    expect(done.items[0]).toMatchObject({
+    assertMatches(done.items[0], {
       blocks: [{}, { status: 'done', output: 'partial and more' }],
     });
   });
@@ -231,7 +233,7 @@ describe('Given a stream of pi events', () => {
     const transcript = play([
       update({ type: 'text_delta', contentIndex: 0, delta: 'tail of a reply' }),
     ]);
-    expect(transcript.items).toEqual([
+    assert.deepEqual(transcript.items, [
       {
         kind: 'assistant',
         key: 'i1',
@@ -250,7 +252,7 @@ describe('Given a stream of pi events', () => {
         message: assistant([], { stopReason: 'error', errorMessage: '529 overloaded' }),
       },
     ]);
-    expect(transcript.items[0]).toMatchObject({
+    assertMatches(transcript.items[0], {
       streaming: false,
       stopReason: 'error',
       errorMessage: '529 overloaded',
@@ -261,7 +263,7 @@ describe('Given a stream of pi events', () => {
     const transcript = play([
       { type: 'queue_update', steering: ['go left'], followUp: ['then summarise'] },
     ]);
-    expect(transcript.queue).toEqual({ steering: ['go left'], followUp: ['then summarise'] });
+    assert.deepEqual(transcript.queue, { steering: ['go left'], followUp: ['then summarise'] });
   });
 
   it('when events are unknown or malformed, then the transcript is unchanged', () => {
@@ -276,6 +278,6 @@ describe('Given a stream of pi events', () => {
       ],
       before,
     );
-    expect(after).toEqual(before);
+    assert.deepEqual(after, before);
   });
 });

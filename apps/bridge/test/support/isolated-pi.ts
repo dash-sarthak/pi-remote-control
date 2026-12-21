@@ -1,10 +1,10 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { BRIDGE_DIR } from './paths.js';
 
 /** Absolute path of the pi CLI pinned in this workspace's devDependencies. */
-export const PINNED_PI_BIN = fileURLToPath(new URL('../../node_modules/.bin/pi', import.meta.url));
+export const PINNED_PI_BIN = join(BRIDGE_DIR, 'node_modules', '.bin', 'pi');
 
 /**
  * CLI flags that stop pi from loading anything from the developer's machine:

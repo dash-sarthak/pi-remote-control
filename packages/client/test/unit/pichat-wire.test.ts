@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
 import {
   createThinkingTimer,
   modelInfo,
@@ -6,7 +7,7 @@ import {
   usageOf,
   wireEvent,
   wireMessage,
-} from '../src/index.js';
+} from '../../src/index.js';
 
 /**
  * Ported from PiChat's pi-serve specs (test/pi-sessions.test.mjs at the
@@ -78,7 +79,7 @@ describe('Given pi stream events', () => {
     feed({ type: 'message_end', message: { role: 'toolResult', toolCallId: 't1', content: [] } });
     feed({ type: 'agent_settled', aborted: false });
 
-    expect(seen).toEqual([
+    assert.deepEqual(seen, [
       { type: 'message_start' },
       { type: 'block_start', index: 0, kind: 'thinking' },
       { type: 'block_delta', index: 0, delta: 'hm' },
@@ -103,7 +104,7 @@ describe('Given pi stream events', () => {
   });
 
   it('when a user message ends, then it streams as user_message, with its photos', () => {
-    expect(
+    assert.deepEqual(
       wireEvent({
         type: 'message_end',
         message: {
@@ -114,26 +115,27 @@ describe('Given pi stream events', () => {
           ],
         },
       }),
-    ).toEqual({
-      type: 'user_message',
-      text: 'also this',
-      images: [{ data: 'aGk', mimeType: 'image/png' }],
-    });
-    expect(wireEvent({ type: 'message_end', message: { role: 'user', content: 'hi' } })).toEqual({
+      {
+        type: 'user_message',
+        text: 'also this',
+        images: [{ data: 'aGk', mimeType: 'image/png' }],
+      },
+    );
+    assert.deepEqual(wireEvent({ type: 'message_end', message: { role: 'user', content: 'hi' } }), {
       type: 'user_message',
       text: 'hi',
     });
   });
 
   it('when the queue changes, then clients learn what waits, steering first', () => {
-    expect(wireEvent({ type: 'queue_update', steering: ['a'], followUp: ['b'] })).toEqual({
+    assert.deepEqual(wireEvent({ type: 'queue_update', steering: ['a'], followUp: ['b'] }), {
       type: 'queue',
       messages: ['a', 'b'],
     });
   });
 
   it('when a tool hands back images or a file diff, then they travel with its end', () => {
-    expect(
+    assert.deepEqual(
       wireEvent({
         type: 'tool_execution_end',
         toolCallId: 't1',
@@ -146,18 +148,19 @@ describe('Given pi stream events', () => {
         },
         isError: false,
       }),
-    ).toEqual({
-      type: 'tool_end',
-      id: 't1',
-      output: 'Screenshot',
-      isError: false,
-      images: [{ data: 'iVBOR', mimeType: 'image/png' }],
-      diff: '-1 old\n+1 new',
-    });
+      {
+        type: 'tool_end',
+        id: 't1',
+        output: 'Screenshot',
+        isError: false,
+        images: [{ data: 'iVBOR', mimeType: 'image/png' }],
+        diff: '-1 old\n+1 new',
+      },
+    );
   });
 
   it('when a command of yours streams, then its output carries its id', () => {
-    expect(wireEvent({ type: 'bash_execution_update', id: 'b1', delta: 'hi\n' })).toEqual({
+    assert.deepEqual(wireEvent({ type: 'bash_execution_update', id: 'b1', delta: 'hi\n' }), {
       type: 'bash_output',
       id: 'b1',
       delta: 'hi\n',
@@ -165,16 +168,16 @@ describe('Given pi stream events', () => {
   });
 
   it('when the thinking level changes, then clients are told the new level', () => {
-    expect(wireEvent({ type: 'thinking_level_changed', level: 'high' })).toEqual({
+    assert.deepEqual(wireEvent({ type: 'thinking_level_changed', level: 'high' }), {
       type: 'thinking',
       level: 'high',
     });
   });
 
   it('when an event is one the UI does not render, then it maps to nothing', () => {
-    expect(wireEvent({ type: 'agent_start' })).toBeNull();
-    expect(wireEvent({ type: 'message_start', message: { role: 'toolResult' } })).toBeNull();
-    expect(wireEvent({ type: 'turn_end' })).toBeNull();
+    assert.equal(wireEvent({ type: 'agent_start' }), null);
+    assert.equal(wireEvent({ type: 'message_start', message: { role: 'toolResult' } }), null);
+    assert.equal(wireEvent({ type: 'turn_end' }), null);
   });
 });
 
@@ -185,7 +188,7 @@ describe('Given a thinking timer', () => {
     timer({ type: 'block_start', index: 0, kind: 'thinking' });
     timer({ type: 'block_delta', index: 0, delta: 'hm' });
     at = 4_200;
-    expect(timer({ type: 'message_end', message: { role: 'assistant', content: [] } })).toEqual([
+    assert.deepEqual(timer({ type: 'message_end', message: { role: 'assistant', content: [] } }), [
       { type: 'thinking_end', index: 0, durationMs: 4_200 },
       { type: 'message_end', message: { role: 'assistant', content: [] } },
     ]);
@@ -196,13 +199,13 @@ describe('Given a thinking timer', () => {
     const timer = createThinkingTimer(() => at);
     timer({ type: 'block_start', index: 0, kind: 'thinking' });
     at = 800;
-    expect(timer({ type: 'message_start' })).toEqual([
+    assert.deepEqual(timer({ type: 'message_start' }), [
       { type: 'thinking_end', index: 0, durationMs: 800 },
       { type: 'message_start' },
     ]);
     timer({ type: 'block_start', index: 0, kind: 'thinking' });
     at = 1_400;
-    expect(timer({ type: 'settled' })).toEqual([
+    assert.deepEqual(timer({ type: 'settled' }), [
       { type: 'thinking_end', index: 0, durationMs: 600 },
       { type: 'settled' },
     ]);
@@ -217,7 +220,7 @@ describe('Given a thinking timer', () => {
     at = 1_500;
     timer({ type: 'block_start', index: 2, kind: 'thinking' });
     at = 4_000;
-    expect(timer({ type: 'message_end', message: {} })[0]).toEqual({
+    assert.deepEqual(timer({ type: 'message_end', message: {} })[0], {
       type: 'thinking_end',
       index: 2,
       durationMs: 2_500,
@@ -226,10 +229,10 @@ describe('Given a thinking timer', () => {
 
   it('when nothing is thinking, then events pass through untouched', () => {
     const timer = createThinkingTimer(() => 0);
-    expect(timer({ type: 'block_delta', index: 0, delta: 'x' })).toEqual([
+    assert.deepEqual(timer({ type: 'block_delta', index: 0, delta: 'x' }), [
       { type: 'block_delta', index: 0, delta: 'x' },
     ]);
-    expect(timer({ type: 'settled' })).toEqual([{ type: 'settled' }]);
+    assert.deepEqual(timer({ type: 'settled' }), [{ type: 'settled' }]);
   });
 });
 
@@ -256,7 +259,7 @@ describe('Given stored pi messages', () => {
       },
       { role: 'assistant', content: [], stopReason: 'aborted', errorMessage: 'Operation aborted' },
     ];
-    expect(messages.map(wireMessage)).toEqual([
+    assert.deepEqual(messages.map(wireMessage), [
       null,
       { role: 'user', text: 'list files' },
       {
@@ -273,7 +276,7 @@ describe('Given stored pi messages', () => {
   });
 
   it('when a user message holds blocks, then its text is flattened and only whole images kept', () => {
-    expect(
+    assert.deepEqual(
       wireMessage({
         role: 'user',
         content: [
@@ -283,11 +286,12 @@ describe('Given stored pi messages', () => {
           { type: 'image', mimeType: 'image/png' },
         ],
       }),
-    ).toEqual({ role: 'user', text: 'see this', images: [{ data: 'aGk', mimeType: 'image/png' }] });
+      { role: 'user', text: 'see this', images: [{ data: 'aGk', mimeType: 'image/png' }] },
+    );
   });
 
   it('when a tool result carries a diff in its details, then the diff travels; otherwise none', () => {
-    expect(
+    assert.deepEqual(
       wireMessage({
         role: 'toolResult',
         toolCallId: 't1',
@@ -295,22 +299,22 @@ describe('Given stored pi messages', () => {
         details: { diff: '-1 old\n+1 new', patch: '@@' },
         isError: false,
       }),
-    ).toEqual({
-      role: 'toolResult',
-      toolCallId: 't1',
-      text: 'Successfully replaced 1 block(s) in a.js.',
-      isError: false,
-      diff: '-1 old\n+1 new',
-    });
-    expect(
-      wireMessage({
+      {
         role: 'toolResult',
         toolCallId: 't1',
-        content: [{ type: 'text', text: 'ok' }],
-        details: { width: 1 },
+        text: 'Successfully replaced 1 block(s) in a.js.',
         isError: false,
-      }),
-    ).not.toHaveProperty('diff');
+        diff: '-1 old\n+1 new',
+      },
+    );
+    const plain = wireMessage({
+      role: 'toolResult',
+      toolCallId: 't1',
+      content: [{ type: 'text', text: 'ok' }],
+      details: { width: 1 },
+      isError: false,
+    });
+    assert.ok(plain !== null && !('diff' in plain));
   });
 
   it('when a command of yours is stored, then it keeps whether the model sees it', () => {
@@ -324,7 +328,7 @@ describe('Given stored pi messages', () => {
       timestamp: 1,
       excludeFromContext: true,
     };
-    expect(wireMessage(stored)).toEqual({
+    assert.deepEqual(wireMessage(stored), {
       role: 'bash',
       command: 'ls',
       output: 'a\n',
@@ -332,14 +336,17 @@ describe('Given stored pi messages', () => {
       cancelled: false,
       excluded: true,
     });
-    expect(wireMessage({ ...stored, exitCode: undefined, excludeFromContext: undefined })).toEqual({
-      role: 'bash',
-      command: 'ls',
-      output: 'a\n',
-      exitCode: null,
-      cancelled: false,
-      excluded: false,
-    });
+    assert.deepEqual(
+      wireMessage({ ...stored, exitCode: undefined, excludeFromContext: undefined }),
+      {
+        role: 'bash',
+        command: 'ls',
+        output: 'a\n',
+        exitCode: null,
+        cancelled: false,
+        excluded: false,
+      },
+    );
   });
 });
 
@@ -355,7 +362,7 @@ describe('Given a pi model', () => {
   };
 
   it('when it reasons with a level map, then only its mapped levels are offered, in pi order', () => {
-    expect(thinkingLevelsOf({ reasoning: true, thinkingLevelMap: GLM_MAP })).toEqual([
+    assert.deepEqual(thinkingLevelsOf({ reasoning: true, thinkingLevelMap: GLM_MAP }), [
       'low',
       'high',
       'max',
@@ -363,7 +370,7 @@ describe('Given a pi model', () => {
   });
 
   it('when it reasons without a level map, then the base levels are offered', () => {
-    expect(thinkingLevelsOf({ reasoning: true })).toEqual([
+    assert.deepEqual(thinkingLevelsOf({ reasoning: true }), [
       'off',
       'minimal',
       'low',
@@ -373,11 +380,11 @@ describe('Given a pi model', () => {
   });
 
   it('when it cannot reason, then only off is offered', () => {
-    expect(thinkingLevelsOf({ reasoning: false, thinkingLevelMap: GLM_MAP })).toEqual(['off']);
+    assert.deepEqual(thinkingLevelsOf({ reasoning: false, thinkingLevelMap: GLM_MAP }), ['off']);
   });
 
   it('when mapped to the wire, then it carries its provider, id, name, inputs and levels', () => {
-    expect(
+    assert.deepEqual(
       modelInfo({
         provider: 'zai-coding-cn',
         id: 'glm-5.3',
@@ -386,21 +393,22 @@ describe('Given a pi model', () => {
         reasoning: true,
         thinkingLevelMap: GLM_MAP,
       }),
-    ).toEqual({
-      provider: 'zai-coding-cn',
-      id: 'glm-5.3',
-      name: 'GLM 5.3',
-      input: ['text'],
-      thinkingLevels: ['low', 'high', 'max'],
-    });
-    expect(modelInfo({ provider: 'p', id: 'm' })).toEqual({
+      {
+        provider: 'zai-coding-cn',
+        id: 'glm-5.3',
+        name: 'GLM 5.3',
+        input: ['text'],
+        thinkingLevels: ['low', 'high', 'max'],
+      },
+    );
+    assert.deepEqual(modelInfo({ provider: 'p', id: 'm' }), {
       provider: 'p',
       id: 'm',
       name: 'm',
       input: [],
       thinkingLevels: ['off'],
     });
-    expect(modelInfo(undefined)).toBeNull();
+    assert.equal(modelInfo(undefined), null);
   });
 });
 
@@ -414,7 +422,7 @@ describe("Given pi's session stats", () => {
   };
 
   it('when mapped with context usage, then they form one compact usage shape', () => {
-    expect(usageOf(stats, { tokens: 34_000, contextWindow: 200_000, percent: 17 })).toEqual({
+    assert.deepEqual(usageOf(stats, { tokens: 34_000, contextWindow: 200_000, percent: 17 }), {
       context: { tokens: 34_000, window: 200_000, percent: 17 },
       tokens: { input: 1200, output: 300, cacheRead: 5000, cacheWrite: 100, total: 6600 },
       cost: 0.0123,
@@ -424,6 +432,6 @@ describe("Given pi's session stats", () => {
   });
 
   it('when pi has no context usage, such as right after compaction, then context is null', () => {
-    expect(usageOf(stats, undefined).context).toBeNull();
+    assert.equal(usageOf(stats, undefined).context, null);
   });
 });
