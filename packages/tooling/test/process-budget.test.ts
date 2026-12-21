@@ -5,17 +5,19 @@ import { describe, it } from 'node:test';
 import { REPO_ROOT } from './support/paths.js';
 
 /**
- * The most spec processes (or workers) each workspace's test runner may hold
- * at once. Bridge and client specs start the pinned pi and CLI children, so
- * each of their workers costs several processes: they get one.
+ * The most spec processes (or workers) each test script's runner may hold at
+ * once. A workspace that splits its specs into tiers (#66) lists each tier:
+ * the unit tier stays in-process and may hold two workers, the contract tier
+ * starts OS child processes (the pinned pi) and holds one. Bridge specs start
+ * the pinned pi and CLI children in every worker, so they get one.
  */
-const MAX_TEST_WORKERS: Record<string, number> = {
-  'apps/android': 2,
-  'apps/bridge': 1,
-  'apps/mobile': 2,
-  'packages/client': 1,
-  'packages/protocol': 2,
-  'packages/tooling': 2,
+const MAX_TEST_WORKERS: Record<string, Record<string, number>> = {
+  'apps/android': { test: 2 },
+  'apps/bridge': { test: 1 },
+  'apps/mobile': { test: 2 },
+  'packages/client': { 'test:unit': 2, 'test:contract': 1 },
+  'packages/protocol': { test: 2 },
+  'packages/tooling': { test: 2 },
 };
 
 /** Reads the `scripts` block of the package.json in `dir`, relative to the repository root. */
@@ -23,6 +25,14 @@ async function scriptsOf(dir: string): Promise<Record<string, string>> {
   const raw = await readFile(join(REPO_ROOT, dir, 'package.json'), 'utf8');
   const parsed = JSON.parse(raw) as { scripts?: Record<string, string> };
   return parsed.scripts ?? {};
+}
+
+/** The command a workspace's test script runs, read from the shell script when the script invokes one. */
+async function testCommandOf(workspace: string, script: string): Promise<string> {
+  const command = (await scriptsOf(workspace))[script] ?? '';
+  return command.startsWith('bash ')
+    ? readFile(join(REPO_ROOT, workspace, command.slice('bash '.length)), 'utf8')
+    : command;
 }
 
 /** Returns the worker cap a test command sets, or undefined when it sets none. */
@@ -39,17 +49,22 @@ describe('Given the Android app process budget (32 child processes per app, #64)
     }
   });
 
-  for (const [workspace, max] of Object.entries(MAX_TEST_WORKERS)) {
-    it(`when ${workspace} runs its tests, then its runner holds at most ${max} workers`, async () => {
-      const scripts = await scriptsOf(workspace);
-      const test = scripts.test ?? '';
-      const command = test.startsWith('bash ')
-        ? await readFile(join(REPO_ROOT, workspace, test.slice('bash '.length)), 'utf8')
-        : test;
-      const cap = workerCap(command);
-      const shown = `${workspace}: ${test}`;
-      assert.ok(cap !== undefined, `${shown} sets no worker cap`);
-      assert.ok(cap <= max, `${shown} caps at ${cap}, more than ${max}`);
-    });
+  for (const [workspace, scripts] of Object.entries(MAX_TEST_WORKERS)) {
+    for (const [script, max] of Object.entries(scripts)) {
+      it(`when ${workspace} runs ${script}, then its runner holds at most ${max} workers`, async () => {
+        const command = await testCommandOf(workspace, script);
+        const cap = workerCap(command);
+        assert.ok(cap !== undefined, `${workspace} ${script}: ${command} sets no worker cap`);
+        assert.ok(
+          cap <= max,
+          `${workspace} ${script}: ${command} caps at ${cap}, more than ${max}`,
+        );
+      });
+    }
   }
+
+  it('when packages/client runs its tests, then the unit tier goes first and the contract tier after it', async () => {
+    const { test } = await scriptsOf('packages/client');
+    assert.equal(test, 'pnpm run test:unit && pnpm run test:contract');
+  });
 });
