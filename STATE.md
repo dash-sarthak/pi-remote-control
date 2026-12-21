@@ -7,6 +7,64 @@ in-flight work; newest snapshot first. Keep the newest few snapshots here;
 move older ones to STATE-archive.md when the file sprawls (PiChat's 169 KB
 `pichat/STATE.md` gets the same treatment at its migration, #42).
 
+## Status snapshot (2026-12-21, midday) — compile stage landed; protocol and tooling run on `node --test` (#67)
+
+**PR #74 (closes #67) put the compile stage in and moved the protocol and
+tooling specs to `node --test`; PR #73 (closes #72) recorded the morning's
+landings. Next action: #68 (client specs, one bridge per file), then #69
+(bridge specs, contract tier) and #70 (turbo and vitest out; the decision on
+record). All three run on the phone.**
+
+- **#67 as landed (PR #74).** `tsconfig.build.json` in protocol, tooling,
+  client and bridge emits `src/` and `test/` into gitignored `build/`; `pnpm
+compile` is a turbo task (`outputs: build/**`) that `test` depends on;
+  `verify` is typecheck → lint → compile → test → format. Each package's
+  `exports` lists a `compiled` condition before the `default` that points at
+  the `.ts` source; the test scripts run `node --conditions=compiled --test
+--test-concurrency=2 'build/test/**/*.test.js'`. Protocol 113 → 113 cases,
+  tooling 36 → 46 (the 36 migrated plus `compile-stage.test.ts`). Full
+  uncached `pnpm verify` on the phone: 206 s, 12 → peak 25 processes (PR #71
+  measured 30). CI 3m22s against 2m55s. Deviation from the issue's text:
+  tooling's specs are compiled too, not run from "the plain sources" — they
+  are TypeScript, and one rule for every TypeScript package is simpler than a
+  second mechanism.
+- **What #68 and #69 must know (found while landing #67):**
+  - A compiled spec sits one directory deeper than its source, so no spec may
+    count `../..` to find the package or the repository. Walk up to a marker
+    instead (`packages/tooling/test/support/paths.ts` is the model). Bridge
+    anchors to convert: `BRIDGE_DIR = new URL('..', import.meta.url)` in the
+    `pair-cli`, `rpc-spike-cli`, `serve-cli` and `ws-request-cli` specs;
+    `test/support/tls.ts` reads `./tls/*.pem` beside the source, and fixtures
+    are not emitted; `test/support/isolated-pi.ts`. Client: check
+    `test/support/test-bridge.ts`.
+  - A static import of a `.mjs` outside the package is pulled into the emit
+    under `allowJs` (`TS5055`). Load such files by path at run time and
+    restate the contract in the spec, as `judge-scripts.test.ts` does. The
+    tooling typecheck `include`s the judge scripts so `checkJs` still checks
+    them (before, that was a side effect of the import).
+  - vitest's default globs also match `build/test/*.test.js`: bridge and
+    client `vitest.config.ts` exclude `build/**` until #68 and #69 move them.
+  - Node's `assert.equal` carries `asserts actual is T`, so TypeScript
+    narrows after it; the vitest-era `if (result.ok) return;` guards become
+    dead code and fail `no-unnecessary-condition`. Drop them. `no-floating-
+promises` exempts `describe` and `it` from `node:test` through
+    `allowForKnownSafeCalls` (eslint.config.js); inside test bodies it stays
+    on. `it.each` tables become `for` loops that register one `it` per row,
+    so the counts match.
+  - #66's tiers name only bridge and client files for the contract tier, but
+    `compile-stage.test.ts` (four `tsc` runs, `node -e`) and
+    `judge-scripts.test.ts` (`node`, `git`) start child processes too. #70
+    should place them (a `test:contract` script for tooling, or an explicit
+    list).
+- **Lockfile:** `pnpm install` re-serialised two peer suffixes of
+  `eslint-plugin-import`/`eslint-import-resolver-typescript` (apps/mobile);
+  same versions, CI's frozen install accepts it.
+- **Owner actions open:** deploy the #65 build to the laptop's bridge (with
+  pi 1.10.0) and watch for `disconnected an unresponsive phone`; #43 (branch
+  protection, the `project` scope); #29 (sshd off, TCP 2222 closed); #41
+  (recents banner or silent retry). #59 (photo picker) needs the laptop.
+- **Phone clone** on `main` after this PR, clean, `node_modules` in sync.
+
 ## Status snapshot (2026-12-21, morning) — ping/pong and the process budget landed; the gate moves to `node --test` (#66)
 
 **Two PRs merged from the phone this morning: PR #65 (closes #37, bridge
