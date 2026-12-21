@@ -74,3 +74,31 @@ describe('Given a scripted text turn without a hold', () => {
     expect(server.holding()).toBe(0);
   });
 });
+
+describe('Given a server that has already answered', () => {
+  it('when reset with a new script, then the next request gets that script’s first turn and the counters start over', async () => {
+    server = await startScriptedModelServer({ turns: [{ text: ['first'] }, { text: ['second'] }] });
+    expect(contentsOf(await readAll(await complete(server)))).toEqual(['first']);
+    expect(contentsOf(await readAll(await complete(server)))).toEqual(['second']);
+    expect(server.requestCount()).toBe(2);
+
+    server.reset(['fresh']);
+
+    expect(server.requestCount()).toBe(0);
+    expect(server.requestBodies()).toEqual([]);
+    expect(contentsOf(await readAll(await complete(server)))).toEqual(['fresh']);
+  });
+
+  it('when reset while a reply is held, then the hold is dropped and a later release streams nothing', async () => {
+    server = await startScriptedModelServer({ turns: [{ text: ['one ', 'two'], holdAfter: 1 }] });
+    const reader = await complete(server);
+    await expect.poll(() => server?.holding()).toBe(1);
+
+    server.reset(['next']);
+
+    expect(server.holding()).toBe(0);
+    server.release();
+    expect(server.holding()).toBe(0);
+    await reader.cancel();
+  });
+});

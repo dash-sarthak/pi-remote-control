@@ -48,6 +48,15 @@ export interface TestBridge {
   readonly pairedSecret: (name?: string) => Promise<string>;
   /** Issues a code and returns the pairing link a phone would scan. */
   readonly pairingLink: () => Promise<string>;
+  /**
+   * Brings the bridge back to the state it had just after
+   * {@link startTestBridge}, armed with `script`: every session is closed
+   * (its pi child with it) and forgotten as stored, every pairing is
+   * revoked, the model's counters start over, and the logged requests are
+   * forgotten. A spec file starts one bridge and calls this between its
+   * cases, so each case meets a clean bridge without a new process tree.
+   */
+  readonly reset: (script?: ScriptedModelScript) => Promise<void>;
   /** Stops the WebSocket server (sessions keep running) and starts it again on the same port. */
   readonly restartServer: () => Promise<void>;
   /** Stops the WebSocket server only; `restartServer` brings it back. */
@@ -69,18 +78,28 @@ export interface TestBridge {
 
 const silent = createLogger({ component: 'test', level: 'fatal', write: () => undefined });
 
+/** What the scripted model answers: text fragments on every request, or one turn per request (see `startScriptedModelServer`). */
+export type ScriptedModelScript = readonly string[] | { readonly turns: readonly ScriptedTurn[] };
+
+/** What {@link startTestBridge} arms the model with unless a case says otherwise. */
+const DEFAULT_SCRIPT: ScriptedModelScript = ['Hello ', 'there.'];
+
 /**
  * A debug logger that hands the type of each request the server receives
- * to `heard`, and each history it sends to `sent`.
+ * to `heard`, and each history it sends to `sent`. With `PIRC_TEST_BRIDGE_LOG`
+ * set, it also copies every line to stderr, to count boots (`bridge listening`)
+ * or follow a case.
  */
 function requestLogger(
   heard: (type: string) => void,
   sent: (history: HistorySent) => void,
 ): ReturnType<typeof createLogger> {
+  const tee = process.env.PIRC_TEST_BRIDGE_LOG !== undefined;
   return createLogger({
     component: 'test',
     level: 'debug',
     write: (line) => {
+      if (tee) process.stderr.write(`${line}\n`);
       const record = JSON.parse(line) as {
         msg?: unknown;
         requestType?: unknown;
@@ -120,12 +139,13 @@ export interface TestBridgeOptions {
 
 /**
  * Starts a bridge whose sessions run the pinned pi against a scripted model.
+ * A spec file starts one and {@link TestBridge.reset}s it between cases.
  *
  * @param script - Scripted model replies (see `startScriptedModelServer`).
  * @param options - Whether it serves TLS.
  */
 export async function startTestBridge(
-  script: readonly string[] | { readonly turns: readonly ScriptedTurn[] } = ['Hello ', 'there.'],
+  script: ScriptedModelScript = DEFAULT_SCRIPT,
   options: TestBridgeOptions = {},
 ): Promise<TestBridge> {
   const certificate = testCertificate('first');
@@ -188,6 +208,16 @@ export async function startTestBridge(
     requests: () => [...received],
     historiesSent: () => [...histories],
     forgetRequests: () => {
+      received = [];
+      histories = [];
+    },
+    reset: async (next = DEFAULT_SCRIPT) => {
+      await registry.closeAll();
+      const agentDir = home.env.PI_CODING_AGENT_DIR;
+      if (agentDir === undefined) throw new Error('the isolated pi home names no agent directory');
+      await rm(join(agentDir, 'sessions'), { recursive: true, force: true });
+      for (const client of await pairing.listClients()) await pairing.revoke(client.id);
+      model.reset(next);
       received = [];
       histories = [];
     },
