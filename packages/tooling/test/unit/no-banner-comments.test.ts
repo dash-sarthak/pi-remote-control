@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Linter } from 'eslint';
 import { describe, it } from 'node:test';
-import plugin from '../src/eslint-plugin.js';
+import plugin from '../../src/eslint-plugin.js';
 
 /** Lints `source` with only the rule under test enabled and returns the reported messages. */
 function lint(source: string): string[] {

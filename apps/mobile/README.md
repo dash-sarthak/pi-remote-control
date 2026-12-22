@@ -47,19 +47,15 @@ Everything that crosses the network goes through [`@pirc/client`](../../packages
 
 ## Tests
 
-`pnpm --filter mobile test` runs jest (`jest-expo`, React Native Testing Library 14, and `expo-router/testing-library`).
+The app's jest specs left the gate in #70 (the repository's gate is `node --test`, AGENTS.md) and their runner is gone from `package.json`; nothing runs them. They stay in `test/` as the record of what the app covered, until the app itself is deleted (#17). The client's network behaviour against the real bridge is tested in `packages/client`.
+
+What the specs covered while they ran:
 
 - **Real code under test.** `test/app.test.tsx` renders the **real screens with real navigation** (`renderRouter`) and the **real `@pirc/client`**.
 - **What is faked.** Only the device boundaries, through `AppPlatform`:
   - the network: `FakeBridge` (`test/support/fake-bridge.ts`), an in-memory bridge that speaks `@pirc/protocol`, including pairing, auth, revocation, going offline, and pi's side of a session: `get_state`/`get_messages`, prompts answered like pi (the user message recorded, `agent_start` following), mid-run prompts answered with a `queue_update`, aborts settling, and live events for streamed replies and tool executions;
   - the camera: a pressable "Fake camera" that scans queued text;
   - secure storage: `MemoryPairingStorage`.
-
-  The client's network behaviour against the real bridge is tested in `packages/client`.
-
-- **RNTL 14 is async.** `render`, `fireEvent`, and the other core APIs return promises: always `await fireEvent…`. An un-awaited event lands after the next query and leaks into later tests.
-- **Fake timers.** `renderRouter` switches on jest's fake timers. `findBy…` and `waitFor` advance them, but a bare `setTimeout` sleep in a test never resolves.
-- **TypeScript 6** includes no `@types` packages by default, so `tsconfig.json` names `jest`. `test/support/expo-router-matchers.d.ts` types `toHavePathname`.
 
 | Test file           | What it proves                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

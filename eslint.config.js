@@ -14,7 +14,6 @@ export default tseslint.config(
       '**/build/**',
       '**/node_modules/**',
       '**/.expo/**',
-      '**/.turbo/**',
       '**/coverage/**',
       'apps/mobile/**',
       'audit/**',

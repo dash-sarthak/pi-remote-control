@@ -4,7 +4,7 @@
 # before packaging, so `pnpm --filter android apk` always ships fresh client code.
 #
 # Compiles each package from its entry file with explicit flags instead of its
-# tsconfig: the packages' configs include their tests (for vitest), which have no
+# tsconfig: the packages' configs include their tests (for the compile stage), which have no
 # place under the emitted tree, and set noEmit. The emitted import specifiers are
 # already browser-ready (relative imports carry .js) but one: the client's bare
 # '@pirc/protocol', rewritten to the emitted protocol beside it, so the page
