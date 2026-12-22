@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ### Fixed
 
+- Opening a chat with your own photos in it no longer downloads them at full size. The bridge's history already shrank tool screenshots to phone size; it now shrinks a user message's photos the same way (1280 px, JPEG). One conversation carried 4.1 MB of photos in 21 messages, and a first open downloaded all of it. The transcript pi keeps is unchanged: the bridge shrinks only the copy it sends.
 - The laptop no longer holds on to a stalled phone connection for about 90 s. The bridge now pings every phone every 10 s and drops one that does not answer, so its side of a dead mobile path (a radio handoff, a carrier NAT rebind) is freed within 20 s and the drop is logged as `disconnected an unresponsive phone`. The phone reconnects and resyncs as after any other drop; noticing the stall from the phone's own side is still to come.
 - Picking GLM-5.4 in the app's model sheet now works on laptop sessions instead of failing with "Model not found: zai-coding-cn/glm-5.4". The bridge's pi is now 1.10.0, whose catalog has the model; 1.4.0 did not.
 - A phone whose pairing was revoked now goes back to "Pair with your laptop" instead of showing "Reconnecting to your laptop…" for good. The app could not read the laptop's "not paired" answer, because the bridge left out the browser permission headers (CORS) on that check.

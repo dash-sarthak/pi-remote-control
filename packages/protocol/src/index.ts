@@ -11,7 +11,7 @@
 /**
  * Version the bridge announces in `hello`; bumped on any incompatible change.
  * 2: connections must authenticate (see `./pairing.ts`).
- * 3: `get_history`, the transcript with tool images shrunk for the phone.
+ * 3: `get_history`, the transcript with user photos and tool images shrunk for the phone.
  */
 export const PROTOCOL_VERSION = 3;
 
@@ -41,9 +41,10 @@ export interface SessionSummary {
 }
 
 /**
- * The longest edge, in pixels, of a tool image in a `get_history` result.
- * Larger images come back scaled down to it as JPEG, unless that would not
- * make them smaller. Live events carry images at full size.
+ * The longest edge, in pixels, of an image in a `get_history` result: a
+ * user's photo or an image a tool handed back. Larger images come back
+ * scaled down to it as JPEG, unless that would not make them smaller. Live
+ * events carry images at full size.
  */
 export const HISTORY_IMAGE_MAX_EDGE = 1280;
 
@@ -107,10 +108,11 @@ export type ClientRequestType = (typeof CLIENT_REQUEST_TYPES)[number];
  * - `resume_session`: run a stored session again (or return it if already live).
  * - `close_session`: stop a live session's pi process; the session stays stored.
  * - `get_history`: a live session's messages, as pi's `get_messages` returns them, except
- *   that every image a tool handed back is shrunk to fit a phone screen (see
- *   {@link HISTORY_IMAGE_MAX_EDGE}); a user's own photos are left as they are. With
- *   `since` (a {@link HistoryMark} from an earlier answer) only the messages after it
- *   come back, when pi still holds exactly the messages it marks; see {@link HistoryResult}.
+ *   that every image is shrunk to fit a phone screen (see
+ *   {@link HISTORY_IMAGE_MAX_EDGE}), the user's own photos as much as a tool's
+ *   screenshots. With `since` (a {@link HistoryMark} from an earlier answer) only the
+ *   messages after it come back, when pi still holds exactly the messages it marks; see
+ *   {@link HistoryResult}.
  * - `pi_command`: send one pi RPC command to a live session; the result is pi's `data`.
  */
 export type ClientRequest =
