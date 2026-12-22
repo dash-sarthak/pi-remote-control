@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { REPO_ROOT } from './support/paths.js';
+import { REPO_ROOT } from '../support/paths.js';
 
 const TSC = join(REPO_ROOT, 'node_modules/typescript/bin/tsc');
 
@@ -15,8 +15,8 @@ const WORKSPACES = ['packages/protocol', 'packages/tooling', 'packages/client', 
 const NODE_TEST_SCRIPTS: Record<string, string[]> = {
   'apps/bridge': ['test:unit', 'test:contract'],
   'packages/client': ['test:unit', 'test:contract'],
-  'packages/protocol': ['test'],
-  'packages/tooling': ['test'],
+  'packages/protocol': ['test:unit'],
+  'packages/tooling': ['test:unit', 'test:contract'],
 };
 
 /** Every TypeScript or JavaScript source under `dir`, as paths relative to `root` (which contains `dir`), in sorted order. */
@@ -91,8 +91,11 @@ describe('Given the compile stage', () => {
     });
   }
 
-  it('when the root compiles, then turbo runs one tsc process at a time', async () => {
-    assert.equal((await scriptsOf('.')).compile, 'turbo run compile --concurrency=1');
+  it('when the root compiles, then one workspace compiles at a time, under a timeout, without mobile', async () => {
+    assert.match(
+      (await scriptsOf('.')).compile ?? '',
+      /^timeout \d+ pnpm -r --workspace-concurrency=1 --filter '!mobile' run compile$/,
+    );
   });
 
   for (const [workspace, scripts] of Object.entries(NODE_TEST_SCRIPTS)) {

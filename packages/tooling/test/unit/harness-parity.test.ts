@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
-import { checkHarnessParity } from '../src/harness-parity.js';
-import { REPO_ROOT } from './support/paths.js';
+import { checkHarnessParity } from '../../src/harness-parity.js';
+import { REPO_ROOT } from '../support/paths.js';
 
 let fixture: string | undefined;
 

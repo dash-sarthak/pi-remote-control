@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
-import { REPO_ROOT } from './support/paths.js';
+import { REPO_ROOT } from '../support/paths.js';
 
 /**
  * What `audit-plan.mjs` answers: the three pure decisions this spec exercises.

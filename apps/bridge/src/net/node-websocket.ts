@@ -1,7 +1,7 @@
 /**
  * Node's built-in WebSocket constructor as it really is: undici accepts
  * `{ headers }` as the second argument. A program that also loads DOM
- * typings (vitest does once jsdom is installed) sees only the browser's
+ * typings (as a browser-like test environment would) sees only the browser's
  * `(url, protocols)` signature, so the constructor is typed here explicitly.
  */
 type NodeWebSocketConstructor = new (

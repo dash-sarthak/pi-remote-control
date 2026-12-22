@@ -123,7 +123,7 @@ new key means uninstalling the app first.
 - **Cleartext.** The manifest permits cleartext (`usesCleartextTraffic`): the page's origin is
   loopback, and the bridge rides the tailnet (PLAN.md, Binding). A stricter model — TLS with a
   pinned key like PiChat's — is a Phase 7 security-review question, not a shell detail.
-- **CI.** The web specs run in `pnpm test`; `fetch-tools`, `spec`, `apk` and `visual` are not
-  turbo tasks yet (CI needs the JDK, the tool fetch, Firefox and the PiChat reference).
+- **CI.** The web specs run in `pnpm test` (the unit stage); `fetch-tools`, `spec`, `apk` and `visual` are
+  not part of the gate (CI needs the JDK, the tool fetch, Firefox and the PiChat reference).
 - **Java formatting.** PiChat pins google-java-format; adopt it if the repo wants a gate for
   `.java` files.

@@ -12,15 +12,7 @@ import { lstat, readdir, readFile, readlink } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 
 /** Directories never searched for AGENTS.md files. */
-const SKIPPED_DIRECTORIES = new Set([
-  'node_modules',
-  '.git',
-  '.turbo',
-  '.expo',
-  'dist',
-  'coverage',
-  'audit',
-]);
+const SKIPPED_DIRECTORIES = new Set(['node_modules', '.git', '.expo', 'dist', 'coverage', 'audit']);
 
 /** Paths that only one harness reads; instructions there would make the harnesses diverge. */
 const SINGLE_HARNESS_PATHS = [

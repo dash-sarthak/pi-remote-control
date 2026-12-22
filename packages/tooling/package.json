@@ -12,7 +12,9 @@
     "typecheck": "tsc",
     "compile": "tsc -p tsconfig.build.json",
     "lint": "eslint .",
-    "test": "node --conditions=compiled --test --test-concurrency=2 'build/test/**/*.test.js'"
+    "test": "pnpm run test:unit && pnpm run test:contract",
+    "test:unit": "node --conditions=compiled --test --test-concurrency=2 'build/test/unit/**/*.test.js'",
+    "test:contract": "node --conditions=compiled --test --test-concurrency=1 'build/test/contract/**/*.test.js'"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",

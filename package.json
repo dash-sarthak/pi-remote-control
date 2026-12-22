@@ -7,14 +7,16 @@
     "node": ">=22"
   },
   "scripts": {
-    "typecheck": "turbo run typecheck --concurrency=1",
-    "lint": "turbo run lint --concurrency=1",
-    "compile": "turbo run compile --concurrency=1",
-    "test": "turbo run test --concurrency=1",
+    "typecheck": "timeout 300 pnpm -r --workspace-concurrency=1 --filter '!mobile' run typecheck",
+    "lint": "timeout 300 pnpm -r --workspace-concurrency=1 --filter '!mobile' run lint",
+    "compile": "timeout 300 pnpm -r --workspace-concurrency=1 --filter '!mobile' run compile",
+    "unit": "timeout 300 pnpm -r --workspace-concurrency=1 --filter '!mobile' run test:unit",
+    "contract": "timeout 600 pnpm -r --workspace-concurrency=1 --filter '!mobile' run test:contract",
+    "test": "pnpm unit && pnpm contract",
     "dev:bridge": "pnpm --filter @pirc/bridge dev",
     "prepare": "husky",
-    "verify": "pnpm typecheck && pnpm lint && pnpm compile && pnpm test && pnpm format:check",
-    "format:check": "prettier --check .",
+    "verify": "pnpm format:check && pnpm typecheck && pnpm compile && pnpm unit && pnpm contract && pnpm lint",
+    "format:check": "timeout 120 prettier --check .",
     "audit:start": "node .agents/skills/judge/scripts/start-audit.mjs"
   },
   "lint-staged": {
@@ -33,9 +35,7 @@
     "husky": "^9.1.7",
     "lint-staged": "^17.6.0",
     "prettier": "^3.9.10",
-    "turbo": "^2.11.9",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.71.2",
-    "vitest": "^5.0.5"
+    "typescript-eslint": "^8.71.2"
   }
 }
