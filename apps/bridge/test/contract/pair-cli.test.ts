@@ -1,19 +1,23 @@
+import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import { parsePairingLink } from '@pirc/protocol';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { PairingStore } from '../src/pairing/pairing-store.js';
-import { pairTestClient } from './support/pairing.js';
-import { testCertificate } from './support/tls.js';
+import { PairingStore } from '../../src/pairing/pairing-store.js';
+import { compiledCli } from '../support/cli.js';
+import { matches } from '../support/match.js';
+import { pairTestClient } from '../support/pairing.js';
+import { BRIDGE_DIR } from '../support/paths.js';
+import { testCertificate } from '../support/tls.js';
 
 const certificate = testCertificate('first');
 const tlsFields = { cert: certificate.certFile, key: certificate.keyFile };
 
-const BRIDGE_DIR = fileURLToPath(new URL('..', import.meta.url));
+/** The compiled CLI, run as plain node: nothing transpiles while a spec runs (#66). */
+const PAIR = compiledCli('pair');
 
 let root: string;
 let stateDir: string;
@@ -36,13 +40,13 @@ async function writeConfig(fields: Record<string, unknown>): Promise<string> {
   return path;
 }
 
-/** Runs `pnpm pair` exactly as RUNBOOK.md documents it. */
+/** Runs the `pair` CLI as RUNBOOK.md documents `pnpm pair`. */
 async function pair(args: readonly string[], env: NodeJS.ProcessEnv = process.env) {
   const result = await new Promise<{ status: number | null; stdout: string; stderr: string }>(
     (resolve) => {
       execFile(
-        'pnpm',
-        ['--silent', 'pair', ...args],
+        PAIR.command,
+        [...PAIR.args, ...args],
         { cwd: BRIDGE_DIR, env, timeout: 60_000 },
         (error, stdout, stderr) => {
           const status = error === null ? 0 : typeof error.code === 'number' ? error.code : null;
@@ -64,50 +68,53 @@ function linkIn(stdout: string): string {
   return line;
 }
 
+/** The text of `field` in the first log line matching `expected`. */
+function textOf(
+  logs: Record<string, unknown>[],
+  expected: Record<string, unknown>,
+  field: string,
+): string {
+  const line = logs.find((entry) => matches(entry, expected));
+  const value = line?.[field];
+  return typeof value === 'string' ? value : '';
+}
+
 describe('pair: let a phone pair with the bridge', () => {
   it('when run with a config, then it prints a QR code and a one-time link that pairs a phone', async () => {
     const run = await pair(['--config', config]);
-    expect(run.exitCode).toBe(0);
-    expect(run.stdout).toMatch(/[▀▄█]/);
+    assert.equal(run.exitCode, 0);
+    assert.match(run.stdout, /[▀▄█]/);
     const link = parsePairingLink(linkIn(run.stdout));
-    expect(link?.bridgeUrl).toBe('ws://127.0.0.1:7790');
+    assert.ok(link !== null);
+    assert.equal(link.bridgeUrl, 'ws://127.0.0.1:7790');
 
     const store = new PairingStore({ stateDir });
     const secret = randomBytes(32).toString('hex');
-    const redeemed = await store.redeem({ code: link?.code ?? '', secret, name: 'phone' });
-    expect(redeemed.ok).toBe(true);
-    expect(run.stderr).not.toContain(link?.code);
+    const redeemed = await store.redeem({ code: link.code, secret, name: 'phone' });
+    assert.equal(redeemed.ok, true);
+    assert.equal(run.stderr.includes(link.code), false);
   });
 
   it('when the bridge listens on loopback, then it warns that a phone needs adb reverse or an emulator', async () => {
     const run = await pair(['--config', config]);
-    expect(run.logs).toContainEqual(
-      expect.objectContaining({
-        level: 'warn',
-        msg: expect.stringContaining('adb reverse') as unknown,
-      }),
-    );
+    assert.match(textOf(run.logs, { level: 'warn' }, 'msg'), /adb reverse/);
   });
 
   it('when --url is given, then the link points there instead', async () => {
     const run = await pair(['--config', config, '--url', 'ws://100.101.102.103:7790']);
-    expect(parsePairingLink(linkIn(run.stdout))?.bridgeUrl).toBe('ws://100.101.102.103:7790');
+    assert.equal(parsePairingLink(linkIn(run.stdout))?.bridgeUrl, 'ws://100.101.102.103:7790');
   });
 
   it('when --url is a wss:// URL, then the link points there', async () => {
     const run = await pair(['--config', config, '--url', 'wss://5.223.36.55']);
-    expect(run.exitCode).toBe(0);
-    expect(parsePairingLink(linkIn(run.stdout))?.bridgeUrl).toBe('wss://5.223.36.55');
+    assert.equal(run.exitCode, 0);
+    assert.equal(parsePairingLink(linkIn(run.stdout))?.bridgeUrl, 'wss://5.223.36.55');
   });
 
   it('when --url is neither ws:// nor wss://, then it exits 2 saying so', async () => {
     const run = await pair(['--config', config, '--url', 'https://5.223.36.55']);
-    expect(run.exitCode).toBe(2);
-    expect(run.logs).toContainEqual(
-      expect.objectContaining({
-        reason: expect.stringContaining('ws:// or wss://') as unknown,
-      }),
-    );
+    assert.equal(run.exitCode, 2);
+    assert.match(textOf(run.logs, {}, 'reason'), /ws:\/\/ or wss:\/\//);
   });
 
   it('when the config has a publicUrl, then the link points there and no loopback warning is given', async () => {
@@ -115,20 +122,23 @@ describe('pair: let a phone pair with the bridge', () => {
       '--config',
       await writeConfig({ port: 7790, tls: tlsFields, publicUrl: 'wss://5.223.36.55' }),
     ]);
-    expect(run.exitCode).toBe(0);
-    expect(parsePairingLink(linkIn(run.stdout))?.bridgeUrl).toBe('wss://5.223.36.55');
-    expect(run.logs.filter((line) => line.level === 'warn')).toEqual([]);
+    assert.equal(run.exitCode, 0);
+    assert.equal(parsePairingLink(linkIn(run.stdout))?.bridgeUrl, 'wss://5.223.36.55');
+    assert.deepEqual(
+      run.logs.filter((line) => line.level === 'warn'),
+      [],
+    );
   });
 
   it('when the config has tls but no publicUrl, then the link is the wss:// address of host and port', async () => {
     const run = await pair(['--config', await writeConfig({ port: 7790, tls: tlsFields })]);
-    expect(parsePairingLink(linkIn(run.stdout))?.bridgeUrl).toBe('wss://127.0.0.1:7790');
+    assert.equal(parsePairingLink(linkIn(run.stdout))?.bridgeUrl, 'wss://127.0.0.1:7790');
   });
 
   it('when PIRC_BRIDGE_CONFIG names the config, then no --config is needed', async () => {
     const run = await pair([], { ...process.env, PIRC_BRIDGE_CONFIG: config });
-    expect(run.exitCode).toBe(0);
-    expect(linkIn(run.stdout)).toContain('code=');
+    assert.equal(run.exitCode, 0);
+    assert.ok(linkIn(run.stdout).includes('code='));
   });
 
   it('when --list is given, then each paired client is printed as one JSON line', async () => {
@@ -136,42 +146,47 @@ describe('pair: let a phone pair with the bridge', () => {
     await pairTestClient(store, 'Pixel 9');
     await pairTestClient(store, 'tablet');
     const run = await pair(['--config', config, '--list']);
-    expect(run.exitCode).toBe(0);
+    assert.equal(run.exitCode, 0);
     const lines = run.stdout
       .split('\n')
       .filter((line) => line.length > 0)
       .map((line) => JSON.parse(line) as Record<string, unknown>);
-    expect(lines).toEqual(await store.listClients());
-    expect(lines.map((line) => line.name)).toEqual(['Pixel 9', 'tablet']);
+    assert.deepEqual(lines, await store.listClients());
+    assert.deepEqual(
+      lines.map((line) => line.name),
+      ['Pixel 9', 'tablet'],
+    );
   });
 
   it('when --revoke names a client, then it is unpaired; an unknown id exits 1', async () => {
     const store = new PairingStore({ stateDir });
     const secret = await pairTestClient(store, 'lost phone');
     const [client] = await store.listClients();
+    assert.ok(client !== undefined);
 
-    const revoked = await pair(['--config', config, '--revoke', client?.id ?? '']);
-    expect(revoked.exitCode).toBe(0);
-    await expect(store.authorize(secret)).resolves.toBeUndefined();
+    const revoked = await pair(['--config', config, '--revoke', client.id]);
+    assert.equal(revoked.exitCode, 0);
+    assert.equal(await store.authorize(secret), undefined);
 
     const unknown = await pair(['--config', config, '--revoke', 'nope']);
-    expect(unknown.exitCode).toBe(1);
-    expect(unknown.logs).toContainEqual(
-      expect.objectContaining({ level: 'error', msg: 'no paired client has that id' }),
+    assert.equal(unknown.exitCode, 1);
+    assert.ok(
+      unknown.logs.some((line) =>
+        matches(line, { level: 'error', msg: 'no paired client has that id' }),
+      ),
+      'an error naming the id',
     );
   });
 
   it('when no config is given, then it logs the usage and exits 2', async () => {
     const run = await pair([], { ...process.env, PIRC_BRIDGE_CONFIG: '' });
-    expect(run.exitCode).toBe(2);
-    expect(run.stderr).toContain('usage: pair');
+    assert.equal(run.exitCode, 2);
+    assert.ok(run.stderr.includes('usage: pair'));
   });
 
   it('when the config picks a random port and no --url is given, then it exits 2 saying why', async () => {
     const run = await pair(['--config', await writeConfig({ port: 0 })]);
-    expect(run.exitCode).toBe(2);
-    expect(run.logs).toContainEqual(
-      expect.objectContaining({ reason: expect.stringContaining('fixed "port"') as unknown }),
-    );
+    assert.equal(run.exitCode, 2);
+    assert.match(textOf(run.logs, {}, 'reason'), /fixed "port"/);
   });
 });

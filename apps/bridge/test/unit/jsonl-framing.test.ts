@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { JsonlDecoder, encodeJsonl } from '../src/pi-rpc/jsonl.js';
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { JsonlDecoder, encodeJsonl } from '../../src/pi-rpc/jsonl.js';
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 
@@ -11,19 +12,19 @@ function decodeAll(chunks: readonly Uint8Array[]): ReturnType<JsonlDecoder['push
 
 describe('JSONL framing of the pi RPC byte stream', () => {
   it('yields one record per LF-terminated line', () => {
-    expect(decodeAll([bytes('{"a":1}\n{"b":2}\n')])).toEqual([
+    assert.deepEqual(decodeAll([bytes('{"a":1}\n{"b":2}\n')]), [
       { kind: 'record', value: { a: 1 } },
       { kind: 'record', value: { b: 2 } },
     ]);
   });
 
   it('accepts CRLF line endings', () => {
-    expect(decodeAll([bytes('{"a":1}\r\n')])).toEqual([{ kind: 'record', value: { a: 1 } }]);
+    assert.deepEqual(decodeAll([bytes('{"a":1}\r\n')]), [{ kind: 'record', value: { a: 1 } }]);
   });
 
   it('keeps U+2028 and U+2029 inside a string as part of the record', () => {
     const text = 'line\u2028separator\u2029paragraph';
-    expect(decodeAll([bytes(`${JSON.stringify({ text })}\n`)])).toEqual([
+    assert.deepEqual(decodeAll([bytes(`${JSON.stringify({ text })}\n`)]), [
       { kind: 'record', value: { text } },
     ]);
   });
@@ -31,24 +32,28 @@ describe('JSONL framing of the pi RPC byte stream', () => {
   it('reassembles a record split across chunks, including mid-way through a multi-byte character', () => {
     const encoded = bytes('{"emoji":"📱"}\n');
     const splitInsideEmoji = 12;
-    expect(
+    assert.deepEqual(
       decodeAll([encoded.slice(0, splitInsideEmoji), encoded.slice(splitInsideEmoji)]),
-    ).toEqual([{ kind: 'record', value: { emoji: '📱' } }]);
+      [{ kind: 'record', value: { emoji: '📱' } }],
+    );
   });
 
   it('ignores blank lines', () => {
-    expect(decodeAll([bytes('\n\r\n{"a":1}\n\n')])).toEqual([{ kind: 'record', value: { a: 1 } }]);
-  });
-
-  it('reports a line that is not JSON as malformed and keeps decoding the next line', () => {
-    expect(decodeAll([bytes('not json\n{"a":1}\n')])).toEqual([
-      { kind: 'malformed', line: 'not json', reason: expect.stringContaining('JSON') as unknown },
+    assert.deepEqual(decodeAll([bytes('\n\r\n{"a":1}\n\n')]), [
       { kind: 'record', value: { a: 1 } },
     ]);
   });
 
+  it('reports a line that is not JSON as malformed and keeps decoding the next line', () => {
+    const [malformed, record] = decodeAll([bytes('not json\n{"a":1}\n')]);
+    assert.ok(malformed?.kind === 'malformed', 'the first frame is malformed');
+    assert.equal(malformed.line, 'not json');
+    assert.match(malformed.reason, /JSON/);
+    assert.deepEqual(record, { kind: 'record', value: { a: 1 } });
+  });
+
   it('reports bytes left without a trailing LF at end of stream as a truncated record', () => {
-    expect(decodeAll([bytes('{"a":1}\n{"b":')])).toEqual([
+    assert.deepEqual(decodeAll([bytes('{"a":1}\n{"b":')]), [
       { kind: 'record', value: { a: 1 } },
       {
         kind: 'malformed',
@@ -60,8 +65,8 @@ describe('JSONL framing of the pi RPC byte stream', () => {
 
   it('encodes a command as exactly one LF-terminated line, escaping U+2028 so no reader can split it', () => {
     const line = encodeJsonl({ type: 'prompt', message: 'a\nb\u2028c' });
-    expect(line).toBe('{"type":"prompt","message":"a\\nb\\u2028c"}\n');
-    expect(decodeAll([bytes(line)])).toEqual([
+    assert.equal(line, '{"type":"prompt","message":"a\\nb\\u2028c"}\n');
+    assert.deepEqual(decodeAll([bytes(line)]), [
       { kind: 'record', value: { type: 'prompt', message: 'a\nb\u2028c' } },
     ]);
   });

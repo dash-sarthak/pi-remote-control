@@ -1,8 +1,9 @@
+import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { listStoredSessions, sessionDirFor } from '../src/sessions/session-store.js';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import { listStoredSessions, sessionDirFor } from '../../src/sessions/session-store.js';
 
 let root: string;
 let agentDir: string;
@@ -65,19 +66,21 @@ describe('Given pi stores sessions in its default per-project directory', () => 
   const env = (): NodeJS.ProcessEnv => ({ PI_CODING_AGENT_DIR: agentDir });
 
   it("when asked for the session directory, then it follows pi's documented layout", () => {
-    expect(sessionDirFor(project, env())).toBe(
+    assert.equal(
+      sessionDirFor(project, env()),
       join(agentDir, 'sessions', `--${project.slice(1).replace(/\//g, '-')}--`),
     );
   });
 
   it('when PI_CODING_AGENT_DIR is unset, then the directory is under ~/.pi/agent', () => {
-    expect(sessionDirFor('/work/app', {})).toBe(
+    assert.equal(
+      sessionDirFor('/work/app', {}),
       join(homedir(), '.pi', 'agent', 'sessions', '--work-app--'),
     );
   });
 
   it('when the project has no sessions yet, then the list is empty', async () => {
-    await expect(listStoredSessions(project, env())).resolves.toEqual([]);
+    assert.deepEqual(await listStoredSessions(project, env()), []);
   });
 
   it('when sessions exist, then they are listed newest first with display titles', async () => {
@@ -101,7 +104,7 @@ describe('Given pi stores sessions in its default per-project directory', () => 
       at: '2026-12-03T10:00:00.000Z',
     });
 
-    await expect(listStoredSessions(project, env())).resolves.toEqual([
+    assert.deepEqual(await listStoredSessions(project, env()), [
       {
         id: 'cccccccc-0000-0000-0000-000000000003',
         cwd: project,
@@ -131,7 +134,7 @@ describe('Given PI_CODING_AGENT_SESSION_DIR puts every project in one directory'
   it('when a project is listed, then only its own sessions are returned', async () => {
     const shared = join(root, 'all-sessions');
     const env = { PI_CODING_AGENT_DIR: agentDir, PI_CODING_AGENT_SESSION_DIR: shared };
-    expect(sessionDirFor(project, env)).toBe(shared);
+    assert.equal(sessionDirFor(project, env), shared);
     await writeSession(shared, {
       id: 'dddddddd-0000-0000-0000-000000000004',
       cwd: project,
@@ -146,6 +149,9 @@ describe('Given PI_CODING_AGENT_SESSION_DIR puts every project in one directory'
     });
 
     const sessions = await listStoredSessions(project, env);
-    expect(sessions.map((session) => session.id)).toEqual(['dddddddd-0000-0000-0000-000000000004']);
+    assert.deepEqual(
+      sessions.map((session) => session.id),
+      ['dddddddd-0000-0000-0000-000000000004'],
+    );
   });
 });

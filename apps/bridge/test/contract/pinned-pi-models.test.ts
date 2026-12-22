@@ -1,12 +1,13 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { createLogger } from '../src/logging/logger.js';
-import { PiRpcClient } from '../src/pi-rpc/client.js';
+import { afterEach, describe, it } from 'node:test';
+import { createLogger } from '../../src/logging/logger.js';
+import { PiRpcClient } from '../../src/pi-rpc/client.js';
+import { assertMatches } from '../support/match.js';
 import {
   createIsolatedPiHome,
   ISOLATION_FLAGS,
   PINNED_PI_BIN,
   type IsolatedPiHome,
-} from './support/isolated-pi.js';
+} from '../support/isolated-pi.js';
 
 /**
  * Every model the phone's model sheet offers (`apps/android/assets/model-plan.js`, `CHOICES`).
@@ -29,9 +30,8 @@ afterEach(async () => {
 });
 
 describe('Given the pinned pi with a Z.AI Coding CN key', () => {
-  it.each(MODEL_SHEET_MODELS)(
-    'when the model sheet picks $provider/$modelId, then pi adopts it',
-    async ({ provider, modelId }) => {
+  for (const { provider, modelId } of MODEL_SHEET_MODELS) {
+    it(`when the model sheet picks ${provider}/${modelId}, then pi adopts it`, async () => {
       home = await createIsolatedPiHome();
       client = await PiRpcClient.start({
         command: PINNED_PI_BIN,
@@ -44,7 +44,7 @@ describe('Given the pinned pi with a Z.AI Coding CN key', () => {
 
       const response = await client.request({ type: 'set_model', provider, modelId });
 
-      expect(response).toMatchObject({ success: true, data: { provider, id: modelId } });
-    },
-  );
+      assertMatches(response, { success: true, data: { provider, id: modelId } });
+    });
+  }
 });

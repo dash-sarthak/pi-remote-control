@@ -1,19 +1,23 @@
+import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, it } from 'node:test';
 import {
   createIsolatedPiHome,
   PINNED_PI_BIN,
   SCRIPTED_MODEL,
   SCRIPTED_PROVIDER,
   type IsolatedPiHome,
-} from './support/isolated-pi.js';
+} from '../support/isolated-pi.js';
+import { matches } from '../support/match.js';
+import { BRIDGE_DIR } from '../support/paths.js';
+import { compiledCli } from '../support/cli.js';
 import {
   startScriptedModelServer,
   type ScriptedModelServer,
-} from './support/scripted-model-server.js';
+} from '../support/scripted-model-server.js';
 
-const BRIDGE_DIR = fileURLToPath(new URL('..', import.meta.url));
+/** The compiled CLI, run as plain node: nothing transpiles while a spec runs (#66). */
+const SPIKE = compiledCli('rpc-spike');
 
 let home: IsolatedPiHome | undefined;
 let model: ScriptedModelServer | undefined;
@@ -26,8 +30,8 @@ afterEach(async () => {
 });
 
 /**
- * Runs `pnpm rpc-spike` exactly as RUNBOOK.md documents it, with pi isolated
- * from the developer's machine. Asynchronous because the scripted model
+ * Runs the `rpc-spike` CLI with pi isolated from the developer's machine, as
+ * RUNBOOK.md documents the command. Asynchronous because the scripted model
  * server lives in this process and must keep answering while the CLI runs.
  */
 async function runSpike(args: readonly string[], extraEnv: NodeJS.ProcessEnv = {}) {
@@ -36,8 +40,8 @@ async function runSpike(args: readonly string[], extraEnv: NodeJS.ProcessEnv = {
   const result = await new Promise<{ status: number | null; stdout: string; stderr: string }>(
     (resolve) => {
       execFile(
-        'pnpm',
-        ['--silent', 'rpc-spike', '--cwd', pi.workspaceDir, ...args],
+        SPIKE.command,
+        [...SPIKE.args, '--cwd', pi.workspaceDir, ...args],
         {
           cwd: BRIDGE_DIR,
           env: { ...pi.env, PIRC_PI_COMMAND: PINNED_PI_BIN, ...extraEnv },
@@ -57,6 +61,12 @@ async function runSpike(args: readonly string[], extraEnv: NodeJS.ProcessEnv = {
   return { exitCode: result.status, stdout: result.stdout, logs };
 }
 
+/** The `err.message` of a log line, for matching failure reasons. */
+function reasonOf(line: Record<string, unknown>): string {
+  const err = line.err as { message?: unknown } | undefined;
+  return typeof err?.message === 'string' ? err.message : '';
+}
+
 describe('rpc-spike: prompt pi from the command line', () => {
   it('prints the streamed reply to stdout and exits 0', async () => {
     model = await startScriptedModelServer(['Hello', ' from ', 'pi']);
@@ -67,60 +77,52 @@ describe('rpc-spike: prompt pi from the command line', () => {
       SCRIPTED_MODEL,
       'Say hello',
     ]);
-    expect(run.stdout).toBe('Hello from pi\n');
-    expect(run.exitCode).toBe(0);
+    assert.equal(run.stdout, 'Hello from pi\n');
+    assert.equal(run.exitCode, 0);
   });
 
   it('writes only structured JSON logs to stderr, each with time, level, component, and message', async () => {
     model = await startScriptedModelServer(['ok']);
     const run = await runSpike(['--provider', SCRIPTED_PROVIDER, '--model', SCRIPTED_MODEL, 'Hi']);
-    expect(run.logs.length).toBeGreaterThan(0);
+    assert.ok(run.logs.length > 0);
     for (const line of run.logs) {
-      expect(line).toMatchObject({
-        time: expect.any(String) as unknown,
-        level: expect.stringMatching(/^(trace|debug|info|warn|error|fatal)$/) as unknown,
-        component: expect.any(String) as unknown,
-        msg: expect.any(String) as unknown,
-      });
+      assert.equal(typeof line.time, 'string', JSON.stringify(line));
+      assert.match(String(line.level), /^(trace|debug|info|warn|error|fatal)$/);
+      assert.equal(typeof line.component, 'string', JSON.stringify(line));
+      assert.equal(typeof line.msg, 'string', JSON.stringify(line));
     }
-    expect(run.logs).toContainEqual(
-      expect.objectContaining({ msg: 'prompt settled', aborted: false }),
+    assert.ok(
+      run.logs.some((line) => matches(line, { msg: 'prompt settled', aborted: false })),
+      'a "prompt settled" line',
     );
   });
 
   it('fails with exit code 1 and pi’s reason when no model is configured', async () => {
     const run = await runSpike(['Say hello']);
-    expect(run.stdout).toBe('');
-    expect(run.exitCode).toBe(1);
-    expect(run.logs).toContainEqual(
-      expect.objectContaining({
-        level: 'error',
-        msg: 'rpc-spike failed',
-        err: expect.objectContaining({
-          message: expect.stringContaining('No API key') as unknown,
-        }) as unknown,
-      }),
+    assert.equal(run.stdout, '');
+    assert.equal(run.exitCode, 1);
+    const failure = run.logs.find((line) =>
+      matches(line, { level: 'error', msg: 'rpc-spike failed' }),
     );
+    assert.ok(failure !== undefined, 'an "rpc-spike failed" line');
+    assert.match(reasonOf(failure), /No API key/);
   });
 
   it('fails with exit code 2 and a usage message when no prompt is given', async () => {
     const run = await runSpike([]);
-    expect(run.exitCode).toBe(2);
-    expect(run.logs).toContainEqual(
-      expect.objectContaining({ level: 'error', msg: expect.stringContaining('usage') as unknown }),
+    assert.equal(run.exitCode, 2);
+    const usage = run.logs.find((line) => line.level === 'error');
+    assert.ok(
+      usage !== undefined && String(usage.msg).includes('usage'),
+      'an error line naming usage',
     );
   });
 
   it('fails with exit code 1 naming the command when pi cannot be started', async () => {
     const run = await runSpike(['Say hello'], { PIRC_PI_COMMAND: '/nonexistent/pi' });
-    expect(run.exitCode).toBe(1);
-    expect(run.logs).toContainEqual(
-      expect.objectContaining({
-        msg: 'rpc-spike failed',
-        err: expect.objectContaining({
-          message: expect.stringContaining('/nonexistent/pi') as unknown,
-        }) as unknown,
-      }),
-    );
+    assert.equal(run.exitCode, 1);
+    const failure = run.logs.find((line) => matches(line, { msg: 'rpc-spike failed' }));
+    assert.ok(failure !== undefined, 'an "rpc-spike failed" line');
+    assert.match(reasonOf(failure), /\/nonexistent\/pi/);
   });
 });
