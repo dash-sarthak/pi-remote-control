@@ -11,6 +11,7 @@ import {
 describe('Given a message the phone sent to the bridge', () => {
   for (const message of [
     { type: 'list_projects', id: 'r1' },
+    { type: 'heartbeat', id: 'r1' },
     { type: 'list_sessions', id: 'r1', cwd: '/work/app' },
     { type: 'create_session', id: 'r1', cwd: '/work/app' },
     { type: 'resume_session', id: 'r1', sessionId: 's1' },
@@ -32,6 +33,7 @@ describe('Given a message the phone sent to the bridge', () => {
         'close_session',
         'create_session',
         'get_history',
+        'heartbeat',
         'list_projects',
         'list_sessions',
         'pi_command',
@@ -40,8 +42,8 @@ describe('Given a message the phone sent to the bridge', () => {
     );
   });
 
-  it('when get_history was added, then the protocol version became 3', () => {
-    assert.equal(PROTOCOL_VERSION, 3);
+  it('when the heartbeat request was added, then the protocol version became 4', () => {
+    assert.equal(PROTOCOL_VERSION, 4);
   });
 
   it('when a request carries unknown extra fields, then it still parses', () => {

@@ -12,8 +12,9 @@
  * Version the bridge announces in `hello`; bumped on any incompatible change.
  * 2: connections must authenticate (see `./pairing.ts`).
  * 3: `get_history`, the transcript with user photos and tool images shrunk for the phone.
+ * 4: `heartbeat`, which the phone sends to notice a stalled socket.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /** A project directory the bridge allows sessions in. */
 export interface ProjectSummary {
@@ -86,6 +87,7 @@ export interface PiEvent {
 
 /** Every phone → bridge request type. */
 export const CLIENT_REQUEST_TYPES = [
+  'heartbeat',
   'list_projects',
   'list_sessions',
   'create_session',
@@ -102,6 +104,10 @@ export type ClientRequestType = (typeof CLIENT_REQUEST_TYPES)[number];
  * A phone → bridge request. `id` is chosen by the phone and echoed by the
  * matching response.
  *
+ * - `heartbeat`: a liveness probe, answered at once with no session involved; the phone sends
+ *   one every interval while connected and drops the socket when one goes unanswered, which
+ *   is the only way its app code can tell a stalled path from a live one (WebViews answer
+ *   WebSocket pings themselves).
  * - `list_projects`: the bridge's allowlisted projects.
  * - `list_sessions`: stored and live sessions of one project, newest first.
  * - `create_session`: start a new pi session in an allowlisted project.
@@ -116,6 +122,7 @@ export type ClientRequestType = (typeof CLIENT_REQUEST_TYPES)[number];
  * - `pi_command`: send one pi RPC command to a live session; the result is pi's `data`.
  */
 export type ClientRequest =
+  | { readonly type: 'heartbeat'; readonly id: string }
   | { readonly type: 'list_projects'; readonly id: string }
   | { readonly type: 'list_sessions'; readonly id: string; readonly cwd: string }
   | { readonly type: 'create_session'; readonly id: string; readonly cwd: string }
@@ -136,6 +143,7 @@ export type ClientRequest =
 
 /** The `result` of a successful response, by the type of the request it answers. */
 export interface ResultByRequest {
+  heartbeat: Record<string, never>;
   list_projects: { readonly projects: readonly ProjectSummary[] };
   list_sessions: { readonly sessions: readonly SessionSummary[] };
   create_session: { readonly session: SessionSummary };
@@ -233,6 +241,7 @@ export function parseClientRequest(value: unknown): ParsedClientRequest {
     return reject(id, `unknown request type ${JSON.stringify(type)}`);
   }
   switch (type as ClientRequestType) {
+    case 'heartbeat':
     case 'list_projects':
       return accept(value);
     case 'list_sessions':
@@ -318,6 +327,7 @@ export function isResultFor<T extends ClientRequestType>(
     case 'create_session':
     case 'resume_session':
       return isSessionSummary(value.session);
+    case 'heartbeat':
     case 'close_session':
       return true;
     case 'get_history':

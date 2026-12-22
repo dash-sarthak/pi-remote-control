@@ -23,6 +23,14 @@ import { httpBaseOf, type FetchLike, type OpenSocket, type WebSocketLike } from 
 /** Delays between reconnection attempts, by default; the last one repeats. */
 export const DEFAULT_RETRY_DELAYS_MS: readonly number[] = [500, 1_000, 2_000, 5_000, 10_000];
 
+/**
+ * How often a heartbeat request is sent while the connection is open, by
+ * default. A heartbeat still unanswered when the next is due means no frame is
+ * coming back: the socket is declared stalled and dropped, so a dead path
+ * lasts at most two intervals instead of the ~90 s TCP takes on mobile data.
+ */
+export const DEFAULT_HEARTBEAT_INTERVAL_MS = 10_000;
+
 /** How long a request may wait for its response, by default. */
 export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 
@@ -64,6 +72,12 @@ export interface BridgeClientOptions {
   readonly retryDelaysMs?: readonly number[];
   /** Defaults to {@link DEFAULT_REQUEST_TIMEOUT_MS}. */
   readonly requestTimeoutMs?: number;
+  /**
+   * Interval between heartbeat requests while the connection is open; defaults
+   * to {@link DEFAULT_HEARTBEAT_INTERVAL_MS}. `0` disables the heartbeat, and
+   * with it the phone's own stall detection.
+   */
+  readonly heartbeatIntervalMs?: number;
 }
 
 interface PendingRequest {
@@ -80,6 +94,14 @@ interface PendingRequest {
  * results validated; requests in flight when the connection drops fail with
  * {@link ConnectionLostError} and are never resent, because a prompt must not
  * run twice. Listen to {@link onStateChange} to resync after each `open`.
+ *
+ * While open, a `heartbeat` request is sent every
+ * {@link BridgeClientOptions.heartbeatIntervalMs}. A path that stalls without
+ * a close frame (a radio handoff, a carrier NAT rebind) looks open to the
+ * socket, and a WebView answers WebSocket pings itself, so this is the only
+ * probe the app controls: one heartbeat unanswered by the time the next is due
+ * drops the socket and reconnects as after any other drop. A stall is noticed
+ * within two intervals, not the ~90 s TCP takes.
  */
 export class BridgeClient {
   private current: ConnectionState = { status: 'connecting', attempt: 1 };
@@ -96,6 +118,10 @@ export class BridgeClient {
   >();
   private readonly retryDelaysMs: readonly number[];
   private readonly requestTimeoutMs: number;
+  private readonly heartbeatIntervalMs: number;
+  private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+  /** True from sending a heartbeat until its response arrives. */
+  private heartbeatOutstanding = false;
 
   /** @param options - Where to connect, with which secret, and the platform facilities. */
   constructor(private readonly options: BridgeClientOptions) {
@@ -104,6 +130,7 @@ export class BridgeClient {
         ? options.retryDelaysMs
         : DEFAULT_RETRY_DELAYS_MS;
     this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
     this.connect();
   }
 
@@ -175,6 +202,7 @@ export class BridgeClient {
   /** Closes the connection for good: no reconnection, pending requests fail. */
   close(): void {
     if (this.retryTimer !== undefined) clearTimeout(this.retryTimer);
+    this.stopHeartbeat();
     this.setState({ status: 'closed' });
     this.failPending();
     const socket = this.socket;
@@ -193,6 +221,7 @@ export class BridgeClient {
     const ended = (code: number): void => {
       if (this.socket !== socket) return;
       this.socket = undefined;
+      this.stopHeartbeat();
       this.failPending();
       void this.afterClose(opened, code);
     };
@@ -277,6 +306,7 @@ export class BridgeClient {
         }
         this.retryIndex = 0;
         this.setState({ status: 'open' });
+        this.startHeartbeat(socket);
         return;
       case 'response': {
         const request = frame.id === null ? undefined : this.pending.get(frame.id);
@@ -309,6 +339,59 @@ export class BridgeClient {
       this.pending.delete(id);
       request.reject(new ConnectionLostError(request.type));
     }
+  }
+
+  /**
+   * Starts the heartbeat cycle for `socket`, the connection that just opened.
+   * Each tick sends one heartbeat; the tick after an unanswered one drops the
+   * socket (see {@link BridgeClient}'s docstring).
+   */
+  private startHeartbeat(socket: WebSocketLike): void {
+    this.stopHeartbeat();
+    if (this.heartbeatIntervalMs <= 0) return;
+    this.heartbeatTimer = setInterval(() => {
+      this.heartbeatTick(socket);
+    }, this.heartbeatIntervalMs);
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer !== undefined) clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = undefined;
+    this.heartbeatOutstanding = false;
+  }
+
+  private heartbeatTick(socket: WebSocketLike): void {
+    if (this.socket !== socket) return;
+    if (this.heartbeatOutstanding) {
+      this.stopHeartbeat();
+      this.declareStalled(socket);
+      return;
+    }
+    this.heartbeatOutstanding = true;
+    void this.request({ type: 'heartbeat' }).then(
+      () => {
+        if (this.socket === socket) this.heartbeatOutstanding = false;
+      },
+      () => {
+        // The heartbeat failed without an answer: the connection dropped (the
+        // timer is stopped and the next socket restarts the cycle) or the
+        // response is late; only an answer clears the outstanding heartbeat.
+      },
+    );
+  }
+
+  /**
+   * A heartbeat went unanswered: no frame is coming back on this path, though
+   * the socket would look open until TCP gave up. Fail what is in flight,
+   * discard the socket, and reconnect as after any drop. The dead socket is
+   * closed best effort; its close event, whenever it arrives, is ignored
+   * because the socket is no longer current.
+   */
+  private declareStalled(socket: WebSocketLike): void {
+    this.socket = undefined;
+    this.failPending();
+    socket.close(1000, 'heartbeat went unanswered');
+    void this.afterClose(true, 1006);
   }
 
   private isTerminal(): boolean {

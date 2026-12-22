@@ -12,6 +12,7 @@ describe('Given the result of a successful response', () => {
     ['create_session', { session }],
     ['resume_session', { session }],
     ['close_session', {}],
+    ['heartbeat', {}],
     ['get_history', { messages: [], from: 0, count: 0, fingerprint: '' }],
     [
       'get_history',
@@ -34,6 +35,7 @@ describe('Given the result of a successful response', () => {
     ['create_session', { session: { id: 's1' } }],
     ['resume_session', null],
     ['close_session', null],
+    ['heartbeat', null],
     ['get_history', {}],
     ['get_history', { messages: 'none', from: 0, count: 0, fingerprint: '' }],
     ['get_history', { messages: [] }],

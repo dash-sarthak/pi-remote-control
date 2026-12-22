@@ -30,6 +30,7 @@ Platform facilities are injected (`platform.ts`):
 - **Connecting.** It connects on construction, sending `Authorization: Bearer <secret>`.
 - **States.** `connecting` → `open` on the bridge's `hello`. After a drop or a failed attempt it goes to `waiting` (with `retryInMs`), then `connecting` again.
 - **Retry delays.** The delays are `retryDelaysMs` (default 0.5, 1, 2, 5, 10 s), and the last one repeats. A successful `hello` resets them.
+- **Heartbeat.** While `open`, the client sends a `heartbeat` request every `heartbeatIntervalMs` (default 10 s; `0` disables it). One heartbeat unanswered by the time the next is due drops the socket: a stalled path (a radio handoff, a carrier NAT rebind) looks open to the socket, and a WebView answers WebSocket pings itself, so this is the client's own signal. The drop is handled like any other — in-flight requests fail with `ConnectionLostError`, the state passes `waiting` → `connecting` — so a stall is noticed within two intervals, not the ~90 s TCP takes.
 - **`unpaired` (terminal, stops retrying):**
   - the socket closed with `4401` (revoked); or
   - an attempt that never opened, followed by `GET /auth` answering 401.

@@ -250,6 +250,13 @@ describe('Given a bridge with two allowlisted projects', () => {
     });
   });
 
+  it('when the phone sends a heartbeat, then it is answered with an empty result and the socket stays usable', async () => {
+    await startBridge();
+    const client = await connect();
+    assert.deepEqual(resultOf(await client.request({ type: 'heartbeat' })), {});
+    assert.equal((await client.request({ type: 'list_projects' })).ok, true);
+  });
+
   it('when the phone names a directory outside the allowlist, then listing and creating are refused', async () => {
     await startBridge();
     const client = await connect();
