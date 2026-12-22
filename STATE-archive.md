@@ -6,6 +6,173 @@ here is current — issues, [PLAN.md](PLAN.md) and [RUNBOOK.md](RUNBOOK.md)
 are. The 2026-12-20 night snapshot with the owner parity report stays in
 STATE.md until #16 closes.
 
+## Status snapshot (2026-12-21, afternoon) — client specs on `node --test` in two tiers, one bridge per file (#68)
+
+**PR #77 (closes #68) moved the client's specs to `node --test` in a unit
+tier and a serial contract tier, one bridge per contract file. Next action:
+#69 (bridge specs, with the contract tier), then #70 (turbo and vitest out;
+the decision on record). Both run on the phone.**
+
+- **#68 as landed (PR #77).** 102 → 102 cases: unit 45 (`test/unit/`:
+  chat-store, pichat-wire, transcript, and the bridge-less pairing cases as
+  `pairing-link.test.ts`), contract 57 (`test/contract/`: bridge-client,
+  chat-backend, local-history, pairing, `pairing-tls`, session-mirror).
+  Scripts `test:unit` (`--test-concurrency=2`) then `test:contract`
+  (`--test-concurrency=1`); vitest is gone from the client. Boots per
+  contract file went from 58 full fixtures to one `startTestBridge` each,
+  plus the server restarts the reconnect and offline cases perform
+  themselves (14 `bridge listening` lines in all). Peak processes: unit 16,
+  contract 19, full uncached verify 25 (206 s). CI 2m34s against 3m22s.
+- **Layout decision.** Tiers are directories, so a new spec runs in the
+  right tier by where it lives (an explicit file list in package.json would
+  silently skip a forgotten file). A case that needs a different _server_
+  (TLS) gets its own file instead of a restart.
+- **The shared bridge (`TestBridge.reset(script)`).** Between cases it
+  closes every session (its pi child with it), deletes the sessions pi
+  stored under the isolated agent dir, revokes every pairing, re-arms the
+  scripted model (`ScriptedModelServer.reset`, bridge test support), and
+  starts the server listening again when a case left it stopped: the first
+  run found a case that ends offline leaving the next case's client waiting
+  forever. Case bodies keep their `start(script)` shape: a spec-local
+  helper that resets the file's bridge with the case's script.
+- **What #69 must know (found while landing #68):**
+  - `apps/bridge/test/support/paths.ts` (`BRIDGE_DIR`, found by walking up
+    to the package's `package.json`) exists, and `isolated-pi.ts` and
+    `tls.ts` use it, because the compiled `@pirc/bridge/test-support` the
+    client loads could not find the pi binary or the certificates. The
+    four CLI specs' `BRIDGE_DIR = new URL('..', import.meta.url)` should
+    import it; `bridge-auth` starts a `BridgeServer` per case in
+    `beforeEach` and should start one in `before`. The contract-file shape
+    (`before`, `after`, `afterEach` reset, a `start` helper) in
+    `packages/client/test/contract/*.test.ts` is the model.
+  - `expect.poll` → `untilEqual`/`untilTrue` and `toMatchObject`/
+    `objectContaining`/`stringContaining` → `assertMatches`: the helpers
+    live in `packages/client/test/support/{wait,match}.ts`; the bridge does
+    not depend on the client, so #69 copies them into
+    `apps/bridge/test/support/`. `resolves`/`rejects` →
+    `assert.rejects(p, Class | RegExp | { code })` or a `rejectionOf`
+    helper. `assert.equal` narrows (`asserts actual is T`): drop
+    vitest-era `if (x.ok) return;` guards. `no-floating-promises` exempts
+    `describe`/`it`. `PIRC_TEST_BRIDGE_LOG=1` copies the bridge's log lines
+    to stderr, to count boots.
+  - vitest's globs also match `build/test/*.test.js`: the bridge's
+    `vitest.config.ts` excludes `build/**` until #69 removes vitest there.
+  - Fixtures that are not TypeScript (the TLS certificates) are not
+    emitted; reference them from `BRIDGE_DIR`, never beside `import.meta.url`.
+  - Tooling's child-spawning specs (`compile-stage`, `judge-scripts`) still
+    run under tooling's single `test` script; #70 places them.
+- **Owner actions open:** deploy the #65 build to the laptop's bridge (with
+  pi 1.10.0) and watch for `disconnected an unresponsive phone`; #43 (branch
+  protection, the `project` scope); #29 (sshd off, TCP 2222 closed); #41
+  (recents banner or silent retry). #59 (photo picker) needs the laptop.
+- **Phone clone** on `main` after this PR, clean, `node_modules` in sync.
+
+## Status snapshot (2026-12-21, midday) — compile stage landed; protocol and tooling run on `node --test` (#67)
+
+**PR #74 (closes #67) put the compile stage in and moved the protocol and
+tooling specs to `node --test`; PR #73 (closes #72) recorded the morning's
+landings. Next action: #68 (client specs, one bridge per file), then #69
+(bridge specs, contract tier) and #70 (turbo and vitest out; the decision on
+record). All three run on the phone.**
+
+- **#67 as landed (PR #74).** `tsconfig.build.json` in protocol, tooling,
+  client and bridge emits `src/` and `test/` into gitignored `build/`; `pnpm
+compile` is a turbo task (`outputs: build/**`) that `test` depends on;
+  `verify` is typecheck → lint → compile → test → format. Each package's
+  `exports` lists a `compiled` condition before the `default` that points at
+  the `.ts` source; the test scripts run `node --conditions=compiled --test
+--test-concurrency=2 'build/test/**/*.test.js'`. Protocol 113 → 113 cases,
+  tooling 36 → 46 (the 36 migrated plus `compile-stage.test.ts`). Full
+  uncached `pnpm verify` on the phone: 206 s, 12 → peak 25 processes (PR #71
+  measured 30). CI 3m22s against 2m55s. Deviation from the issue's text:
+  tooling's specs are compiled too, not run from "the plain sources" — they
+  are TypeScript, and one rule for every TypeScript package is simpler than a
+  second mechanism.
+- **What #68 and #69 must know (found while landing #67):**
+  - A compiled spec sits one directory deeper than its source, so no spec may
+    count `../..` to find the package or the repository. Walk up to a marker
+    instead (`packages/tooling/test/support/paths.ts` is the model). Bridge
+    anchors to convert: `BRIDGE_DIR = new URL('..', import.meta.url)` in the
+    `pair-cli`, `rpc-spike-cli`, `serve-cli` and `ws-request-cli` specs;
+    `test/support/tls.ts` reads `./tls/*.pem` beside the source, and fixtures
+    are not emitted; `test/support/isolated-pi.ts`. Client: check
+    `test/support/test-bridge.ts`.
+  - A static import of a `.mjs` outside the package is pulled into the emit
+    under `allowJs` (`TS5055`). Load such files by path at run time and
+    restate the contract in the spec, as `judge-scripts.test.ts` does. The
+    tooling typecheck `include`s the judge scripts so `checkJs` still checks
+    them (before, that was a side effect of the import).
+  - vitest's default globs also match `build/test/*.test.js`: bridge and
+    client `vitest.config.ts` exclude `build/**` until #68 and #69 move them.
+  - Node's `assert.equal` carries `asserts actual is T`, so TypeScript
+    narrows after it; the vitest-era `if (result.ok) return;` guards become
+    dead code and fail `no-unnecessary-condition`. Drop them. `no-floating-
+promises` exempts `describe` and `it` from `node:test` through
+    `allowForKnownSafeCalls` (eslint.config.js); inside test bodies it stays
+    on. `it.each` tables become `for` loops that register one `it` per row,
+    so the counts match.
+  - #66's tiers name only bridge and client files for the contract tier, but
+    `compile-stage.test.ts` (four `tsc` runs, `node -e`) and
+    `judge-scripts.test.ts` (`node`, `git`) start child processes too. #70
+    should place them (a `test:contract` script for tooling, or an explicit
+    list).
+- **Lockfile:** `pnpm install` re-serialised two peer suffixes of
+  `eslint-plugin-import`/`eslint-import-resolver-typescript` (apps/mobile);
+  same versions, CI's frozen install accepts it.
+- **Owner actions open:** deploy the #65 build to the laptop's bridge (with
+  pi 1.10.0) and watch for `disconnected an unresponsive phone`; #43 (branch
+  protection, the `project` scope); #29 (sshd off, TCP 2222 closed); #41
+  (recents banner or silent retry). #59 (photo picker) needs the laptop.
+- **Phone clone** on `main` after this PR, clean, `node_modules` in sync.
+
+## Status snapshot (2026-12-21, morning) — ping/pong and the process budget landed; the gate moves to `node --test` (#66)
+
+**Two PRs merged from the phone this morning: PR #65 (closes #37, bridge
+ping/pong) and PR #71 (closes #64, process budget). After #64 the owner
+directed the gate to PiChat's paradigm (#66): one serial runner,
+`node --test` in stages, no turbo, vitest or jest. Next action: #67 (compile
+stage; protocol and tooling specs on `node --test`), then #68, #69, #70.**
+
+- **#37 bridge ping/pong (PR #65, 08:58 IST).** `BridgeServer` pings every
+  phone every 10 s (`pingIntervalMs`) and terminates a phone that missed one
+  (`disconnected an unresponsive phone`, then `phone disconnected` with
+  `1006`). No protocol or client change: WebViews answer pongs themselves.
+  **Not yet deployed to the laptop's bridge.** The on-device check is a
+  stalled mobile path producing that log line within 20 s, where about 90 s
+  passed silently before. The laptop also still needs `pnpm install` and a
+  restart for pi 1.10.0 (PR #61).
+- **#64 process budget (PR #71, 09:10 IST).** Root `typecheck`, `lint` and
+  `test` run turbo one task at a time; bridge and client vitest hold one
+  worker (`--maxWorkers=1`), protocol, tooling, jest and the android web
+  specs two; `packages/tooling/test/process-budget.test.ts` holds the caps.
+  Measured on the CPH2691, uncached: 19 processes before the run, 30 at the
+  peak (bridge specs), Termux alive, `pnpm verify` 191 s. CI's verify took
+  2m55s on PR #71 against 1m46s on PR #65: the serial-turbo price, accepted
+  until #66 replaces turbo. The rule is therefore "keep the caps", and a
+  full run on the phone is safe again (RUNBOOK.md, "Run the checks on the
+  phone").
+- **Owner direction, #66 (findings epic, 2026-12-20 21:45 IST).** TypeScript
+  stays, with one compile stage: `tsc` emits JS before any test runs, and
+  specs and their CLI children run plain `node`. Specs that start an OS
+  child process get their own tier, run serially (`--test-concurrency=1`)
+  on the phone too. pnpm stays for install, `--filter` and
+  `-r --workspace-concurrency=1`. Stages, each with a timeout: format,
+  typecheck, compile, unit, contract, lint. turbo, vitest and jest go, and
+  #40 dies with turbo's cache; `apps/mobile` leaves the gate (deleting it
+  stays #17). Slices: #64 done; **#67** compile stage and protocol/tooling
+  specs; #68 client specs, one bridge per file; #69 bridge specs with the
+  contract tier; #70 removal and the decision on record. Out of scope: the
+  PiChat specs duplicated in `apps/android/test` and the 91 source-text
+  cases in `shell.test.mjs` (their own issues). Every spec boots its
+  fixture once per file (`before`/`after`) and nothing transpiles during a
+  test.
+- **Phone clone** at `e033936` on `main`, clean; `node_modules` in sync
+  (pi 1.10.0 installed under `apps/bridge`).
+- **Owner actions open:** deploy the #65 build to the laptop's bridge and
+  watch for `disconnected an unresponsive phone`; #43 (branch protection,
+  the `project` scope); #29 (sshd off, TCP 2222 closed); #41 (recents
+  banner or silent retry). #59 (photo picker) needs the laptop (Java).
+
 ## Status snapshot (2026-12-20, late evening) — phone session: placement, hygiene, metadata, per-surface rescoping
 
 **PiChat (the phone) ran this session directly on the monorepo clone: synced
