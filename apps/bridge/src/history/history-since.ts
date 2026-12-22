@@ -20,7 +20,7 @@ function canonicalJson(value: unknown): string {
 
 /**
  * The `get_history` answer for `messages` (pi's `get_messages` list), as
- * the protocol's `HistoryResult` defines it, before tool images are shrunk.
+ * the protocol's `HistoryResult` defines it, before images are shrunk.
  *
  * The fingerprint of the first k messages is a hash chain: the empty
  * history's is `''`, and each message's is the sha-256 (hex) of the

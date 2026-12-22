@@ -23,7 +23,11 @@ function toolResult(content: unknown[]): Record<string, unknown> {
   return { role: 'toolResult', toolCallId: 'call_1', toolName: 'read', content, isError: false };
 }
 
-/** The image blocks of a shrunk tool result. */
+function userMessage(content: unknown): Record<string, unknown> {
+  return { role: 'user', content, timestamp: 1_700_000_000_000 };
+}
+
+/** The image blocks of a shrunk message. */
 function imagesOf(message: unknown): { data: string; mimeType: string }[] {
   const content = (message as { content: unknown[] }).content;
   return content.filter((block): block is { data: string; mimeType: string } => {
@@ -70,6 +74,35 @@ describe('Given a transcript whose tool handed back a screenshot larger than a p
   });
 });
 
+describe('Given a transcript whose user attached a photo larger than a phone needs', () => {
+  const photo = { type: 'image', data: pngOf(2000, 1000), mimeType: 'image/png' };
+
+  it('when the history is shrunk, then the photo fits the phone edge as JPEG, its shape kept', () => {
+    const shrink = createHistoryImageShrinker();
+    const [message] = shrink([userMessage([{ type: 'text', text: 'look at this' }, photo])]);
+    const [image] = imagesOf(message);
+
+    assert.deepEqual(sizeOf(image ?? { data: '', mimeType: '' }), {
+      width: HISTORY_IMAGE_MAX_EDGE,
+      height: HISTORY_IMAGE_MAX_EDGE / 2,
+      mimeType: 'image/jpeg',
+    });
+    assert.ok((image?.data.length ?? 0) < photo.data.length);
+    assert.deepEqual((message as { content: unknown[] }).content[0], {
+      type: 'text',
+      text: 'look at this',
+    });
+    assert.equal((message as { timestamp: unknown }).timestamp, 1_700_000_000_000);
+  });
+
+  it('when the history is shrunk, then the messages given are left untouched', () => {
+    const messages = [userMessage([photo])];
+    const before = structuredClone(messages);
+    createHistoryImageShrinker()(messages);
+    assert.deepEqual(messages, before);
+  });
+});
+
 describe('Given images the phone should get exactly as they are', () => {
   it('when a tool image already fits the phone edge, then it is passed through unchanged', () => {
     const small = { type: 'image', data: pngOf(300, 200), mimeType: 'image/png' };
@@ -77,9 +110,9 @@ describe('Given images the phone should get exactly as they are', () => {
     assert.deepEqual(createHistoryImageShrinker()(messages), messages);
   });
 
-  it("when the user attached a large photo, then the user's photo is passed through unchanged", () => {
-    const photo = { type: 'image', data: pngOf(2000, 1000), mimeType: 'image/png' };
-    const messages = [{ role: 'user', content: [{ type: 'text', text: 'look' }, photo] }];
+  it('when a user photo already fits the phone edge, then it is passed through unchanged', () => {
+    const small = { type: 'image', data: pngOf(300, 200), mimeType: 'image/png' };
+    const messages = [userMessage([{ type: 'text', text: 'look' }, small])];
     assert.deepEqual(createHistoryImageShrinker()(messages), messages);
   });
 
@@ -93,8 +126,10 @@ describe('Given images the phone should get exactly as they are', () => {
     assert.deepEqual(createHistoryImageShrinker()(messages), messages);
   });
 
-  it('when messages are not tool results with images, then they are passed through unchanged', () => {
+  it('when messages carry no image blocks, then they are passed through unchanged', () => {
     const messages = [
+      userMessage('typed text, as pi stores it'),
+      userMessage([{ type: 'text', text: 'look' }]),
       { role: 'assistant', content: [{ type: 'text', text: 'hi' }] },
       toolResult([{ type: 'text', text: 'ok' }]),
       { role: 'system', content: 'rules' },

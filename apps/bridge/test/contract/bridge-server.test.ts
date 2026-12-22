@@ -6,6 +6,7 @@ import { after, afterEach, before, describe, it } from 'node:test';
 import {
   HISTORY_IMAGE_MAX_EDGE,
   PROTOCOL_VERSION,
+  type PiCommand,
   type ServerMessage,
   type SessionSummary,
 } from '@pirc/protocol';
@@ -204,13 +205,12 @@ async function promptAndSettle(
   client: BridgeTestClient,
   sessionId: string,
   message: string,
+  images: readonly { type: 'image'; data: string; mimeType: string }[] = [],
 ): Promise<string> {
   const before = client.messages.length;
-  const response = await client.request({
-    type: 'pi_command',
-    sessionId,
-    command: { type: 'prompt', message },
-  });
+  const command: PiCommand =
+    images.length > 0 ? { type: 'prompt', message, images } : { type: 'prompt', message };
+  const response = await client.request({ type: 'pi_command', sessionId, command });
   assert.deepEqual(resultOf(response), { data: { disposition: 'started' } });
   const isSettled = (frame: ServerMessage): boolean =>
     frame.type === 'event' && frame.sessionId === sessionId && frame.event.type === 'agent_settled';
@@ -426,11 +426,14 @@ describe('Given a bridge with two allowlisted projects', () => {
   });
 });
 
-/** The images of a transcript's tool results, decoded to their size and type. */
-function toolImagesOf(messages: unknown): { width: number; height: number; mimeType: string }[] {
+/** The images of a transcript's messages of `role`, decoded to their size and type. */
+function imagesOfRole(
+  messages: unknown,
+  role: string,
+): { width: number; height: number; mimeType: string }[] {
   const list = messages as { role: string; content: unknown }[];
   return list
-    .filter((message) => message.role === 'toolResult' && Array.isArray(message.content))
+    .filter((message) => message.role === role && Array.isArray(message.content))
     .flatMap((message) => message.content as { type: string; data: string; mimeType: string }[])
     .filter((block) => block.type === 'image')
     .map((block) => {
@@ -517,7 +520,7 @@ describe('Given a session whose agent read a screenshot larger than a phone scre
     await promptAndSettle(client, session.id, 'Look at shot.png');
 
     const history = resultOf(await client.request({ type: 'get_history', sessionId: session.id }));
-    assert.deepEqual(toolImagesOf(history.messages), [
+    assert.deepEqual(imagesOfRole(history.messages, 'toolResult'), [
       { width: HISTORY_IMAGE_MAX_EDGE, height: HISTORY_IMAGE_MAX_EDGE / 2, mimeType: 'image/jpeg' },
     ]);
     assert.ok(JSON.stringify(history.messages).includes('Look at shot.png'));
@@ -530,7 +533,7 @@ describe('Given a session whose agent read a screenshot larger than a phone scre
         command: { type: 'get_messages' },
       }),
     ).data as { messages: unknown };
-    assert.deepEqual(toolImagesOf(raw.messages), [
+    assert.deepEqual(imagesOfRole(raw.messages, 'toolResult'), [
       { width: 2000, height: 1000, mimeType: 'image/png' },
     ]);
   });
@@ -544,6 +547,34 @@ describe('Given a session whose agent read a screenshot larger than a phone scre
       errorOf(await client.request({ type: 'get_history', sessionId: session.id })).code,
       'session_not_live',
     );
+  });
+});
+
+describe('Given a session where the user attached a photo larger than a phone screen', () => {
+  const photo = { type: 'image', data: pngOf(2000, 1000), mimeType: 'image/png' } as const;
+
+  it('when the phone asks for its history, then the photo comes back scaled to the phone edge', async () => {
+    await startBridge();
+    const client = await connect();
+    const session = await createSession(client, projectA);
+    await promptAndSettle(client, session.id, 'What is in this photo?', [photo]);
+
+    const history = resultOf(await client.request({ type: 'get_history', sessionId: session.id }));
+    assert.deepEqual(imagesOfRole(history.messages, 'user'), [
+      { width: HISTORY_IMAGE_MAX_EDGE, height: HISTORY_IMAGE_MAX_EDGE / 2, mimeType: 'image/jpeg' },
+    ]);
+    assert.ok(JSON.stringify(history.messages).includes('What is in this photo?'));
+
+    const raw = resultOf(
+      await client.request({
+        type: 'pi_command',
+        sessionId: session.id,
+        command: { type: 'get_messages' },
+      }),
+    ).data as { messages: unknown };
+    assert.deepEqual(imagesOfRole(raw.messages, 'user'), [
+      { width: 2000, height: 1000, mimeType: 'image/png' },
+    ]);
   });
 });
 

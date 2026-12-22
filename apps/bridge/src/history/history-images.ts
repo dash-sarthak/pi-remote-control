@@ -5,6 +5,12 @@ import photon from '@silvia-odwyer/photon-node';
 /** JPEG quality of a shrunk image: screenshots stay legible at a fraction of their PNG size. */
 const JPEG_QUALITY = 80;
 
+/**
+ * The roles whose image blocks are shrunk: the user's own photos and the
+ * images a tool handed back. Every other role's content is left as it is.
+ */
+const IMAGE_ROLES: ReadonlySet<string> = new Set(['user', 'toolResult']);
+
 /** How many shrunk images are remembered, so a reopened chat does not decode them again. */
 const CACHE_LIMIT = 64;
 
@@ -16,7 +22,7 @@ interface ImageBlock {
 }
 
 /**
- * Shrinks the tool images of a transcript for the phone: see
+ * Shrinks the images of a transcript for the phone: see
  * {@link createHistoryImageShrinker}.
  */
 export type HistoryImageShrinker = (messages: readonly unknown[]) => unknown[];
@@ -69,15 +75,17 @@ function shrunk(image: ImageBlock): { data: string; mimeType: string } | null {
 
 /**
  * Makes the function `get_history` answers with: it copies a transcript
- * (pi's `get_messages` list) and replaces each image a tool handed back that
- * is larger than {@link HISTORY_IMAGE_MAX_EDGE} with a JPEG scaled to fit
- * it, aspect kept. Everything else passes through unchanged: the user's own
- * photos, images that already fit or would not shrink, images that cannot be
- * decoded, and every other field and message. The input is never modified.
+ * (pi's `get_messages` list) and replaces each image larger than
+ * {@link HISTORY_IMAGE_MAX_EDGE} with a JPEG scaled to fit it, aspect kept,
+ * wherever a message carries image blocks: the user's own photos and the
+ * screenshots a tool handed back. Everything else passes through unchanged:
+ * images that already fit or would not shrink, images that cannot be
+ * decoded, a user message that is only text, and every other field and
+ * message. The input is never modified.
  *
  * Shrinking an image takes a few hundred milliseconds on the bridge's thread,
  * so results are remembered by content (the last {@link CACHE_LIMIT}): a
- * chat's screenshots are shrunk once, not on every open.
+ * chat's images are shrunk once, not on every open.
  */
 export function createHistoryImageShrinker(): HistoryImageShrinker {
   const cache = new Map<string, { data: string; mimeType: string } | null>();
@@ -97,7 +105,12 @@ export function createHistoryImageShrinker(): HistoryImageShrinker {
   };
 
   const shrinkMessage = (message: unknown): unknown => {
-    if (!isRecord(message) || message.role !== 'toolResult' || !Array.isArray(message.content)) {
+    if (
+      !isRecord(message) ||
+      typeof message.role !== 'string' ||
+      !IMAGE_ROLES.has(message.role) ||
+      !Array.isArray(message.content)
+    ) {
       return message;
     }
     if (!message.content.some(isImageBlock)) return message;
