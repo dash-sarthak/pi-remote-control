@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 ### Changed
 
 - Protocol version 3 (`get_history`): update the bridge and the app together; a mismatched pair shows a version notice.
+- The repository's gate runs on Node's own test runner: the specs are compiled once and run in two tiers (in process, then one file at a time for those that start the pinned pi), `pnpm verify` is six plain stages (format, typecheck, compile, unit, contract, lint), each under a timeout, and turbo, vitest and jest are gone. A full run on the phone takes 146 s instead of 191 s and peaks at 21 processes instead of 30. The Expo app's specs left the gate; the app itself goes in #17.
 
 ### Added
 
