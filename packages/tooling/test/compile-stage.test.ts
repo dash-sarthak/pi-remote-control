@@ -13,6 +13,7 @@ const WORKSPACES = ['packages/protocol', 'packages/tooling', 'packages/client', 
 
 /** The test scripts the unit and contract stages run with plain node, per workspace: the runner, the condition, and nothing that transpiles. */
 const NODE_TEST_SCRIPTS: Record<string, string[]> = {
+  'apps/bridge': ['test:unit', 'test:contract'],
   'packages/client': ['test:unit', 'test:contract'],
   'packages/protocol': ['test'],
   'packages/tooling': ['test'],
