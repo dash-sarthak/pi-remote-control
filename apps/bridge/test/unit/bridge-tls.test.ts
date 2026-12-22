@@ -1,6 +1,8 @@
+import assert from 'node:assert/strict';
 import { copyFile, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import {
   AUTH_CHECK_PATH,
   authorizationHeader,
@@ -8,15 +10,17 @@ import {
   PAIR_PATH,
   PROTOCOL_VERSION,
 } from '@pirc/protocol';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import { createLogger, type Logger } from '../src/logging/logger.js';
-import { PairingStore } from '../src/pairing/pairing-store.js';
-import { BridgeServer, type BridgeServerOptions } from '../src/server/bridge-server.js';
-import { SessionRegistry } from '../src/sessions/session-registry.js';
-import { connectBridge, type BridgeTestClient } from './support/bridge-test-client.js';
-import { pairTestClient } from './support/pairing.js';
-import { presentedFingerprint, testCertificate, tlsFetch } from './support/tls.js';
+import { type Logger } from '../../src/logging/logger.js';
+import { PairingStore } from '../../src/pairing/pairing-store.js';
+import { BridgeServer, type BridgeServerOptions } from '../../src/server/bridge-server.js';
+import { SessionRegistry } from '../../src/sessions/session-registry.js';
+import { connectBridge, type BridgeTestClient } from '../support/bridge-test-client.js';
+import { testLogger } from '../support/log.js';
+import { assertMatches } from '../support/match.js';
+import { pairTestClient } from '../support/pairing.js';
+import { presentedFingerprint, testCertificate, tlsFetch } from '../support/tls.js';
+import { untilEqual, untilTrue } from '../support/wait.js';
 
 const first = testCertificate('first');
 const second = testCertificate('second');
@@ -32,6 +36,9 @@ let clients: BridgeTestClient[];
 let logLines: Record<string, unknown>[];
 let logger: Logger;
 
+// Unlike the other unit files (issue #69: one server per file), each case
+// here starts its own TLS bridge: the certificate files and the clock a
+// bridge starts with are exactly what it tests.
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'pirc-tls-')));
   const project = join(root, 'project');
@@ -42,11 +49,7 @@ beforeEach(async () => {
   await copyFile(first.keyFile, keyFile);
   clients = [];
   logLines = [];
-  logger = createLogger({
-    component: 'test',
-    level: 'debug',
-    write: (line) => logLines.push(JSON.parse(line) as Record<string, unknown>),
-  });
+  logger = testLogger((line) => logLines.push(line));
   pairing = new PairingStore({ stateDir: join(root, 'state') });
   registry = new SessionRegistry({
     projects: [project],
@@ -84,18 +87,18 @@ function logsWith(msg: string): Record<string, unknown>[] {
 describe('Given a bridge serving TLS', () => {
   it('when a paired phone connects to its wss:// URL trusting the certificate, then it gets hello', async () => {
     const bridge = await startTlsBridge();
-    expect(bridge.url).toBe(`wss://127.0.0.1:${bridge.port}`);
+    assert.equal(bridge.url, `wss://127.0.0.1:${bridge.port}`);
 
     const client = await connectBridge(bridge.url, await pairTestClient(pairing), {
       ca: first.cert,
     });
     clients.push(client);
 
-    await expect(client.waitFor((message) => message.type === 'hello')).resolves.toEqual({
+    assert.deepEqual(await client.waitFor((message) => message.type === 'hello'), {
       type: 'hello',
       protocolVersion: PROTOCOL_VERSION,
     });
-    expect(logsWith('bridge listening')[0]).toMatchObject({ port: bridge.port, tls: true });
+    assertMatches(logsWith('bridge listening')[0], { port: bridge.port, tls: true });
   });
 
   it('when a client speaks plain ws:// to it, then no connection opens', async () => {
@@ -112,7 +115,7 @@ describe('Given a bridge serving TLS', () => {
       });
     });
     plain.terminate();
-    expect(outcome).toBe('failed');
+    assert.equal(outcome, 'failed');
   });
 
   it('when a phone pairs over https://, then the pairing endpoints answer on the same port', async () => {
@@ -127,13 +130,13 @@ describe('Given a bridge serving TLS', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ code, secret, name: 'TLS phone' }),
     });
-    expect(paired.status).toBe(200);
-    expect(isPairResponse(await paired.json())).toBe(true);
+    assert.equal(paired.status, 200);
+    assert.equal(isPairResponse(await paired.json()), true);
 
     const check = await fetchTls(`${httpsBase}${AUTH_CHECK_PATH}`, {
       headers: { authorization: authorizationHeader(secret) },
     });
-    expect(check.status).toBe(204);
+    assert.equal(check.status, 204);
   });
 
   it('when the certificate files are replaced, then new connections get the new certificate without a restart and open ones stay open', async () => {
@@ -142,69 +145,74 @@ describe('Given a bridge serving TLS', () => {
       ca: first.cert,
     });
     clients.push(client);
-    await expect(presentedFingerprint(bridge.url, first.cert)).resolves.toBe(first.fingerprint);
+    assert.equal(await presentedFingerprint(bridge.url, first.cert), first.fingerprint);
 
     await copyFile(second.keyFile, keyFile);
     await copyFile(second.certFile, certFile);
 
-    await expect
-      .poll(() => presentedFingerprint(bridge.url, [first.cert, second.cert]), { timeout: 5_000 })
-      .toBe(second.fingerprint);
-    expect(logsWith('tls certificate reloaded')).toHaveLength(1);
-    await expect(client.request({ type: 'list_projects' })).resolves.toMatchObject({ ok: true });
+    await untilEqual(
+      () => presentedFingerprint(bridge.url, [first.cert, second.cert]),
+      second.fingerprint,
+      5_000,
+    );
+    assert.equal(logsWith('tls certificate reloaded').length, 1);
+    assertMatches(await client.request({ type: 'list_projects' }), { ok: true });
   });
 
   it('when a replaced certificate does not match its key yet, then the old one keeps serving until both files agree', async () => {
     const bridge = await startTlsBridge();
 
     await copyFile(second.certFile, certFile);
-    await expect
-      .poll(() => logsWith('tls certificate not reloaded').length, { timeout: 5_000 })
-      .toBeGreaterThan(0);
-    await expect(presentedFingerprint(bridge.url, first.cert)).resolves.toBe(first.fingerprint);
+    await untilTrue(
+      () => logsWith('tls certificate not reloaded').length > 0,
+      'the reload to be refused',
+      5_000,
+    );
+    assert.equal(await presentedFingerprint(bridge.url, first.cert), first.fingerprint);
 
     await copyFile(second.keyFile, keyFile);
-    await expect
-      .poll(() => presentedFingerprint(bridge.url, [first.cert, second.cert]), { timeout: 5_000 })
-      .toBe(second.fingerprint);
+    await untilEqual(
+      () => presentedFingerprint(bridge.url, [first.cert, second.cert]),
+      second.fingerprint,
+      5_000,
+    );
   });
 
   it('when it starts, then it logs when the certificate expires', async () => {
     await startTlsBridge();
-    expect(logsWith('tls certificate loaded')[0]).toMatchObject({
+    assertMatches(logsWith('tls certificate loaded')[0], {
       notAfter: new Date(first.notAfterMs).toISOString(),
     });
-    expect(logsWith('tls certificate expires soon')).toHaveLength(0);
+    assert.equal(logsWith('tls certificate expires soon').length, 0);
   });
 
   it('when the certificate expires within 48 hours, then it warns, and again at most every 6 hours', async () => {
     let now = first.notAfterMs - 24 * HOUR_MS;
     await startTlsBridge({ clock: () => now });
-    expect(logsWith('tls certificate expires soon')).toHaveLength(1);
-    expect(logsWith('tls certificate expires soon')[0]).toMatchObject({
+    assert.equal(logsWith('tls certificate expires soon').length, 1);
+    assertMatches(logsWith('tls certificate expires soon')[0], {
       level: 'warn',
       notAfter: new Date(first.notAfterMs).toISOString(),
     });
 
     now += HOUR_MS;
     await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(logsWith('tls certificate expires soon')).toHaveLength(1);
+    assert.equal(logsWith('tls certificate expires soon').length, 1);
 
     now += 6 * HOUR_MS;
-    await expect
-      .poll(() => logsWith('tls certificate expires soon').length, { timeout: 5_000 })
-      .toBe(2);
+    await untilEqual(() => logsWith('tls certificate expires soon').length, 2, 5_000);
   });
 
   it('when the certificate has expired, then it logs an error', async () => {
     await startTlsBridge({ clock: () => first.notAfterMs + HOUR_MS });
-    expect(logsWith('tls certificate has expired')[0]).toMatchObject({ level: 'error' });
+    assertMatches(logsWith('tls certificate has expired')[0], { level: 'error' });
   });
 
   it('when the certificate file cannot be read at start, then starting fails', async () => {
-    await expect(
+    await assert.rejects(
       startTlsBridge({ tls: { certFile: join(root, 'missing.pem'), keyFile } }),
-    ).rejects.toThrow(/missing\.pem/);
+      /missing\.pem/,
+    );
     server = undefined;
   });
 });

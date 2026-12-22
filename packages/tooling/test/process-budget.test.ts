@@ -13,12 +13,15 @@ import { REPO_ROOT } from './support/paths.js';
  */
 const MAX_TEST_WORKERS: Record<string, Record<string, number>> = {
   'apps/android': { test: 2 },
-  'apps/bridge': { test: 1 },
+  'apps/bridge': { 'test:unit': 2, 'test:contract': 1 },
   'apps/mobile': { test: 2 },
   'packages/client': { 'test:unit': 2, 'test:contract': 1 },
   'packages/protocol': { test: 2 },
   'packages/tooling': { test: 2 },
 };
+
+/** The workspaces whose specs are split into a unit tier and a contract tier. */
+const TIERED = ['apps/bridge', 'packages/client'];
 
 /** Reads the `scripts` block of the package.json in `dir`, relative to the repository root. */
 async function scriptsOf(dir: string): Promise<Record<string, string>> {
@@ -63,8 +66,10 @@ describe('Given the Android app process budget (32 child processes per app, #64)
     }
   }
 
-  it('when packages/client runs its tests, then the unit tier goes first and the contract tier after it', async () => {
-    const { test } = await scriptsOf('packages/client');
-    assert.equal(test, 'pnpm run test:unit && pnpm run test:contract');
-  });
+  for (const workspace of TIERED) {
+    it(`when ${workspace} runs its tests, then the unit tier goes first and the contract tier after it`, async () => {
+      const { test } = await scriptsOf(workspace);
+      assert.equal(test, 'pnpm run test:unit && pnpm run test:contract');
+    });
+  }
 });

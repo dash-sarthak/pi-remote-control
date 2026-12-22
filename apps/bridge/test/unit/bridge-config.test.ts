@@ -1,14 +1,16 @@
+import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import {
   BridgeConfigError,
   DEFAULT_BRIDGE_HOST,
   DEFAULT_BRIDGE_PORT,
   loadBridgeConfig,
-} from '../src/config/bridge-config.js';
-import { testCertificate } from './support/tls.js';
+} from '../../src/config/bridge-config.js';
+import { assertMatches, assertRejectsMatching, rejectionOf } from '../support/match.js';
+import { testCertificate } from '../support/tls.js';
 
 let dir: string;
 let projectA: string;
@@ -38,20 +40,20 @@ describe('Given a bridge config file', () => {
     const config = await loadBridgeConfig(await writeConfig({ projects: [projectA] }), {
       HOME: '/home/someone',
     });
-    expect(config).toEqual({
+    assert.deepEqual(config, {
       projects: [projectA],
       host: DEFAULT_BRIDGE_HOST,
       port: DEFAULT_BRIDGE_PORT,
       stateDir: '/home/someone/.local/state/pirc',
       pi: { command: 'pi', args: [] },
     });
-    expect(DEFAULT_BRIDGE_HOST).toBe('127.0.0.1');
+    assert.equal(DEFAULT_BRIDGE_HOST, '127.0.0.1');
   });
 
   it('when PIRC_PI_COMMAND is set and the file names no pi command, then the variable is used', async () => {
     const path = await writeConfig({ projects: [projectA] });
     const config = await loadBridgeConfig(path, { PIRC_PI_COMMAND: '/opt/pi/bin/pi' });
-    expect(config.pi.command).toBe('/opt/pi/bin/pi');
+    assert.equal(config.pi.command, '/opt/pi/bin/pi');
   });
 
   it('when every field is given, then each is used, and the file wins over PIRC_PI_COMMAND', async () => {
@@ -66,7 +68,7 @@ describe('Given a bridge config file', () => {
       PIRC_PI_COMMAND: 'ignored',
       PIRC_STATE_DIR: '/x',
     });
-    expect(config).toEqual({
+    assert.deepEqual(config, {
       projects: [projectA, projectB],
       host: '::1',
       port: 0,
@@ -82,10 +84,10 @@ describe('Given a bridge config file', () => {
       await writeConfig({ projects: [link, `${projectA}/`, projectA] }),
       {},
     );
-    expect(config.projects).toEqual([projectA]);
+    assert.deepEqual(config.projects, [projectA]);
   });
 
-  it.each([
+  const refused: [string, unknown, RegExp][] = [
     ['is not JSON', '{ projects: ', /not valid JSON/],
     ['is not an object', '[]', /must be a JSON object/],
     ['has no projects', {}, /"projects" must be a non-empty array/],
@@ -183,40 +185,46 @@ describe('Given a bridge config file', () => {
       { projects: ['PROJECT_A'], pi: { args: [1] } },
       /"pi.args" must be an array of strings/,
     ],
-  ])('when it %s, then loading fails with a message saying why', async (_case, raw, message) => {
-    const resolved: unknown =
-      typeof raw === 'string'
-        ? raw
-        : JSON.parse(JSON.stringify(raw).replace('PROJECT_A', projectA));
-    const path = await writeConfig(resolved);
-    const loading = loadBridgeConfig(path, {});
-    await expect(loading).rejects.toBeInstanceOf(BridgeConfigError);
-    await expect(loading).rejects.toThrow(message);
-    await expect(loading).rejects.toThrow(path);
-  });
+  ];
+  for (const [fault, raw, message] of refused) {
+    it(`when it ${fault}, then loading fails with a message saying why`, async () => {
+      const resolved: unknown =
+        typeof raw === 'string'
+          ? raw
+          : JSON.parse(JSON.stringify(raw).replace('PROJECT_A', projectA));
+      const path = await writeConfig(resolved);
+      const error = await rejectionOf(loadBridgeConfig(path, {}));
+      assert.ok(error instanceof BridgeConfigError, `a BridgeConfigError, not ${String(error)}`);
+      assert.match(error.message, message);
+      assert.ok(error.message.includes(path), `${error.message} names the file`);
+    });
+  }
 
-  it.each([
+  const stateDirs: [string, NodeJS.ProcessEnv, string][] = [
     [
       'PIRC_STATE_DIR',
       { PIRC_STATE_DIR: '/var/pirc', XDG_STATE_HOME: '/xdg', HOME: '/h' },
       '/var/pirc',
     ],
     ['XDG_STATE_HOME', { XDG_STATE_HOME: '/xdg', HOME: '/h' }, '/xdg/pirc'],
-  ])(
-    'when %s is set and the file names no state dir, then it decides the state dir',
-    async (_name, env, expected) => {
+  ];
+  for (const [name, env, expected] of stateDirs) {
+    it(`when ${name} is set and the file names no state dir, then it decides the state dir`, async () => {
       const config = await loadBridgeConfig(await writeConfig({ projects: [projectA] }), env);
-      expect(config.stateDir).toBe(expected);
-    },
-  );
+      assert.equal(config.stateDir, expected);
+    });
+  }
 
-  it.each([
+  const hosts: [string, string][] = [
     ['a Tailscale IPv4 address', '100.101.102.103'],
     ['a Tailscale IPv6 address', 'fd7a:115c:a1e0::5'],
-  ])('when the host is %s, then it is used as given', async (_case, host) => {
-    const config = await loadBridgeConfig(await writeConfig({ projects: [projectA], host }), {});
-    expect(config.host).toBe(host);
-  });
+  ];
+  for (const [kind, host] of hosts) {
+    it(`when the host is ${kind}, then it is used as given`, async () => {
+      const config = await loadBridgeConfig(await writeConfig({ projects: [projectA], host }), {});
+      assert.equal(config.host, host);
+    });
+  }
 
   it('when the host is "tailscale", then it becomes this machine\'s Tailscale IPv4 address', async () => {
     const path = await writeConfig({ projects: [projectA], host: 'tailscale' });
@@ -234,12 +242,12 @@ describe('Given a bridge config file', () => {
         }),
       },
     );
-    expect(config.host).toBe('100.101.102.103');
+    assert.equal(config.host, '100.101.102.103');
   });
 
   it('when the host is "tailscale" but Tailscale is not up, then loading fails saying so', async () => {
     const path = await writeConfig({ projects: [projectA], host: 'tailscale' });
-    await expect(
+    await assertRejectsMatching(
       loadBridgeConfig(
         path,
         {},
@@ -249,20 +257,22 @@ describe('Given a bridge config file', () => {
           }),
         },
       ),
-    ).rejects.toThrow(/no Tailscale address.*tailscale up/);
+      /no Tailscale address.*tailscale up/,
+    );
   });
 
   it('when a project is a file, then loading fails', async () => {
     const file = join(dir, 'file.txt');
     await writeFile(file, 'x');
-    await expect(loadBridgeConfig(await writeConfig({ projects: [file] }), {})).rejects.toThrow(
+    await assertRejectsMatching(
+      loadBridgeConfig(await writeConfig({ projects: [file] }), {}),
       /is not a directory/,
     );
   });
 
   it('when the file does not exist, then loading fails naming the path', async () => {
     const missing = join(dir, 'missing.json');
-    await expect(loadBridgeConfig(missing, {})).rejects.toThrow(missing);
+    await assertRejectsMatching(loadBridgeConfig(missing, {}), new RegExp(`^.*${missing}`));
   });
 });
 
@@ -275,8 +285,8 @@ describe('Given a bridge config that serves TLS (PLAN.md, Decisions: Transport)'
       tls: { cert: cert.certFile, key: cert.keyFile },
     });
     const config = await loadBridgeConfig(path, {});
-    expect(config.tls).toEqual({ certFile: cert.certFile, keyFile: cert.keyFile });
-    expect(config.publicUrl).toBeUndefined();
+    assert.deepEqual(config.tls, { certFile: cert.certFile, keyFile: cert.keyFile });
+    assert.equal(config.publicUrl, undefined);
   });
 
   it('when "publicUrl" is a wss:// URL next to "tls", then it is kept as the address phones pair with', async () => {
@@ -285,18 +295,16 @@ describe('Given a bridge config that serves TLS (PLAN.md, Decisions: Transport)'
       tls: { cert: cert.certFile, key: cert.keyFile },
       publicUrl: 'wss://5.223.36.55',
     });
-    await expect(loadBridgeConfig(path, {})).resolves.toMatchObject({
-      publicUrl: 'wss://5.223.36.55',
-    });
+    assertMatches(await loadBridgeConfig(path, {}), { publicUrl: 'wss://5.223.36.55' });
   });
 
   it('when a file has no "tls", then the bridge config has neither tls nor publicUrl', async () => {
     const config = await loadBridgeConfig(await writeConfig({ projects: [projectA] }), {});
-    expect('tls' in config).toBe(false);
-    expect('publicUrl' in config).toBe(false);
+    assert.equal('tls' in config, false);
+    assert.equal('publicUrl' in config, false);
   });
 
-  it.each([
+  const refused: [string, Record<string, unknown>, RegExp][] = [
     ['"tls" is not an object', { tls: 'yes' }, /"tls" must be an object/],
     [
       'the certificate path is relative',
@@ -309,27 +317,33 @@ describe('Given a bridge config that serves TLS (PLAN.md, Decisions: Transport)'
       { tls: { cert: '/nowhere/cert.pem', key: '/nowhere/key.pem' } },
       /"tls.cert" cannot be read/,
     ],
-  ])('when %s, then loading fails saying so', async (_case, fields, message) => {
-    const path = await writeConfig({ projects: [projectA], ...fields });
-    await expect(loadBridgeConfig(path, {})).rejects.toThrow(message);
-  });
+  ];
+  for (const [fault, fields, message] of refused) {
+    it(`when ${fault}, then loading fails saying so`, async () => {
+      const path = await writeConfig({ projects: [projectA], ...fields });
+      await assertRejectsMatching(loadBridgeConfig(path, {}), message);
+    });
+  }
 
   it('when "publicUrl" is given without "tls", then loading fails: the internet route must be TLS to the bridge', async () => {
     const path = await writeConfig({ projects: [projectA], publicUrl: 'wss://5.223.36.55' });
-    await expect(loadBridgeConfig(path, {})).rejects.toThrow(/"publicUrl" needs "tls"/);
+    await assertRejectsMatching(loadBridgeConfig(path, {}), /"publicUrl" needs "tls"/);
   });
 
-  it.each([['ws://5.223.36.55'], ['https://5.223.36.55'], ['wss://'], [42]])(
-    'when "publicUrl" is %s, then loading fails',
-    async (publicUrl) => {
+  const badUrls: [string | number, string][] = [
+    ['ws://5.223.36.55', 'ws://5.223.36.55'],
+    ['https://5.223.36.55', 'https://5.223.36.55'],
+    ['wss://', 'wss://'],
+    [42, '42'],
+  ];
+  for (const [publicUrl, shown] of badUrls) {
+    it(`when "publicUrl" is ${shown}, then loading fails`, async () => {
       const path = await writeConfig({
         projects: [projectA],
         tls: { cert: cert.certFile, key: cert.keyFile },
         publicUrl,
       });
-      await expect(loadBridgeConfig(path, {})).rejects.toThrow(
-        /"publicUrl" must be a wss:\/\/ URL/,
-      );
-    },
-  );
+      await assertRejectsMatching(loadBridgeConfig(path, {}), /"publicUrl" must be a wss:\/\/ URL/);
+    });
+  }
 });

@@ -1,5 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { startScriptedModelServer, type ScriptedModelServer } from './support/index.js';
+import assert from 'node:assert/strict';
+import { afterEach, describe, it } from 'node:test';
+import { startScriptedModelServer, type ScriptedModelServer } from '../support/index.js';
+import { untilEqual } from '../support/wait.js';
 
 let server: ScriptedModelServer | undefined;
 
@@ -56,49 +58,49 @@ describe('Given a scripted text turn that holds after its first fragment', () =>
       const { value } = await reader.read();
       seen += decoder.decode(value, { stream: true });
     }
-    await expect.poll(() => server?.holding()).toBe(1);
-    expect(contentsOf(seen)).toEqual(['one ']);
+    await untilEqual(() => server?.holding(), 1);
+    assert.deepEqual(contentsOf(seen), ['one ']);
 
     server.release();
     seen += await readAll(reader);
-    expect(contentsOf(seen)).toEqual(['one ', 'two']);
-    expect(seen.endsWith('data: [DONE]\n\n')).toBe(true);
-    expect(server.holding()).toBe(0);
+    assert.deepEqual(contentsOf(seen), ['one ', 'two']);
+    assert.equal(seen.endsWith('data: [DONE]\n\n'), true);
+    assert.equal(server.holding(), 0);
   });
 });
 
 describe('Given a scripted text turn without a hold', () => {
   it('when a request arrives, then every fragment streams at once', async () => {
     server = await startScriptedModelServer({ turns: [{ text: ['a', 'b'] }] });
-    expect(contentsOf(await readAll(await complete(server)))).toEqual(['a', 'b']);
-    expect(server.holding()).toBe(0);
+    assert.deepEqual(contentsOf(await readAll(await complete(server))), ['a', 'b']);
+    assert.equal(server.holding(), 0);
   });
 });
 
 describe('Given a server that has already answered', () => {
   it('when reset with a new script, then the next request gets that script’s first turn and the counters start over', async () => {
     server = await startScriptedModelServer({ turns: [{ text: ['first'] }, { text: ['second'] }] });
-    expect(contentsOf(await readAll(await complete(server)))).toEqual(['first']);
-    expect(contentsOf(await readAll(await complete(server)))).toEqual(['second']);
-    expect(server.requestCount()).toBe(2);
+    assert.deepEqual(contentsOf(await readAll(await complete(server))), ['first']);
+    assert.deepEqual(contentsOf(await readAll(await complete(server))), ['second']);
+    assert.equal(server.requestCount(), 2);
 
     server.reset(['fresh']);
 
-    expect(server.requestCount()).toBe(0);
-    expect(server.requestBodies()).toEqual([]);
-    expect(contentsOf(await readAll(await complete(server)))).toEqual(['fresh']);
+    assert.equal(server.requestCount(), 0);
+    assert.deepEqual(server.requestBodies(), []);
+    assert.deepEqual(contentsOf(await readAll(await complete(server))), ['fresh']);
   });
 
   it('when reset while a reply is held, then the hold is dropped and a later release streams nothing', async () => {
     server = await startScriptedModelServer({ turns: [{ text: ['one ', 'two'], holdAfter: 1 }] });
     const reader = await complete(server);
-    await expect.poll(() => server?.holding()).toBe(1);
+    await untilEqual(() => server?.holding(), 1);
 
     server.reset(['next']);
 
-    expect(server.holding()).toBe(0);
+    assert.equal(server.holding(), 0);
     server.release();
-    expect(server.holding()).toBe(0);
+    assert.equal(server.holding(), 0);
     await reader.cancel();
   });
 });

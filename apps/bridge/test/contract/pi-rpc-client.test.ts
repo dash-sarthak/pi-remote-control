@@ -1,14 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createLogger, type Logger } from '../src/logging/logger.js';
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import { createLogger, type Logger } from '../../src/logging/logger.js';
 import {
   PiRpcClient,
   PiRpcCommandError,
   PiRpcExitedError,
   PiRpcStartError,
   PiRpcTimeoutError,
-} from '../src/pi-rpc/client.js';
-import type { RpcEvent } from '../src/pi-rpc/records.js';
-import { runPrompt } from '../src/pi-rpc/prompt-run.js';
+} from '../../src/pi-rpc/client.js';
+import type { RpcEvent } from '../../src/pi-rpc/records.js';
+import { runPrompt } from '../../src/pi-rpc/prompt-run.js';
 import {
   createIsolatedPiHome,
   ISOLATION_FLAGS,
@@ -16,11 +17,13 @@ import {
   SCRIPTED_MODEL,
   SCRIPTED_PROVIDER,
   type IsolatedPiHome,
-} from './support/isolated-pi.js';
+} from '../support/isolated-pi.js';
+import { assertMatches, matches, rejectionOf } from '../support/match.js';
 import {
   startScriptedModelServer,
   type ScriptedModelServer,
-} from './support/scripted-model-server.js';
+} from '../support/scripted-model-server.js';
+import { untilEqual, untilTrue } from '../support/wait.js';
 
 /** Log lines written by the client under test, parsed from JSON. */
 let logLines: Record<string, unknown>[];
@@ -77,16 +80,24 @@ async function startFakePi(script: string, requestTimeoutMs?: number): Promise<P
   return client;
 }
 
+/** Whether the client logged a line carrying every property of `expected`. */
+function logged(expected: Record<string, unknown>): boolean {
+  return logLines.some((line) => matches(line, expected));
+}
+
 describe('Given a real pi process in RPC mode', () => {
   it('when the bridge asks for state, then it receives the session state', async () => {
     const pi = await startRealPi();
     const response = await pi.request({ type: 'get_state' });
-    expect(response).toMatchObject({
-      type: 'response',
-      command: 'get_state',
-      success: true,
-      data: { isStreaming: false, messageCount: 0, sessionId: expect.any(String) as unknown },
-    });
+    assertMatches(response, { type: 'response', command: 'get_state', success: true });
+    const data = (
+      response as { data?: { isStreaming?: unknown; messageCount?: unknown; sessionId?: unknown } }
+    ).data;
+    assert.deepEqual(
+      { isStreaming: data?.isStreaming, messageCount: data?.messageCount },
+      { isStreaming: false, messageCount: 0 },
+    );
+    assert.equal(typeof data?.sessionId, 'string');
   });
 
   it('when several commands are in flight, then each caller receives its own response', async () => {
@@ -96,32 +107,31 @@ describe('Given a real pi process in RPC mode', () => {
       pi.request({ type: 'get_commands' }),
       pi.request({ type: 'get_session_stats' }),
     ]);
-    expect([state.command, commands.command, stats.command]).toEqual([
-      'get_state',
-      'get_commands',
-      'get_session_stats',
-    ]);
+    assert.deepEqual(
+      [state.command, commands.command, stats.command],
+      ['get_state', 'get_commands', 'get_session_stats'],
+    );
   });
 
   it('when pi rejects a command, then the request fails with pi’s error message', async () => {
     const pi = await startRealPi();
-    const failure = pi.request({ type: 'no_such_command' });
-    await expect(failure).rejects.toBeInstanceOf(PiRpcCommandError);
-    await expect(failure).rejects.toThrow('Unknown command: no_such_command');
+    const error = await rejectionOf(pi.request({ type: 'no_such_command' }));
+    assert.ok(error instanceof PiRpcCommandError, `a PiRpcCommandError, not ${String(error)}`);
+    assert.ok(error.message.includes('Unknown command: no_such_command'), error.message);
   });
 
   it('when a prompt runs, then text deltas stream in order and the settled text is the assistant’s full reply', async () => {
     const pi = await startRealPi(['Hello', ', ', 'phone\u2028!']);
     const deltas: string[] = [];
     const result = await runPrompt(pi, 'Say hello', { onTextDelta: (delta) => deltas.push(delta) });
-    expect(deltas).toEqual(['Hello', ', ', 'phone\u2028!']);
-    expect(result).toEqual({
+    assert.deepEqual(deltas, ['Hello', ', ', 'phone\u2028!']);
+    assert.deepEqual(result, {
       disposition: 'started',
       text: 'Hello, phone\u2028!',
       aborted: false,
       errorMessage: undefined,
     });
-    expect(model?.requestCount()).toBe(1);
+    assert.equal(model?.requestCount(), 1);
   });
 
   it('when a prompt runs, then subscribed listeners see the run lifecycle events in order', async () => {
@@ -133,22 +143,23 @@ describe('Given a real pi process in RPC mode', () => {
     });
     await runPrompt(pi, 'go');
     unsubscribe();
-    expect(lifecycle).toEqual(['agent_start', 'agent_end', 'agent_settled']);
+    assert.deepEqual(lifecycle, ['agent_start', 'agent_end', 'agent_settled']);
   });
 
   it('when the bridge closes the client, then pi exits cleanly with code 0', async () => {
     const pi = await startRealPi();
     await pi.request({ type: 'get_state' });
-    await expect(pi.close()).resolves.toEqual({ code: 0, signal: null });
+    assert.deepEqual(await pi.close(), { code: 0, signal: null });
   });
 
   it('when pi is killed, then later requests fail with an exit error naming the signal', async () => {
     const pi = await startRealPi();
     process.kill(pi.pid, 'SIGKILL');
-    await expect(pi.exited).resolves.toEqual({ code: null, signal: 'SIGKILL' });
-    await expect(pi.request({ type: 'get_state' })).rejects.toThrow(PiRpcExitedError);
-    expect(logLines).toContainEqual(
-      expect.objectContaining({ level: 'warn', msg: 'pi process exited', signal: 'SIGKILL' }),
+    assert.deepEqual(await pi.exited, { code: null, signal: 'SIGKILL' });
+    await assert.rejects(pi.request({ type: 'get_state' }), PiRpcExitedError);
+    assert.ok(
+      logged({ level: 'warn', msg: 'pi process exited', signal: 'SIGKILL' }),
+      'the exit is logged with its signal',
     );
   });
 });
@@ -156,28 +167,29 @@ describe('Given a real pi process in RPC mode', () => {
 describe('Given a pi executable that cannot be started', () => {
   it('when the bridge starts it, then start fails with an error naming the command', async () => {
     const start = PiRpcClient.start({ command: '/nonexistent/pi', args: [], logger });
-    await expect(start).rejects.toBeInstanceOf(PiRpcStartError);
-    await expect(start).rejects.toThrow('/nonexistent/pi');
+    const error = await rejectionOf(start);
+    assert.ok(error instanceof PiRpcStartError, `a PiRpcStartError, not ${String(error)}`);
+    assert.ok(error.message.includes('/nonexistent/pi'), error.message);
   });
 });
 
 describe('Given a pi process that misbehaves', () => {
   it('when it never answers, then the request times out instead of hanging', async () => {
     const pi = await startFakePi('setInterval(() => {}, 1000)', 200);
-    const failure = pi.request({ type: 'get_state' });
-    await expect(failure).rejects.toBeInstanceOf(PiRpcTimeoutError);
-    await expect(failure).rejects.toThrow('get_state');
+    const error = await rejectionOf(pi.request({ type: 'get_state' }));
+    assert.ok(error instanceof PiRpcTimeoutError, `a PiRpcTimeoutError, not ${String(error)}`);
+    assert.ok(error.message.includes('get_state'), error.message);
   });
 
   it('when it exits with a request in flight, then that request fails with the exit code', async () => {
     const pi = await startFakePi("process.stdin.once('data', () => process.exit(3))");
-    await expect(pi.request({ type: 'get_state' })).rejects.toThrow('exited with code 3');
+    await assert.rejects(pi.request({ type: 'get_state' }), /exited with code 3/);
   });
 
   it('when it exits while a command too large for the pipe is still being written, then that request fails with the exit code', async () => {
     const pi = await startFakePi('setTimeout(() => process.exit(4), 200)');
     const large = { type: 'prompt', message: 'x'.repeat(8 * 1024 * 1024) };
-    await expect(pi.request(large)).rejects.toThrow('exited with code 4');
+    await assert.rejects(pi.request(large), /exited with code 4/);
   });
 
   it('when it writes a non-JSON line, then the bridge logs a protocol error and keeps serving', async () => {
@@ -189,13 +201,10 @@ describe('Given a pi process that misbehaves', () => {
       '});',
     ].join('\n');
     const pi = await startFakePi(script);
-    await expect(pi.request({ type: 'get_state' })).resolves.toMatchObject({ success: true });
-    expect(logLines).toContainEqual(
-      expect.objectContaining({
-        level: 'error',
-        msg: 'pi wrote a malformed RPC record',
-        line: 'garbage',
-      }),
+    assertMatches(await pi.request({ type: 'get_state' }), { success: true });
+    assert.ok(
+      logged({ level: 'error', msg: 'pi wrote a malformed RPC record', line: 'garbage' }),
+      'the malformed record is logged',
     );
   });
 
@@ -203,7 +212,10 @@ describe('Given a pi process that misbehaves', () => {
     const pi = await startFakePi(
       "console.error('diagnostic from pi'); setInterval(() => {}, 1000)",
     );
-    await expect.poll(() => logLines.map((line) => line.stderr)).toContain('diagnostic from pi');
+    await untilTrue(
+      () => logLines.some((line) => line.stderr === 'diagnostic from pi'),
+      "pi's diagnostic to be logged",
+    );
     await pi.close();
   });
 });
@@ -223,18 +235,18 @@ describe('Given a record that expects no response', () => {
     const events: RpcEvent[] = [];
     pi.onEvent((event) => events.push(event));
     await pi.send({ type: 'extension_ui_response', id: 'dialog-1', cancelled: true });
-    await expect
-      .poll(() => events)
-      .toEqual([
-        { type: 'echo', line: '{"type":"extension_ui_response","id":"dialog-1","cancelled":true}' },
-      ]);
+    await untilEqual(() => events.length, 1);
+    assert.deepEqual(events, [
+      { type: 'echo', line: '{"type":"extension_ui_response","id":"dialog-1","cancelled":true}' },
+    ]);
   });
 
   it('when pi has exited, then sending fails with PiRpcExitedError', async () => {
     const pi = await startFakePi('process.exit(0)');
     await pi.exited;
-    await expect(
+    await assert.rejects(
       pi.send({ type: 'extension_ui_response', id: 'x', cancelled: true }),
-    ).rejects.toBeInstanceOf(PiRpcExitedError);
+      PiRpcExitedError,
+    );
   });
 });

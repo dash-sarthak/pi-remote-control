@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -5,13 +6,14 @@ import { connect as connectTcp, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createLogger } from '../src/logging/logger.js';
-import { PairingStore } from '../src/pairing/pairing-store.js';
-import { BridgeServer } from '../src/server/bridge-server.js';
-import { SessionRegistry } from '../src/sessions/session-registry.js';
-import { connectBridge, type BridgeTestClient } from './support/bridge-test-client.js';
-import { pairTestClient } from './support/pairing.js';
+import { after, afterEach, before, describe, it } from 'node:test';
+import { PairingStore } from '../../src/pairing/pairing-store.js';
+import { BridgeServer } from '../../src/server/bridge-server.js';
+import { SessionRegistry } from '../../src/sessions/session-registry.js';
+import { connectBridge, type BridgeTestClient } from '../support/bridge-test-client.js';
+import { testLogger } from '../support/log.js';
+import { assertMatches } from '../support/match.js';
+import { pairTestClient } from '../support/pairing.js';
 
 const PING_INTERVAL_MS = 50;
 
@@ -29,7 +31,8 @@ let silentSockets: Socket[];
 let logLines: LogLine[];
 const logWaiters = new Set<(line: LogLine) => void>();
 
-beforeEach(async () => {
+// One server for the file (issue #69); each case clears the log and closes its phones on the way out.
+before(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'pirc-liveness-')));
   const project = join(root, 'project');
   await mkdir(project);
@@ -37,14 +40,9 @@ beforeEach(async () => {
   silentSockets = [];
   logLines = [];
   logWaiters.clear();
-  const logger = createLogger({
-    component: 'test',
-    level: 'debug',
-    write: (line) => {
-      const parsed = JSON.parse(line) as LogLine;
-      logLines.push(parsed);
-      for (const waiter of logWaiters) waiter(parsed);
-    },
+  const logger = testLogger((line) => {
+    logLines.push(line);
+    for (const waiter of logWaiters) waiter(line);
   });
   pairing = new PairingStore({ stateDir: join(root, 'state') });
   const registry = new SessionRegistry({
@@ -63,11 +61,18 @@ beforeEach(async () => {
   });
 });
 
+after(async () => {
+  await server.close();
+  await rm(root, { recursive: true, force: true });
+});
+
 afterEach(async () => {
   for (const client of clients) await client.close();
   for (const socket of silentSockets) socket.destroy();
-  await server.close();
-  await rm(root, { recursive: true, force: true });
+  clients = [];
+  silentSockets = [];
+  logLines = [];
+  logWaiters.clear();
 });
 
 async function connect(secret: string): Promise<BridgeTestClient> {
@@ -164,7 +169,7 @@ describe('Given a bridge that pings its phones', () => {
     );
 
     const unresponsive = await waitForLog((line) => line.msg === DROPPED);
-    expect(unresponsive).toMatchObject({ level: 'warn', clientName: 'silent phone' });
+    assertMatches(unresponsive, { level: 'warn', clientName: 'silent phone' });
 
     // The connection is really gone: once the phone reads again, its socket is at its end.
     socket.resume();
@@ -185,9 +190,9 @@ describe('Given a bridge that pings its phones', () => {
     // observed from here, so let two more pings pass before asking it anything.
     await delay(PING_INTERVAL_MS * 2);
 
-    expect((await answering.request({ type: 'list_projects' })).ok).toBe(true);
-    expect(logLines.filter((line) => line.msg === DROPPED)).toEqual([
-      expect.objectContaining({ clientName: 'silent phone' }),
-    ]);
+    assert.equal((await answering.request({ type: 'list_projects' })).ok, true);
+    const dropped = logLines.filter((line) => line.msg === DROPPED);
+    assert.equal(dropped.length, 1);
+    assertMatches(dropped[0], { clientName: 'silent phone' });
   });
 });

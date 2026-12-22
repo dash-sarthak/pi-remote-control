@@ -1,14 +1,12 @@
+import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import { AUTH_CHECK_PATH, type SessionSummary } from '@pirc/protocol';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { PairingStore } from '../src/pairing/pairing-store.js';
-import { connectBridge } from './support/bridge-test-client.js';
-import { pairTestClient } from './support/pairing.js';
-import { testCertificate, tlsFetch } from './support/tls.js';
+import { PairingStore } from '../../src/pairing/pairing-store.js';
+import { connectBridge } from '../support/bridge-test-client.js';
 import {
   createIsolatedPiHome,
   SESSION_ISOLATION_FLAGS,
@@ -16,13 +14,19 @@ import {
   SCRIPTED_MODEL,
   SCRIPTED_PROVIDER,
   type IsolatedPiHome,
-} from './support/isolated-pi.js';
+} from '../support/isolated-pi.js';
+import { assertMatches } from '../support/match.js';
+import { pairTestClient } from '../support/pairing.js';
+import { BRIDGE_DIR } from '../support/paths.js';
+import { compiledCli } from '../support/cli.js';
 import {
   startScriptedModelServer,
   type ScriptedModelServer,
-} from './support/scripted-model-server.js';
+} from '../support/scripted-model-server.js';
+import { testCertificate, tlsFetch } from '../support/tls.js';
 
-const BRIDGE_DIR = fileURLToPath(new URL('..', import.meta.url));
+/** The compiled CLI, run as plain node: nothing transpiles while a spec runs (#66). */
+const SERVE = compiledCli('serve');
 
 let root: string;
 let home: IsolatedPiHome | undefined;
@@ -56,12 +60,13 @@ interface ServeRun {
 }
 
 /**
- * Starts the bridge with the command behind `pnpm serve` (package.json), in
- * its own process group. pnpm itself is left out: on Ctrl+C it may exit 130
- * before its child finishes, which would hide the bridge's own exit code.
+ * Starts the bridge with the compiled command behind `pnpm serve`
+ * (package.json), in its own process group. pnpm itself is left out: on
+ * Ctrl+C it may exit 130 before its child finishes, which would hide the
+ * bridge's own exit code.
  */
 function startServe(args: readonly string[], env: NodeJS.ProcessEnv): ServeRun {
-  const child = spawn(process.execPath, ['--import', 'tsx', 'src/cli/serve.ts', ...args], {
+  const child = spawn(SERVE.command, [...SERVE.args, ...args], {
     cwd: BRIDGE_DIR,
     env,
     detached: true,
@@ -149,40 +154,40 @@ describe('serve: run the bridge from the command line', () => {
     const serve = startServe(['--config', config], home.env);
 
     const listening = await serve.waitForLog('bridge listening');
-    expect(listening).toMatchObject({ component: 'bridge-server', host: '127.0.0.1' });
-    await expect(
-      serve.waitForLog('no phone is paired yet; run `pnpm --filter @pirc/bridge pair` to pair one'),
-    ).resolves.toMatchObject({ level: 'warn' });
+    assertMatches(listening, { component: 'bridge-server', host: '127.0.0.1' });
+    assert.equal(
+      (
+        await serve.waitForLog(
+          'no phone is paired yet; run `pnpm --filter @pirc/bridge pair` to pair one',
+        )
+      ).level,
+      'warn',
+    );
     const secret = await pairTestClient(new PairingStore({ stateDir: join(root, 'state') }));
     const client = await connectBridge(`ws://127.0.0.1:${String(listening.port)}`, secret);
     const created = await client.request({ type: 'create_session', cwd: home.workspaceDir });
-    expect(created.ok).toBe(true);
-    const session = (created.ok ? created.result : {}) as { session: SessionSummary };
-    expect(session.session.live).toBe(true);
+    assert.equal(created.ok, true);
+    const session = created.result as { session: SessionSummary };
+    assert.equal(session.session.live, true);
     const started = await serve.waitForLog('pi process started');
     const piPid = started.pid as number;
 
     serve.signal('SIGINT');
-    await expect(serve.exited).resolves.toBe(0);
-    await expect(client.closed).resolves.toEqual({ code: 1001 });
-    expect(isRunning(piPid)).toBe(false);
-    expect(serve.logs.map((line) => line.msg)).toEqual(
-      expect.arrayContaining([
-        'bridge shutting down',
-        'bridge stopped listening',
-        'session stopped',
-      ]),
-    );
+    assert.equal(await serve.exited, 0);
+    assert.deepEqual(await client.closed, { code: 1001 });
+    assert.equal(isRunning(piPid), false);
+    const messages = serve.logs.map((line) => line.msg);
+    for (const msg of ['bridge shutting down', 'bridge stopped listening', 'session stopped']) {
+      assert.ok(messages.includes(msg), `a "${msg}" line`);
+    }
     for (const line of serve.rawLines) {
-      expect(line.split('"component":')).toHaveLength(2);
+      assert.equal(line.split('"component":').length, 2, `one component in ${line}`);
     }
     for (const line of serve.logs) {
-      expect(line).toMatchObject({
-        time: expect.any(String) as unknown,
-        level: expect.any(String) as unknown,
-        component: expect.any(String) as unknown,
-        msg: expect.any(String) as unknown,
-      });
+      assert.equal(typeof line.time, 'string', JSON.stringify(line));
+      assert.equal(typeof line.level, 'string', JSON.stringify(line));
+      assert.equal(typeof line.component, 'string', JSON.stringify(line));
+      assert.equal(typeof line.msg, 'string', JSON.stringify(line));
     }
   });
 
@@ -201,48 +206,43 @@ describe('serve: run the bridge from the command line', () => {
     );
     const serve = startServe(['--config', config], process.env);
     const listening = await serve.waitForLog('bridge listening');
-    expect(listening).toMatchObject({ tls: true });
-    await expect(serve.waitForLog('tls certificate loaded')).resolves.toMatchObject({
+    assertMatches(listening, { tls: true });
+    assertMatches(await serve.waitForLog('tls certificate loaded'), {
       certFile: certificate.certFile,
     });
-    await expect(serve.waitForLog('bridge ready')).resolves.toMatchObject({
-      publicUrl: 'wss://5.223.36.55',
-    });
+    assertMatches(await serve.waitForLog('bridge ready'), { publicUrl: 'wss://5.223.36.55' });
 
     const port = Number(listening.port);
     const unpaired = await tlsFetch(certificate.cert)(
       `https://127.0.0.1:${String(port)}${AUTH_CHECK_PATH}`,
     );
-    expect(unpaired.status).toBe(401);
+    assert.equal(unpaired.status, 401);
 
     serve.signal('SIGINT');
-    await expect(serve.exited).resolves.toBe(0);
+    assert.equal(await serve.exited, 0);
   });
 
   it('when no config is given, then it logs the usage and exits 2', async () => {
     const serve = startServe([], { ...process.env, PIRC_BRIDGE_CONFIG: '' });
-    await expect(serve.exited).resolves.toBe(2);
-    expect(serve.logs).toEqual([
-      expect.objectContaining({
-        level: 'error',
-        msg: expect.stringContaining('usage: serve') as unknown,
-      }),
-    ]);
+    assert.equal(await serve.exited, 2);
+    assert.equal(serve.logs.length, 1);
+    const [usage] = serve.logs;
+    assert.ok(usage !== undefined);
+    assert.equal(usage.level, 'error');
+    assert.ok(String(usage.msg).includes('usage: serve'));
   });
 
   it('when the config is invalid, then it logs why and exits 2', async () => {
     const config = join(root, 'bridge.json');
     await writeFile(config, JSON.stringify({ projects: [] }));
     const serve = startServe([], { ...process.env, PIRC_BRIDGE_CONFIG: config });
-    await expect(serve.exited).resolves.toBe(2);
-    expect(serve.logs).toEqual([
-      expect.objectContaining({
-        level: 'error',
-        msg: 'invalid bridge config',
-        err: expect.objectContaining({
-          message: expect.stringContaining('"projects"') as unknown,
-        }) as unknown,
-      }),
-    ]);
+    assert.equal(await serve.exited, 2);
+    assert.equal(serve.logs.length, 1);
+    const [line] = serve.logs;
+    assert.ok(line !== undefined);
+    assert.equal(line.level, 'error');
+    assert.equal(line.msg, 'invalid bridge config');
+    const err = line.err as { message?: unknown } | undefined;
+    assert.ok(typeof err?.message === 'string' && err.message.includes('"projects"'));
   });
 });

@@ -1,13 +1,15 @@
+import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import {
   MAX_PAIRING_FAILURES,
   PAIRING_CODE_TTL_MS,
   PairingStore,
-} from '../src/pairing/pairing-store.js';
+} from '../../src/pairing/pairing-store.js';
+import { assertMatches } from '../support/match.js';
 
 let root: string;
 let stateDir: string;
@@ -33,40 +35,39 @@ function store(): PairingStore {
 describe('Given a fresh pairing store', () => {
   it('when no one has paired, then no secret is authorized and no client is listed', async () => {
     const pairing = store();
-    await expect(pairing.authorize(newSecret())).resolves.toBeUndefined();
-    await expect(pairing.authorize(null)).resolves.toBeUndefined();
-    await expect(pairing.listClients()).resolves.toEqual([]);
+    assert.equal(await pairing.authorize(newSecret()), undefined);
+    assert.equal(await pairing.authorize(null), undefined);
+    assert.deepEqual(await pairing.listClients(), []);
   });
 
   it('when a phone redeems an issued code, then its secret is authorized and it is listed by name', async () => {
     const pairing = store();
     const { code, expiresAt } = await pairing.issueCode();
-    expect(expiresAt).toBe(clock + PAIRING_CODE_TTL_MS);
+    assert.equal(expiresAt, clock + PAIRING_CODE_TTL_MS);
     const secret = newSecret();
 
     const redeemed = await pairing.redeem({ code, secret, name: 'Pixel 9' });
-    expect(redeemed.ok).toBe(true);
-    if (!redeemed.ok) return;
+    assert.equal(redeemed.ok, true);
 
     const client = { id: redeemed.clientId, name: 'Pixel 9', pairedAt: '2026-12-18T12:00:00.000Z' };
-    await expect(pairing.authorize(secret)).resolves.toEqual(client);
-    await expect(pairing.authorize(newSecret())).resolves.toBeUndefined();
-    await expect(pairing.listClients()).resolves.toEqual([client]);
-    await expect(pairing.isPaired(redeemed.clientId)).resolves.toBe(true);
+    assert.deepEqual(await pairing.authorize(secret), client);
+    assert.equal(await pairing.authorize(newSecret()), undefined);
+    assert.deepEqual(await pairing.listClients(), [client]);
+    assert.equal(await pairing.isPaired(redeemed.clientId), true);
   });
 
   it('when the bridge restarts, then earlier pairings still hold', async () => {
     const { code } = await store().issueCode();
     const secret = newSecret();
     await store().redeem({ code, secret, name: 'phone' });
-    await expect(store().authorize(secret)).resolves.toMatchObject({ name: 'phone' });
+    assertMatches(await store().authorize(secret), { name: 'phone' });
   });
 
   it('when a code is used twice, then the second use is refused', async () => {
     const pairing = store();
     const { code } = await pairing.issueCode();
     await pairing.redeem({ code, secret: newSecret(), name: 'first' });
-    await expect(pairing.redeem({ code, secret: newSecret(), name: 'second' })).resolves.toEqual({
+    assert.deepEqual(await pairing.redeem({ code, secret: newSecret(), name: 'second' }), {
       ok: false,
       code: 'invalid_code',
     });
@@ -76,7 +77,7 @@ describe('Given a fresh pairing store', () => {
     const pairing = store();
     const { code } = await pairing.issueCode();
     clock += PAIRING_CODE_TTL_MS + 1;
-    await expect(pairing.redeem({ code, secret: newSecret(), name: 'late' })).resolves.toEqual({
+    assert.deepEqual(await pairing.redeem({ code, secret: newSecret(), name: 'late' }), {
       ok: false,
       code: 'invalid_code',
     });
@@ -86,10 +87,12 @@ describe('Given a fresh pairing store', () => {
     const pairing = store();
     const first = await pairing.issueCode();
     const second = await pairing.issueCode();
-    expect((await pairing.redeem({ code: second.code, secret: newSecret(), name: 'b' })).ok).toBe(
+    assert.equal(
+      (await pairing.redeem({ code: second.code, secret: newSecret(), name: 'b' })).ok,
       true,
     );
-    expect((await pairing.redeem({ code: first.code, secret: newSecret(), name: 'a' })).ok).toBe(
+    assert.equal(
+      (await pairing.redeem({ code: first.code, secret: newSecret(), name: 'a' })).ok,
       true,
     );
   });
@@ -98,15 +101,17 @@ describe('Given a fresh pairing store', () => {
     const pairing = store();
     const { code } = await pairing.issueCode();
     for (let attempt = 0; attempt < MAX_PAIRING_FAILURES; attempt++) {
-      await expect(
-        pairing.redeem({ code: `wrong-${attempt}`, secret: newSecret(), name: 'x' }),
-      ).resolves.toEqual({ ok: false, code: 'invalid_code' });
+      assert.deepEqual(
+        await pairing.redeem({ code: `wrong-${attempt}`, secret: newSecret(), name: 'x' }),
+        { ok: false, code: 'invalid_code' },
+      );
     }
-    await expect(pairing.redeem({ code, secret: newSecret(), name: 'x' })).resolves.toEqual({
+    assert.deepEqual(await pairing.redeem({ code, secret: newSecret(), name: 'x' }), {
       ok: false,
       code: 'pairing_locked',
     });
-    expect((await store().redeem({ code, secret: newSecret(), name: 'after restart' })).ok).toBe(
+    assert.equal(
+      (await store().redeem({ code, secret: newSecret(), name: 'after restart' })).ok,
       true,
     );
   });
@@ -118,7 +123,7 @@ describe('Given a fresh pairing store', () => {
         await pairing.redeem({ code: 'wrong', secret: newSecret(), name: 'x' });
       }
       const { code } = await pairing.issueCode();
-      expect((await pairing.redeem({ code, secret: newSecret(), name: 'x' })).ok).toBe(true);
+      assert.equal((await pairing.redeem({ code, secret: newSecret(), name: 'x' })).ok, true);
     }
   });
 
@@ -134,11 +139,11 @@ describe('Given a fresh pairing store', () => {
     });
     if (!dropped.ok) throw new Error('pairing failed');
 
-    await expect(pairing.revoke(dropped.clientId)).resolves.toBe(true);
-    await expect(pairing.revoke(dropped.clientId)).resolves.toBe(false);
-    await expect(pairing.authorize(drop)).resolves.toBeUndefined();
-    await expect(pairing.isPaired(dropped.clientId)).resolves.toBe(false);
-    await expect(pairing.authorize(keep)).resolves.toMatchObject({ name: 'keep' });
+    assert.equal(await pairing.revoke(dropped.clientId), true);
+    assert.equal(await pairing.revoke(dropped.clientId), false);
+    assert.equal(await pairing.authorize(drop), undefined);
+    assert.equal(await pairing.isPaired(dropped.clientId), false);
+    assertMatches(await pairing.authorize(keep), { name: 'keep' });
   });
 
   it('when pairings are stored, then only the owner can read them and no secret or code is written', async () => {
@@ -148,16 +153,16 @@ describe('Given a fresh pairing store', () => {
     const pending = await pairing.issueCode();
     await pairing.redeem({ code, secret, name: 'phone' });
 
-    expect((await stat(stateDir)).mode & 0o777).toBe(0o700);
-    const files = await readdir(stateDir);
-    expect(files.sort()).toEqual(['clients.json', 'pairing-codes.json']);
+    assert.equal((await stat(stateDir)).mode & 0o777, 0o700);
+    const files = (await readdir(stateDir)).sort();
+    assert.deepEqual(files, ['clients.json', 'pairing-codes.json']);
     for (const file of files) {
       const path = join(stateDir, file);
-      expect((await stat(path)).mode & 0o777).toBe(0o600);
+      assert.equal((await stat(path)).mode & 0o777, 0o600);
       const text = await readFile(path, 'utf8');
-      expect(text).not.toContain(secret);
-      expect(text).not.toContain(code);
-      expect(text).not.toContain(pending.code);
+      assert.equal(text.includes(secret), false, `${file} holds a secret`);
+      assert.equal(text.includes(code), false, `${file} holds a code`);
+      assert.equal(text.includes(pending.code), false, `${file} holds a pending code`);
     }
   });
 });

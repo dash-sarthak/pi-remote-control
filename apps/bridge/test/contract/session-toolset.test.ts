@@ -1,16 +1,16 @@
+import assert from 'node:assert/strict';
 import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { ServerMessage } from '@pirc/protocol';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createLogger } from '../src/logging/logger.js';
-import { PiRpcClient } from '../src/pi-rpc/client.js';
-import { runPrompt } from '../src/pi-rpc/prompt-run.js';
-import { PairingStore } from '../src/pairing/pairing-store.js';
-import { BridgeServer } from '../src/server/bridge-server.js';
-import { FIXED_TOOLS, SessionRegistry } from '../src/sessions/session-registry.js';
-import { connectBridge, type BridgeTestClient } from './support/bridge-test-client.js';
-import { pairTestClient } from './support/pairing.js';
+import { PiRpcClient } from '../../src/pi-rpc/client.js';
+import { runPrompt } from '../../src/pi-rpc/prompt-run.js';
+import { PairingStore } from '../../src/pairing/pairing-store.js';
+import { BridgeServer } from '../../src/server/bridge-server.js';
+import { FIXED_TOOLS, SessionRegistry } from '../../src/sessions/session-registry.js';
+import { connectBridge, type BridgeTestClient } from '../support/bridge-test-client.js';
+import { testLogger } from '../support/log.js';
 import {
   createIsolatedPiHome,
   PINNED_PI_BIN,
@@ -18,11 +18,12 @@ import {
   SCRIPTED_PROVIDER,
   SESSION_ISOLATION_FLAGS,
   type IsolatedPiHome,
-} from './support/isolated-pi.js';
+} from '../support/isolated-pi.js';
+import { pairTestClient } from '../support/pairing.js';
 import {
   startScriptedModelServer,
   type ScriptedModelServer,
-} from './support/scripted-model-server.js';
+} from '../support/scripted-model-server.js';
 
 const MODEL_ARGS = ['--provider', SCRIPTED_PROVIDER, '--model', SCRIPTED_MODEL];
 
@@ -49,8 +50,12 @@ let registry: SessionRegistry | undefined;
 let server: BridgeServer | undefined;
 let client: BridgeTestClient | undefined;
 let direct: PiRpcClient | undefined;
-const logger = createLogger({ component: 'test', level: 'fatal', write: () => undefined });
+const logger = testLogger();
 
+// Each case starts its own bridge (issue #69 allows this with a reason): the
+// registry fixes pi's command and environment when it is built, and every
+// case here runs a different pi, the pinned one in its own home or a fake
+// that asks the user something.
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'pirc-toolset-')));
   project = join(root, 'project');
@@ -114,7 +119,9 @@ describe('Given a project and a pi home that both add extra tools through extens
       logger,
     });
     await runPrompt(direct, 'hello', {});
-    expect(offeredTools()).toEqual(expect.arrayContaining(['project_extra', 'user_extra']));
+    const offered = offeredTools();
+    assert.ok(offered.includes('project_extra'), `project_extra among ${offered.join(', ')}`);
+    assert.ok(offered.includes('user_extra'), `user_extra among ${offered.join(', ')}`);
   });
 
   it('when the bridge runs a session there, then the model is offered exactly read, bash, edit, and write', async () => {
@@ -132,11 +139,11 @@ describe('Given a project and a pi home that both add extra tools through extens
       sessionId: session.id,
       command: { type: 'prompt', message: 'hello' },
     });
-    expect(prompted.ok).toBe(true);
+    assert.equal(prompted.ok, true);
     await phone.waitFor((frame) => frame.type === 'event' && frame.event.type === 'agent_settled');
 
-    expect(FIXED_TOOLS).toEqual(['read', 'bash', 'edit', 'write']);
-    expect(offeredTools()).toEqual([...FIXED_TOOLS].sort());
+    assert.deepEqual(FIXED_TOOLS, ['read', 'bash', 'edit', 'write']);
+    assert.deepEqual(offeredTools(), [...FIXED_TOOLS].sort());
   });
 });
 
@@ -177,24 +184,30 @@ describe('Given a pi process that asks the user something through an extension d
       command: { type: 'prompt', message: 'clean up' },
     });
 
-    await expect(
-      phone.waitFor((frame) => frame.type === 'event' && frame.event.type === 'dialog_answered'),
-    ).resolves.toEqual({
-      type: 'event',
-      sessionId: 'asking-1',
-      event: {
-        type: 'dialog_answered',
-        response: { type: 'extension_ui_response', id: 'dialog-1', cancelled: true },
+    assert.deepEqual(
+      await phone.waitFor(
+        (frame) => frame.type === 'event' && frame.event.type === 'dialog_answered',
+      ),
+      {
+        type: 'event',
+        sessionId: 'asking-1',
+        event: {
+          type: 'dialog_answered',
+          response: { type: 'extension_ui_response', id: 'dialog-1', cancelled: true },
+        },
       },
-    });
+    );
     const forwarded = phone.messages.filter(
       (frame): frame is Extract<ServerMessage, { type: 'event' }> =>
         frame.type === 'event' && frame.event.type === 'extension_ui_request',
     );
-    expect(forwarded.map((frame) => frame.event.id)).toEqual(['dialog-1', 'note-1']);
+    assert.deepEqual(
+      forwarded.map((frame) => frame.event.id),
+      ['dialog-1', 'note-1'],
+    );
     const answers = phone.messages.filter(
       (frame) => frame.type === 'event' && frame.event.type === 'dialog_answered',
     );
-    expect(answers).toHaveLength(1);
+    assert.equal(answers.length, 1);
   });
 });
