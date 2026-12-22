@@ -7,6 +7,50 @@ in-flight work; newest snapshot first. Keep the newest few snapshots here;
 move older ones to STATE-archive.md when the file sprawls (PiChat's 169 KB
 `pichat/STATE.md` gets the same treatment at its migration, #42).
 
+## Status snapshot (2026-12-22, night) — #39 landed: user photos shrink in history; next is #38
+
+**PR #86 (closes #39) made the bridge's history shrinker treat a user
+message's photos like a tool's screenshots. Next action: #38 (app-level
+heartbeat), the last phone-sized finding in #15; then #60 and #53. #59 (photo
+picker) still needs the laptop.**
+
+- **#39 as landed (PR #86, 18:15 IST).** `IMAGE_ROLES = {user, toolResult}`
+  in `apps/bridge/src/history/history-images.ts`: the image blocks of a user
+  message shrink to `HISTORY_IMAGE_MAX_EDGE` (1280 px) as JPEG, quality 80,
+  like tool screenshots. A user message that is only text, every other role,
+  and images that fit or cannot be decoded pass through. No protocol bump:
+  v3 is unreleased and the wire shape is unchanged (the phone renders image
+  blocks by `mimeType`); the version-history comment and the protocol README
+  now say "user photos and tool images". Tests: bridge unit 120 → 122 (the
+  case that asserted a photo passes through is gone), bridge contract
+  67 → 68 with the new case running the pinned pi: a `prompt` with `images`
+  of a 2000×1000 PNG, then `get_history` answers 1280×640 JPEG while
+  `get_messages` still holds the PNG. 1,200 tests; `pnpm verify` 143 s on
+  the phone; CI 1m35s.
+- **Findings epic #15:** 4 of 7 closed (#36, #37, #40, #64); open #38, #59.
+- **What #38 must know.** The bridge's ping/pong (#37) frees only the
+  bridge's side: WebViews answer pongs themselves, and
+  `packages/client/src/bridge-client.ts` reconnects only from `afterClose`,
+  which `onclose` and `onerror` (a refused handshake) call. The heartbeat is
+  a request type in `packages/protocol` the bridge answers, which the client
+  sends on an interval and counts as a dead socket after a missed one; bump
+  `PROTOCOL_VERSION` and update both consumers. The android shell gets it
+  through the client: `apps/android/assets/api.js` imports `@pirc/client`,
+  which `tools/build-client.sh` compiles into the gitignored `assets/pirc/`
+  when the APK is built (laptop). A mismatched pair shows the version
+  notice, so deploy the bridge and the APK together. The stalled-socket case
+  belongs in `packages/client/test/contract/bridge-client.test.ts`, beside
+  its reconnect and offline cases.
+- **Rotation due.** The three 2026-12-21 snapshots (morning, midday,
+  afternoon) carry only "#67/#68/#69 must know" notes, all consumed; move
+  them to STATE-archive.md with the next snapshot.
+- **Owner actions open:** deploy the #65 build to the laptop's bridge (with
+  pi 1.10.0) and watch for `disconnected an unresponsive phone`; #43 (branch
+  protection, the `project` scope); #29 (sshd off, TCP 2222 closed); #41
+  (recents banner or silent retry). #59 (photo picker) needs the laptop.
+  The owner's slowness specifics for #16 are still to collect.
+- **Phone clone** on `main` after this PR, clean, `node_modules` in sync.
+
 ## Status snapshot (2026-12-22, evening) — the #66 gate is done; back to findings and features
 
 **PR #83 (closes #70, closes #40) removed turbo and vitest, took `apps/mobile`
