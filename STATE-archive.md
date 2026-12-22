@@ -1,0 +1,169 @@
+# STATE-archive.md — older status snapshots
+
+Moved here from [STATE.md](STATE.md) when that file grew past a quick read;
+STATE.md keeps the newest few snapshots. Same content, newest first; nothing
+here is current — issues, [PLAN.md](PLAN.md) and [RUNBOOK.md](RUNBOOK.md)
+are. The 2026-12-20 night snapshot with the owner parity report stays in
+STATE.md until #16 closes.
+
+## Status snapshot (2026-12-20, late evening) — phone session: placement, hygiene, metadata, per-surface rescoping
+
+**PiChat (the phone) ran this session directly on the monorepo clone: synced
+it to `main` (the pull the previous snapshot queued), recorded the PiChat
+placement decision, landed three hygiene PRs, and rescoped phase 10 to
+per-surface tools. Next on the laptop: findings epic #15 smallest-first
+(#36, the pi pin bump), then the docs restructure #53.**
+
+- **Phone clone synced.** `git fetch --prune`, `git switch main`, reset to
+  `origin/main` @ 808a3c9; `pnpm install --frozen-lockfile` (28 s) and
+  `pnpm verify` green locally (node 24.22.3, corepack pnpm 10.34.7, 300
+  tests); the harness-parity test run directly per #40 — 7/7.
+- **Placement decision (#48, PR #49).** PiChat stays top-level `pichat/`;
+  nesting it inside `apps/android` was weighed and rejected (section below).
+- **Hygiene quick wins (#50, PR #54).** The stale `dev:android` script
+  (Expo) deleted; the no-op turbo `build` removed — CI runs `pnpm verify`
+  alone; AGENTS.md's commands and merge-policy lines updated; PLAN.md's
+  false "CI builds and signs the APK" claim corrected.
+- **Repo metadata (#51, PR #55).** A STATE rotation rule; PR template, a
+  work-item issue template, CODEOWNERS — ready for branch protection (#43).
+- **Per-surface tools (#52, PR #56).** Phase 10 rescoped per the owner's
+  directive (different surfaces, no forced parity): the guards are the only
+  shared extensions (#25), `web_search`/`fetch` are opt-in for laptop
+  sessions (#26), device-bound tools are never ported; the Tool policy
+  decision row records it; #12 retitled, #25 and #26 updated in the tracker.
+- **Filed, not yet done:** #53 — decisions as ADRs, the RUNBOOK split, and
+  `docs/architecture.md` with the shared / phone-only / laptop-only split.
+- **Gotcha:** commitlint rejects commit subjects that start sentence-case
+  (`chore(metadata): STATE …` failed `subject-case`); start with a
+  lowercase verb.
+
+## Placement decision (2026-12-20, evening) — PiChat stays top-level `pichat/`, not inside `apps/android`
+
+While planning the monorepo cleanup the owner asked whether PiChat should
+live inside the Android app's folder and left the call to the agent; decided
+against. The shell's copy of PiChat's UI already lives inside `apps/android`
+— `assets/` is PiChat's `public/` byte for byte under `UPSTREAM.json`, and
+that is the only part the app consumes. The full repo stays top-level
+because (1) `pnpm-workspace.yaml` owns `apps/*` — a nested npm project
+inside a pnpm workspace package mixes two package managers; (2) Node's test
+runner discovers recursively (verified on this phone, node 24: `node --test`
+from `apps/android/` picks up `nested/test/`), so PiChat's specs would ride
+the shell's gate; (3) `pichat/` is the phone's standalone pi-serve engine
+(phase 8's loopback backend) and the UI's upstream reference — a peer of
+`apps/android`, not a part of it; (4) the subtree history and the recorded
+owner decision target `pichat/`. Nothing reusable was deleted; the only
+deletion candidate remains `apps/mobile`, gated on the owner confirming
+shell parity (#16, #17). The phone's live checkout at `~/projects/pichat`
+keeps running until its migration issue (#42).
+
+## Status snapshot (2026-12-20, evening) — work tracking live, PiChat merged, backlog filed
+
+**Work now runs through GitHub issues (AGENTS.md, Work tracking). PiChat
+lives in this repo under `pichat/`, and the whole branch history reached
+`main` through PR #45. Next action: the findings epic #15, smallest first:
+#36 (pin bump), then #37 (bridge ping/pong) and #40 (turbo cache).**
+
+- **Last merged:** PR #45 (closes #44): the pre-tracking branch
+  `feat/phase-5-pairing-sessions`, with the shell, phase 11, the decision
+  set, work tracking, and the PiChat subtree. This snapshot ships as the
+  session-close PR for #46.
+- **Backlog filed.** Epics: phases 5–12 are #7–#14 (label `phase`), and the
+  2026-12-20 findings are #15 (label `findings`). Sub-issues #16–#40 are
+  linked with `addSubIssue`. This afternoon's findings map to: pin drift
+  #36, heartbeat #37 (bridge ping/pong) then #38 (app-level heartbeat),
+  shrinker #39. Standalone: #42 (run the phone's PiChat deployment from this
+  checkout), #43 (branch protection, owner).
+- **PiChat subtree.** PiChat `main` (2d5ecb0, 271 commits) is merged under
+  `pichat/` with history. Its tree is identical to `preview/flat-surface`
+  (6c6eb4b), the branch the phone deploys, because `main` is only that
+  branch plus the PR #1 merge commit. `pichat/CLAUDE.md -> AGENTS.md`
+  satisfies the parity test. Root prettier and eslint skip `pichat/`, and
+  pnpm and turbo never see it. The merge commit skipped hooks, so root
+  lint-staged would not reformat PiChat's 342 files; commitlint was run on
+  its message by hand.
+- **`just check` only runs on the phone.** The Justfile's shell is Termux's
+  bash, and `native` builds against Termux's `$PREFIX`. On the laptop,
+  `npm ci`, prettier and `tsc` pass inside `pichat/`; `node --test` passes
+  1,569 of 1,607. The 19 failures are all Termux-only: Termux's bash
+  interpreter, the `nodump.node` addon, and vendor files from `just setup`.
+  The phone run belongs to #42, along with the hard-coded
+  `$HOME/projects/pichat` in `tools/pi-serve-daemon`, `pi-serve-pid`, and
+  `pi-serve-helpers.sh`.
+- **New finding: turbo replays the harness-parity test from cache (#40).**
+  `pnpm verify` reported `cache hit` for `@pirc/tooling:test` after the
+  subtree merge, although that test reads the whole repo. Run directly, it
+  fails without `pichat/CLAUDE.md`. CI runs uncached, so only local runs are
+  fooled. Until #40 lands, run that test directly after changing files
+  outside `packages/tooling`.
+- **Owner actions open:** #43 (branch protection on `main`, and the
+  `project` scope: `gh project create` was refused for lack of it, so no
+  board exists yet), #29 (disable the laptop's sshd, drop `relay-fw` TCP
+  2222), and the question #41 (recents banner or silent retry).
+- **Phone clone not yet pulled.** `~/projects/pi-remote-control` on the
+  phone is still at `7161164` on `feat/phase-5-pairing-sessions`, a branch
+  now deleted on GitHub. No phone was on adb this session (RUNBOOK.md, the
+  USB ssh route). Next time it is, run `git fetch --prune`, `git switch main`
+  and `git pull` there, or let PiChat run them on the phone.
+
+## Status snapshot (2026-12-20, afternoon) — mobile data proven, four findings open
+
+**The relay route works on mobile data (phase 11 slice 4, first half), and the
+day's testing surfaced four defects to fix: no heartbeat anywhere, pin drift
+on the model sheet, a shrinker gap on user photos, and an owner call on the
+recents banner. The local-first decision set was recorded (PLAN.md, commit
+275f896), the branch pushed, and the repo cloned on the phone
+(`~/projects/pi-remote-control`, gh authed) so PiChat can read the plan and
+contribute.**
+
+- **Mobile data: verified from the bridge logs.** Wi-Fi off on the phone; the
+  bridge logged `phone connected` at 12:12:38 with `remoteAddress` `127.0.0.1`
+  (the tunnel) for "Pi RC CPH2691"; the owner resumed a session and created a
+  new one over mobile data without errors. A screenshot at 12:15:27 shows this
+  repo's own session mirroring live on the phone over 5G. The Wi-Fi →
+  mobile-data handoff was observed in the logs (disconnect `1006` at 12:12:32,
+  reconnect at 12:12:38, resync evidently fine), but the on-phone confirmation
+  and the reverse direction remain open (PLAN.md phase 11, slice 4).
+- **A stalled mobile path goes undetected for ~90 s: no heartbeat anywhere
+  (finding; fix pending).** At ~12:15:2× the phone's WebSocket stalled (radio
+  handoff or CGNAT rebind); the mirror froze; the drawer's `list_projects`
+  hit its 30 s client timeout at 12:15:58 (red banner, screenshotted); TCP
+  declared death at 12:16:13 (code `1006`); reconnect + resync at 12:16:48 —
+  a roughly 90 s stale window. Root cause: the bridge creates
+  `new WebSocketServer({ noServer: true })` — no pings, no termination of
+  silent clients — and `@pirc/client` reconnects only on close, so a
+  dead-but-open socket starves both ends. Fixes, in order of size:
+  server-side ping/pong with terminate (no client change; the WebView's
+  WebSocket answers protocol pongs automatically), then an app-level
+  heartbeat request in `packages/protocol` (both consumers, versioning care)
+  to shrink the user-visible stall to ~15 s. Two further quick `1006` →
+  reconnect cycles (12:20:40, 12:22:31) fit Wi-Fi ⇄ mobile-data flapping
+  after Wi-Fi came back on.
+- **The model sheet's GLM-5.4 choices fail on the bridge: pin drift
+  (finding; fix = bump the pin).** At 12:13:22 the bridge rejected
+  `set_model` with "Model not found: zai-coding-cn/glm-5.4". The bridge pins
+  pi 1.4.0 (`apps/bridge/package.json`), whose `zai-coding-cn` data holds
+  only `glm-4.6v`, `glm-5.3`, `glm-5.3-flash`, and `glm-5.3-highspeed`; the
+  system pi (1.10.0) and Termux pi (1.8.0) both have `glm-5.4`, so the
+  phone's sheet offers models the bridge cannot name. The Flash choices
+  work. Fix: bump the pin to 1.10.0 through `pnpm verify` — the ritual
+  PLAN.md's pi version fleet decision makes the standing rule.
+- **The history shrinker misses user photos (finding; fix pending).**
+  `apps/bridge/src/history/history-images.ts` shrinks only
+  `role === 'toolResult'` messages, so a store-miss first open downloads the
+  user's own photos at full size. Measured on the phone's real sessions: one
+  4.6 MB conversation carries 4.1 MB of photos in 21 user messages; an
+  8.1 MB conversation is 7.4 MB of tool results with 15 images; a pichat
+  project session is 7.2 MB with 54 screenshots (~101 KB average). Local
+  baseline: reading the 8.1 MB transcript in Termux takes 21 ms — PiChat's
+  loopback feel — while a first open over the relay is seconds on good 5G.
+  Fixes ranked: shrink user photos in history (one predicate, symmetric to
+  tool results); scale images in live events (the phone's copy only);
+  progressive history rendering.
+- **Owner call pending: recents banner vs silent retry.** The failed
+  background `list_projects` refresh raised a red banner although the
+  offline store already held the recents. Once a heartbeat exists, a failed
+  refresh could retry quietly; the choice is the owner's (PLAN.md: waits on
+  screen).
+- **Noise, not a fault:** the relay unit's log fills with
+  `connect_to 127.0.0.1 port 8080: failed` — internet scanners hitting
+  public port 80, which carries certbot challenges only during renewal.
