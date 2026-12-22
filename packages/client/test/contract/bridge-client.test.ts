@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { after, afterEach, before, describe, it } from 'node:test';
-import { WebSocketServer } from 'ws';
+import { WebSocketServer, type WebSocket } from 'ws';
 import { CLOSE_CODE_UNPAIRED, PROTOCOL_VERSION } from '@pirc/protocol';
 import {
   BridgeClient,
@@ -135,6 +135,18 @@ describe('Given a paired client and a running bridge', () => {
     await assert.rejects(subject.request({ type: 'list_projects' }), NotConnectedError);
   });
 
+  it('when the connection is healthy, then the client keeps sending heartbeats and stays open', async () => {
+    const subject = connect(bridge.url, await bridge.pairedSecret(), { heartbeatIntervalMs: 25 });
+    const states = recordStates(subject);
+    await waitForState(subject, 'open');
+    await untilTrue(
+      () => bridge.requests().filter((type) => type === 'heartbeat').length >= 3,
+      'three heartbeat requests',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(states, ['connecting', 'open']);
+  });
+
   it('when the bridge restarts, then the client waits, reconnects, and works again', async () => {
     const subject = connect(bridge.url, await bridge.pairedSecret());
     await waitForState(subject, 'open');
@@ -228,6 +240,41 @@ describe('Given a bridge that misbehaves', () => {
     const pending = subject.request({ type: 'list_projects' });
     for (const socket of fake?.clients ?? []) socket.terminate();
     await assert.rejects(pending, ConnectionLostError);
+  });
+
+  it('when the bridge stops answering heartbeats, then the client declares the socket stalled and reconnects', async () => {
+    const sockets: WebSocket[] = [];
+    fake = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await new Promise<void>((resolve) => fake?.once('listening', resolve));
+    fake.on('connection', (socket) => {
+      // The first connection is a stalled path: its hello got out, nothing after.
+      const stalled = sockets.push(socket) === 1;
+      socket.send(JSON.stringify({ type: 'hello', protocolVersion: PROTOCOL_VERSION }));
+      if (stalled) return;
+      socket.on('message', (data) => {
+        const { id, type } = JSON.parse(Buffer.from(data as Buffer).toString('utf8')) as {
+          id: string;
+          type: string;
+        };
+        const result = type === 'list_projects' ? { projects: [] } : {};
+        socket.send(JSON.stringify({ type: 'response', id, ok: true, result }));
+      });
+    });
+    const subject = connect(
+      `ws://127.0.0.1:${(fake.address() as AddressInfo).port}`,
+      'a'.repeat(64),
+      {
+        heartbeatIntervalMs: 40,
+        retryDelaysMs: [20, 40],
+      },
+    );
+    await waitForState(subject, 'open');
+    const states = recordStates(subject);
+    await waitForState(subject, 'waiting');
+    await waitForState(subject, 'open');
+    assert.deepEqual(states, ['open', 'waiting', 'connecting', 'open']);
+    assert.ok(sockets.length >= 2, 'the client opened a fresh connection');
+    assert.deepEqual(await subject.request({ type: 'list_projects' }), { projects: [] });
   });
 
   it('when it answers with a malformed result, then the request fails instead of returning bad data', async () => {

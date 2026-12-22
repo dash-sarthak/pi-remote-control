@@ -4,6 +4,7 @@
  */
 export {
   BridgeClient,
+  DEFAULT_HEARTBEAT_INTERVAL_MS,
   DEFAULT_REQUEST_TIMEOUT_MS,
   DEFAULT_RETRY_DELAYS_MS,
   type BridgeClientOptions,

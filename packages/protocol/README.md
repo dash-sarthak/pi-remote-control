@@ -2,7 +2,7 @@
 
 The phone ⇄ bridge WebSocket protocol: message types and the type guards both ends use at the socket boundary. `apps/bridge` and `apps/mobile` import it; neither defines message shapes of its own (AGENTS.md).
 
-Version: `PROTOCOL_VERSION = 3`, announced in `hello`. Bump it for any incompatible change. Version 2 added authentication: every connection must belong to a paired client. Version 3 added `get_history`, which the phone relies on, so an app and a bridge of different versions report `incompatible` instead of failing on the first chat.
+Version: `PROTOCOL_VERSION = 4`, announced in `hello`. Bump it for any incompatible change. Version 2 added authentication: every connection must belong to a paired client. Version 3 added `get_history`, which the phone relies on, and version 4 added the `heartbeat` request, so an app and a bridge of different versions report `incompatible` instead of failing on the first chat.
 
 ## Pairing and authentication
 
@@ -33,6 +33,7 @@ Every frame is one UTF-8 JSON object in a WebSocket text frame, with a `type` di
 
 | `type`           | Fields                           | `result` on success                                       |
 | ---------------- | -------------------------------- | --------------------------------------------------------- |
+| `heartbeat`      | none                             | `{}` — the liveness probe (below)                         |
 | `list_projects`  | none                             | `{ projects: ProjectSummary[] }`, in config order         |
 | `list_sessions`  | `cwd`                            | `{ sessions: SessionSummary[] }`, newest first            |
 | `create_session` | `cwd`                            | `{ session: SessionSummary }` (live, `New session`)       |
@@ -46,6 +47,8 @@ Every frame is one UTF-8 JSON object in a WebSocket text frame, with a `type` di
 `get_history` sends only what the phone lacks. Its answer marks the whole history: `count` is how many messages pi holds, and `fingerprint` identifies those messages (a `HistoryMark`; the empty history's is `{ count: 0, fingerprint: '' }`). The phone keeps the mark and sends it back as `since` on its next read. If pi's first `since.count` messages still have that fingerprint, the answer holds only the messages after them, with `from` set to `since.count`; that is no messages at all when nothing changed. Otherwise, `from` is 0 and every message comes back. That happens when pi compacted or rewrote the history, when the mark names more messages than pi holds, or when no `since` was sent. Every answer satisfies `from + messages.length === count`. The fingerprint is opaque to the phone, which never computes one; the bridge's algorithm is in apps/bridge/README.md (History). Why: once the phone keeps chats in its own store, opening one should cost what changed since it was last read, not the whole transcript. `since` was added within v3 before any release, so the version stayed 3.
 
 `pi_command.command` is a pi RPC command exactly as pi's `docs/rpc-commands.md` defines it (`prompt`, `steer`, `follow_up`, `abort`, `get_state`, `get_messages`, `set_model`, …), without `id`. The bridge assigns pi-side ids itself. Sessions run in auto mode with a fixed toolset, so there is no approval message: tool calls never wait for the phone.
+
+**Heartbeat.** While connected, the phone sends a `heartbeat` request every 10 s (the client's `heartbeatIntervalMs`). The bridge answers at once, with no session involved, so the answer is never queued behind a busy prompt. A heartbeat still unanswered when the next is due means no frame is coming back: the client drops the socket and reconnects as after any other drop. Why: a path can stall without a close frame (a radio handoff, a carrier NAT rebind) and the socket looks open for the ~90 s TCP takes to give up on mobile data — while a WebView answers WebSocket pings by itself, so the phone's app code has no signal of its own (measured 2026-12-20).
 
 **Bridge → phone.**
 

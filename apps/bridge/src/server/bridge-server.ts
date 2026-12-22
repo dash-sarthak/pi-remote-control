@@ -97,7 +97,9 @@ export interface BridgeServerOptions {
  * not answered its previous ping is dropped without a close frame: the bridge's
  * side of a stalled path (a radio handoff, a carrier NAT rebind) is freed
  * within two intervals instead of waiting for TCP, and the phone reconnects
- * and resyncs as after any other drop.
+ * and resyncs as after any other drop. The phone's own side is freed by its
+ * `heartbeat` requests: the bridge answers each at once, with no session
+ * involved, so the answer is never queued behind a busy prompt.
  */
 export class BridgeServer {
   private readonly sockets = new Map<WebSocket, PairedClient>();
@@ -351,6 +353,8 @@ export class BridgeServer {
     log: Logger,
   ): Promise<ResultByRequest[ClientRequest['type']]> {
     switch (request.type) {
+      case 'heartbeat':
+        return {};
       case 'list_projects':
         return { projects: this.registry.listProjects() };
       case 'list_sessions':

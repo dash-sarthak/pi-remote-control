@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ### Fixed
 
+- The phone no longer sits for about 90 s on a connection that died without a close frame (a radio handoff, a carrier NAT rebind) before noticing. The bridge's pings freed only the laptop's side; the phone now sends a heartbeat request every 10 s and treats one that is unanswered by the next as a drop, so it reconnects and resyncs within at most 20 s.
 - Opening a chat with your own photos in it no longer downloads them at full size. The bridge's history already shrank tool screenshots to phone size; it now shrinks a user message's photos the same way (1280 px, JPEG). One conversation carried 4.1 MB of photos in 21 messages, and a first open downloaded all of it. The transcript pi keeps is unchanged: the bridge shrinks only the copy it sends.
 - The laptop no longer holds on to a stalled phone connection for about 90 s. The bridge now pings every phone every 10 s and drops one that does not answer, so its side of a dead mobile path (a radio handoff, a carrier NAT rebind) is freed within 20 s and the drop is logged as `disconnected an unresponsive phone`. The phone reconnects and resyncs as after any other drop; noticing the stall from the phone's own side is still to come.
 - Picking GLM-5.4 in the app's model sheet now works on laptop sessions instead of failing with "Model not found: zai-coding-cn/glm-5.4". The bridge's pi is now 1.10.0, whose catalog has the model; 1.4.0 did not.
@@ -27,7 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ### Changed
 
-- Protocol version 3 (`get_history`): update the bridge and the app together; a mismatched pair shows a version notice.
+- Protocol version 4 (`get_history`, `heartbeat`): update the bridge and the app together; a mismatched pair shows a version notice.
 - The repository's gate runs on Node's own test runner: the specs are compiled once and run in two tiers (in process, then one file at a time for those that start the pinned pi), `pnpm verify` is six plain stages (format, typecheck, compile, unit, contract, lint), each under a timeout, and turbo, vitest and jest are gone. A full run on the phone takes 146 s instead of 191 s and peaks at 21 processes instead of 30. The Expo app's specs left the gate; the app itself goes in #17.
 
 ### Added
