@@ -7,6 +7,26 @@ in-flight work; newest snapshot first. Keep the newest few snapshots here;
 move older ones to STATE-archive.md when the file sprawls (PiChat's 169 KB
 `pichat/STATE.md` gets the same treatment at its migration, #42).
 
+## Status snapshot (2026-12-31, night) — #95 landed: the app reconnects at once on return; next is #53
+
+**PR #101 (closes #95) makes the app connect afresh when it comes back to the
+screen. It is on the phone. Every issue in the findings epic #15 is closed.
+Next action: #53 (docs restructure). The owner's part is #16: use the app and
+report what still feels wrong or slow.**
+
+- **#95 as landed.** The cause was not the retry delay, as first filed: an
+  attempt made while the document picker covered the app hung in `connecting`
+  and stayed hung after the return. `BridgeClient.reconnectNow()` drops it.
+  From closing the picker to an open connection: 6.7 s before and 0.7 s after
+  (14 s away); not open after 13 s before and 0.6 s after (22 s away).
+- **Reading connection states on the phone:** `adb logcat -s pirc` now shows
+  `connection waiting 500 ms`, `connecting` and `open`.
+- **Still unknown:** why the connection drops within about two seconds once
+  the document picker covers the app. It recovers on return.
+- **Test note.** A `ws` test server with an unanswered handshake never
+  finishes closing; a spec that holds one must answer it before it ends.
+- **Owner actions open:** #43, #29, #41, and #16 (above).
+
 ## Status snapshot (2026-12-31, evening) — #60 landed: your own commands run from the app; next is #95
 
 **PR #98 (closes #60) runs `!command` and `!!command` on the laptop from the
