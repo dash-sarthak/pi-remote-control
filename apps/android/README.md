@@ -63,7 +63,8 @@ the app starts on New Chat; switching away and back while the app runs reloads n
 (the client's browser platform, the stored pairing, the remembered chat's id and draft), `scan-view.js` + `vendor/jsqr/` (the QR scanner),
 `pair-notes.js`, `connection-notice.js` (a "Reconnecting to your laptop…" pill once the bridge has
 been unreachable for 1.5 s, or a version-mismatch notice at once; `api.js` feeds it every connection
-state). PiChat's boot awaits `fetchWorkspaces` last, which waits out an unreachable laptop (the
+state). When the app comes back to the screen (`onReturn` in `platform.js`), `api.js` has the
+client reconnect at once, and it logs every connection state under the `pirc` tag. PiChat's boot awaits `fetchWorkspaces` last, which waits out an unreachable laptop (the
 client's `waitForWorkspaces`), so a boot started offline finishes once the laptop is back instead of
 leaving a `boot failed` banner. Every wait the network makes shows on screen as the π mark
 (`wait-mark.js`), never words or placeholder shapes (owner decision 2026-12-19). The mark is the

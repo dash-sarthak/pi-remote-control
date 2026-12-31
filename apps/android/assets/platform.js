@@ -41,6 +41,18 @@ export const platform = {
 }
 
 /**
+ * Calls `back` each time the app comes back to the screen.
+ *
+ * @param {Pick<Document, 'addEventListener' | 'visibilityState'>} page
+ * @param {() => void} back
+ */
+export const onReturn = (page, back) => {
+  page.addEventListener('visibilitychange', () => {
+    if (page.visibilityState === 'visible') back()
+  })
+}
+
+/**
  * Reads what a completed pairing left behind.
  *
  * @returns {{ secret: string, bridgeUrl: string } | null} null before the first pairing
