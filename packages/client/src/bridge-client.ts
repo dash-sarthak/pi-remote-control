@@ -199,6 +199,27 @@ export class BridgeClient {
     });
   }
 
+  /**
+   * Connects afresh at once when not connected, for an app that comes back
+   * to the screen: a retry delay is cut short, an attempt still under way is
+   * abandoned, and the delays start over. An attempt made in the background,
+   * where Android may cut the app's network, can hang long after the network
+   * is back. Does nothing while open, or once the connection ended for good.
+   */
+  reconnectNow(): void {
+    if (this.current.status === 'open' || this.isTerminal()) return;
+    if (this.retryTimer !== undefined) clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    this.retryIndex = 0;
+    const abandoned = this.socket;
+    this.connect();
+    try {
+      abandoned?.close();
+    } catch {
+      // Closing a socket that never opened may throw; it is already discarded.
+    }
+  }
+
   /** Closes the connection for good: no reconnection, pending requests fail. */
   close(): void {
     if (this.retryTimer !== undefined) clearTimeout(this.retryTimer);
@@ -253,13 +274,14 @@ export class BridgeClient {
       this.setState({ status: 'unpaired', reason: `closed with ${CLOSE_CODE_UNPAIRED}` });
       return;
     }
-    if (!opened && (await this.secretIsRefused())) {
-      if (!this.isTerminal()) {
-        this.setState({ status: 'unpaired', reason: 'the bridge does not recognise this secret' });
-      }
+    const attempt = this.attempt;
+    const refused = !opened && (await this.secretIsRefused());
+    // The check may take long; `close` or `reconnectNow` can have moved on meanwhile.
+    if (this.isTerminal() || this.attempt !== attempt) return;
+    if (refused) {
+      this.setState({ status: 'unpaired', reason: 'the bridge does not recognise this secret' });
       return;
     }
-    if (this.isTerminal()) return;
     const delay =
       this.retryDelaysMs[Math.min(this.retryIndex, this.retryDelaysMs.length - 1)] ?? 1_000;
     this.retryIndex += 1;

@@ -1,7 +1,7 @@
 import { BridgeClient, ChatBackend, MemoryStore } from './pirc/client/index.js'
 import { mountConnectionNotice } from './connection-notice.js'
 import { openLocalStore } from './local-store.js'
-import { forgetPairing, LAST_CHAT_KEY, paired, platform } from './platform.js'
+import { forgetPairing, LAST_CHAT_KEY, onReturn, paired, platform } from './platform.js'
 
 /**
  * PiChat's server API, over the bridge. PiChat's own api.js spoke HTTP and
@@ -96,6 +96,7 @@ const backendOf = () => {
   notice(client.state)
   client.onStateChange(notice)
   client.onStateChange((state) => {
+    log(`connection ${state.status}${state.status === 'waiting' ? ` ${state.retryInMs} ms` : ''}`)
     if (state.status === 'open' && !opened) {
       opened = true
       log('paired ok')
@@ -108,6 +109,7 @@ const backendOf = () => {
         .finally(() => location.reload())
     }
   })
+  onReturn(document, () => client.reconnectNow())
   backend = new ChatBackend({ client, store: phoneStore })
   return backend
 }

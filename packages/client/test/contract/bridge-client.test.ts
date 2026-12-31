@@ -216,6 +216,99 @@ describe('Given no bridge listening', () => {
   });
 });
 
+describe('Given an app that comes back to the screen', () => {
+  /** A fake bridge that treats its first handshake as `first` does and accepts every later one. */
+  async function startBridgeWithFirstHandshake(
+    first: (answer: (accepted: boolean, code?: number) => void) => void,
+  ): Promise<string> {
+    let handshakes = 0;
+    fake = new WebSocketServer({
+      host: '127.0.0.1',
+      port: 0,
+      verifyClient: (_info, answer) => {
+        handshakes += 1;
+        if (handshakes === 1) first(answer);
+        else answer(true);
+      },
+    });
+    await new Promise<void>((resolve) => fake?.once('listening', resolve));
+    fake.on('connection', (socket) => {
+      socket.send(JSON.stringify({ type: 'hello', protocolVersion: PROTOCOL_VERSION }));
+    });
+    return `ws://127.0.0.1:${(fake.address() as AddressInfo).port}`;
+  }
+
+  it('when the client is waiting to retry, then it retries at once', async () => {
+    const subject = connect(bridge.url, await bridge.pairedSecret(), { retryDelaysMs: [60_000] });
+    await waitForState(subject, 'open');
+    await bridge.stopServer();
+    await waitForState(subject, 'waiting');
+    await bridge.restartServer();
+    subject.reconnectNow();
+    await waitForState(subject, 'open', 5_000);
+  });
+
+  it('when that retry fails, then the delays start over', async () => {
+    const subject = connect('ws://127.0.0.1:1', 'a'.repeat(64), { retryDelaysMs: [30, 60_000] });
+    const waits: number[] = [];
+    subject.onStateChange((state) => {
+      if (state.status === 'waiting') waits.push(state.retryInMs);
+    });
+    await untilTrue(() => waits.length === 2, 'the long delay', 5_000);
+    subject.reconnectNow();
+    await untilTrue(() => waits.length === 4, 'the delays again', 5_000);
+    assert.deepEqual(waits, [30, 60_000, 30, 60_000]);
+  });
+
+  it('when a connection attempt hangs, then it is abandoned for a fresh one, and its late end changes nothing', async () => {
+    let endHanging: (() => void) | undefined;
+    const url = await startBridgeWithFirstHandshake((answer) => {
+      endHanging = () => {
+        answer(false, 503);
+      };
+    });
+    const subject = connect(url, 'a'.repeat(64));
+    await untilTrue(() => endHanging !== undefined, 'the attempt hangs');
+    subject.reconnectNow();
+    await waitForState(subject, 'open', 5_000);
+    const states = recordStates(subject);
+    endHanging?.();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(states, ['open']);
+  });
+
+  it('when the check of a refused attempt answers after a fresh one opened, then the connection stays open', async () => {
+    let answerCheck: ((response: Response) => void) | undefined;
+    const url = await startBridgeWithFirstHandshake((answer) => {
+      answer(false, 401);
+    });
+    const subject = connect(url, 'a'.repeat(64), {
+      fetch: () =>
+        new Promise((resolve) => {
+          answerCheck = resolve;
+        }),
+    });
+    await untilTrue(() => answerCheck !== undefined, 'the check is in flight');
+    subject.reconnectNow();
+    await waitForState(subject, 'open', 5_000);
+    const states = recordStates(subject);
+    answerCheck?.(new Response(null, { status: 401 }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(states, ['open']);
+  });
+
+  it('when the connection is open or closed for good, then nothing happens', async () => {
+    const subject = connect(bridge.url, await bridge.pairedSecret());
+    await waitForState(subject, 'open');
+    const states = recordStates(subject);
+    subject.reconnectNow();
+    subject.close();
+    subject.reconnectNow();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(states, ['open', 'closed']);
+  });
+});
+
 describe('Given a bridge that misbehaves', () => {
   it('when it speaks another protocol version, then the client is incompatible and stops', async () => {
     const url = await startFakeBridge(1);
