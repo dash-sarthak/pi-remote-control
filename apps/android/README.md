@@ -26,9 +26,12 @@ The visual check (`pnpm --filter android visual`) proves the look: one real conv
 pi, scripted model, the bridge) drawn by Pi RC as shipped and by PiChat's own reference modules,
 in the same headless Firefox, must match pixel for pixel (first run: 0 of 376,980 pixels differ).
 
+Your own shell commands run on the laptop, in the chat's folder: `!command` shares its output with
+pi in your next message, `!!command` keeps it from pi (PiChat's composer; `runBash` in `api.js`).
+
 Not over the bridge yet — PiChat's controls for these answer with an error or an empty list: folder
 browsing and new workspaces (`fetchDirs`, `createWorkspace`), document uploads, trash and delete,
-`!` shell commands, dictation, installs, artifacts, the plan quota, and search beyond titles. The
+dictation, installs, artifacts, the plan quota, and search beyond titles. The
 home screen's `~` shortening is off (the bridge does not say the laptop's home).
 
 ## Layout

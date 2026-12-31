@@ -38,14 +38,17 @@ export interface PiRpcClientOptions {
 
 /** Per-call overrides for {@link PiRpcClient.request}. */
 export interface RequestOptions {
-  readonly timeoutMs?: number;
+  /** Deadline for this command; `null` waits as long as pi runs. */
+  readonly timeoutMs?: number | null;
+  /** The command's id, for matching the events pi tags with it; must be unique. Default: assigned. */
+  readonly id?: string;
 }
 
 interface PendingRequest {
   readonly commandType: string;
   readonly resolve: (response: RpcResponse) => void;
   readonly reject: (error: Error) => void;
-  readonly timer: NodeJS.Timeout;
+  readonly timer: NodeJS.Timeout | undefined;
 }
 
 /**
@@ -141,19 +144,24 @@ export class PiRpcClient {
   /**
    * Sends one command and resolves with pi's successful response.
    *
+   * @param command - The command, without `id`.
+   * @param options - This call's deadline and id.
    * @throws {PiRpcCommandError} When pi answers with `success: false`.
    * @throws {PiRpcTimeoutError} When pi does not answer in time.
    * @throws {PiRpcExitedError} When pi has exited or exits before answering.
    */
   async request(command: RpcCommand, options: RequestOptions = {}): Promise<RpcResponse> {
     if (this.exit !== undefined) throw new PiRpcExitedError(command.type, this.exit);
-    const id = `req-${this.nextId++}`;
-    const timeoutMs = options.timeoutMs ?? this.requestTimeoutMs;
+    const id = options.id ?? `req-${this.nextId++}`;
+    const timeoutMs = options.timeoutMs === undefined ? this.requestTimeoutMs : options.timeoutMs;
     const response = new Promise<RpcResponse>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new PiRpcTimeoutError(command.type, timeoutMs));
-      }, timeoutMs);
+      const timer =
+        timeoutMs === null
+          ? undefined
+          : setTimeout(() => {
+              this.pending.delete(id);
+              reject(new PiRpcTimeoutError(command.type, timeoutMs));
+            }, timeoutMs);
       this.pending.set(id, { commandType: command.type, resolve, reject, timer });
     });
     this.logger.debug({ id, command: command.type }, 'sending pi command');

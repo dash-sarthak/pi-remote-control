@@ -338,14 +338,15 @@ export const searchSessions = async (query, signal) => {
 }
 
 /**
- * @param {string} _sessionId
- * @param {string} _command
- * @param {boolean} _excluded
- * @returns {Promise<void>}
+ * Run a command of yours in the chat's folder on the laptop.
+ *
+ * @param {string} sessionId
+ * @param {string} command
+ * @param {boolean} excluded kept from the model (`!!`)
+ * @returns {Promise<void>} once it has started; the stream carries it to its end
  */
-export const runBash = async (_sessionId, _command, _excluded) => {
-  throw notOverTheBridge('Running your own commands')
-}
+export const runBash = (sessionId, command, excluded) =>
+  backendOf().runBash(sessionId, command, excluded)
 
 /**
  * A chat's context-window use and spend, as pi reports them.

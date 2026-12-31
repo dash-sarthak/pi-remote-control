@@ -2,7 +2,7 @@
 
 The phone ⇄ bridge WebSocket protocol: message types and the type guards both ends use at the socket boundary. `apps/bridge` and `apps/mobile` import it; neither defines message shapes of its own (AGENTS.md).
 
-Version: `PROTOCOL_VERSION = 4`, announced in `hello`. Bump it for any incompatible change. Version 2 added authentication: every connection must belong to a paired client. Version 3 added `get_history`, which the phone relies on, and version 4 added the `heartbeat` request, so an app and a bridge of different versions report `incompatible` instead of failing on the first chat.
+Version: `PROTOCOL_VERSION = 5`, announced in `hello`. Bump it for any incompatible change. Version 2 added authentication: every connection must belong to a paired client. Version 3 added `get_history`, which the phone relies on, version 4 added the `heartbeat` request, and version 5 added `run_command` and `runningCommands`, so an app and a bridge of different versions report `incompatible` instead of failing on the first chat.
 
 ## Pairing and authentication
 
@@ -31,16 +31,17 @@ Every frame is one UTF-8 JSON object in a WebSocket text frame, with a `type` di
 
 **Phone → bridge: requests.** Each carries a phone-chosen, non-empty string `id`. The bridge answers every request with exactly one `response` carrying the same `id`. Requests may be sent concurrently, and responses can arrive in any order.
 
-| `type`           | Fields                           | `result` on success                                       |
-| ---------------- | -------------------------------- | --------------------------------------------------------- |
-| `heartbeat`      | none                             | `{}` — the liveness probe (below)                         |
-| `list_projects`  | none                             | `{ projects: ProjectSummary[] }`, in config order         |
-| `list_sessions`  | `cwd`                            | `{ sessions: SessionSummary[] }`, newest first            |
-| `create_session` | `cwd`                            | `{ session: SessionSummary }` (live, `New session`)       |
-| `resume_session` | `sessionId`                      | `{ session: SessionSummary }` (live)                      |
-| `close_session`  | `sessionId`                      | `{}`                                                      |
-| `get_history`    | `sessionId`, optional `since`    | `{ messages, from, count, fingerprint }` (below)          |
-| `pi_command`     | `sessionId`, `command: { type }` | `{ data }`: pi's response `data`, `null` when it has none |
+| `type`           | Fields                                                | `result` on success                                               |
+| ---------------- | ----------------------------------------------------- | ----------------------------------------------------------------- |
+| `heartbeat`      | none                                                  | `{}` — the liveness probe (below)                                 |
+| `list_projects`  | none                                                  | `{ projects: ProjectSummary[] }`, in config order                 |
+| `list_sessions`  | `cwd`                                                 | `{ sessions: SessionSummary[] }`, newest first                    |
+| `create_session` | `cwd`                                                 | `{ session: SessionSummary }` (live, `New session`)               |
+| `resume_session` | `sessionId`                                           | `{ session: SessionSummary }` (live)                              |
+| `close_session`  | `sessionId`                                           | `{}`                                                              |
+| `get_history`    | `sessionId`, optional `since`                         | `{ messages, from, count, fingerprint, runningCommands }` (below) |
+| `run_command`    | `sessionId`, `command`, optional `excludeFromContext` | `{}`, once the command has started (below)                        |
+| `pi_command`     | `sessionId`, `command: { type }`                      | `{ data }`: pi's response `data`, `null` when it has none         |
 
 `get_history` answers what pi's `get_messages` would, except for images. Every image larger than `HISTORY_IMAGE_MAX_EDGE` (1280 px on its longest edge), whether in a user message (the user's own photos) or one a tool handed back (an app screenshot, an image file `read`), comes back scaled down to it as JPEG, aspect kept, unless that would not make it smaller. Images that already fit and every other field are unchanged. Live events still carry images at full size. Why: a session's screenshots were 2.9 MB of its 3.7 MB transcript, and the phone downloaded all of it on every open (measured 2026-12-19); one conversation carried 4.1 MB of user photos in 21 messages (measured 2026-12-20).
 
@@ -48,17 +49,25 @@ Every frame is one UTF-8 JSON object in a WebSocket text frame, with a `type` di
 
 `pi_command.command` is a pi RPC command exactly as pi's `docs/rpc-commands.md` defines it (`prompt`, `steer`, `follow_up`, `abort`, `get_state`, `get_messages`, `set_model`, …), without `id`. The bridge assigns pi-side ids itself. Sessions run in auto mode with a fixed toolset, so there is no approval message: tool calls never wait for the phone.
 
+**The user's own commands.** `run_command` runs a shell command in a live session's project, as terminal pi's `!` does; with `excludeFromContext: true` (terminal pi's `!!`) pi keeps its output from the model. The answer comes once the command has started. The command has no deadline, outlives the connection, and is stopped with pi's `abort_bash`. Every phone hears it as `event` frames that share an `id`:
+
+- `bash_execution_start`: `{ id, command, excludeFromContext }`, from the bridge.
+- `bash_execution_update`: `{ id, delta }`, from pi. The bridge stops sending these after 256 KiB of output.
+- `bash_execution_end`: `{ id, output, exitCode, cancelled }`, from the bridge. `output` is what pi stores: the whole output, or its end when it is long. `exitCode` is `null` when the command was stopped or could not run.
+
+Once ended, it is a `bashExecution` message in the session (pi holds one that ends during a reply back until the reply is over). While it runs, `get_history` lists it in `runningCommands` as `{ id, command, excludeFromContext, output }`, with the output so far, so a phone that reconnects picks it up. A phone that hears a command start or end between its `get_history` request and the answer asks again. Why the bridge adds the start and the end: pi answers its `bash` command only when it is over and announces neither, so another phone, or the same one after a reconnect, could not tell that a command runs.
+
 **Heartbeat.** While connected, the phone sends a `heartbeat` request every 10 s (the client's `heartbeatIntervalMs`). The bridge answers at once, with no session involved, so the answer is never queued behind a busy prompt. A heartbeat still unanswered when the next is due means no frame is coming back: the client drops the socket and reconnects as after any other drop. Why: a path can stall without a close frame (a radio handoff, a carrier NAT rebind) and the socket looks open for the ~90 s TCP takes to give up on mobile data — while a WebView answers WebSocket pings by itself, so the phone's app code has no signal of its own (measured 2026-12-20).
 
 **Bridge → phone.**
 
-| `type`           | Fields                                        | When                                                                                                                                                                                                       |
-| ---------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hello`          | `protocolVersion`                             | First frame on every connection                                                                                                                                                                            |
-| `response`       | `id`, `ok: true`, `result`                    | A request succeeded                                                                                                                                                                                        |
-| `response`       | `id`, `ok: false`, `error: { code, message }` | A request failed. `id` is `null` when the frame had no usable id (not JSON, not an object, missing or empty `id`)                                                                                          |
-| `event`          | `sessionId`, `event: { type, … }`             | A pi event from a live session (pi's `docs/json.md`), sent to every connected phone in the order pi emitted it. A blocking `extension_ui_request` has already been cancelled by the bridge when it arrives |
-| `session_closed` | `sessionId`, `reason: 'closed' \| 'exited'`   | A live session stopped: `closed` after `close_session`, `exited` when its pi process ended on its own                                                                                                      |
+| `type`           | Fields                                        | When                                                                                                                                                                                                                                                              |
+| ---------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hello`          | `protocolVersion`                             | First frame on every connection                                                                                                                                                                                                                                   |
+| `response`       | `id`, `ok: true`, `result`                    | A request succeeded                                                                                                                                                                                                                                               |
+| `response`       | `id`, `ok: false`, `error: { code, message }` | A request failed. `id` is `null` when the frame had no usable id (not JSON, not an object, missing or empty `id`)                                                                                                                                                 |
+| `event`          | `sessionId`, `event: { type, … }`             | A pi event from a live session (pi's `docs/json.md`), or the start or end of a command the user ran (above), sent to every connected phone in the order pi emitted it. A blocking `extension_ui_request` has already been cancelled by the bridge when it arrives |
+| `session_closed` | `sessionId`, `reason: 'closed' \| 'exited'`   | A live session stopped: `closed` after `close_session`, `exited` when its pi process ended on its own                                                                                                                                                             |
 
 **Shapes.**
 

@@ -34,7 +34,7 @@ function canonicalJson(value: unknown): string {
 export function historySince(
   messages: readonly unknown[],
   since: HistoryMark | undefined,
-): HistoryResult {
+): Omit<HistoryResult, 'runningCommands'> {
   let fingerprint = '';
   let from = 0;
   messages.forEach((message, index) => {

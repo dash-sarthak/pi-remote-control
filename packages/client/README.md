@@ -10,18 +10,18 @@ Platform facilities are injected (`platform.ts`):
 
 ## Modules
 
-| Module                  | Responsibility                                                                                      |
-| ----------------------- | --------------------------------------------------------------------------------------------------- |
-| `src/bridge-client.ts`  | `BridgeClient`: authenticated connection, request/response correlation, reconnection, event fan-out |
-| `src/pairing.ts`        | `pairWithBridge`: scanned link → new secret → `POST /pair` → what to store                          |
-| `src/transcript.ts`     | `transcriptFromMessages`, `applyEvent`: pi messages and events → chat rows (pure)                   |
-| `src/session-mirror.ts` | `SessionMirror`: one session's transcript, kept in sync across reconnects; `prompt`, `abort`        |
-| `src/pichat-wire.ts`    | pi messages and events → PiChat's wire (a port of pi-serve's `pi-sessions.mjs` mapping; pure)       |
-| `src/chat-backend.ts`   | `ChatBackend`: PiChat's api.js calls answered over the bridge (lists, open, prompt, abort, attach)  |
-| `src/local-store.ts`    | `LocalStore`: the phone's key-value storage, injected; `MemoryStore` for tests and hosts without it |
-| `src/chat-store.ts`     | `ChatStore`: chats, chat list and workspaces kept on a `LocalStore`, with eviction and text search  |
-| `src/errors.ts`         | Typed failures: refused, not connected, connection lost, timeout, protocol violation                |
-| `src/platform.ts`       | The injected socket, fetch, and randomness types                                                    |
+| Module                  | Responsibility                                                                                              |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `src/bridge-client.ts`  | `BridgeClient`: authenticated connection, request/response correlation, reconnection, event fan-out         |
+| `src/pairing.ts`        | `pairWithBridge`: scanned link → new secret → `POST /pair` → what to store                                  |
+| `src/transcript.ts`     | `transcriptFromMessages`, `applyEvent`: pi messages and events → chat rows (pure)                           |
+| `src/session-mirror.ts` | `SessionMirror`: one session's transcript, kept in sync across reconnects; `prompt`, `abort`                |
+| `src/pichat-wire.ts`    | pi messages and events → PiChat's wire (a port of pi-serve's `pi-sessions.mjs` mapping; pure)               |
+| `src/chat-backend.ts`   | `ChatBackend`: PiChat's api.js calls answered over the bridge (lists, open, prompt, runBash, abort, attach) |
+| `src/local-store.ts`    | `LocalStore`: the phone's key-value storage, injected; `MemoryStore` for tests and hosts without it         |
+| `src/chat-store.ts`     | `ChatStore`: chats, chat list and workspaces kept on a `LocalStore`, with eviction and text search          |
+| `src/errors.ts`         | Typed failures: refused, not connected, connection lost, timeout, protocol violation                        |
+| `src/platform.ts`       | The injected socket, fetch, and randomness types                                                            |
 
 ## Behaviour contract
 
@@ -99,6 +99,7 @@ The phone runs PiChat's UI unchanged (apps/android/README.md); its `api.js` call
   - Every call that needs the pi process waits for that resume; all callers share one `resume_session`.
   - A `session_not_live` refusal (the process stopped without this phone hearing) resumes again and retries once. `setChoice` applies `set_model` and `set_thinking_level`. `usage(id)` reads `get_session_stats`.
 - **Prompting.** `prompt(id, text, images)` sends pi's `prompt`. While pi streams it steers (`streamingBehavior: 'steer'`) and reports whether pi queued it. From idle it records the run: the messages before it plus every event, so an `attach` that comes after the prompt replays it from the start. `abort(id)` clears pi's queue, aborts, and returns the queued texts.
+- **The user's own commands.** `runBash(id, command, excluded)` sends `run_command` and returns once the command has started. A chat is running while its agent or any command is, so its streams get one `settled`, when the last of them ends. The backend keeps the running commands from their events and from each history read, and a stream that starts while one runs shows it with its output so far: on this phone, on another, or after a reconnect. `abort` stops them too (`abort_bash`). A command's end forgets the kept history, since pi stores the result without an event.
 - **Attaching.** `attach(id, onEvent, signal)` delivers PiChat wire events:
   - A `snapshot` first (pi's messages, model, title, thinking, running), then live events, and `settled` when the run ends.
   - When the phone knows the chat already (heard this run, or stored), the first snapshot shows it as last known before the bridge is asked. The bridge's snapshot follows only if it differs; PiChat replaces its turns wholesale on each snapshot.

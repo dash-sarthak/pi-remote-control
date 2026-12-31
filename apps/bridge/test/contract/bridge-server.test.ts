@@ -7,6 +7,7 @@ import {
   HISTORY_IMAGE_MAX_EDGE,
   PROTOCOL_VERSION,
   type PiCommand,
+  type PiEvent,
   type ServerMessage,
   type SessionSummary,
 } from '@pirc/protocol';
@@ -14,7 +15,7 @@ import photon from '@silvia-odwyer/photon-node';
 import { type Logger } from '../../src/logging/logger.js';
 import { PairingStore } from '../../src/pairing/pairing-store.js';
 import { BridgeServer } from '../../src/server/bridge-server.js';
-import { SessionRegistry } from '../../src/sessions/session-registry.js';
+import { LIVE_OUTPUT_LIMIT, SessionRegistry } from '../../src/sessions/session-registry.js';
 import {
   createIsolatedPiHome,
   SESSION_ISOLATION_FLAGS,
@@ -470,7 +471,7 @@ describe('Given a phone that already holds part of a session', () => {
     const unchanged = resultOf(
       await client.request({ type: 'get_history', sessionId: session.id, since: mark }),
     );
-    assert.deepEqual(unchanged, { ...mark, from: held, messages: [] });
+    assert.deepEqual(unchanged, { ...mark, from: held, messages: [], runningCommands: [] });
 
     await promptAndSettle(client, session.id, 'Second');
     const grown = resultOf(
@@ -582,6 +583,144 @@ describe('Given a session where the user attached a photo larger than a phone sc
     assert.deepEqual(imagesOfRole(raw.messages, 'user'), [
       { width: 2000, height: 1000, mimeType: 'image/png' },
     ]);
+  });
+});
+
+/** The events of one command the user ran, in the order they arrived. */
+function commandEvents(client: BridgeTestClient, sessionId: string): PiEvent[] {
+  return client.messages.flatMap((frame) =>
+    frame.type === 'event' &&
+    frame.sessionId === sessionId &&
+    frame.event.type.startsWith('bash_execution_')
+      ? [frame.event]
+      : [],
+  );
+}
+
+/** Waits for the session's first event of `type` and returns it. */
+async function eventOf(
+  client: BridgeTestClient,
+  sessionId: string,
+  type: string,
+): Promise<PiEvent> {
+  const frame = await client.waitFor(
+    (each) => each.type === 'event' && each.sessionId === sessionId && each.event.type === type,
+  );
+  return (frame as Extract<ServerMessage, { type: 'event' }>).event;
+}
+
+describe('Given a user who runs a command of their own in a session', () => {
+  it("when it finishes, then every phone heard its start, output and end, it ran in the project, and it is in the session's history", async () => {
+    await startBridge();
+    const client = await connect();
+    const other = await connect();
+    const { id } = await createSession(client, projectA);
+    const answer = await client.request({ type: 'run_command', sessionId: id, command: 'pwd' });
+    assert.deepEqual(resultOf(answer), {});
+    for (const phone of [client, other]) {
+      const end = await eventOf(phone, id, 'bash_execution_end');
+      const events = commandEvents(phone, id);
+      assert.deepEqual(
+        events.map((event) => event.type),
+        ['bash_execution_start', 'bash_execution_update', 'bash_execution_end'],
+      );
+      assertMatches(events[0], { command: 'pwd', excludeFromContext: false });
+      assertMatches(events[1], { delta: `${projectA}\n` });
+      assertMatches(end, { exitCode: 0, cancelled: false });
+      assert.equal(String(end.output).trim(), projectA);
+      assert.equal(new Set(events.map((event) => event.id)).size, 1);
+    }
+    const history = resultOf(await client.request({ type: 'get_history', sessionId: id }));
+    assert.deepEqual(history.runningCommands, []);
+    assertMatches((history.messages as unknown[]).at(-1), {
+      role: 'bashExecution',
+      command: 'pwd',
+      exitCode: 0,
+    });
+  });
+
+  it('when it is excluded, then the model gets the other commands with the next prompt but not that one', async () => {
+    await startBridge();
+    const client = await connect();
+    const { id } = await createSession(client, projectA);
+    for (const [command, excludeFromContext] of [
+      ['echo shared-output', false],
+      ['echo private-output', true],
+    ] as const) {
+      const ends = commandEvents(client, id).length;
+      await client.request({ type: 'run_command', sessionId: id, command, excludeFromContext });
+      await client.waitFor(() =>
+        commandEvents(client, id)
+          .slice(ends)
+          .some((event) => event.type === 'bash_execution_end'),
+      );
+    }
+    await promptAndSettle(client, id, 'What did I run?');
+    const asked = JSON.stringify(model?.requestBodies());
+    assert.ok(asked.includes('shared-output'));
+    assert.ok(!asked.includes('private-output'));
+  });
+
+  it('when a phone asks for the history while it runs, then the command is listed as running with its output so far, until it is stopped', async () => {
+    await startBridge();
+    const client = await connect();
+    const { id } = await createSession(client, projectA);
+    const command = 'echo started; sleep 60';
+    await client.request({ type: 'run_command', sessionId: id, command });
+    const { id: commandId } = await eventOf(client, id, 'bash_execution_update');
+    const during = resultOf(await client.request({ type: 'get_history', sessionId: id }));
+    assert.deepEqual(during.runningCommands, [
+      { id: commandId, command, excludeFromContext: false, output: 'started\n' },
+    ]);
+    await client.request({
+      type: 'pi_command',
+      sessionId: id,
+      command: { type: 'abort_bash' },
+    });
+    assertMatches(await eventOf(client, id, 'bash_execution_end'), {
+      id: commandId,
+      cancelled: true,
+    });
+    const after = resultOf(await client.request({ type: 'get_history', sessionId: id }));
+    assert.deepEqual(after.runningCommands, []);
+    assertMatches((after.messages as unknown[]).at(-1), { command, cancelled: true });
+  });
+
+  it('when it prints more than the live limit, then the phone hears the limit and gets the end of the output with the end event', async () => {
+    await startBridge();
+    const client = await connect();
+    const { id } = await createSession(client, projectA);
+    const command = `head -c ${String(LIVE_OUTPUT_LIMIT * 2)} /dev/zero | tr '\\0' x; echo; echo last-line`;
+    await client.request({ type: 'run_command', sessionId: id, command });
+    const end = await eventOf(client, id, 'bash_execution_end');
+    const heard = commandEvents(client, id)
+      .filter((event) => event.type === 'bash_execution_update')
+      .reduce((sum, event) => sum + String(event.delta).length, 0);
+    assert.equal(heard, LIVE_OUTPUT_LIMIT);
+    assert.ok(String(end.output).trimEnd().endsWith('last-line'));
+  });
+
+  it('when the session is closed under it, then the phone hears the command end before the session does', async () => {
+    await startBridge();
+    const client = await connect();
+    const { id } = await createSession(client, projectA);
+    await client.request({ type: 'run_command', sessionId: id, command: 'echo hi; sleep 60' });
+    await eventOf(client, id, 'bash_execution_update');
+    await client.request({ type: 'close_session', sessionId: id });
+    const closed = await client.waitFor((frame) => frame.type === 'session_closed');
+    const end = await client.waitFor(
+      (frame) => frame.type === 'event' && frame.event.type === 'bash_execution_end',
+    );
+    assert.ok(client.messages.indexOf(end) < client.messages.indexOf(closed));
+  });
+
+  it('when the session is not live, then run_command fails with session_not_live', async () => {
+    await startBridge();
+    const client = await connect();
+    const { id } = await createSession(client, projectA);
+    await client.request({ type: 'close_session', sessionId: id });
+    const answer = await client.request({ type: 'run_command', sessionId: id, command: 'ls' });
+    assert.equal(errorOf(answer).code, 'session_not_live');
   });
 });
 

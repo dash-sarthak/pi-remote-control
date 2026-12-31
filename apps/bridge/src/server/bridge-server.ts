@@ -377,8 +377,19 @@ export class BridgeServer {
           },
           'history sent',
         );
-        return { ...answer, messages: this.shrinkHistory(answer.messages) };
+        return {
+          ...answer,
+          messages: this.shrinkHistory(answer.messages),
+          runningCommands: this.registry.runningCommands(request.sessionId),
+        };
       }
+      case 'run_command':
+        this.registry.runCommand(
+          request.sessionId,
+          request.command,
+          request.excludeFromContext === true,
+        );
+        return {};
       case 'pi_command':
         return { data: await this.registry.command(request.sessionId, request.command) };
     }

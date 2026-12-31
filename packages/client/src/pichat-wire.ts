@@ -231,6 +231,23 @@ function stringsOf(value: unknown): string[] {
  */
 export function wireEvent(event: unknown): WireEvent | null {
   if (!isFields(event)) return null;
+  if (event.type === 'bash_execution_start') {
+    return {
+      type: 'bash_start',
+      id: stringOf(event.id),
+      command: stringOf(event.command),
+      excluded: event.excludeFromContext === true,
+    };
+  }
+  if (event.type === 'bash_execution_end') {
+    return {
+      type: 'bash_end',
+      id: stringOf(event.id),
+      output: stringOf(event.output),
+      exitCode: typeof event.exitCode === 'number' ? event.exitCode : null,
+      cancelled: event.cancelled === true,
+    };
+  }
   if (event.type === 'bash_execution_update') {
     return { type: 'bash_output', id: stringOf(event.id), delta: stringOf(event.delta) };
   }

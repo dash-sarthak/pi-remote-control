@@ -13,11 +13,18 @@ describe('Given the result of a successful response', () => {
     ['resume_session', { session }],
     ['close_session', {}],
     ['heartbeat', {}],
-    ['get_history', { messages: [], from: 0, count: 0, fingerprint: '' }],
+    ['get_history', { messages: [], from: 0, count: 0, fingerprint: '', runningCommands: [] }],
     [
       'get_history',
-      { messages: [{ role: 'user', content: 'hi' }], from: 3, count: 4, fingerprint: 'ab' },
+      {
+        messages: [{ role: 'user', content: 'hi' }],
+        from: 3,
+        count: 4,
+        fingerprint: 'ab',
+        runningCommands: [{ id: 'b1', command: 'ls', excludeFromContext: false, output: 'a' }],
+      },
     ],
+    ['run_command', {}],
     ['pi_command', { data: null }],
     ['pi_command', { data: { messages: [] } }],
   ] as const;
@@ -37,11 +44,20 @@ describe('Given the result of a successful response', () => {
     ['close_session', null],
     ['heartbeat', null],
     ['get_history', {}],
-    ['get_history', { messages: 'none', from: 0, count: 0, fingerprint: '' }],
+    ['get_history', { messages: 'none', from: 0, count: 0, fingerprint: '', runningCommands: [] }],
     ['get_history', { messages: [] }],
-    ['get_history', { messages: [], from: '0', count: 0, fingerprint: '' }],
-    ['get_history', { messages: [], from: 0, count: 0, fingerprint: null }],
-    ['get_history', { messages: [{ role: 'user' }], from: 0, count: 0, fingerprint: '' }],
+    ['get_history', { messages: [], from: '0', count: 0, fingerprint: '', runningCommands: [] }],
+    ['get_history', { messages: [], from: 0, count: 0, fingerprint: null, runningCommands: [] }],
+    [
+      'get_history',
+      { messages: [{ role: 'user' }], from: 0, count: 0, fingerprint: '', runningCommands: [] },
+    ],
+    ['get_history', { messages: [], from: 0, count: 0, fingerprint: '' }],
+    [
+      'get_history',
+      { messages: [], from: 0, count: 0, fingerprint: '', runningCommands: [{ id: 'b1' }] },
+    ],
+    ['run_command', null],
     ['pi_command', {}],
   ] as const;
   for (const [type, result] of malformed) {
