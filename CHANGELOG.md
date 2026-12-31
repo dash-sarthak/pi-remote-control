@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ### Fixed
 
+- Adding photos to a message works in the Android app: the attach button now opens Android's picker. The app never answered the page's request for one, so the button did nothing.
 - The phone no longer sits for about 90 s on a connection that died without a close frame (a radio handoff, a carrier NAT rebind) before noticing. The bridge's pings freed only the laptop's side; the phone now sends a heartbeat request every 10 s and treats one that is unanswered by the next as a drop, so it reconnects and resyncs within at most 20 s.
 - Opening a chat with your own photos in it no longer downloads them at full size. The bridge's history already shrank tool screenshots to phone size; it now shrinks a user message's photos the same way (1280 px, JPEG). One conversation carried 4.1 MB of photos in 21 messages, and a first open downloaded all of it. The transcript pi keeps is unchanged: the bridge shrinks only the copy it sends.
 - The laptop no longer holds on to a stalled phone connection for about 90 s. The bridge now pings every phone every 10 s and drops one that does not answer, so its side of a dead mobile path (a radio handoff, a carrier NAT rebind) is freed within 20 s and the drop is logged as `disconnected an unresponsive phone`. The phone reconnects and resyncs as after any other drop; noticing the stall from the phone's own side is still to come.

@@ -87,6 +87,11 @@ started on the laptop reads as live here (the activity row shows its live label 
 settled summary), and the sideways gestures changed — tabs switch only by their buttons, and the
 drawer drag from closed starts only on the screen's left half or the composer, on every screen.
 
+The composer's **Add → Photo** opens Android's own picker: `MainActivity.ShellChrome` answers the
+WebView's `onShowFileChooser` with the picked uris, as PiChat's shell does. `PendingPick` holds the
+request while the picker is open and gives it exactly one answer (`null` when cancelled), because
+the WebView opens no further picker until the last request was answered.
+
 Every downloaded artifact is pinned by sha256 (`tools/fetch-tools.sh`); the android.jar, r8 and
 JUnit pins match PiChat's proven set, the JDK and build-tools pins match the vendors' published
 hashes. Downloads and extracts are gitignored. (`setup` is avoided as a script name: it collides
