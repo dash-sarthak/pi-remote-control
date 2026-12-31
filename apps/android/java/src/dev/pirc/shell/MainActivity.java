@@ -2,6 +2,7 @@ package dev.pirc.shell;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
@@ -23,6 +24,7 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -73,6 +75,10 @@ public final class MainActivity extends Activity {
   private PermissionRequest pendingCapture;
   /** Which runtime request the held capture belongs to. */
   private static final int ASK_CAMERA = 1;
+  /** The activity request that opens Android's picker. */
+  private static final int PICK_FILES = 1;
+  /** The page's file input while Android's picker is open. */
+  private final PendingPick<Uri[]> pendingPick = new PendingPick<>();
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
@@ -399,7 +405,10 @@ public final class MainActivity extends Activity {
     }
   }
 
-  /** The WebChrome client: grants the page's own origin the camera, after the runtime ask. */
+  /**
+   * The WebChrome client: grants the page's own origin the camera, after the runtime ask, and opens
+   * Android's picker for the page's file inputs.
+   */
   private final class ShellChrome extends WebChromeClient {
     @Override
     public void onPermissionRequest(PermissionRequest request) {
@@ -418,6 +427,46 @@ public final class MainActivity extends Activity {
       pendingCapture = request;
       requestPermissions(new String[] {Manifest.permission.CAMERA}, ASK_CAMERA);
     }
+
+    @Override
+    public boolean onShowFileChooser(
+        WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+      try {
+        startActivityForResult(params.createIntent(), PICK_FILES);
+      } catch (ActivityNotFoundException e) {
+        Log.w(TAG, "no app on this phone can pick files", e);
+        return false;
+      }
+      pendingPick.waitFor(callback::onReceiveValue);
+      return true;
+    }
+  }
+
+  @Override
+  protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+    if (requestCode != PICK_FILES || !pendingPick.answer(pickedFiles(resultCode, data))) {
+      super.onActivityResult(requestCode, resultCode, data);
+    }
+  }
+
+  /**
+   * @param resultCode how the picker ended
+   * @param data the picker's result; may be null
+   * @return every uri picked, several of them arriving as {@link ClipData}; null when cancelled
+   */
+  private static Uri[] pickedFiles(int resultCode, Intent data) {
+    if (resultCode != RESULT_OK || data == null) {
+      return null;
+    }
+    ClipData clip = data.getClipData();
+    if (clip == null) {
+      return WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+    }
+    Uri[] uris = new Uri[clip.getItemCount()];
+    for (int i = 0; i < uris.length; i++) {
+      uris[i] = clip.getItemAt(i).getUri();
+    }
+    return uris;
   }
 
   @Override
