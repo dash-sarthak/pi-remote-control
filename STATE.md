@@ -7,6 +7,34 @@ in-flight work; newest snapshot first. Keep the newest few snapshots here;
 move older ones to STATE-archive.md when the file sprawls (PiChat's 169 KB
 `pichat/STATE.md` gets the same treatment at its migration, #42).
 
+## Status snapshot (2026-12-31, afternoon) — #59 landed: the photo picker works; the phone runs protocol 4; next is #60
+
+**PR #94 (closes #59) made the attach button open Android's picker, and the
+new APK is on the phone, so the phone and the laptop's bridge both speak
+protocol 4. Next action: #60 (run your own commands in a laptop session from
+the app), then #95 (reconnect at once on return), then #53.**
+
+- **#59 as landed.** `ShellChrome.onShowFileChooser` in `MainActivity.java`
+  opens the picker; `PendingPick` gives each request exactly one answer. JVM
+  specs 38 → 42. On the phone, over the relay: cancel and pick again, a photo
+  answered correctly by a laptop session, a text file refused with "Attaching
+  … is not available over the bridge yet".
+- **Commit rule (PR #93, closes #92).** Commits are grouped by change, with
+  small messages; it is in AGENTS.md.
+- **New finding, #95.** The connection dropped both times the document picker
+  covered the app, and the chat took about 6 s to reconnect on return, because
+  the client waits out its retry delay. Why the connection drops there is not
+  known; the home screen and the photo picker did not cause it.
+- **Findings epic #15:** 7 of 8 closed; open #95.
+- **The relay certificate lapsed on 2026-12-26** while the laptop was off,
+  and renewed at the next boot (valid to 2027-01-06). It lapses again if the
+  laptop stays off for several days.
+- **Laptop clone:** the bridge restarted on 2026-12-30 on current code with pi
+  1.10.0. A leftover `.turbo/` failed `format:check`; it was moved out.
+- **Owner actions open:** #43 (branch protection, the `project` scope); #29
+  (sshd still runs; TCP 2222); #41 (recents banner or silent retry); the
+  slowness specifics for #16.
+
 ## Status snapshot (2026-12-22, late night) — #38 landed: the phone notices a stalled socket; next is #60
 
 **PR #89 (closes #38) added the app-level heartbeat: a `heartbeat` request
@@ -130,71 +158,6 @@ heartbeat); after that #60 (run your own commands) and the docs restructure
   protection, the `project` scope); #29 (sshd off, TCP 2222 closed); #41
   (recents banner or silent retry). #59 (photo picker) needs the laptop.
   The owner's slowness specifics for #16 are still to collect.
-- **Phone clone** on `main` after this PR, clean, `node_modules` in sync.
-
-## Status snapshot (2026-12-22, afternoon) — every TypeScript package on `node --test` (#69); #70 is the last slice of #66
-
-**PR #80 (closes #69) moved the bridge's specs to `node --test` in two tiers.
-With #67 and #68 before it, every TypeScript package now runs its specs
-compiled on plain node; only the root's `vitest` devDependency is left. Next
-action: #70 (remove turbo and that vitest, `apps/mobile` out of the gate,
-plain stage chains, the decision on record in PLAN/AGENTS/RUNBOOK).**
-
-- **#69 as landed (PR #80).** 187 → 187 cases: unit 120 (`test/unit/`, 11
-  files), contract 67 (`test/contract/`, 8 files). Boots per file 56 → 21
-  (counted from the old `beforeEach` fixtures; measured after with
-  `PIRC_TEST_BRIDGE_LOG=1`). Full uncached verify on the phone 173 s (was
-  206), peak 24 processes; bridge unit tier peak 14, contract 17. CI 2m21s
-  (was 2m34s).
-- **One server per file, where the cases allow it.** `bridge-auth` shares a
-  server and restarts the fixture once, after its pairing-lock case (the
-  wrong-code counter lives in memory until the bridge restarts);
-  `bridge-server` shares a scripted bridge with a `reset` between cases and
-  restarts for its two fake-pi cases (the registry fixes pi's command when
-  it is built); `ws-request-cli` shares one and forgets the CLI's secret
-  between cases; `bridge-liveness` shares one. Three files keep a server
-  per case because the server is what each case tests: `bridge-tls`,
-  `session-toolset`, `serve-cli`. Every restart carries a one-line reason in
-  the spec.
-- **Findings worth keeping.**
-  - `--conditions=compiled` is a command-line flag and is not inherited: a
-    spec child that runs a compiled CLI must carry it
-    (`apps/bridge/test/support/cli.ts`, `compiledCli`). Without it the child
-    fails with `ERR_MODULE_NOT_FOUND` on `@pirc/protocol`, since Node does
-    not strip types under `node_modules`.
-  - A fixture restarted on the same port fooled undici into reusing a pooled
-    keep-alive socket (`fetch failed: other side closed`); restarts take a
-    fresh port.
-  - `typeof x === true ? … : …` binds `typeof` first; narrow with an `if`
-    and `assert.fail` instead (`accepted`/`refusedPairing` in
-    `bridge-auth`).
-- **What #70 must decide or know:**
-  - Root scripts become plain chains; a per-package stage runs
-    `pnpm -r --workspace-concurrency=1 run <stage>`; stages format,
-    typecheck, compile, unit, contract, lint, each with a timeout. Turbo's
-    cache (and #40) go with it.
-  - **Tooling's specs are not tiered yet.** `compile-stage` (four `tsc`
-    runs, `node -e`) and `judge-scripts` (`node`, `git`) spawn children but
-    run under tooling's single `test` script. #66's tiers say they belong
-    to the contract stage: move them to `packages/tooling/test/contract/`
-    and split the scripts like bridge and client (then add tooling to
-    `TIERED` and `MAX_TEST_WORKERS` in `process-budget.test.ts` and to
-    `NODE_TEST_SCRIPTS` in `compile-stage.test.ts`), or record why they
-    stay in the unit stage.
-  - `apps/android` has `test` only (`build-client.sh` then `node --test`
-    over `test/*.test.mjs`) and no `compile`; a root `unit` stage running
-    `run test:unit` would skip it unless the stage maps to its `test` or
-    android gets its own line. Decide and record.
-  - `apps/mobile` (jest) leaves the gate; deleting it stays #17. After
-    that, `process-budget.test.ts` can drop the `--maxWorkers` branch of
-    `workerCap` and the `bash <script>` indirection (only android used it).
-  - PLAN.md's Checks row still names Vitest; the Compile stage row, AGENTS.md
-    Commands and RUNBOOK's "The compile stage" describe the gate as it runs
-    now and need the final shape.
-- **Owner actions open:** deploy the #65 build to the laptop's bridge (with
-  pi 1.10.0) and watch for `disconnected an unresponsive phone`; #43 (branch
-  protection, the `project` scope); #29 (sshd off, TCP 2222 closed); #41
-  (recents banner or silent retry). #59 (photo picker) needs the laptop.
 - **Phone clone** on `main` after this PR, clean, `node_modules` in sync.
 
 ## Status snapshot (2026-12-20, night) — owner parity report, app direction confirmed, pi 1.10.0
