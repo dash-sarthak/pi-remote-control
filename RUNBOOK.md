@@ -294,9 +294,10 @@ On first use it pairs itself, through the same `POST /pair` a phone uses. It iss
 **Verify:**
 
 - The first run logs `"msg":"ws-request paired with the bridge"`. Later runs do not.
-- The first line is always `{"type":"hello","protocolVersion":4}`.
+- The first line is always `{"type":"hello","protocolVersion":5}`.
 - Each request prints one `"type":"response"` line, and the exit code is 0 (`echo $?`).
 - With `--until-settled`, `"type":"event"` lines follow: `message_update` with the reply's text deltas, ending with `{"type":"event",…,"event":{"type":"agent_settled","aborted":false}}`.
+- `{"type":"run_command","sessionId":"…","command":"pwd"}` answers `{}` once the command has started. A `pi_command` of `{"type":"get_messages"}` then ends with a `bashExecution` message holding its output and `"exitCode":0`.
 - After `close_session`, the session is listed with `"live":false` and with the prompt as its `title`. `resume_session` makes it `"live":true` again, and a `pi_command` of `{"type":"get_messages"}` returns the earlier prompt.
 - A session started in a terminal (`cd` to the project, run `pi`, and send one message) also appears in `list_sessions`, and it can be resumed.
 

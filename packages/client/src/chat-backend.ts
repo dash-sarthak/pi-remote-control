@@ -1,4 +1,4 @@
-import type { PiEvent, ResultByRequest } from '@pirc/protocol';
+import type { PiEvent, ResultByRequest, RunningCommand } from '@pirc/protocol';
 import type { BridgeClient, ConnectionState, RequestWithoutId } from './bridge-client.js';
 import { ChatStore, type StoredMark } from './chat-store.js';
 import {
@@ -128,8 +128,17 @@ interface Track {
   synced: Synced | null;
   /** The chat's model, title and effort, as last read from pi. */
   parts: ChatParts | null;
-  /** Whether a run was going, as last heard from pi. */
+  /** Whether the agent was running, as last heard from pi. */
   running: boolean;
+  /** How many of the agent's runs have been heard to start or settle, to tell whether one did during a read. */
+  runNews: number;
+  /**
+   * The user's own commands still running, by id: as the last history read
+   * listed them, then kept current from their events.
+   */
+  commands: Map<string, RunningCommand>;
+  /** How many commands have been heard to start or end, to tell whether one did during a read. */
+  commandNews: number;
   /**
    * The `resume_session` that made the session's pi process live, sent or
    * answered; `null` when it is not known to be live (never resumed, closed
@@ -239,6 +248,51 @@ function introduce(open: readonly (HeardBlock | undefined)[]): WireEvent[] {
   return events;
 }
 
+/** The events that show a running command to a stream that starts after it did: its start and its output so far. */
+function introduceCommand(command: RunningCommand): WireEvent[] {
+  const { id, output } = command;
+  const start = {
+    type: 'bash_start',
+    id,
+    command: command.command,
+    excluded: command.excludeFromContext,
+  };
+  return output === '' ? [start] : [start, { type: 'bash_output', id, delta: output }];
+}
+
+/**
+ * Folds one of a user's command's events into the commands running.
+ *
+ * @returns Whether pi's transcript is the same after it: not once a command
+ *   ends, which stores it, nor for a command this backend never heard start.
+ */
+function hearCommand(track: Track, event: PiEvent): boolean {
+  const id = String(event.id);
+  if (event.type === 'bash_execution_update') {
+    const command = track.commands.get(id);
+    if (command === undefined) return false;
+    track.commands.set(id, { ...command, output: command.output + String(event.delta) });
+    return true;
+  }
+  track.commandNews += 1;
+  if (event.type === 'bash_execution_end') {
+    track.commands.delete(id);
+    return false;
+  }
+  track.commands.set(id, {
+    id,
+    command: String(event.command),
+    excludeFromContext: event.excludeFromContext === true,
+    output: '',
+  });
+  return true;
+}
+
+/** Whether anything of the chat's is running: the agent, or a command of the user's. */
+function isBusy(track: Track): boolean {
+  return track.running || track.commands.size > 0;
+}
+
 /**
  * pi's events that leave a transcript as it was, or only append to it with
  * `message_end` (pi's `docs/json.md`). Any other event (compaction, retries,
@@ -260,6 +314,13 @@ const KEEPS_HISTORY: ReadonlySet<string> = new Set([
   'queue_update',
   'session_info_changed',
   'thinking_level_changed',
+]);
+
+/** The events of a command the user runs (`run_command` in `@pirc/protocol`). */
+const COMMAND_EVENTS: ReadonlySet<string> = new Set([
+  'bash_execution_start',
+  'bash_execution_update',
+  'bash_execution_end',
 ]);
 
 /** Forgets a track's kept history, remembering it as last known. */
@@ -285,6 +346,11 @@ function isReplyEvent(event: PiEvent): boolean {
  * from just before the prompt, so a stream attached after the send replays
  * it from its start; a run already streaming when a stream attaches is
  * joined mid-reply, its open message introduced with what streamed so far.
+ *
+ * The user's own commands (`runBash`) belong to the same stream: a chat
+ * runs while its agent or any command does, and `settled` comes when the
+ * last of them ends. A stream that starts while a command runs shows it with
+ * its output so far, whichever phone started it, after a reconnect too.
  *
  * A chat's history is read from the bridge once and then kept current from
  * pi's events, so sending, reattaching after a run, and coming back to the
@@ -331,6 +397,8 @@ export class ChatBackend {
         const track = this.trackOf(sessionId);
         forgetHistory(track);
         track.live = null;
+        track.running = false;
+        track.commands.clear();
       }),
     ];
   }
@@ -525,19 +593,44 @@ export class ChatBackend {
     const messages = await this.history(id);
     const track = this.trackOf(id);
     track.parts = partsOf(state);
-    track.recording = { messages, ...track.parts, events: [] };
+    track.recording = {
+      messages,
+      ...track.parts,
+      events: [...track.commands.values()].flatMap(introduceCommand),
+    };
+    // A command that ends before pi's `agent_start` is heard must not settle the chat.
+    track.running = true;
+    const notStarted = (): void => {
+      track.recording = null;
+      track.running = false;
+    };
     try {
       const disposition = await this.sendPrompt(id, message);
-      if (disposition === 'handled') track.recording = null;
+      if (disposition === 'handled') notStarted();
       return { queued: disposition === 'queued' };
     } catch (error) {
-      track.recording = null;
+      notStarted();
       throw error;
     }
   }
 
   /**
-   * Stops the chat's run. Messages still queued are taken off the queue first.
+   * Runs a shell command of the user's own in the chat's folder on the
+   * laptop, and returns once it has started; streams follow it to its end.
+   *
+   * @param excluded - Whether its output is kept from the model.
+   */
+  async runBash(id: string, command: string, excluded: boolean): Promise<void> {
+    await this.liveRequest(id, {
+      type: 'run_command',
+      sessionId: id,
+      command,
+      excludeFromContext: excluded,
+    });
+  }
+
+  /**
+   * Stops the chat's run and the user's commands. Messages still queued are taken off the queue first.
    *
    * @returns The queued messages the stop handed back, steering first.
    */
@@ -548,6 +641,7 @@ export class ChatBackend {
           Array.isArray(list) ? list.map((each) => String(each)) : [],
         )
       : [];
+    if (this.trackOf(id).commands.size > 0) await this.piCommand(id, { type: 'abort_bash' });
     await this.piCommand(id, { type: 'abort' });
     return restored;
   }
@@ -609,9 +703,9 @@ export class ChatBackend {
       this.lastKnown(id).then(
         (known) => {
           if (known === null || answered || !track.listeners.has(listener)) return;
-          const first = this.snapshot(known, known.running);
+          const first = this.opening(track, known, known.running);
           shown = JSON.stringify(first);
-          onEvent(first);
+          for (const event of first) onEvent(event);
         },
         () => {
           // A store that cannot be read only means no early snapshot; the bridge's follows.
@@ -624,9 +718,9 @@ export class ChatBackend {
           const running = listener.runningSeen ?? parts.running;
           listener.phase = 'live';
           listener.joining = running;
-          const snapshot = this.snapshot(parts, running);
-          if (JSON.stringify(snapshot) !== shown) onEvent(snapshot);
-          if (!running) {
+          const opening = this.opening(track, parts, running);
+          if (JSON.stringify(opening) !== shown) for (const event of opening) onEvent(event);
+          if (!running && track.commands.size === 0) {
             onEvent({ type: 'settled' });
             listener.end(true);
           }
@@ -699,6 +793,15 @@ export class ChatBackend {
     return { ...parts, messages, running: state.isStreaming === true };
   }
 
+  /** What a stream starts with: the chat's snapshot, then the user's commands still running. */
+  private opening(track: Track, parts: SnapshotParts, running: boolean): WireEvent[] {
+    const commands = [...track.commands.values()];
+    return [
+      this.snapshot(parts, running || commands.length > 0),
+      ...commands.flatMap(introduceCommand),
+    ];
+  }
+
   private snapshot(parts: SnapshotParts, running: boolean): WireEvent {
     return {
       type: 'snapshot',
@@ -714,10 +817,15 @@ export class ChatBackend {
   private heard(sessionId: string, event: PiEvent): void {
     const track = this.trackOf(sessionId);
     track.heardCount += 1;
-    if (event.type === 'agent_start') track.running = true;
-    if (event.type === 'agent_settled') track.running = false;
+    if (event.type === 'agent_start' || event.type === 'agent_settled') {
+      track.running = event.type === 'agent_start';
+      track.runNews += 1;
+    }
+    const keepsHistory = COMMAND_EVENTS.has(event.type)
+      ? hearCommand(track, event)
+      : KEEPS_HISTORY.has(event.type);
     if (track.history !== null) {
-      if (!KEEPS_HISTORY.has(event.type)) {
+      if (!keepsHistory) {
         forgetHistory(track);
       } else if (event.type === 'message_end') {
         const message = wireMessage(event.message);
@@ -737,12 +845,16 @@ export class ChatBackend {
     const wired = wireEvent(event);
     if (event.type === 'message_end' && isReplyEvent(event)) track.open = null;
     if (wired === null) return;
-    const timed = track.timer(wired);
+    // The chat settles when the last of the agent and the user's commands ends.
+    const settles =
+      (event.type === 'agent_settled' || event.type === 'bash_execution_end') && !isBusy(track);
+    const timed = track.timer(wired).filter((each) => each.type !== 'settled');
+    if (settles) timed.push(...track.timer({ type: 'settled' }));
     track.recording?.events.push(...timed);
     for (const listener of [...track.listeners]) {
       if (listener.phase === 'live') this.deliverTo(listener, event, timed, track.open);
     }
-    if (timed.some((each) => each.type === 'settled')) {
+    if (settles) {
       track.recording = null;
       if (track.synced !== null || track.history !== null) {
         this.inBackground(this.readAfterRun(sessionId));
@@ -829,6 +941,9 @@ export class ChatBackend {
         synced: null,
         parts: null,
         running: false,
+        runNews: 0,
+        commands: new Map(),
+        commandNews: 0,
         live: null,
         heardCount: 0,
         listeners: new Set(),
@@ -853,8 +968,13 @@ export class ChatBackend {
   }
 
   private async state(id: string): Promise<PiState> {
+    const track = this.trackOf(id);
+    const newsBefore = track.runNews;
     const data = await this.piCommand(id, { type: 'get_state' });
-    return isRecord(data) ? data : {};
+    const state: PiState = isRecord(data) ? data : {};
+    // A run heard to start or settle meanwhile is newer than the answer, or agrees with it.
+    if (track.runNews === newsBefore) track.running = state.isStreaming === true;
+    return state;
   }
 
   /** The chat's messages: a copy of the kept history, or read with {@link ChatBackend.sync}. */
@@ -872,6 +992,10 @@ export class ChatBackend {
    * reach the phone before the answer does; with none in between, the
    * answer is the transcript as it stands, and every later event follows it
    * on the socket, in order.
+   *
+   * The answer also lists the user's commands still running. One heard to
+   * start or end while the read was in flight may be missing from it, or be
+   * listed though it ended, so the chat is then read again.
    */
   private async sync(id: string): Promise<WireMessage[]> {
     const track = this.trackOf(id);
@@ -887,6 +1011,7 @@ export class ChatBackend {
     }
     const base = track.synced;
     const heardBefore = track.heardCount;
+    const commandNewsBefore = track.commandNews;
     const answer = await this.liveRequest(
       id,
       base === null
@@ -910,6 +1035,8 @@ export class ChatBackend {
     if (track.heardCount === heardBefore) track.history = [...messages];
     else forgetHistory(track);
     track.lastKnown = messages;
+    track.commands = new Map(answer.runningCommands.map((command) => [command.id, command]));
+    if (track.commandNews !== commandNewsBefore) return this.sync(id);
     this.inBackground(this.save(id));
     return [...messages];
   }

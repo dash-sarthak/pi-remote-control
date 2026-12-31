@@ -100,6 +100,26 @@ describe('Given a real pi process in RPC mode', () => {
     assert.equal(typeof data?.sessionId, 'string');
   });
 
+  it('when a command names its id and has no deadline, then its events carry that id and it may outlast the default deadline', async () => {
+    const pi = await startFakePi(
+      `process.stdin.once('data', (line) => {
+        const { id } = JSON.parse(line);
+        console.log(JSON.stringify({ type: 'bash_execution_update', id, delta: 'x' }));
+        setTimeout(() => console.log(JSON.stringify({ type: 'response', id, command: 'bash', success: true })), 200);
+        process.stdin.on('end', () => process.exit());
+      });`,
+      50,
+    );
+    const ids: unknown[] = [];
+    pi.onEvent((event) => ids.push(event.id));
+    const response = await pi.request(
+      { type: 'bash', command: 'sleep' },
+      { id: 'mine', timeoutMs: null },
+    );
+    assert.equal(response.id, 'mine');
+    assert.deepEqual(ids, ['mine']);
+  });
+
   it('when several commands are in flight, then each caller receives its own response', async () => {
     const pi = await startRealPi();
     const [state, commands, stats] = await Promise.all([

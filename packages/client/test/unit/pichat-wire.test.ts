@@ -160,6 +160,25 @@ describe('Given pi stream events', () => {
   });
 
   it('when a command of yours streams, then its output carries its id', () => {
+    assert.deepEqual(
+      wireEvent({
+        type: 'bash_execution_start',
+        id: 'b1',
+        command: 'ls',
+        excludeFromContext: true,
+      }),
+      { type: 'bash_start', id: 'b1', command: 'ls', excluded: true },
+    );
+    assert.deepEqual(
+      wireEvent({
+        type: 'bash_execution_end',
+        id: 'b1',
+        output: 'hi\n',
+        exitCode: null,
+        cancelled: true,
+      }),
+      { type: 'bash_end', id: 'b1', output: 'hi\n', exitCode: null, cancelled: true },
+    );
     assert.deepEqual(wireEvent({ type: 'bash_execution_update', id: 'b1', delta: 'hi\n' }), {
       type: 'bash_output',
       id: 'b1',

@@ -1,13 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import type {
   PiCommand,
   PiEvent,
   ProjectSummary,
+  RunningCommand,
   SessionClosedReason,
   SessionSummary,
 } from '@pirc/protocol';
 import { forComponent, type Logger } from '../logging/logger.js';
-import { PiRpcClient } from '../pi-rpc/client.js';
+import { PiRpcClient, PiRpcCommandError } from '../pi-rpc/client.js';
 import { isObject } from '../pi-rpc/records.js';
 import { BridgeRequestError } from './errors.js';
 import { listStoredSessions, UNTITLED_SESSION, type StoredSession } from './session-store.js';
@@ -52,6 +54,14 @@ export const SESSION_PI_FLAGS: readonly string[] = [
  */
 export const DIALOG_METHODS: readonly string[] = ['select', 'confirm', 'input', 'editor'];
 
+/**
+ * How much of a user's command's output, in characters, is sent while it
+ * runs. A command that prints without end would otherwise fill the phone's
+ * connection; past this the phone hears nothing more until the command's
+ * end, which carries the output pi stores.
+ */
+export const LIVE_OUTPUT_LIMIT = 256 * 1024;
+
 /** Options for {@link SessionRegistry}. */
 export interface SessionRegistryOptions {
   /** Absolute, symlink-resolved project directories sessions may run in. */
@@ -74,6 +84,8 @@ interface LiveSession {
   /** Title and time to report while pi has not written the session file yet. */
   readonly title: string;
   readonly startedAt: number;
+  /** The user's commands still running, by id. */
+  readonly commands: Map<string, RunningCommand>;
   closing: boolean;
 }
 
@@ -191,7 +203,50 @@ export class SessionRegistry {
   }
 
   /**
-   * Registers `listener` for every pi event of every live session, in each session's stream order.
+   * Starts a shell command of the user's own in a live session's project and
+   * returns without waiting for it: its `bash_execution_*` events (see
+   * `PiEvent` in `@pirc/protocol`) reach {@link onEvent} listeners, and pi
+   * stores its result in the session. It has no deadline; pi's `abort_bash`
+   * stops it.
+   *
+   * @param excludeFromContext - Whether its output is kept from the model.
+   * @throws {BridgeRequestError} `session_not_live` when the session has no pi process.
+   */
+  runCommand(sessionId: string, command: string, excludeFromContext: boolean): void {
+    const session = this.requireLive(sessionId);
+    const id = `command-${randomUUID()}`;
+    session.commands.set(id, { id, command, excludeFromContext, output: '' });
+    this.logger.info({ sessionId, commandId: id }, 'user command started');
+    this.emit(sessionId, { type: 'bash_execution_start', id, command, excludeFromContext });
+    session.client
+      .request({ type: 'bash', command, excludeFromContext }, { id, timeoutMs: null })
+      .then(
+        ({ data }) => {
+          this.endCommand(session, id, isObject(data) ? data : {});
+        },
+        (error: unknown) => {
+          this.logger.warn({ err: error, sessionId, commandId: id }, 'user command failed');
+          this.endCommand(
+            session,
+            id,
+            error instanceof PiRpcCommandError ? { output: error.message } : { cancelled: true },
+          );
+        },
+      );
+  }
+
+  /**
+   * The user's commands still running in a live session, oldest first.
+   *
+   * @throws {BridgeRequestError} `session_not_live` when the session has no pi process.
+   */
+  runningCommands(sessionId: string): RunningCommand[] {
+    return [...this.requireLive(sessionId).commands.values()];
+  }
+
+  /**
+   * Registers `listener` for every event of every live session, in each session's stream order:
+   * pi's, and the start and end of the user's commands ({@link runCommand}).
    *
    * @returns A function that removes the listener.
    */
@@ -273,14 +328,26 @@ export class SessionRegistry {
       await client.close();
       throw error;
     }
-    const session: LiveSession = { id, cwd, client, title, startedAt, closing: false };
+    const session: LiveSession = {
+      id,
+      cwd,
+      client,
+      title,
+      startedAt,
+      commands: new Map(),
+      closing: false,
+    };
     this.live.set(id, session);
     client.onEvent((event) => {
       if (isDialogRequest(event)) this.cancelDialog(session, event);
-      for (const listener of this.eventListeners) listener(id, event);
+      const heard = withinLiveLimit(session, event);
+      if (heard !== null) this.emit(id, heard);
     });
     void client.exited.then((exit) => {
       this.live.delete(id);
+      for (const commandId of [...session.commands.keys()]) {
+        this.endCommand(session, commandId, { cancelled: true });
+      }
       const reason: SessionClosedReason = session.closing ? 'closed' : 'exited';
       this.logger[reason === 'closed' ? 'info' : 'warn'](
         { sessionId: id, ...exit },
@@ -289,6 +356,39 @@ export class SessionRegistry {
       for (const listener of this.closedListeners) listener(id, reason);
     });
     return session;
+  }
+
+  private emit(sessionId: string, event: PiEvent): void {
+    for (const listener of this.eventListeners) listener(sessionId, event);
+  }
+
+  /**
+   * Announces the end of a user's command, once: the pi process's exit and
+   * the command's own failure both report it.
+   *
+   * @param result - pi's `BashResult`; a missing output is the output heard so far.
+   */
+  private endCommand(
+    session: LiveSession,
+    id: string,
+    result: Readonly<Record<string, unknown>>,
+  ): void {
+    const running = session.commands.get(id);
+    if (running === undefined) return;
+    session.commands.delete(id);
+    const exitCode = typeof result.exitCode === 'number' ? result.exitCode : null;
+    const cancelled = result.cancelled === true;
+    this.logger.info(
+      { sessionId: session.id, commandId: id, exitCode, cancelled },
+      'user command ended',
+    );
+    this.emit(session.id, {
+      type: 'bash_execution_end',
+      id,
+      output: typeof result.output === 'string' ? result.output : running.output,
+      exitCode,
+      cancelled,
+    });
   }
 
   /** Answers a blocking extension dialog with `cancelled: true` so the session never waits on a person. */
@@ -344,6 +444,22 @@ function liveSummary(session: LiveSession): SessionSummary {
     modified: session.startedAt,
     live: true,
   };
+}
+
+/**
+ * Adds a user's command's output to what is kept of it, and cuts the event
+ * at {@link LIVE_OUTPUT_LIMIT}.
+ *
+ * @returns The event to send, `null` once the limit is reached; any other event as it is.
+ */
+function withinLiveLimit(session: LiveSession, event: PiEvent): PiEvent | null {
+  if (event.type !== 'bash_execution_update' || typeof event.id !== 'string') return event;
+  const running = session.commands.get(event.id);
+  if (running === undefined || typeof event.delta !== 'string') return event;
+  const delta = event.delta.slice(0, LIVE_OUTPUT_LIMIT - running.output.length);
+  if (delta === '') return null;
+  session.commands.set(running.id, { ...running, output: running.output + delta });
+  return { ...event, delta };
 }
 
 function sessionIdOf(state: unknown): string {

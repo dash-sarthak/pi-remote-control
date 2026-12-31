@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, afterEach, before, describe, it } from 'node:test';
 import {
@@ -380,6 +381,203 @@ describe('Given a reply already streaming when the app attaches', () => {
     assert.equal(streamedText(rest), 'Hello from pi.');
     assert.equal(types(rest).at(-2), 'message_end');
     assert.equal(types(rest).at(-1), 'settled');
+  });
+});
+
+/** A shell command that prints `one`, waits for the file `go` in the project, then prints `two`. */
+const WAITING = 'echo one; while [ ! -e go ]; do sleep 0.05; done; echo two; echo > done';
+
+/** Lets every {@link WAITING} command in the project finish. */
+async function go(subject: TestBridge): Promise<void> {
+  await writeFile(join(subject.project, 'go'), '');
+}
+
+/** Follows a chat in the background, collecting its events. */
+function follow(
+  backend: ChatBackend,
+  id: string,
+): { events: WireEvent[]; ended: Promise<boolean> } {
+  const events: WireEvent[] = [];
+  const ended = backend.attach(id, (event) => events.push(event), new AbortController().signal);
+  return { events, ended };
+}
+
+/** What the last snapshot and the command events after it say of the user's commands. */
+function shownCommands(events: readonly WireEvent[]): unknown[] {
+  const from = types(events).lastIndexOf('snapshot');
+  const shown = new Map<unknown, Record<string, unknown>>();
+  for (const event of events.slice(from + 1)) {
+    if (event.type === 'bash_start') {
+      shown.set(event.id, { command: event.command, output: '', running: true });
+    }
+    const command = shown.get(event.id);
+    if (command === undefined) continue;
+    if (event.type === 'bash_output') command.output = String(command.output) + String(event.delta);
+    if (event.type === 'bash_end') Object.assign(command, { output: event.output, running: false });
+  }
+  return [...shown.values()];
+}
+
+describe('Given a command of their own the user runs from the app', () => {
+  afterEach(async () => {
+    for (const name of ['go', 'done']) await rm(join(bridge.project, name), { force: true });
+  });
+
+  it('when attached after starting it, then the stream shows it running, then its result, and settles', async () => {
+    const subject = await start();
+    const client = await connect(subject);
+    const backend = new ChatBackend({ client });
+    const { id } = await backend.create(subject.project, null);
+    await backend.runBash(id, WAITING, true);
+    const { events, ended } = follow(backend, id);
+    await untilTrue(
+      () => events.some((event) => event.type === 'bash_output'),
+      'the output so far',
+    );
+    assertMatches(events[0], { type: 'snapshot', running: true, messages: [] });
+    assert.deepEqual(shownCommands(events), [{ command: WAITING, output: 'one\n', running: true }]);
+    assertMatches(
+      events.find((event) => event.type === 'bash_start'),
+      { excluded: true },
+    );
+    await go(subject);
+    assert.equal(await ended, true);
+    assertMatches(events.at(-2), {
+      type: 'bash_end',
+      output: 'one\ntwo\n',
+      exitCode: 0,
+      cancelled: false,
+    });
+    assert.equal(events.at(-1)?.type, 'settled');
+    const again = await attachAll(backend, id);
+    const messages = await stored(client, id);
+    assertMatches(messages[0], { role: 'bash', command: WAITING, excluded: true });
+    assertMatches(again.events.at(-2), { type: 'snapshot', running: false, messages });
+  });
+
+  it('when it prints nothing, then the chat still shows it the next time it is opened', async () => {
+    const { subject, client, backend, id } = await chatWithToolRun();
+    await backend.runBash(id, 'true', false);
+    await untilTrue(
+      async () => (await stored(client, id)).at(-1)?.role === 'bash',
+      'pi stored the command',
+    );
+    const { events } = await attachAll(backend, id);
+    assertMatches(events.at(-2), { type: 'snapshot', messages: await stored(client, id) });
+    assert.equal(subject.model.requestCount(), 2);
+  });
+
+  it('when the connection drops while it runs, then a reattach shows its output so far and follows it to the end', async () => {
+    const subject = await start();
+    const client = await connect(subject);
+    const backend = new ChatBackend({ client });
+    const { id } = await backend.create(subject.project, null);
+    await backend.runBash(id, WAITING, false);
+    const first = follow(backend, id);
+    await untilTrue(() => first.events.some((event) => event.type === 'bash_output'), 'output');
+    await subject.restartServer();
+    assert.equal(await first.ended, false);
+    const second = follow(backend, id);
+    await untilEqual(() => client.state.status, 'open');
+    await untilTrue(() => historyReads(subject) >= 2, 'the history was read again');
+    await go(subject);
+    assert.equal(await second.ended, true);
+    assertMatches(second.events[0], { type: 'snapshot', running: true });
+    assert.deepEqual(shownCommands(second.events), [
+      { command: WAITING, output: 'one\ntwo\n', running: false },
+    ]);
+  });
+
+  it('when it finishes while the phone is disconnected, then a reattach shows the stored result, settled', async () => {
+    const subject = await start();
+    const client = await connect(subject);
+    const backend = new ChatBackend({ client });
+    const { id } = await backend.create(subject.project, null);
+    await backend.runBash(id, WAITING, false);
+    const first = follow(backend, id);
+    await untilTrue(() => first.events.some((event) => event.type === 'bash_output'), 'output');
+    await subject.stopServer();
+    await go(subject);
+    await untilTrue(() => existsSync(join(subject.project, 'done')), 'the command finished');
+    await subject.restartServer();
+    const { settled, events } = await attachAll(backend, id);
+    assert.equal(settled, true);
+    const snapshot = events[types(events).lastIndexOf('snapshot')];
+    assertMatches(snapshot, { running: false, messages: await stored(client, id) });
+    assertMatches((snapshot?.messages as unknown[]).at(-1), {
+      role: 'bash',
+      output: 'one\ntwo\n',
+    });
+  });
+
+  it('when it runs during a reply that ends first, then the stream settles only once it has ended too', async () => {
+    const subject = await start({ turns: [{ text: ['Hello ', 'there.'], holdAfter: 1 }] });
+    const client = await connect(subject);
+    const backend = new ChatBackend({ client });
+    const { id } = await backend.create(subject.project, null);
+    await backend.prompt(id, 'Hi', []);
+    const { events, ended } = follow(backend, id);
+    await untilTrue(() => streamedText(events) === 'Hello ', 'the reply began');
+    await backend.runBash(id, WAITING, false);
+    subject.model.release();
+    await untilTrue(() => events.some((event) => event.type === 'message_end'), 'the reply ended');
+    await untilEqual(async () => {
+      const { data } = await client.request({
+        type: 'pi_command',
+        sessionId: id,
+        command: { type: 'get_state' },
+      });
+      return (data as { isStreaming: boolean }).isStreaming;
+    }, false);
+    assert.ok(!types(events).includes('settled'));
+    await go(subject);
+    assert.equal(await ended, true);
+    assert.deepEqual(types(events).slice(-2), ['bash_end', 'settled']);
+  });
+
+  it('when a prompt is sent while it runs, then it starts a run and the stream shows both to their ends', async () => {
+    const subject = await start();
+    const client = await connect(subject);
+    const backend = new ChatBackend({ client });
+    const { id } = await backend.create(subject.project, null);
+    await backend.runBash(id, WAITING, false);
+    assert.deepEqual(await backend.prompt(id, 'Hi', []), { queued: false });
+    const { events, ended } = follow(backend, id);
+    await untilTrue(() => types(events).includes('message_end'), 'the reply ended');
+    await go(subject);
+    assert.equal(await ended, true);
+    assert.equal(streamedText(events), 'Hello there.');
+    assert.deepEqual(shownCommands(events), [
+      { command: WAITING, output: 'one\ntwo\n', running: false },
+    ]);
+    assert.equal(types(events).filter((type) => type === 'settled').length, 1);
+  });
+
+  it('when the user stops the chat, then the command is stopped and the stream settles', async () => {
+    const subject = await start();
+    const backend = await backendOn(subject);
+    const { id } = await backend.create(subject.project, null);
+    await backend.runBash(id, WAITING, false);
+    const { events, ended } = follow(backend, id);
+    await untilTrue(() => types(events).includes('bash_output'), 'output');
+    assert.deepEqual(await backend.abort(id), []);
+    assert.equal(await ended, true);
+    assertMatches(events.at(-2), { type: 'bash_end', cancelled: true });
+  });
+
+  it('when another phone runs it, then this phone sees it running', async () => {
+    const subject = await start();
+    const backend = await backendOn(subject);
+    const other = await backendOn(subject);
+    const { id } = await backend.create(subject.project, null);
+    await attachAll(other, id);
+    await backend.runBash(id, WAITING, false);
+    await untilTrue(() => subject.requests().includes('run_command'), 'the command started');
+    const { events, ended } = follow(other, id);
+    await untilTrue(() => types(events).includes('bash_output'), 'output');
+    await go(subject);
+    assert.equal(await ended, true);
+    assertMatches(shownCommands(events), [{ command: WAITING, running: false }]);
   });
 });
 

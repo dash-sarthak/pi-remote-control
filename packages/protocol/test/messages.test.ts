@@ -19,6 +19,8 @@ describe('Given a message the phone sent to the bridge', () => {
     { type: 'get_history', id: 'r1', sessionId: 's1' },
     { type: 'get_history', id: 'r1', sessionId: 's1', since: { count: 0, fingerprint: '' } },
     { type: 'get_history', id: 'r1', sessionId: 's1', since: { count: 12, fingerprint: 'ab' } },
+    { type: 'run_command', id: 'r1', sessionId: 's1', command: 'ls -la' },
+    { type: 'run_command', id: 'r1', sessionId: 's1', command: 'ls', excludeFromContext: true },
     { type: 'pi_command', id: 'r1', sessionId: 's1', command: { type: 'get_state' } },
   ]) {
     it(`when it is a well-formed ${JSON.stringify(message)}, then it parses to that request`, () => {
@@ -38,12 +40,13 @@ describe('Given a message the phone sent to the bridge', () => {
         'list_sessions',
         'pi_command',
         'resume_session',
+        'run_command',
       ].sort(),
     );
   });
 
-  it('when the heartbeat request was added, then the protocol version became 4', () => {
-    assert.equal(PROTOCOL_VERSION, 4);
+  it('when the run_command request was added, then the protocol version became 5', () => {
+    assert.equal(PROTOCOL_VERSION, 5);
   });
 
   it('when a request carries unknown extra fields, then it still parses', () => {
@@ -83,6 +86,17 @@ describe('Given a message the phone sent to the bridge', () => {
       'get_history whose since has no fingerprint',
       { type: 'get_history', id: 'r12', sessionId: 's1', since: { count: 2 } },
       'r12',
+    ],
+    ['run_command without sessionId', { type: 'run_command', id: 'r13', command: 'ls' }, 'r13'],
+    [
+      'run_command with a blank command',
+      { type: 'run_command', id: 'r14', sessionId: 's1', command: '  ' },
+      'r14',
+    ],
+    [
+      'run_command whose excludeFromContext is not a boolean',
+      { type: 'run_command', id: 'r15', sessionId: 's1', command: 'ls', excludeFromContext: 1 },
+      'r15',
     ],
     ['pi_command without command', { type: 'pi_command', id: 'r6', sessionId: 's1' }, 'r6'],
     [

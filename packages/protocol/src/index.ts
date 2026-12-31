@@ -13,8 +13,9 @@
  * 2: connections must authenticate (see `./pairing.ts`).
  * 3: `get_history`, the transcript with user photos and tool images shrunk for the phone.
  * 4: `heartbeat`, which the phone sends to notice a stalled socket.
+ * 5: `run_command`, the user's own shell commands, and `runningCommands` in `get_history`.
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /** A project directory the bridge allows sessions in. */
 export interface ProjectSummary {
@@ -59,6 +60,17 @@ export interface HistoryMark {
   readonly fingerprint: string;
 }
 
+/** A shell command the user started in a session with `run_command`, still running. */
+export interface RunningCommand {
+  /** The bridge's id for it, which its `bash_execution_*` events carry. */
+  readonly id: string;
+  readonly command: string;
+  /** True when its output is kept from the model (terminal pi's `!!`). */
+  readonly excludeFromContext: boolean;
+  /** Every `delta` its `bash_execution_update` events carried so far, joined. */
+  readonly output: string;
+}
+
 /**
  * A `get_history` answer: pi's messages from index `from` on (all of them
  * when `from` is 0), and the mark of the whole history, `count` messages
@@ -67,10 +79,16 @@ export interface HistoryMark {
  * fingerprint; otherwise (pi compacted or rewrote them, or `since` names
  * more than pi holds) it is 0 and every message comes back.
  * `from + messages.length === count`.
+ *
+ * `runningCommands` are the user's commands that have not ended yet; an
+ * ended one is a `bashExecution` message instead. The two are read one
+ * after the other, so a phone that hears a command start or end between its
+ * request and this answer asks again.
  */
 export interface HistoryResult extends HistoryMark {
   readonly messages: readonly unknown[];
   readonly from: number;
+  readonly runningCommands: readonly RunningCommand[];
 }
 
 /** A pi RPC command forwarded verbatim to a session's pi process (pi's `docs/rpc-commands.md`). */
@@ -79,7 +97,17 @@ export interface PiCommand {
   readonly [field: string]: unknown;
 }
 
-/** A pi RPC event forwarded verbatim from a session's pi process (pi's `docs/json.md`). */
+/**
+ * A pi RPC event forwarded from a session's pi process (pi's `docs/json.md`),
+ * or one of the two the bridge adds around pi's `bash_execution_update` for
+ * a command the user runs (`run_command`), because pi announces neither its
+ * start nor its end:
+ *
+ * - `bash_execution_start`: `{ id, command, excludeFromContext }`.
+ * - `bash_execution_end`: `{ id, output, exitCode, cancelled }`. `output` is
+ *   the whole output as pi stores it (its end, when long); `exitCode` is
+ *   `null` when the command was stopped or could not run.
+ */
 export interface PiEvent {
   readonly type: string;
   readonly [field: string]: unknown;
@@ -94,6 +122,7 @@ export const CLIENT_REQUEST_TYPES = [
   'resume_session',
   'close_session',
   'get_history',
+  'run_command',
   'pi_command',
 ] as const;
 
@@ -119,6 +148,11 @@ export type ClientRequestType = (typeof CLIENT_REQUEST_TYPES)[number];
  *   screenshots. With `since` (a {@link HistoryMark} from an earlier answer) only the
  *   messages after it come back, when pi still holds exactly the messages it marks; see
  *   {@link HistoryResult}.
+ * - `run_command`: run a shell command of the user's own in a live session's project, as
+ *   terminal pi's `!` does. Answered once it has started; it may run for any length of time
+ *   and outlives the connection. Every phone hears it as `bash_execution_*` events (see
+ *   {@link PiEvent}), and pi stores its result in the session. With `excludeFromContext`
+ *   (terminal pi's `!!`) the model never sees it. pi's `abort_bash` stops it.
  * - `pi_command`: send one pi RPC command to a live session; the result is pi's `data`.
  */
 export type ClientRequest =
@@ -133,6 +167,13 @@ export type ClientRequest =
       readonly id: string;
       readonly sessionId: string;
       readonly since?: HistoryMark;
+    }
+  | {
+      readonly type: 'run_command';
+      readonly id: string;
+      readonly sessionId: string;
+      readonly command: string;
+      readonly excludeFromContext?: boolean;
     }
   | {
       readonly type: 'pi_command';
@@ -150,6 +191,7 @@ export interface ResultByRequest {
   resume_session: { readonly session: SessionSummary };
   close_session: Record<string, never>;
   get_history: HistoryResult;
+  run_command: Record<string, never>;
   pi_command: { readonly data: unknown };
 }
 
@@ -264,6 +306,16 @@ export function parseClientRequest(value: unknown): ParsedClientRequest {
             id,
             'get_history "since" must be { count: a whole number ≥ 0, fingerprint: a string }',
           );
+    case 'run_command':
+      if (!isNonEmptyString(value.sessionId)) {
+        return reject(id, 'run_command needs a non-empty string "sessionId"');
+      }
+      if (!isNonEmptyString(value.command) || value.command.trim() === '') {
+        return reject(id, 'run_command needs a "command" string that is not blank');
+      }
+      return value.excludeFromContext === undefined || typeof value.excludeFromContext === 'boolean'
+        ? accept(value)
+        : reject(id, 'run_command "excludeFromContext" must be a boolean');
     case 'pi_command':
       if (!isNonEmptyString(value.sessionId)) {
         return reject(id, 'pi_command needs a non-empty string "sessionId"');
@@ -329,13 +381,16 @@ export function isResultFor<T extends ClientRequestType>(
       return isSessionSummary(value.session);
     case 'heartbeat':
     case 'close_session':
+    case 'run_command':
       return true;
     case 'get_history':
       return (
         Array.isArray(value.messages) &&
         isHistoryMark(value) &&
         isCount(value.from) &&
-        value.from + value.messages.length === value.count
+        value.from + value.messages.length === value.count &&
+        Array.isArray(value.runningCommands) &&
+        value.runningCommands.every(isRunningCommand)
       );
     case 'pi_command':
       return 'data' in value;
@@ -376,6 +431,16 @@ export function isSessionSummary(value: unknown): value is SessionSummary {
  */
 export function isHistoryMark(value: unknown): value is HistoryMark {
   return isObject(value) && isCount(value.count) && typeof value.fingerprint === 'string';
+}
+
+function isRunningCommand(value: unknown): value is RunningCommand {
+  return (
+    isObject(value) &&
+    isNonEmptyString(value.id) &&
+    typeof value.command === 'string' &&
+    typeof value.excludeFromContext === 'boolean' &&
+    typeof value.output === 'string'
+  );
 }
 
 function isCount(value: unknown): value is number {
