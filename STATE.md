@@ -7,6 +7,30 @@ in-flight work; newest snapshot first. Keep the newest few snapshots here;
 move older ones to STATE-archive.md when the file sprawls (PiChat's 169 KB
 `pichat/STATE.md` gets the same treatment at its migration, #42).
 
+## Status snapshot (2026-12-31, evening) — #60 landed: your own commands run from the app; next is #95
+
+**PR #98 (closes #60) runs `!command` and `!!command` on the laptop from the
+app. The laptop's bridge and the phone both run it (protocol 5). Next action:
+#95 (reconnect at once when the app returns to the screen), then #53 (docs
+restructure).**
+
+- **#60 as landed.** pi's `bash` RPC command answers only when it is over and
+  announces neither start nor end, so the bridge owns a running command:
+  `run_command` (no deadline), `bash_execution_start` and `_end` around pi's
+  updates, and `runningCommands` in `get_history` for a phone that reconnects.
+  A chat settles when its agent and every command have ended. Design:
+  packages/protocol, apps/bridge and packages/client READMEs. 1,230 tests.
+- **Checked on the phone, over the relay:** streaming output, a command that
+  outlived an app kill and was picked up live, "Not shared with pi", and stop.
+- **Known limit.** pi stores a command that ends during a reply only once the
+  reply is over, so a phone that reconnects between the two does not see its
+  result until then.
+- **Phase 5 (#7):** left are #16 (owner parity walk; both gaps that were
+  fixable there, #59 and #60, are done) and #17 (delete the Expo app).
+- **Test chats left in the session list:** "Name the two colours in this
+  image. No tools." and, while its pi process lives, "New session".
+- **Owner actions open:** unchanged from the snapshot below.
+
 ## Status snapshot (2026-12-31, afternoon) — #59 landed: the photo picker works; the phone runs protocol 4; next is #60
 
 **PR #94 (closes #59) made the attach button open Android's picker, and the
@@ -111,48 +135,6 @@ picker) still needs the laptop.**
 - **Rotation due.** The three 2026-12-21 snapshots (morning, midday,
   afternoon) carry only "#67/#68/#69 must know" notes, all consumed; move
   them to STATE-archive.md with the next snapshot.
-- **Owner actions open:** deploy the #65 build to the laptop's bridge (with
-  pi 1.10.0) and watch for `disconnected an unresponsive phone`; #43 (branch
-  protection, the `project` scope); #29 (sshd off, TCP 2222 closed); #41
-  (recents banner or silent retry). #59 (photo picker) needs the laptop.
-  The owner's slowness specifics for #16 are still to collect.
-- **Phone clone** on `main` after this PR, clean, `node_modules` in sync.
-
-## Status snapshot (2026-12-22, evening) — the #66 gate is done; back to findings and features
-
-**PR #83 (closes #70, closes #40) removed turbo and vitest, took `apps/mobile`
-out of the gate and made `pnpm verify` six plain stages; #66 is closed with
-its acceptance evidence. The gate is settled. Next action: the findings epic
-#15, smallest first: #39 (shrink user photos in history), then #38 (app-level
-heartbeat); after that #60 (run your own commands) and the docs restructure
-#53.**
-
-- **#70 as landed (PR #83).** Every stage is `timeout <seconds> pnpm -r
---workspace-concurrency=1 --filter '!mobile' run <stage>`; `verify` is
-  format → typecheck → compile → unit → contract → lint; `test` is unit →
-  contract. Tooling is tiered like bridge and client (`test/unit/`:
-  harness-parity, no-banner-comments, process-budget; `test/contract/`:
-  compile-stage, judge-scripts). Protocol's `test` became `test:unit`;
-  android gained `test:unit`. `apps/mobile` lost its jest script, config and
-  devDependencies; its `test/` is inert until #17, and its typecheck and
-  lint run by hand (`pnpm --filter mobile typecheck|lint`). The lockfile
-  still resolves `jest@30` as the optional peer of
-  `@testing-library/react-native`, which `expo-router` declares as a peer.
-- **Measured (CPH2691, 2026-12-22).** `pnpm verify`: 146 s, no cache; 11
-  processes / 374 MB before, peaks of 22 processes / 1.33 GB. CI 1m59s
-  (2m55s under turbo, PR #71). 1,197 tests.
-- **The gate's own spec.** `packages/tooling/test/unit/process-budget.test.ts`
-  holds the stage shape, the `verify` and `test` chains, "no turbo, vitest
-  or jest in any package.json", the tier order (bridge, client, tooling)
-  and the per-tier `--test-concurrency` caps; `test/contract/compile-stage.test.ts`
-  holds the compile stage.
-- **What changed for agents.** No `TURBO_FORCE`, no cache to mislead (#40
-  gone); a stage timeout exits 124 and the RUNBOOK says what to do; the
-  phone rule is "a full run is safe; the shape holds the budget". The
-  mobile README records that its specs left the gate.
-- **STATE rotation.** The four 2026-12-20 afternoon/evening sections moved
-  to STATE-archive.md; the night snapshot with the owner parity report stays
-  until #16 closes.
 - **Owner actions open:** deploy the #65 build to the laptop's bridge (with
   pi 1.10.0) and watch for `disconnected an unresponsive phone`; #43 (branch
   protection, the `project` scope); #29 (sshd off, TCP 2222 closed); #41

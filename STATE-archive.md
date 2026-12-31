@@ -6,6 +6,48 @@ here is current — issues, [PLAN.md](PLAN.md) and [RUNBOOK.md](RUNBOOK.md)
 are. The 2026-12-20 night snapshot with the owner parity report stays in
 STATE.md until #16 closes.
 
+## Status snapshot (2026-12-22, evening) — the #66 gate is done; back to findings and features
+
+**PR #83 (closes #70, closes #40) removed turbo and vitest, took `apps/mobile`
+out of the gate and made `pnpm verify` six plain stages; #66 is closed with
+its acceptance evidence. The gate is settled. Next action: the findings epic
+#15, smallest first: #39 (shrink user photos in history), then #38 (app-level
+heartbeat); after that #60 (run your own commands) and the docs restructure
+#53.**
+
+- **#70 as landed (PR #83).** Every stage is `timeout <seconds> pnpm -r
+--workspace-concurrency=1 --filter '!mobile' run <stage>`; `verify` is
+  format → typecheck → compile → unit → contract → lint; `test` is unit →
+  contract. Tooling is tiered like bridge and client (`test/unit/`:
+  harness-parity, no-banner-comments, process-budget; `test/contract/`:
+  compile-stage, judge-scripts). Protocol's `test` became `test:unit`;
+  android gained `test:unit`. `apps/mobile` lost its jest script, config and
+  devDependencies; its `test/` is inert until #17, and its typecheck and
+  lint run by hand (`pnpm --filter mobile typecheck|lint`). The lockfile
+  still resolves `jest@30` as the optional peer of
+  `@testing-library/react-native`, which `expo-router` declares as a peer.
+- **Measured (CPH2691, 2026-12-22).** `pnpm verify`: 146 s, no cache; 11
+  processes / 374 MB before, peaks of 22 processes / 1.33 GB. CI 1m59s
+  (2m55s under turbo, PR #71). 1,197 tests.
+- **The gate's own spec.** `packages/tooling/test/unit/process-budget.test.ts`
+  holds the stage shape, the `verify` and `test` chains, "no turbo, vitest
+  or jest in any package.json", the tier order (bridge, client, tooling)
+  and the per-tier `--test-concurrency` caps; `test/contract/compile-stage.test.ts`
+  holds the compile stage.
+- **What changed for agents.** No `TURBO_FORCE`, no cache to mislead (#40
+  gone); a stage timeout exits 124 and the RUNBOOK says what to do; the
+  phone rule is "a full run is safe; the shape holds the budget". The
+  mobile README records that its specs left the gate.
+- **STATE rotation.** The four 2026-12-20 afternoon/evening sections moved
+  to STATE-archive.md; the night snapshot with the owner parity report stays
+  until #16 closes.
+- **Owner actions open:** deploy the #65 build to the laptop's bridge (with
+  pi 1.10.0) and watch for `disconnected an unresponsive phone`; #43 (branch
+  protection, the `project` scope); #29 (sshd off, TCP 2222 closed); #41
+  (recents banner or silent retry). #59 (photo picker) needs the laptop.
+  The owner's slowness specifics for #16 are still to collect.
+- **Phone clone** on `main` after this PR, clean, `node_modules` in sync.
+
 ## Status snapshot (2026-12-22, afternoon) — every TypeScript package on `node --test` (#69); #70 is the last slice of #66
 
 **PR #80 (closes #69) moved the bridge's specs to `node --test` in two tiers.
