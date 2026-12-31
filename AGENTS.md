@@ -73,6 +73,7 @@ Work is tracked in GitHub issues. Terms: a **phase** is an epic, a parent issue 
 - Errors propagate; do not swallow them. At trust boundaries (WS input, RPC records), validate with explicit type guards.
 - Every user-facing flow must handle disconnects: reconnect + resync is part of the feature, not an afterthought.
 - Commit messages follow Conventional Commits (enforced by commitlint); husky runs lint-staged and commitlint locally.
+- Group commits by change, never one commit per file (unless the task changes only one file), and keep commit messages small.
 - UI values come from `apps/mobile/src/theme/tokens.ts` (Material 3 primary, Apple HIG secondary) — no ad-hoc hex or pixel values in screens.
 - Pin exact versions for tools whose behaviour tests depend on (the pi CLI is pinned in `apps/bridge` devDependencies).
 - The bridge speaks plain `ws://` by design — the transport is the tailnet's encryption or loopback (PLAN.md, Binding) — so pi-lens's opengrep scanner is detached in `.pi-lens.json`: its insecure-WebSocket rule flags every `ws://` literal in this repository, including docs and tests, and every finding so far has been that false positive. Re-enable it if the project ever grows a `wss://` endpoint.
